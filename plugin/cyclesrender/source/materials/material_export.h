@@ -295,6 +295,11 @@ public:
 	/// Target fits it counts (cycles_node_material.cpp, ChooseOutput). False, the default, is Cycles.
 	void SetEevee(maxon::Bool eevee) { _eevee = eevee; }
 	maxon::Bool IsEevee() const { return _eevee; }
+	/// A scene set up for Redshift (IsSetUpForRedshift, scene/environment_export.h): an object without a material, in the
+	/// default grey or its display colour, is then plainly diffuse, as Redshift renders it (0.3.0, F13: measured, no
+	/// reflection of the dome even at a grazing angle); elsewhere it keeps the soft highlight of Cinema 4D's default
+	/// material. False by default.
+	void SetRedshiftScene(maxon::Bool redshift) { _redshiftScene = redshift; }
 	cinema::BaseDocument* GetDocument() const { return _doc; }
 	/// The document's lights as a shader that reads the lighting sees them (ShadingLight), read once per export.
 	maxon::Result<const maxon::BaseArray<ShadingLight>*> GetShadingLights();
@@ -322,6 +327,7 @@ private:
 	maxon::Int32 _blenderVersion = 0;
 	maxon::String _blenderVersionText;
 	maxon::Bool _eevee = false;
+	maxon::Bool _redshiftScene = false;
 	maxon::HashMap<maxon::String, maxon::String> _materials;   ///< what a material item was made from -> its id
 	maxon::HashMap<maxon::String, maxon::String> _images;
 	maxon::HashMap<maxon::String, maxon::Bool> _imageAlpha;      ///< image file -> has an alpha channel

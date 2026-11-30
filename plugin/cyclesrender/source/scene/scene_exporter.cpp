@@ -38,6 +38,7 @@
 #include "curves_export.h"
 #include "lib_hair.h"
 #include "environment_export.h"
+#include "redshift_sky.h"
 #include "fog_export.h"
 #include "imager_export.h"
 #include "light_export.h"
@@ -207,7 +208,7 @@ maxon::Result<maxon::Bool> SceneExporter::WriteWorldAlone(SceneWriter& writer, c
 	materials.SetBlenderVersion(settings.blenderVersion, settings.blenderVersionText);
 	materials.SetEevee(settings.eevee);
 	maxon::String read;
-	ExportWorldItem(materials, parts[0], parts[1], parts[2], settings.worldColor, settings.worldStrength, &read) iferr_return;
+	ExportWorldItem(materials, parts[0], parts[1], parts[2], maxon::Block<const WorldPart>(), settings.worldColor, settings.worldStrength, &read) iferr_return;
 	// Another image read (another type, file or colour space): what Blender holds of the old one is to go.
 	return read == written.images;
 }
@@ -378,6 +379,9 @@ maxon::Result<void> SceneExporter::AddWorldSource(WORLDPART kind, cinema::BaseOb
 	source.roles.camera = kind != WORLDPART::FOG;
 	source.roles.lighting = kind == WORLDPART::SKY;
 	source.roles.fog = kind == WORLDPART::FOG;
+	// A Redshift dome light or Sun & Sky: the roles its ray contributions give it (0.3.0, F13 W21; before, both).
+	if (kind == WORLDPART::DOME)
+		source.roles = GetDomeRoles(op);
 	source.object = op;
 	source.mg = mg;
 	source.material = GetStackMaterial(inherited.stack);
@@ -425,11 +429,6 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 				_notes.Append(FormatString("Light \"@\": the include or exclude list of a Redshift dome light is not translated; the dome lights every object.", op->GetName())) iferr_return;
 			}
 		}
-	}
-	else if (type == Orssky)
-	{
-		_notes.Append(FormatString("Sun & Sky \"@\": Redshift's Sun & Sky is not translated; its sky neither lights the scene nor is seen (a Redshift sun light is translated as a plain infinite light).",
-			op->GetName())) iferr_return;
 	}
 	else if (type == Orsvolume && !HoldsVolume(op->GetCache()))
 	{
@@ -956,17 +955,15 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		// whose green check is off renders nothing (a dome light included), and its check does not
 		// reach the lights below it (measured with the Standard renderer and Redshift).
 		const maxon::Bool shines = (type == Orslight ? (inherited.visible && layerVisible) : renders) && IsLightSwitchedOn(op);
-		if (shines && type == Orslight && GetIntParameter(op, REDSHIFT_LIGHT_TYPE, 0) == REDSHIFT_LIGHT_TYPE_DOME)
+		if (shines && type == Orslight && IsSunOfRedshiftSky(op, _doc))
+		{
+			// The sun of a Redshift Sun & Sky that renders: the sky renders it (0.3.0, F13 W20; measured, such a
+			// sun's own intensity changes nothing), environment_export.cpp writes its light.
+		}
+		else if (shines && type == Orslight && GetIntParameter(op, REDSHIFT_LIGHT_TYPE, 0) == REDSHIFT_LIGHT_TYPE_DOME)
 		{
 			// A dome light is the environment, not a lamp: a candidate for the world, in the walk's order.
-			WorldSource source;
-			source.kind = WORLDPART::DOME;
-			source.roles.camera = source.roles.lighting = true;
-			source.object = op;
-			source.mg = mg;
-			source.owner = inherited.ownerObject;
-			_worlds.Append(std::move(source)) iferr_return;
-			NoteFixed(inherited.ownerObject) iferr_return;
+			AddWorldSource(WORLDPART::DOME, op, mg, inherited) iferr_return;
 		}
 		else if (shines && inherited.instanceSet == NOTOK)
 		{
@@ -982,6 +979,16 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		else if (shines)
 		{
 			_notes.Append(FormatString("Light \"@\": lights inside a multi-instance are not exported.", op->GetName())) iferr_return;
+		}
+	}
+	else if (type == Orssky)
+	{
+		// Redshift's Sun & Sky (0.3.0, F13 W20): an environment of Redshift's like a dome light, added to the domes of
+		// the roles it asks for (its contributions and its "Background" switch), its sun a light of its own.
+		// Like a Redshift light it carries the "used by a generator" mark itself.
+		if (inherited.visible && layerVisible && op->GetDeformMode())
+		{
+			AddWorldSource(WORLDPART::DOME, op, mg, inherited) iferr_return;
 		}
 	}
 	else if (type == ID_ENVIRONMENT_OBJECT)
@@ -2380,6 +2387,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	WriteState state(writer, _doc, _settings);
 	state.materials.SetBlenderVersion(_settings.blenderVersion, _settings.blenderVersionText);
 	state.materials.SetEevee(_settings.eevee);
+	state.materials.SetRedshiftScene(IsSetUpForRedshift(_doc));
 	if (_partial)
 	{
 		// Only meshes and the items that show them, with the materials the last whole export wrote, fog
@@ -2850,11 +2858,29 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 	}
 	if (!used[0])
 		used[0] = firstBackground;
+	// A role a dome light fills is filled by every dome light that asks for it, added, as Redshift renders several
+	// (0.3.0, F13 W21: measured, the light and what the camera sees of two domes is their sum, in either order).
+	maxon::BaseArray<WorldPart> domes;
+	for (const WorldSource& source : _worlds)
+	{
+		if (source.kind != WORLDPART::DOME)
+			continue;
+		WorldPart part;
+		part.kind = WORLDPART::DOME;
+		part.object = source.object;
+		part.mg = source.mg;
+		domes.Append(part) iferr_return;
+	}
+	const auto addedDome = [&used](const WorldSource& source) -> maxon::Bool
+	{
+		return source.kind == WORLDPART::DOME && ((source.roles.camera && used[0] && used[0]->kind == WORLDPART::DOME) ||
+			(source.roles.lighting && used[1] && used[1]->kind == WORLDPART::DOME));
+	};
 	static const maxon::Char* const KIND_NAMES[] = { "", "Sky object", "Redshift dome light", "Cycles Environment", "Background object", "Environment object" };
 	maxon::Bool alone = used[0] || used[1];
 	for (const WorldSource& source : _worlds)
 	{
-		const maxon::Bool isUsed = &source == used[0] || &source == used[1] || &source == used[2];
+		const maxon::Bool isUsed = &source == used[0] || &source == used[1] || &source == used[2] || addedDome(source);
 		// One that asks for a role and fills none is named; one that asks for none is passed over silently.
 		if (!isUsed && source.kind == WORLDPART::BACKGROUND)
 		{
@@ -2867,7 +2893,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 		else if (!isUsed && (source.roles.camera || source.roles.lighting || source.roles.fog))
 		{
 			writer.Warn(FormatString("Environment: the @ \"@\" is not used: environments above it in the Object Manager fill each of its roles.",
-				maxon::String(KIND_NAMES[maxon::Int(source.kind)]), source.object->GetName()));
+				source.object->GetType() == Orssky ? "Redshift Sun & Sky"_s : maxon::String(KIND_NAMES[maxon::Int(source.kind)]), source.object->GetName()));
 		}
 		// (A Material type's world is its node graph's: its images and its values only a whole export follows.)
 		if (isUsed && (source.kind != WORLDPART::ENVIRONMENT || !source.own || GetIntParameter(source.object, CYCLESENV_TYPE, CYCLESENV_TYPE_SKY) == CYCLESENV_TYPE_MATERIAL))
@@ -2895,7 +2921,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 		_writtenWorld.objects[role] = used[role]->object;
 		_writtenWorld.roles[role] = used[role]->roles;
 	}
-	ExportWorldItem(state.materials, parts[0], parts[1], parts[2], _settings.worldColor, _settings.worldStrength, &_writtenWorld.images) iferr_return;
+	ExportWorldItem(state.materials, parts[0], parts[1], parts[2], maxon::Block<const WorldPart>(domes.GetFirst(), domes.GetCount()), _settings.worldColor, _settings.worldStrength, &_writtenWorld.images) iferr_return;
 	_writtenWorld.alone = alone;
 	return maxon::OK;
 }
@@ -2973,7 +2999,7 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (source.kind == WORLDPART::SKY)
 			text += FormatString("sky \"@\" material=\"@\"\n", source.object->GetName(), source.material ? source.material->GetName() : maxon::String());
 		else if (source.kind == WORLDPART::DOME)
-			text += FormatString("dome \"@\"\n", source.object->GetName());
+			text += FormatString("@ \"@\"\n", source.object->GetType() == Orssky ? "redshift sky"_s : "dome"_s, source.object->GetName());
 		else if (source.kind == WORLDPART::BACKGROUND)
 			text += FormatString("background \"@\" material=\"@\"\n", source.object->GetName(), source.material ? source.material->GetName() : maxon::String());
 		else

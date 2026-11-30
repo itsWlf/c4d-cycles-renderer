@@ -237,8 +237,14 @@ $c4dTests = @(
      Covers = @("${P}scene/element_data.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_nodes.*", "${P}materials/redshift_lookalikes.*",
                 "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}scene/curves_export.*", "${P}scene/scene_exporter.*",
                 "${B}scene/pointclouds.py", "${B}scene/instancers.py", "${B}scene/objects.py", "${B}scene/common.py") },
+  # A Redshift dome light against Redshift: its map and colour, Intensity, Basic colours, no environment, and (0.3.0, F13 W21) its
+  # ray contributions and several domes on a diffuse, a mirror and a glass ball, Cycles and Eevee.
   @{ Name = "redshift_dome"; Covers = @("${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${B}scene/world.py",
-                                       "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
+                                       "${P}scene/scene_exporter.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
+  # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
+  # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
+  @{ Name = "redshift_sky"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
+                                      "${P}scene/scene_exporter.*", "${B}scene/world.py", "${B}scene/lights.py", "tests/c4d/data/redshift_sun_sky.c4d") },
   # Every Redshift light case against Redshift's own render (units, shapes, scale, spread,
   # decay, temperature in two render spaces), Eevee beside it, the IPR's light-only update, "Take Values".
   @{ Name = "redshift_lights"; Settings = @{ g_cyclesRenderIprTest = "true" }

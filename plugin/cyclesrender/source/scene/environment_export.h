@@ -40,6 +40,25 @@ struct WorldPart
 static const cinema::Vector RENDER_SETTINGS_WORLD_COLOR = cinema::Vector(0.05);
 
 //----------------------------------------------------------------------------------------
+/// A Redshift dome light's ray contributions (its group "Contribution", 0.3.0, F13 W21). Measured with Redshift 2027.0.0
+/// one at a time on a white dome (docs/reference/c4d-sdk.md, "Redshift dome light"): each scales the dome's light as
+/// the rays of its kind meet it. Camera: what the camera sees; Diffuse: the light on diffuse surfaces, with all that
+/// bounces from it; Reflection: what reflections show; Transmission: what refractions show; Global Illumination: the
+/// dome's light after a second diffuse bounce (on top of Diffuse). Several domes add, each with its own.
+//----------------------------------------------------------------------------------------
+struct DomeContributions
+{
+	maxon::Float64 camera = 1.0;
+	maxon::Float64 diffuse = 1.0;
+	maxon::Float64 reflection = 1.0;
+	maxon::Float64 transmission = 1.0;
+	maxon::Float64 gi = 1.0;
+	/// Whether it lights anything: a diffuse, reflection or transmission contribution above 0.
+	maxon::Bool Lights() const { return diffuse > 0.0 || reflection > 0.0 || transmission > 0.0; }
+};
+DomeContributions GetDomeContributions(const cinema::BaseObject* dome);
+
+//----------------------------------------------------------------------------------------
 /// Writes the `world` item from its parts (the scene walk chooses them, scene/scene_exporter.h):
 ///
 /// - With no part for the camera and none for the light, the plain @p defaultColor at
@@ -53,6 +72,11 @@ static const cinema::Vector RENDER_SETTINGS_WORLD_COLOR = cinema::Vector(0.05);
 ///   black (a Background of strength 0).
 /// - @p fog (a Cycles Environment whose World Fog is on) adds a Principled Volume on the World Output's
 ///   Volume socket.
+/// - A role filled by a Redshift dome light is filled by every dome of @p domes that asks for it, added, as Redshift
+///   renders several domes (since 0.3.0, F13 W21): the camera sees each dome times its Camera contribution, every other
+///   ray its other contributions (DomeContributions; per ray type through the Light Path node, in Cycles also the
+///   world's ray visibility where every dome that lights has a contribution of 0). What Blender cannot keep apart is
+///   named in the console.
 ///
 /// A Sky object: its material's luminance channel (or colour channel, if luminance is off) becomes the
 /// world, a bitmap there a spherical panorama turned with the Sky. A Background object (camera only): its
@@ -68,10 +92,11 @@ static const cinema::Vector RENDER_SETTINGS_WORLD_COLOR = cinema::Vector(0.05);
 /// through the document's colour settings (MaterialExporter::GetColors) like any other colour parameter,
 /// a Redshift dome's too (since 0.3.0: Redshift decodes it in a Basic document, measured).
 ///
+/// @param[in] domes    Every Redshift dome light of the scene that renders (kind DOME), the highest first.
 /// @param[out] images  If given: the ids of the `image` items the world reads, joined by ";".
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart& camera, const WorldPart& lighting, const WorldPart& fog,
-	const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images = nullptr);
+	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images = nullptr);
 
 /// One setting of the Cycles Environment object that is a setting of one of Blender's nodes: its
 /// parameter id (res/description/ocyclesenvironment.h) and the node and setting in the node table.
@@ -115,6 +140,14 @@ struct EnvironmentRoles
 	maxon::Bool operator !=(const EnvironmentRoles& other) const { return !(*this == other); }
 };
 EnvironmentRoles GetEnvironmentRoles(const cinema::BaseObject* environment);
+
+/// Whether @p doc is set up for Redshift: Redshift's renderer in its render data (FindRedshiftRenderer) and a Redshift light
+/// switched on (the renderer alone does not tell: every new document of Cinema 4D 2027 holds it, measured).
+maxon::Bool IsSetUpForRedshift(const cinema::BaseDocument* doc);
+
+/// The roles a Redshift dome light asks for: seen by the camera while its Camera contribution is above 0, lighting the
+/// scene while it lights anything (DomeContributions::Lights). A dome that asks for neither renders nothing.
+EnvironmentRoles GetDomeRoles(const cinema::BaseObject* dome);
 
 /// The density a new World Fog starts with, per metre: a twentieth of what a Cycles Fog box starts with,
 /// because the world's fog has no end: 5 % of the light is lost over 5 m, 39 % over 50 m

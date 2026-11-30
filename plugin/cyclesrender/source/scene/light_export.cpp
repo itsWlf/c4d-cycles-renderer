@@ -18,6 +18,7 @@
 #include "../lights/light_settings.h"
 #include "../lights/light_tag.h"
 #include "light_export.h"
+#include "redshift_sky.h"
 #include "light_falloff.h"
 #include "parameters.h"
 #include "redshift_ids.h"
@@ -292,6 +293,13 @@ static maxon::Bool HasRedshiftTexture(const cinema::BaseObject* light)
 // a new document from Python: about 10000 times darker than 2027's; 1 m: the same), and the photometric
 // units on its photometric settings (lm: 10000 where 2027 has 683, at their defaults). Asked once:
 // Redshift does not change in a session.
+static maxon::Bool RedshiftUnitsAsMeasured(const cinema::BaseObject* light);
+
+maxon::Bool IsRedshift2026OrNewer(const cinema::BaseObject* light)
+{
+	return RedshiftUnitsAsMeasured(light);
+}
+
 static maxon::Bool RedshiftUnitsAsMeasured(const cinema::BaseObject* light)
 {
 	static maxon::AtomicInt32 known;   // 0 not yet asked, 1 yes, 2 no
@@ -442,8 +450,38 @@ static maxon::Float64 RedshiftSpread(maxon::Float64 s, maxon::Float64& spread)
 	return factor;
 }
 
+// A Physical Sun that belongs to no Sun & Sky (a sky's own sun is the sky's: redshift_sky.h, IsSunOfRedshiftSky). Measured
+// with Redshift 2027.0.0 (internal/f13/probe_env.py, "sky", sun_alone): its light on a plane facing it depends on how high
+// it stands, as a physical sun's (Intensity 1: 78 in luminance at 10 degrees, 143 at 35, 160 at 89, reddening towards the
+// horizon), whatever its Intensity of the physical lights (11004); translated as a sun of that irradiance and colour times
+// its own Intensity (15000; taken as a factor, one value measured). Before 0.3.0 it was a plain sun of strength 1.
+static void TranslateRedshiftSun(const cinema::BaseObject* light, const DocumentColors& colors, maxon::Float64 multiplier, const cinema::Vector& shines,
+	BlenderLight& out, SceneWriter* writer)
+{
+	const maxon::Float64 length = shines.GetLength();
+	const maxon::Float64 elevation = length > 0.0 ? maxon::ASin(maxon::ClampValue(-shines.y / length, -1.0, 1.0)) * 180.0 / maxon::PI : 90.0;
+	const cinema::Vector irradiance = RedshiftSkyColor(colors, GetRedshiftLoneSunIrradiance(elevation)) *
+		maxon::Max(0.0, GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICALSUN_MULTIPLIER, 1.0)) * multiplier;
+	const maxon::Float64 strength = maxon::Max(irradiance.x, maxon::Max(irradiance.y, irradiance.z));
+	out.type = BLENDERLIGHT::SUN;
+	out.energy = strength;
+	out.color = strength > 0.0 ? irradiance / strength : cinema::Vector(1.0);
+	out.angle = 0.53 * maxon::PI / 180.0;    // the sun's own size; Redshift's softness of it was not measured
+	if (!RedshiftUnitsAsMeasured(light))
+	{
+		Warn(writer, FormatString("Light \"@\": this Redshift is older than 2026 and renders a Physical Sun of no Sun & Sky 27 times weaker (measured with 3.6.04); the light is translated as Redshift 2026 and 2027 render it.",
+			light->GetName()));
+	}
+	if (GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICALSUN_HAZE, 2.0) != 2.0 || GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICALSUN_REDBLUESHIFT, 0.0) != 0.0 ||
+		GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICALSUN_SATURATION, 1.0) != 1.0 || GetVectorParameter(light, REDSHIFT_LIGHT_PHYSICALSUN_TINT, cinema::Vector(1.0)) != cinema::Vector(1.0))
+	{
+		Warn(writer, FormatString("Light \"@\": the Physical Sun's Turbidity, Red-Blue Shift, Saturation and Tint are not translated; it is the sun Redshift renders with their defaults.",
+			light->GetName()));
+	}
+}
+
 static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
-	const cinema::Vector& scale, BlenderLight& out, SceneWriter* writer)
+	const cinema::Vector& scale, const cinema::Vector& shines, BlenderLight& out, SceneWriter* writer)
 {
 	const maxon::Float64 value = GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_INTENSITY, 1.0) *
 		maxon::Pow(2.0, GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_EXPOSURE, 0.0)) * multiplier;
@@ -507,11 +545,13 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 	const maxon::Float64 scaleZ = maxon::Abs(scale.z);
 	switch (type)
 	{
-		case REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE:
 		case REDSHIFT_LIGHT_TYPE_PHYSICALSUN:
 		{
-			if (type == REDSHIFT_LIGHT_TYPE_PHYSICALSUN)
-				Warn(writer, FormatString("Light \"@\": the Redshift sun is rendered as a plain infinite light.", light->GetName()));
+			TranslateRedshiftSun(light, colors, multiplier, shines, out, writer);
+			break;
+		}
+		case REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE:
+		{
 			out.type = BLENDERLIGHT::SUN;
 			out.energy = value * RedshiftUnitFactor(unit, efficacy, 4.0 * maxon::PI, 0.0, true) * RedshiftUnitsModeFactor(units, unit, type, false, 4.0 * maxon::PI, 0.0);
 			out.angle = 0.0;
@@ -778,7 +818,7 @@ maxon::Bool TranslateLight(const cinema::BaseObject* light, const Coords& coords
 	if (light->GetType() == Orslight)
 	{
 		const cinema::Vector scale(mg.sqmat.v1.GetLength(), mg.sqmat.v2.GetLength(), mg.sqmat.v3.GetLength());
-		return TranslateRedshiftLight(light, coords, colors, multiplier, scale, out, writer);
+		return TranslateRedshiftLight(light, coords, colors, multiplier, scale, mg.sqmat.v3, out, writer);
 	}
 	return TranslateStandardLight(light, coords, colors, multiplier, out, writer);
 }
@@ -812,7 +852,7 @@ static void WriteLinking(JsonWriter& json, const LightLinking* linking)
 // Writes the item. A translated light sends what it sent before the plugin had lights of its own,
 // field for field, and a Redshift area light's spread, a sphere's soft falloff and the camera's
 // view when it has them; the extra blocks only when they were filled.
-static void WriteLight(SceneWriter& writer, const Coords& coords, const cinema::Matrix& mg, const maxon::String& id, const BlenderLight& light,
+void WriteLight(SceneWriter& writer, const Coords& coords, const cinema::Matrix& mg, const maxon::String& id, const BlenderLight& light,
 	const LightLinking* linking)
 {
 	maxon::Float64 matrix[16];

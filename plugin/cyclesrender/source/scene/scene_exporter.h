@@ -546,11 +546,12 @@ private:
 	/// Notes (as warnings) what @p op, an object that is seen (its render dot and layer; a generator carries the "used by
 	/// a generator" mark itself, so what it makes is what @p renders), holds that Cinema 4D's or Redshift's renderers would
 	/// render and the export does not translate (0.3.0, F13 W0): a Redshift light's material (a light graph) and a dome
-	/// light's list, the displacement of a Redshift Object tag, Redshift's Sun & Sky and Volume objects, the fog of
-	/// Cinema 4D's Environment object, a material on a volume that renders (@p inherited: its texture tags).
+	/// light's list, the displacement of a Redshift Object tag, Redshift's Volume object, the fog of Cinema 4D's
+	/// Environment object (in Eevee), a material on a volume that renders (@p inherited: its texture tags).
 	maxon::Result<void> NoteUntranslated(const cinema::BaseObject* op, const Inherited& inherited, maxon::Bool renders);
-	/// A Sky object (camera and light), a Background object (camera only) or an Environment object with fog (the fog
-	/// only, since 0.3.0) as a candidate for the world (Write()), noted fixed.
+	/// A Sky object (camera and light), a Background object (camera only), an Environment object with fog (the fog
+	/// only, since 0.3.0), or a Redshift dome light or Sun & Sky (kind DOME: the roles of GetDomeRoles, since 0.3.0) as a
+	/// candidate for the world (Write()), noted fixed.
 	maxon::Result<void> AddWorldSource(WORLDPART kind, cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited);
 	/// The display colour an object without a material renders in, for the mesh @p op of a leaf whose object in the
 	/// document is @p owner; false when it renders in the default grey (MaterialExporter::GetDisplayColorMaterialId).

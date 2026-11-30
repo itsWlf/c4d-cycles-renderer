@@ -24,6 +24,10 @@ static const maxon::Int32 REDSHIFT_RENDERER = 1036219;
 /// Its render setting "Image Units Scale", from Redshift 2026 on, 100 by default (Redshift's
 /// res/description/vprsrenderer.h, in no SDK).
 static const maxon::Int32 REDSHIFT_RENDERER_IMAGE_UNITS_SCALE = 1803;
+/// Its render setting "Global Illumination" on (7005; Redshift's res/description/vprsrenderer.h, in no SDK): off in
+/// RS_Parity_PyroSmoke and RS_Parity_PyroFire, on in a new document. A Sun & Sky lights diffuse surfaces only through it
+/// (measured, 0.3.0, F13 W20).
+static const maxon::Int32 REDSHIFT_RENDERER_GI_ENABLED = 7005;
 
 /// Its render settings "Units": the Mode (REDSHIFT_RENDERER_INTEGRATION_UNIT_MODE: Disabled 0, Custom 1,
 /// Project Settings 2, the default of a new document) and the Export Units of "Custom"
@@ -60,6 +64,49 @@ static const maxon::Int32 REDSHIFT_UNITS_LUMINOUS_EXITANCE = 6;
 /// A Redshift light's ray contribution "Camera" (REDSHIFT_LIGHT_CAMERA_RAY_CONTRIBUTION_SCALE in
 /// orslight.h from the 2025 SDK on; not in the 2024 SDK).
 static const maxon::Int32 REDSHIFT_CAMERA_CONTRIBUTION = 10042;
+/// A Redshift dome light's "Map Source" (Texture 0, Shader 1) and its "Map Shader": from Redshift 2026 on, in no SDK
+/// (read from the dome light's description in Cinema 4D 2027, internal/f13/probe_env.py, "describe").
+static const maxon::Int32 REDSHIFT_LIGHT_DOME_MAP_SOURCE = 12027;
+static const maxon::Int32 REDSHIFT_LIGHT_DOME_MAP_SOURCE_SHADER = 1;
+/// Redshift's Sun & Sky object (Orssky, ge_prepass.h): its parameters, read from its description in Cinema 4D 2027
+/// (internal/f13/probe_env.py, "describe"; Redshift's res/description/orssky.h, in no SDK). The sun is a Physical Sun
+/// light linked in REDSHIFT_SKY_SUN; without one the sky's own direction counts.
+static const maxon::Int32 REDSHIFT_SKY_MULTIPLIER = 10001;          ///< "Intensity Multiplier", 1
+static const maxon::Int32 REDSHIFT_SKY_NONPHYSICAL = 10002;         ///< "Non-Physical Intensity", off
+static const maxon::Int32 REDSHIFT_SKY_TURBIDITY = 10003;           ///< 2
+static const maxon::Int32 REDSHIFT_SKY_OZONE = 10004;               ///< 0.35
+static const maxon::Int32 REDSHIFT_SKY_HORIZON_HEIGHT = 10005;      ///< 0
+static const maxon::Int32 REDSHIFT_SKY_HORIZON_BLUR = 10006;        ///< 0.1
+static const maxon::Int32 REDSHIFT_SKY_GROUND_COLOR = 10007;        ///< (0.4845)
+static const maxon::Int32 REDSHIFT_SKY_REDBLUE_SHIFT = 10009;       ///< 0
+static const maxon::Int32 REDSHIFT_SKY_SATURATION = 10010;          ///< 1
+static const maxon::Int32 REDSHIFT_SKY_DIRECTION = 10011;           ///< the sun's direction ("Directional Vector"), (0, 1, 0)
+static const maxon::Int32 REDSHIFT_SKY_SUN = 10012;                 ///< the linked sun light
+static const maxon::Int32 REDSHIFT_SKY_DISK_INTENSITY = 10013;      ///< 1
+static const maxon::Int32 REDSHIFT_SKY_DISK_SCALE = 10014;          ///< 1
+static const maxon::Int32 REDSHIFT_SKY_GLOW_INTENSITY = 10015;      ///< 1
+static const maxon::Int32 REDSHIFT_SKY_BACKGROUND = 10017;          ///< "Ray Type Enable" Background, on
+static const maxon::Int32 REDSHIFT_SKY_REFLECTION = 10018;          ///< "Ray Type Enable" Reflection, on
+static const maxon::Int32 REDSHIFT_SKY_REFLECTION_INTENSITY = 10019;
+static const maxon::Int32 REDSHIFT_SKY_REFRACTION = 10020;
+static const maxon::Int32 REDSHIFT_SKY_REFRACTION_INTENSITY = 10021;
+static const maxon::Int32 REDSHIFT_SKY_GI = 10022;
+static const maxon::Int32 REDSHIFT_SKY_GI_INTENSITY = 10023;
+static const maxon::Int32 REDSHIFT_SKY_MODEL = 10024;               ///< Hosek-Wilkie 0, Preetham 1, PRG Clear Sky 2 (the default)
+static const maxon::Int32 REDSHIFT_SKY_TINT = 10025;                ///< the sun's tint, (1)
+static const maxon::Int32 REDSHIFT_SKY_POSITION_MODE = 40008;       ///< Directional Vector 0, Viewport Widget 1, Time and Location 2, Altitude and Azimuth 3
+static const maxon::Int32 REDSHIFT_SKY_ALTITUDE = 50015;            ///< radians
+static const maxon::Int32 REDSHIFT_SKY_AZIMUTH = 50016;             ///< radians
+static const maxon::Int32 REDSHIFT_SKY_NORMALIZATION = 50017;       ///< None 0, Lighting 1, Disk+Lighting 2 (the default)
+static const maxon::Int32 REDSHIFT_SKY_ENABLE_MOON = 50001;         ///< on in a new sky
+static const maxon::Int32 REDSHIFT_SKY_ENABLE_STARS = 50004;        ///< on in a new sky
+static const maxon::Int32 REDSHIFT_SKY_FORCE_ALPHA_ZERO = 10016;
+static const maxon::Int32 REDSHIFT_SKY_CAST_SHADOW = 40011;         ///< on
+static const maxon::Int32 REDSHIFT_SKY_CAMERA_CONTRIBUTION = 40018; ///< then Diffuse 40019, Reflection 40020, Transmission 40021, GI 40025
+static const maxon::Int32 REDSHIFT_SKY_DIFFUSE_CONTRIBUTION = 40019;
+static const maxon::Int32 REDSHIFT_SKY_REFLECTION_CONTRIBUTION = 40020;
+static const maxon::Int32 REDSHIFT_SKY_TRANSMISSION_CONTRIBUTION = 40021;
+static const maxon::Int32 REDSHIFT_SKY_GI_CONTRIBUTION = 40025;
 
 /// The legacy Redshift material "RS Shader Graph" (Redshift's Mrsgraph; the redshift Python module lists it) and the nodes
 /// of its Xpresso graph: a Redshift shader node (GVrsshader), whose parameter REDSHIFT_GV_SHADER_CLASS names its class

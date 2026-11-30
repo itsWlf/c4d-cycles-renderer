@@ -1433,7 +1433,7 @@ maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const c
 	const maxon::String id = FormatString("material_display_@", _materials.GetCount());
 	_materials.Insert(key, id) iferr_return;
 	// As the default material (GetMaterialId with no layers), in another colour.
-	WritePlainMaterial(id, _colors.Input(color), 0.5) iferr_return;
+	WritePlainMaterial(id, _colors.Input(color), _redshiftScene ? 0.0 : 0.5) iferr_return;
 	return id;
 }
 
@@ -1454,7 +1454,7 @@ maxon::Result<maxon::String> MaterialExporter::GetMaterialId(const maxon::BaseAr
 			// 0.604 in linear light, with a soft highlight. Cinema 4D 2024 takes the grey as it
 			// stands in an OCIO document (sdk_compat.h).
 			_defaultId = "material_default"_s;
-			WritePlainMaterial(_defaultId, cinema::Vector(_colors.IsOcio() ? DEFAULT_GREY_OCIO : 0.604), 0.5) iferr_return;
+			WritePlainMaterial(_defaultId, cinema::Vector(_colors.IsOcio() ? DEFAULT_GREY_OCIO : 0.604), _redshiftScene ? 0.0 : 0.5) iferr_return;
 		}
 		return _defaultId;
 	}

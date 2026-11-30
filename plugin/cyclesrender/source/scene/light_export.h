@@ -189,6 +189,16 @@ maxon::Bool TranslateLight(const cinema::BaseObject* light, const Coords& coords
 /// light item @p id.
 maxon::String BackLightId(const maxon::String& id);
 
+/// Whether the Redshift that renders @p light (a Redshift light) is 2026 or newer, the versions most rules were measured
+/// with: its lights list the units 5 and 6, which Redshift 3.6.04 (Cinema 4D 2024's) lacks. Asked once per session.
+maxon::Bool IsRedshift2026OrNewer(const cinema::BaseObject* light);
+
+/// Writes the `light` item @p id of @p light at @p mg (Cinema 4D's matrix; a light shines along its +Z), with
+/// @p linking if given: what ExportLight writes after translating, for a light the exporter makes itself (the sun of a
+/// Redshift Sun & Sky, scene/environment_export.cpp).
+void WriteLight(SceneWriter& writer, const Coords& coords, const cinema::Matrix& mg, const maxon::String& id, const BlenderLight& light,
+	const LightLinking* linking);
+
 //----------------------------------------------------------------------------------------
 /// Whether @p light is switched on by its green check in the Object Manager (the object's deform
 /// mode, `ID_BASEOBJECT_GENERATOR_FLAG`): Cinema 4D's light, a Redshift light and the
