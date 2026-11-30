@@ -311,10 +311,24 @@ $c4dTests = @(
   @{ Name = "redshift_effects"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*",
                 "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py") },
+  # Redshift's view in a Basic document by the switch "View in Basic Color Management" (0.3.0, F13 W1), against Redshift: the
+  # dome curve and coloured domes, Multi-Pass on and off, "Compensate for View Transform" off, Cycles and Eevee, final frames and
+  # the IPR (window, snapshot); the switch off, an OCIO document and a Basic one without a Redshift light unchanged; the order
+  # with the Imager; the console.
+  @{ Name = "redshift_view"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}scene/redshift_view.*", "${P}scene/document_colors.*", "${P}videopost/cycles_videopost.*", "${P}ipr/ipr_image_area.*",
+                "${P}scene/environment_export.*", "${P}sdk_compat.h", "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*",
+                "tools/make_settings.py", "tests/c4d/lib/redshift_basic.py") },
   # A Redshift camera's exposure ("EV Only", "Filmic", the shutter type "Movie", the Units Mode), against Redshift (0.3.0, F13 W6).
   @{ Name = "redshift_camera"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_export.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
                 "${B}scene/compositor.py") },
+  # The Redshift camera's depth of field (and the RS Camera tag's) and Redshift lights' Softness, against Redshift (0.3.0, F13
+  # W12, W11): blur radii before and behind the focus, blades, aspect, a focus object, the Cycles Camera tag's precedence, Eevee,
+  # the IPR; the shadow edge's width of point, spot and infinite lights.
+  @{ Name = "redshift_blur"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}scene/redshift_camera.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
+                "${B}scene/cameras.py", "${B}scene/lights.py") },
   @{ Name = "ipr"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}ipr/ipr_controller.*", "${P}ipr/ipr_worker.*", "${P}ipr/ipr_testhook.*", "${P}ipr/ipr_trace.*", "${P}platform/process_stats*", "${B}viewport/*") },
   @{ Name = "ipr_reuse"; Settings = @{ g_cyclesRenderIprTest = "true" }

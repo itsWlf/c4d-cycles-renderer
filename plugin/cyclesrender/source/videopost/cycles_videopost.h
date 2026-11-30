@@ -7,6 +7,7 @@
 #include "c4d.h"
 #include "c4d_videopostdata.h"
 
+#include "../scene/redshift_view.h"
 #include "../scene/scene_writer.h"
 #include "../session/bridge_client.h"
 #include "render_settings_map.h"
@@ -75,6 +76,7 @@ private:
 	SyncState _sync;                        ///< what the job's Blender holds
 	maxon::Int _framesRendered = 0;
 	maxon::BaseArray<maxon::String> _reported;
+	RedshiftView _redshiftView;             ///< Redshift's view for a Basic document set up for Redshift (redshift_view.h)
 };
 
 /// Registers the renderer with Cinema 4D. Called once from PluginStart().

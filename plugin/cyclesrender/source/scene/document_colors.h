@@ -111,6 +111,8 @@ private:
 
 /// A colour of ACEScg in linear Rec.709: the inverse of the matrix DocumentColors::FromXyz takes ACEScg with.
 cinema::Vector AcescgToRec709(const cinema::Vector& acescg);
+/// A colour of linear Rec.709 in ACEScg, with that matrix (OCIO's, Bradford from D65 to ACES' white).
+cinema::Vector Rec709ToAcescg(const cinema::Vector& rec709);
 
 /// The sRGB transfer curve (IEC 61966-2-1) and its inverse, for one channel.
 maxon::Float32 LinearToSrgb(maxon::Float32 value);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// What a Redshift camera does to the picture beyond what a camera is (its exposure, 0.3.0, F13 W6), read
-// so that Blender's picture gets the same.
+// What a Redshift camera does to the picture beyond what a camera is (its exposure, 0.3.0, F13 W6; its effects, W7
+// and W8; its depth of field, W12), read so that Blender's picture gets the same.
 
 #ifndef CYCLESRENDER_REDSHIFT_CAMERA_H__
 #define CYCLESRENDER_REDSHIFT_CAMERA_H__
@@ -33,6 +33,19 @@ struct RedshiftExposure
 
 /// Reads the exposure of @p camera (any camera; only a Redshift camera has one).
 maxon::Result<RedshiftExposure> ReadRedshiftExposure(const cinema::BaseObject* camera);
+
+struct CameraValues;
+
+//----------------------------------------------------------------------------------------
+/// Redshift's depth of field of @p camera (0.3.0, F13 W12), in Blender's thin lens's terms: on a Redshift camera
+/// its Bokeh (8002), on a Cinema 4D camera the RS Camera tag's bokeh. Measured against Redshift 2027.0
+/// (docs/reference/c4d-sdk.md, "The Redshift camera's depth of field"): Redshift's lens is Blender's thin lens, the same
+/// f-number and focus distance giving the same blur. Where Redshift renders one, @p values gets CAMERADOF::ON with
+/// the focus distance, f-stop, blades, rotation and ratio Blender needs, and the CAMERANOTE::BOKEH_* notes of what
+/// it cannot match; elsewhere @p values is left as it is. Called before the Cycles Camera tag is read, whose
+/// checked "Depth of Field" then wins.
+//----------------------------------------------------------------------------------------
+void ReadRedshiftDepthOfField(const cinema::BaseObject* camera, CameraValues& values);
 
 struct ImagerChain;
 

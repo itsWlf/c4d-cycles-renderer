@@ -103,6 +103,14 @@ cinema::Vector DocumentColors::FromXyz(const cinema::Vector& xyz) const
 	return rec709;
 }
 
+cinema::Vector Rec709ToAcescg(const cinema::Vector& rec709)
+{
+	return cinema::Vector(
+		0.6130974024 * rec709.x + 0.3395231462 * rec709.y + 0.0473794514 * rec709.z,
+		0.0701937225 * rec709.x + 0.9163538791 * rec709.y + 0.0134523985 * rec709.z,
+		0.0206155929 * rec709.x + 0.1095697729 * rec709.y + 0.8698146342 * rec709.z);
+}
+
 cinema::Vector AcescgToRec709(const cinema::Vector& acescg)
 {
 	// The inverse of FromXyz's "Linear Rec.709 (sRGB)" to ACEScg matrix, to ten digits.

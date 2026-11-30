@@ -25,6 +25,9 @@ struct ImagerBuildContext
 	SceneWriter& writer;							///< for the warnings
 	/// View layer properties of the passes the tree reads ("use_pass_z"): the `compositor` item's `view_layer`.
 	maxon::BaseArray<maxon::String>& passes;
+	/// The picture is in ACEScg here though Blender works in linear Rec.709: Redshift's own layers in a document with
+	/// Basic colour management (ExportImager). A colour of the effect is then turned into ACEScg too.
+	maxon::Bool acescg = false;
 };
 
 /// Adds the nodes of a built effect to the tree, fed by @p picture. @p values are the layer's values,

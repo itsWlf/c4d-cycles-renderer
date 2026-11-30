@@ -11,6 +11,7 @@
 #include "../scene/camera_export.h"
 #include "../scene/document_colors.h"
 #include "../sdk_compat.h"
+#include "../videopost/render_settings_map.h"
 #include "ipr_image_area.h"
 #include "ipr_trace.h"
 
@@ -133,7 +134,7 @@ DisplayTransform::~DisplayTransform()
 		DeleteObj(_converter);
 }
 
-maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc)
+maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc, maxon::Bool report)
 {
 	iferr_scope;
 
@@ -145,6 +146,8 @@ maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc)
 	// Picture Viewer shows a final frame of them through the sRGB curve with Linear Workflow on
 	// and as they are with it off (measured); the window does the same.
 	const maxon::Bool curve = !doc || colors.CurveOnScreen();
+	// Redshift's view before that curve, as a final frame of the document gets it (redshift_view.h).
+	const RedshiftViewChoice redshift = doc && !ocio && curve ? GetRedshiftView(doc, GetDocumentRenderSettings(doc)) : RedshiftViewChoice();
 
 	// Rebuild only when the document's colour settings changed.
 	maxon::String key = curve ? "srgb"_s : "plain"_s;
@@ -156,6 +159,10 @@ maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc)
 		maxon::CString thumbnails;
 		doc->GetActiveOcioColorSpacesNames(render, display, view, thumbnails);
 		key = FormatString("@|@|@", render, display, view);
+	}
+	else if (redshift.acts)
+	{
+		key = "redshift|"_s + redshift.Key();
 	}
 	if (key == _key && _lut.GetCount() == LUT_SIZE * LUT_SIZE * LUT_SIZE)
 		return maxon::OK;
@@ -179,11 +186,28 @@ maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc)
 		iferr (_converter = InitOcioConverter(doc, _converter))
 			_converter = nullptr;
 	}
+	maxon::Bool viewed = false;
+	if (redshift.acts)
+	{
+		maxon::String line = "Cycles Render IPR: "_s + RedshiftView::Announcement(redshift);
+		iferr (_redshiftView.Prepare(redshift))
+			line = "Cycles Render IPR: "_s + err.GetMessage();
+		if (_redshiftView.IsReady())
+		{
+			_redshiftView.Apply(_lut.GetFirst(), _lut.GetCount());
+			viewed = true;
+		}
+		if (report && redshift.Key() != _reportedView)
+		{
+			_reportedView = redshift.Key();
+			ApplicationOutput(line);
+		}
+	}
 	if (ocio && _converter)
 	{
 		_converter->TransformColors(_lut.GetFirst(), _lut.GetCount(), cinema::COLORSPACETRANSFORMATION::OCIO_RENDERING_TO_VIEW);
 	}
-	else if (ocio || curve)
+	else if (ocio || curve || viewed)
 	{
 		for (cinema::Vector32& color : _lut)
 			color = cinema::Vector32(LinearToSrgb(color.x), LinearToSrgb(color.y), LinearToSrgb(color.z));
@@ -241,7 +265,7 @@ void IprImageArea::Convert(cinema::BaseDocument* doc)
 	}
 	iferr (_bytes.Resize(maxon::Int(width) * height * 3, maxon::COLLECTION_RESIZE_FLAGS::POD_UNINITIALIZED))
 		return;
-	iferr (_transform.Update(doc))
+	iferr (_transform.Update(doc, true))
 		return;
 
 	const maxon::Float32* const source = _frame.pixels.GetFirst();
@@ -309,6 +333,18 @@ cinema::BaseBitmap* CreateFrameBitmap(const Frame& frame, maxon::Int32 x0, maxon
 			return nullptr;
 		}
 		const maxon::Bool linear = colors.IsLinear();
+		// Redshift's view, as a final frame of the document has it (scene/redshift_view.h): the display values
+		// sRGB-decoded, which the Picture Viewer shows through the sRGB curve.
+		RedshiftView redshift;
+		const RedshiftViewChoice choice = GetRedshiftView(doc, GetDocumentRenderSettings(doc));
+		maxon::Bool viewed = false;
+		if (choice.acts)
+		{
+			iferr (redshift.Prepare(choice))
+			{
+			}
+			viewed = redshift.IsReady();
+		}
 		for (maxon::Int32 y = 0; y < height; ++y)
 		{
 			const maxon::Float32* const row = frame.pixels.GetFirst() + (maxon::Int(y + y0) * frame.width + x0) * 4;
@@ -317,6 +353,8 @@ cinema::BaseBitmap* CreateFrameBitmap(const Frame& frame, maxon::Int32 x0, maxon
 				for (maxon::Int c = 0; c < 3; ++c)
 					line[x * 3 + c] = linear ? row[x * 4 + c] : maxon::Float32(SrgbToLinear(row[x * 4 + c]));
 			}
+			if (viewed)
+				redshift.Apply(reinterpret_cast<cinema::Vector32*>(line.GetFirst()), width);
 			bitmap->SetPixelCnt(0, y, width, reinterpret_cast<maxon::UChar*>(line.GetFirst()), 12, cinema::COLORMODE::RGBf, cinema::PIXELCNT::NONE);
 		}
 		bitmap->SetColorProfile(cinema::ColorProfile::GetDefaultLinearRGB(), cinema::BaseBitmap::COLORPROFILE_INDEX_IMAGE);

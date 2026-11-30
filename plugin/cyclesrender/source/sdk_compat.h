@@ -139,6 +139,31 @@ inline maxon::Result<cinema::OcioConverter*> InitOcioConverter(const cinema::Bas
 #endif
 }
 
+/// Chooses a document's OCIO rendering space, display and view by their names, in a document with OCIO colour
+/// management whose configuration is set (DOCUMENT_OCIO_CONFIG, UpdateOcioColorSpaces). From the 2025 SDK on the
+/// document has parameters for the names (DOCUMENT_OCIO_RENDER_COLORSPACE_NAME, _DISPLAY_COLORSPACE_NAME,
+/// _VIEW_TRANSFORM_NAME); measured in 2027: setting the view's index (DOCUMENT_OCIO_VIEW_TRANSFORM) is refused there,
+/// the names work. The 2024 SDK has only the indices into the configuration's lists (GetColorSpaceIdFromName). A
+/// name the configuration lacks leaves the document's choice: the caller compares GetActiveOcioColorSpacesNames.
+inline void SetOcioColorSpaceNames(cinema::BaseDocument* doc, const maxon::String& render, const maxon::String& display, const maxon::String& view)
+{
+#if API_VERSION >= 2025000
+	doc->SetParameter(ConstDescIDLevel(cinema::DOCUMENT_OCIO_RENDER_COLORSPACE_NAME), render, cinema::DESCFLAGS_SET::NONE);
+	doc->SetParameter(ConstDescIDLevel(cinema::DOCUMENT_OCIO_DISPLAY_COLORSPACE_NAME), display, cinema::DESCFLAGS_SET::NONE);
+	doc->SetParameter(ConstDescIDLevel(cinema::DOCUMENT_OCIO_VIEW_TRANSFORM_NAME), view, cinema::DESCFLAGS_SET::NONE);
+#else
+	const maxon::Int32 categories[3] = { cinema::DOCUMENT_OCIO_RENDER_COLORSPACE, cinema::DOCUMENT_OCIO_DISPLAY_COLORSPACE, cinema::DOCUMENT_OCIO_VIEW_TRANSFORM };
+	const maxon::String* const names[3] = { &render, &display, &view };
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		const maxon::Int32 index = doc->GetColorSpaceIdFromName(categories[i], maxon::CString(*names[i]));
+		if (index != NOTOK)
+			doc->SetParameter(CreateDescID(cinema::DescLevel(categories[i])), index, cinema::DESCFLAGS_SET::NONE);
+	}
+#endif
+	doc->UpdateOcioColorSpaces();
+}
+
 /// Shows a picture in the Picture Viewer under a name. The 2024 SDK has no name argument: there the
 /// entry gets Cinema 4D's default name.
 inline cinema::Bool ShowInPictureViewer(cinema::BaseBitmap* bitmap, const maxon::String& name)

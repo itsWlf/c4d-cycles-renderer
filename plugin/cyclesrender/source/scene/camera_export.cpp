@@ -12,6 +12,7 @@
 #include "../tags/camera_tag.h"
 #include "camera_export.h"
 #include "parameters.h"
+#include "redshift_camera.h"
 
 namespace cyclesrender
 {
@@ -210,17 +211,25 @@ static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObj
 	panorama.cylinderRadius = data.GetFloat(CYCLESCAMERA_LENS_CYLINDER_RADIUS, CAMERATAG_DEFAULT::CYLINDER_RADIUS);
 }
 
+// What of Redshift's depth of field is named (ReadRedshiftDepthOfField); none once the Cycles Camera tag's wins.
+static const CAMERANOTE REDSHIFT_BOKEH_NOTES = CAMERANOTE::BOKEH_IMAGE | CAMERANOTE::BOKEH_ABERRATION | CAMERANOTE::BOKEH_AUTO_FOCUS |
+	CAMERANOTE::BOKEH_BLADES | CAMERANOTE::BOKEH_POWER;
+
 // The Cycles Camera tag's Depth of Field tab.
 static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseContainer& data, CameraValues& values)
 {
 	// A tagged camera has depth of field only while the box is checked, as Blender's camera; the
 	// camera's own values and the render setting then no longer count (the maintainer, 2026-11-12).
+	// Redshift's own depth of field of the camera (already in values, ON) still counts with the box unchecked, as
+	// Redshift's exposure counts beside the tag's Color tab (0.3.0, F13 W12; docs/architecture.md, decision 43).
 	if (!data.GetBool(CYCLESCAMERA_DOF_ENABLE, false))
 	{
-		values.dof = CAMERADOF::OFF;
+		if (values.dof != CAMERADOF::ON)
+			values.dof = CAMERADOF::OFF;
 		return;
 	}
 
+	values.notes &= ~REDSHIFT_BOKEH_NOTES;
 	values.dof = CAMERADOF::ON;
 	values.focusDistance = data.GetFloat(CYCLESCAMERA_DOF_FOCUS_DISTANCE, CAMERATAG_DEFAULT::FOCUS_DISTANCE);
 	values.fStop = data.GetFloat(CYCLESCAMERA_DOF_FSTOP, CAMERATAG_DEFAULT::FSTOP);
@@ -290,6 +299,11 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera)
 			break;
 		}
 	}
+
+	// Redshift's own depth of field (a Redshift camera's Bokeh, the RS Camera tag's); a perspective view's only, as Cinema
+	// 4D's own (Redshift's orthographic camera is not measured).
+	if (values.kind == CAMERAKIND::PERSPECTIVE)
+		ReadRedshiftDepthOfField(camera, values);
 
 	if (const cinema::BaseTag* const tag = FindCameraTag(camera))
 	{
@@ -426,6 +440,19 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 		writer.Warn(FormatString("Camera \"@\": the spherical camera works with the perspective projection only; it is rendered as a parallel view.", camera.name));
 	if (eevee && camera.kind == CAMERAKIND::PANORAMIC)
 		writer.Warn(FormatString("Camera \"@\": Eevee has no panoramic camera; Eevee renders it as a perspective camera. Choose Cycles to render the panorama.", camera.name));
+	if (camera.HasDepthOfField(depthOfField))
+	{
+		if ((camera.notes & CAMERANOTE::BOKEH_IMAGE) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Redshift's bokeh image is not translated; the bokeh is round.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_ABERRATION) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Redshift's spherical aberration is approximated: Blender's bokeh is even, as wide on average as Redshift's, whose light gathers in the middle.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_AUTO_FOCUS) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Redshift's Auto Focus Distance is not translated; the camera's Focus Distance is used.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_BLADES) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Blender's aperture has at most 16 blades; the bokeh is round.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_POWER) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": the Power of Redshift's bokeh is approximated: Blender's bokeh is even, as wide on average as Redshift's.", camera.name));
+	}
 
 	JsonWriter& json = writer.BeginItem("camera", "camera"_s);
 	json.Floats("matrix", matrix, 16);

@@ -480,9 +480,22 @@ static void TranslateRedshiftSun(const cinema::BaseObject* light, const Document
 	}
 }
 
+// A Redshift light's "Softness" (REDSHIFT_LIGHT_SAMPLINGOVERRIDES_SHADOWSAMPLESSCALE, 10011; 0 in a new light) in Blender's terms
+// (0.3.0, F13 W11). Measured with Redshift 2027.0.0 (internal/f13/probe_w11.py: a plate over half a floor, the shadow edge's 10-90 %
+// width): it widens the shadow as a source of a fixed size would, linearly in the value, whatever the light's distance, cone, Size
+// X/Y or the Units Mode, and changes no brightness; the size counts in document units (a document in metres with the same numbers
+// gives the same widths). A spot is Blender's spot of radius s (its edge 1.97 s at the test's slant, Blender's 1.967 r); a point light
+// a sphere whose edge is 1.164 times as wide, so Blender's radius 1.164 s (Redshift's point is not lit evenly across, as Blender's
+// disc is: assumed, the width fits); an infinite light a sun of s degrees across (its edge 0.0242 s of the gap at 45 degrees, Blender's
+// sun 0.692 a / sin^2). Area lights keep their size (Softness changes nothing there, measured).
+static const maxon::Float64 REDSHIFT_POINT_SOFTNESS_RADIUS = 1.164;
+static const maxon::Float64 REDSHIFT_SPOT_SOFTNESS_RADIUS = 1.0;
+static const maxon::Float64 REDSHIFT_INFINITE_SOFTNESS_ANGLE = maxon::PI / 180.0;
+
 static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
 	const cinema::Vector& scale, const cinema::Vector& shines, BlenderLight& out, SceneWriter* writer)
 {
+	const maxon::Float64 softness = maxon::Max(0.0, GetFloatParameter(light, REDSHIFT_LIGHT_SAMPLINGOVERRIDES_SHADOWSAMPLESSCALE, 0.0));
 	const maxon::Float64 value = GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_INTENSITY, 1.0) *
 		maxon::Pow(2.0, GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_EXPOSURE, 0.0)) * multiplier;
 	if (value <= 0.0)
@@ -554,7 +567,7 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 		{
 			out.type = BLENDERLIGHT::SUN;
 			out.energy = value * RedshiftUnitFactor(unit, efficacy, 4.0 * maxon::PI, 0.0, true) * RedshiftUnitsModeFactor(units, unit, type, false, 4.0 * maxon::PI, 0.0);
-			out.angle = 0.0;
+			out.angle = softness * REDSHIFT_INFINITE_SOFTNESS_ANGLE;
 			break;
 		}
 		case REDSHIFT_LIGHT_TYPE_PHYSICAL_SPOT:
@@ -566,7 +579,7 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 			out.type = BLENDERLIGHT::SPOT;
 			out.energy = 4.0 * maxon::PI * value * RedshiftUnitFactor(unit, efficacy, coneSolidAngle, 0.0, false) *
 				RedshiftUnitsModeFactor(units, unit, type, false, coneSolidAngle, 0.0);
-			out.radius = 0.0;
+			out.radius = coords.Length(softness * REDSHIFT_SPOT_SOFTNESS_RADIUS);
 			out.spotSize = cone;
 			out.spotBlend = SpotBlend(maxon::Max(0.0, cone - 2.0 * falloff), cone);
 			if (GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_SPOT_CONE_FALLOFF_CURVE, 0.0) > 0.0)
@@ -655,7 +668,7 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 			out.type = BLENDERLIGHT::POINT;
 			out.energy = 4.0 * maxon::PI * value * RedshiftUnitFactor(unit, efficacy, 4.0 * maxon::PI, 0.0, false) *
 				RedshiftUnitsModeFactor(units, unit, type, false, 4.0 * maxon::PI, 0.0);
-			out.radius = 0.0;
+			out.radius = coords.Length(softness * REDSHIFT_POINT_SOFTNESS_RADIUS);
 			break;
 		}
 	}

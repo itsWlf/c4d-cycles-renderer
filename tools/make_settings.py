@@ -443,11 +443,17 @@ PAGE = [
     ]),
 
     # How scenes made for other renderers are translated (0.3.0, F13; the maintainer, 2026-11-25: a tab of its own
-    # for settings of this kind, one section per renderer). Read by the plugin, never sent: path None. The Redshift
-    # section is where the switch for Redshift's ACES view in Basic documents (W1 of internal/f13/parity-report.md)
-    # belongs when it is built: ids 1511 to 1519 are kept for it (1520 to 1527 are the effects' own switches below).
+    # for settings of this kind, one section per renderer). Read by the plugin, never sent: path None. Ids 1512 to
+    # 1519 stay kept for the Redshift section (1511 is its view, 1520 to 1527 the effects' own switches below).
     group(2210, "CYCLES_TAB_TRANSLATION", "Scene Translation", [
         group(2211, "CYCLES_GROUP_REDSHIFT", "Redshift", [
+            # On: in a document with Basic colour management that is set up for Redshift (Redshift's renderer in the
+            # render data and a Redshift light switched on), the picture gets Redshift's own view (its settings
+            # 1502 to 1504 and OCIO configuration), as Redshift bakes it into such a document's picture: final frames,
+            # the IPR, its snapshots (scene/redshift_view.cpp; W1 of internal/f13/parity-report.md). It cannot act
+            # elsewhere and is greyed out there (CyclesVideoPost::GetDEnabling). On by default, so a scene saved
+            # before 0.3.0 gets it.
+            B(1511, "CYCLES_REDSHIFT_VIEW", "View in Basic Color Management", True, None),
             # On: a Redshift camera's exposure, tone mapping, white point, saturation and vignetting and the RS
             # Post-Effects' bloom, streak, flare and colour controls (as the camera takes them) become the first
             # layers of the camera's Imager (scene/redshift_camera.cpp). Off: none of it, and no console line about it.

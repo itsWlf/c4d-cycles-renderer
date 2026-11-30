@@ -8,6 +8,7 @@
 #include "orscamera.h"
 
 #include "../sdk_compat.h"
+#include "camera_export.h"
 #include "light_export.h"
 #include "parameters.h"
 #include "imager_export.h"
@@ -119,6 +120,230 @@ maxon::Result<RedshiftExposure> ReadRedshiftExposure(const cinema::BaseObject* c
 	}
 	exposure.stops = factor > 0.0 ? maxon::Max(maxon::Log2(factor), DARKEST_STOPS) : DARKEST_STOPS;
 	return exposure;
+}
+
+//----------------------------------------------------------------------------------------
+// Depth of field (ReadRedshiftDepthOfField). Measured with Redshift 2027.0.0 against Cycles of Blender 5.2.3 (internal/f13/
+// probe_w12.py: small emitting balls before and behind the focus, the blur's radius from the second moment of its light;
+// docs/reference/c4d-sdk.md, "The Redshift camera's depth of field", has every number).
+//----------------------------------------------------------------------------------------
+
+static_assert(RSCAMERAOBJECT_FOCUS_DISTANCE == 1010 && RSCAMERAOBJECT_TARGETOBJECT == 1130 && RSCAMERAOBJECT_FNUMBER_VALUE == 1201 &&
+	RSCAMERAOBJECT_APERTURE_SHAPE == 1300 && RSCAMERAOBJECT_APERTURE_ASPECT == 1306 && RSCAMERAOBJECT_FOCUS_OFFSET == 7901 &&
+	RSCAMERAOBJECT_BOKEH_ENABLED == 8002, "the Redshift camera's depth of field ids moved");
+
+// Blender's most blades (rna_camera.cc: aperture_blades 0 to 16); Redshift's go to 64.
+static const maxon::Int32 BLENDER_MOST_BLADES = 16;
+
+// The angle (radians) a polygon of @p blades sides is turned by in Blender for Redshift's @p angle: Redshift's polygon
+// lies half a side turned against Blender's at the same angle (measured: five blades 36 degrees, six 30), and both turn
+// the same way. Kept within Blender's range, -pi to pi.
+static maxon::Float64 BladeRotation(maxon::Int32 blades, maxon::Float64 angle)
+{
+	maxon::Float64 rotation = angle + maxon::PI / maxon::Float64(blades);
+	rotation = maxon::FMod(rotation, maxon::PI2 / maxon::Float64(blades));
+	if (rotation > maxon::PI / maxon::Float64(blades))
+		rotation -= maxon::PI2 / maxon::Float64(blades);
+	if (rotation < -maxon::PI / maxon::Float64(blades))
+		rotation += maxon::PI2 / maxon::Float64(blades);
+	return rotation;
+}
+
+// A Redshift camera's Bokeh.
+static void ReadRedshiftCameraBokeh(const cinema::BaseObject* camera, CameraValues& values)
+{
+	if (!GetBoolParameter(camera, RSCAMERAOBJECT_BOKEH_ENABLED, false))
+		return;
+	maxon::Float64 fStop = GetFloatParameter(camera, RSCAMERAOBJECT_FNUMBER_VALUE, 8.0);
+	// "Spherical Aberration" s spreads the aperture's samples as r = u^(1 / 2s) (u uniform): 1 is the even disc, below 1
+	// the light gathers in the middle and 0 renders sharp (measured: s 0.5 gives 0.816 of the disc's mean square radius,
+	// sqrt(2s / (s + 1)), and 0 no blur at all). Blender's aperture is even: the f-number is raised so that the mean
+	// square radius is Redshift's.
+	const maxon::Float64 aberration = GetFloatParameter(camera, RSCAMERAOBJECT_APERTURE_SPHERICAL_ABBERATION, 1.0);
+	if (aberration <= 0.0 || fStop <= 0.0)
+		return;    // sharp in Redshift
+	if (maxon::Abs(aberration - 1.0) > 1e-4)
+	{
+		fStop /= maxon::Sqrt(2.0 * aberration / (aberration + 1.0));
+		values.notes |= CAMERANOTE::BOKEH_ABERRATION;
+	}
+	// "Aspect" a stretches the aperture across by a and squeezes it upright by 1 / a (its surface kept; measured: a 2 gives
+	// a bokeh 3.8 times as wide as high where a round one is 1.0, the same in Cycles with this); Blender's ratio r divides
+	// its width by r: r = 1 / a^2 with the aperture made 1 / a as large.
+	const maxon::Float64 aspect = GetFloatParameter(camera, RSCAMERAOBJECT_APERTURE_ASPECT, 1.0);
+	maxon::Float64 ratio = 1.0;
+	if (aspect > 0.0 && maxon::Abs(aspect - 1.0) > 1e-6)
+	{
+		ratio = 1.0 / (aspect * aspect);
+		fStop *= aspect;
+	}
+
+	values.dof = CAMERADOF::ON;
+	values.fStop = fStop;
+	values.ratio = ratio;
+	values.blades = 0;
+	values.bladeRotation = 0.0;
+	const maxon::Int32 shape = GetIntParameter(camera, RSCAMERAOBJECT_APERTURE_SHAPE, RSCAMERAOBJECT_APERTURE_SHAPE_CIRCULAR);
+	if (shape == RSCAMERAOBJECT_APERTURE_SHAPE_BLADED)
+	{
+		// The polygon inside the aperture's circle in both (measured: five blades 0.877 of the round bokeh's radius in
+		// Redshift, 0.874 in Cycles).
+		const maxon::Int32 blades = GetIntParameter(camera, RSCAMERAOBJECT_APERTURE_BLADES, 5);
+		if (blades > BLENDER_MOST_BLADES)
+		{
+			values.notes |= CAMERANOTE::BOKEH_BLADES;
+		}
+		else if (blades >= 3)
+		{
+			values.blades = blades;
+			values.bladeRotation = BladeRotation(blades, GetFloatParameter(camera, RSCAMERAOBJECT_APERTURE_ANGLE, 0.0));
+		}
+	}
+	else if (shape == RSCAMERAOBJECT_APERTURE_SHAPE_IMAGE)
+	{
+		values.notes |= CAMERANOTE::BOKEH_IMAGE;
+	}
+
+	// The focus: a focus object's straight distance from the camera plus the Offset (measured: an object 200 ahead and
+	// 150 aside focuses at 250, not at its 200 along the view axis; the Offset counts only with a focus object), else
+	// the Focus Distance. "Auto Focus Distance" (Redshift 2026 on) measures the surface ahead when Redshift renders,
+	// which the camera's Focus Distance holds only now and then (docs/reference/c4d-sdk.md, "Cameras and views").
+	values.focusDistance = GetFloatParameter(camera, RSCAMERAOBJECT_FOCUS_DISTANCE, 2000.0);
+	const cinema::GeData link = GetParameterData(camera, RSCAMERAOBJECT_TARGETOBJECT);
+	const cinema::BaseList2D* const linked = link.GetType() == cinema::DA_ALIASLINK ? link.GetLink(camera->GetDocument(), Obase) : nullptr;
+	const cinema::BaseObject* const focus = static_cast<const cinema::BaseObject*>(linked);
+	if (focus)
+		values.focusDistance = (focus->GetMg().off - camera->GetMg().off).GetLength() + GetFloatParameter(camera, RSCAMERAOBJECT_FOCUS_OFFSET, 0.0);
+	else if (GetBoolParameter(camera, REDSHIFT_CAMERA_AUTO_FOCUS, false))
+		values.notes |= CAMERANOTE::BOKEH_AUTO_FOCUS;
+}
+
+static const cinema::BaseVideoPost* FindPostEffects(const cinema::BaseDocument* doc);
+
+// The bokeh group of the RS Camera tag (1036760) and of the RS Post-Effects video post (drsposteffects.h, the same numbers
+// in both; in the tag next to its "Override").
+enum
+{
+	RSPOST_DOF_ENABLED = 11000, RSPOST_DOF_DERIVE = 11001, RSPOST_DOF_FOCUS_DISTANCE = 11002, RSPOST_DOF_RADIUS = 11003, RSPOST_DOF_POWER = 11004,
+	RSPOST_DOF_ASPECT = 11005, RSPOST_DOF_BLADES = 11006, RSPOST_DOF_BLADE_ANGLE = 11007, RSPOST_DOF_IMAGE_ENABLED = 11008, RSPOST_DOF_OVERRIDE = 11011,
+	RSPOST_DOF_DERIVE_NONE = 0, RSPOST_DOF_DERIVE_FOCUS = 1, RSPOST_DOF_DERIVE_FOCUS_RADIUS = 2
+};
+static const maxon::Int32 RS_CAMERA_TAG = 1036760;
+
+// Whether Redshift honours the RS Camera tag and the RS Post-Effects' bokeh in @p doc rather than a Redshift camera's own Bokeh:
+// its scene hook's switch REDSHIFT_HOOK_NATIVE_CAMERAS is off (measured, Redshift 2027.0: on in every new document, where a
+// tag's and the video post's bokeh do nothing and a Redshift camera's Bokeh acts; off in RS_Parity_Realism, saved by 2025, where
+// it is the other way round). Without the hook (an older Redshift) the tag and the video post count [untested].
+static maxon::Bool LegacyBokeh(const cinema::BaseDocument* doc)
+{
+	const cinema::BaseSceneHook* const hook = doc ? doc->FindSceneHook(REDSHIFT_SCENE_HOOK) : nullptr;
+	return !hook || !GetBoolParameter(hook, REDSHIFT_HOOK_NATIVE_CAMERAS, true);
+}
+
+// The camera's focus as Redshift derives it from a camera: a focus object's straight distance (as a Redshift camera's,
+// measured with a Cinema 4D camera too), else its Focus Distance (1010 on both kinds).
+static maxon::Float64 CameraFocus(const cinema::BaseObject* camera)
+{
+	const cinema::GeData link = GetParameterData(camera, RSCAMERAOBJECT_TARGETOBJECT);
+	const cinema::BaseList2D* const linked = link.GetType() == cinema::DA_ALIASLINK ? link.GetLink(camera->GetDocument(), Obase) : nullptr;
+	if (linked)
+		return (static_cast<const cinema::BaseObject*>(linked)->GetMg().off - camera->GetMg().off).GetLength();
+	return GetFloatParameter(camera, RSCAMERAOBJECT_FOCUS_DISTANCE, 2000.0);
+}
+
+// The group's "CoC Radius" in metres: the lens's aperture radius in Redshift's own unit (measured in a document in centimetres:
+// 4 under the Units Mode "Disabled" gives the blur of a 4 cm aperture radius, under "Project Settings" that of 4 mm; "Custom",
+// in its Export Units, and other document units untested).
+static maxon::Float64 CocRadiusMetres(const cinema::BaseDocument* doc, maxon::Float64 radius)
+{
+	const Coords coords = Coords::FromDocument(doc);
+	const cinema::BaseVideoPost* const post = FindRedshiftRenderer(doc);
+	if (!post || !HasUnitsMode(post))
+		return radius * coords.GetScale();
+	const maxon::Int32 mode = GetIntParameter(post, REDSHIFT_RENDERER_UNIT_MODE, REDSHIFT_RENDERER_UNIT_MODE_PROJECT);
+	if (mode == REDSHIFT_RENDERER_UNIT_MODE_DISABLED)
+		return radius * coords.GetScale();
+	if (mode == REDSHIFT_RENDERER_UNIT_MODE_CUSTOM)
+		return radius * Coords::UnitScaleMetres(GetParameterData(post, REDSHIFT_RENDERER_EXPORT_SCALE), 0.01);
+	return radius * 0.001;
+}
+
+// The bokeh group of the RS Camera tag or RS Post-Effects (@p group) for @p camera. Measured against Redshift 2027.0 with the
+// hook switched off: "Derive from Camera" 2 takes the camera's focus (CameraFocus) and f-number and gives exactly a Redshift
+// camera's blur; 1 the camera's focus and the group's CoC Radius; 0 both from the group. "Power" p acts as a Redshift camera's
+// "Spherical Aberration" (p 2: 1.156 of the even disc's mean square radius, 0.5: 0.816), "Aspect" as its Aspect, the blades as
+// its Bladed diaphragm (0 round), with the Blade Angle in turns (0.1: 36 degrees).
+static void ReadPostEffectsBokeh(const cinema::BaseObject* camera, const cinema::BaseList2D* group, CameraValues& values)
+{
+	if (!GetBoolParameter(group, RSPOST_DOF_ENABLED, false))
+		return;
+	const cinema::BaseDocument* const doc = camera->GetDocument();
+	const maxon::Int32 derive = GetIntParameter(group, RSPOST_DOF_DERIVE, RSPOST_DOF_DERIVE_FOCUS_RADIUS);
+	maxon::Float64 fStop = GetFloatParameter(camera, RSCAMERAOBJECT_FNUMBER_VALUE, 8.0);
+	if (derive != RSPOST_DOF_DERIVE_FOCUS_RADIUS)
+	{
+		const maxon::Float64 radius = CocRadiusMetres(doc, GetFloatParameter(group, RSPOST_DOF_RADIUS, 1.0));
+		fStop = radius > 0.0 ? values.focalLength * 0.001 / (2.0 * radius) : 0.0;
+	}
+	const maxon::Float64 power = GetFloatParameter(group, RSPOST_DOF_POWER, 1.0);
+	if (power <= 0.0 || fStop <= 0.0)
+		return;
+	if (maxon::Abs(power - 1.0) > 1e-4)
+	{
+		fStop /= maxon::Sqrt(2.0 * power / (power + 1.0));
+		values.notes |= CAMERANOTE::BOKEH_POWER;
+	}
+	const maxon::Float64 aspect = GetFloatParameter(group, RSPOST_DOF_ASPECT, 1.0);
+	values.ratio = 1.0;
+	if (aspect > 0.0 && maxon::Abs(aspect - 1.0) > 1e-6)
+	{
+		values.ratio = 1.0 / (aspect * aspect);
+		fStop *= aspect;
+	}
+	values.dof = CAMERADOF::ON;
+	values.fStop = fStop;
+	values.focusDistance = derive == RSPOST_DOF_DERIVE_NONE ? GetFloatParameter(group, RSPOST_DOF_FOCUS_DISTANCE, 100.0) : CameraFocus(camera);
+	values.blades = 0;
+	values.bladeRotation = 0.0;
+	const maxon::Int32 blades = GetIntParameter(group, RSPOST_DOF_BLADES, 0);
+	if (blades > BLENDER_MOST_BLADES)
+	{
+		values.notes |= CAMERANOTE::BOKEH_BLADES;
+	}
+	else if (blades >= 3)
+	{
+		values.blades = blades;
+		values.bladeRotation = BladeRotation(blades, GetFloatParameter(group, RSPOST_DOF_BLADE_ANGLE, 0.0) * maxon::PI2);
+	}
+	if (GetBoolParameter(group, RSPOST_DOF_IMAGE_ENABLED, false))
+		values.notes |= CAMERANOTE::BOKEH_IMAGE;
+}
+
+void ReadRedshiftDepthOfField(const cinema::BaseObject* camera, CameraValues& values)
+{
+	if (!camera)
+		return;
+	const cinema::BaseDocument* const doc = camera->GetDocument();
+	if (!LegacyBokeh(doc))
+	{
+		// A new document: a Redshift camera's own Bokeh only (the tag and the video post do nothing there, measured).
+		if (camera->GetType() == Orscamera)
+			ReadRedshiftCameraBokeh(camera, values);
+		return;
+	}
+	// A document whose Redshift still honours the tag: a Cinema 4D camera's RS Camera tag where its bokeh's "Override" is on (then
+	// its "Enabled" decides), else the RS Post-Effects' bokeh; a Redshift camera's own Bokeh and an RS Camera tag on it do nothing.
+	if (camera->GetType() != Orscamera)
+	{
+		const cinema::BaseTag* const tag = camera->GetTag(RS_CAMERA_TAG);
+		if (tag && GetBoolParameter(tag, RSPOST_DOF_OVERRIDE, false))
+		{
+			ReadPostEffectsBokeh(camera, tag, values);
+			return;
+		}
+	}
+	if (const cinema::BaseVideoPost* const post = FindPostEffects(doc))
+		ReadPostEffectsBokeh(camera, post, values);
 }
 
 //----------------------------------------------------------------------------------------

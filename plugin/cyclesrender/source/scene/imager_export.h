@@ -54,6 +54,12 @@ struct ImagerChain
 	maxon::Float64 exposure = 0.0;
 	/// What of the camera's picture settings is not translated (a Redshift camera's tone mapping): a warning each.
 	maxon::BaseArray<maxon::String> notes;
+	/// How many of the first layers were made from Redshift's settings (ReadRedshiftEffects), and whether Redshift's
+	/// rendering space (its setting 1502) is ACEScg. In a document with Basic colour management, where Blender works in
+	/// linear Rec.709, those layers then calculate in ACEScg as Redshift does there (measured: 0.3.0, F13 W1; the
+	/// tone mapping per channel, by luminance and its saturation, and the white point, ExportImager).
+	maxon::Int redshiftLayers = 0;
+	maxon::Bool redshiftAcescg = false;
 
 	maxon::Bool IsEmpty() const { return layers.IsEmpty() && unknown.IsEmpty() && exposure == 0.0 && notes.IsEmpty(); }
 	maxon::Result<void> CopyFrom(const ImagerChain& other);

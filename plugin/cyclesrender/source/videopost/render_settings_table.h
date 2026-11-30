@@ -129,6 +129,7 @@ static const Setting SETTINGS[] =
 	{ CYCLES_DEPTH_OF_FIELD, SETTINGTYPE::BOOL, 0.0, nullptr, nullptr, 500, "Depth of Field" },
 	{ CYCLES_BAKE_RESOLUTION, SETTINGTYPE::INT, 1024.0, nullptr, nullptr, 500, "Shader Bake Resolution" },
 	{ CYCLES_WORLD_STRENGTH, SETTINGTYPE::FLOAT, 1.0, nullptr, nullptr, 500, "Strength" },
+	{ CYCLES_REDSHIFT_VIEW, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "View in Basic Color Management" },
 	{ CYCLES_REDSHIFT_EFFECTS, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Camera and Post Effects" },
 	{ CYCLES_REDSHIFT_EXPOSURE, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Exposure" },
 	{ CYCLES_REDSHIFT_WHITE_POINT, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "White Point" },

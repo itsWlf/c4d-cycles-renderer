@@ -29,6 +29,17 @@ static const maxon::Int32 REDSHIFT_RENDERER_IMAGE_UNITS_SCALE = 1803;
 /// (measured, 0.3.0, F13 W20).
 static const maxon::Int32 REDSHIFT_RENDERER_GI_ENABLED = 7005;
 
+/// Its colour settings (Redshift's res/description/vprsrenderer.h, in no SDK; read from the description of Redshift
+/// 2027.0, 0.3.0, F13 W1): the OCIO configuration (a file name, "$OCIO" by default), Rendering Color Space, Display
+/// and View (strings: "ACEScg", "sRGB", "ACES 1.0 SDR-video" by default), "Compensate for View Transform" (on), and,
+/// hidden, the configuration Redshift resolved (Redshift's own in a Basic document, the document's in an OCIO one).
+static const maxon::Int32 REDSHIFT_RENDERER_OCIO_CONFIG = 1501;
+static const maxon::Int32 REDSHIFT_RENDERER_OCIO_RENDER_SPACE = 1502;
+static const maxon::Int32 REDSHIFT_RENDERER_OCIO_DISPLAY = 1503;
+static const maxon::Int32 REDSHIFT_RENDERER_OCIO_VIEW = 1504;
+static const maxon::Int32 REDSHIFT_RENDERER_OCIO_COMPENSATE = 1505;
+static const maxon::Int32 REDSHIFT_RENDERER_OCIO_CONFIG_RESOLVED = 1509;
+
 /// Its render settings "Units": the Mode (REDSHIFT_RENDERER_INTEGRATION_UNIT_MODE: Disabled 0, Custom 1,
 /// Project Settings 2, the default of a new document) and the Export Units of "Custom"
 /// (REDSHIFT_RENDERER_INTEGRATION_EXPORT_SCALE, a UnitScaleData, 1 cm by default). Redshift's
@@ -119,6 +130,17 @@ static const maxon::Int32 REDSHIFT_GV_SHADER_CLASS = 1001;
 static const maxon::Int32 REDSHIFT_GV_OUTPUT = 1036746;
 static const maxon::Int32 REDSHIFT_GV_C4D_SHADER = 1036762;
 static const maxon::Int32 REDSHIFT_GV_C4D_SHADER_LINK = 1000;
+
+/// The Redshift camera's "Auto Focus Distance" (RSCAMERAOBJECT_FOCUS_AUTO_DISTANCE of the 2027 SDK's orscamera.h; Redshift 2026
+/// has it too, Redshift 3.6.04 of Cinema 4D 2024 not; read since 0.3.0, F13 W12).
+static const maxon::Int32 REDSHIFT_CAMERA_AUTO_FOCUS = 1011;
+
+/// Redshift's scene hook and its switch that makes Redshift use its own camera objects' depth of field only: on in every
+/// document Cinema 4D 2027 makes, where the RS Camera tag's and RS Post-Effects' bokeh do nothing; off in scenes saved before
+/// (RS_Parity_Realism, saved by 2025), where they act and a Redshift camera's own Bokeh does nothing. Found by comparing the scene
+/// hooks of such documents and measured (0.3.0, F13 W12, internal/f13/probe_w12.py "diff" and "measure"); in no SDK.
+static const maxon::Int32 REDSHIFT_SCENE_HOOK = 1036748;
+static const maxon::Int32 REDSHIFT_HOOK_NATIVE_CAMERAS = 1000;
 
 /// Redshift's Volume object (Orsvolume, ge_prepass.h): its "File", a parameter of REDSHIFT_FILE_TYPE whose REDSHIFT_FILE_PATH is
 /// the .vdb file it loads. Read from the object's description in Cinema 4D 2027 (0.3.0, F13 W25, internal/f13/probe_w25_units.py,

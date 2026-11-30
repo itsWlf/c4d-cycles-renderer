@@ -9,7 +9,10 @@
 #include "../tags/camera_tag.h"
 #include "imager_built.h"
 #include "imager_export.h"
+#include "light_export.h"
+#include "parameters.h"
 #include "redshift_camera.h"
+#include "redshift_ids.h"
 
 namespace cyclesrender
 {
@@ -27,6 +30,8 @@ maxon::Result<void> ImagerChain::CopyFrom(const ImagerChain& other)
 	unknown.CopyFrom(other.unknown) iferr_return;
 	exposure = other.exposure;
 	notes.CopyFrom(other.notes) iferr_return;
+	redshiftLayers = other.redshiftLayers;
+	redshiftAcescg = other.redshiftAcescg;
 	return maxon::OK;
 }
 
@@ -87,6 +92,14 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 	}
 	// Then what Redshift does to the picture after it (tone mapping, bloom ...), as layers before the tag's own.
 	ReadRedshiftEffects(camera, chain, redshift) iferr_return;
+	chain.redshiftLayers = chain.layers.GetCount();
+	if (chain.redshiftLayers > 0)
+	{
+		// Redshift's rendering space (1502): "ACEScg" by default and in every parity scene.
+		const cinema::BaseVideoPost* const post = FindRedshiftRenderer(camera->GetDocument());
+		const maxon::String space = post ? GetStringParameter(post, REDSHIFT_RENDERER_OCIO_RENDER_SPACE) : maxon::String();
+		chain.redshiftAcescg = space.IsEmpty() || space == "ACEScg"_s;
+	}
 	const cinema::BaseTag* const tag = FindCameraTag(camera);
 	if (!tag)
 		return chain;
@@ -242,9 +255,36 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	graph.SetInput(exposure, "Exposure", chain.exposure);
 	graph.Link(picture, exposure, "Image") iferr_return;
 	picture = { exposure, "Image"_s };
-	maxon::Int count = 0;
-	for (const ImagerChain::Layer& layer : chain.layers)
+	// Redshift's own layers in a Basic document: Redshift calculates them in its rendering space, ACEScg, where Blender
+	// works in linear Rec.709 (measured: the white point, the tone mapping per channel and by luminance and its
+	// saturation follow ACEScg exactly; docs/reference/c4d-sdk.md, "Redshift's view in a document with Basic colour
+	// management"). So they get the picture converted into ACEScg and give it back (Blender's Convert Colorspace node,
+	// whose two spaces are the ones the bridge's working spaces are). The exposure before them is a factor either way.
+	const maxon::Bool inAcescg = !colors.IsOcio() && chain.redshiftAcescg && chain.redshiftLayers > 0;
+	auto convert = [&graph, &picture](const maxon::Char* from, const maxon::Char* to) -> maxon::Result<void>
 	{
+		iferr_scope;
+		const maxon::Int node = graph.Add("CompositorNodeConvertColorSpace") iferr_return;
+		graph.SetProperty(node, "from_color_space", maxon::String(from));
+		graph.SetProperty(node, "to_color_space", maxon::String(to));
+		graph.Link(picture, node, "Image") iferr_return;
+		picture = { node, "Image"_s };
+		return maxon::OK;
+	};
+	if (inAcescg)
+	{
+		convert("Linear Rec.709", "ACEScg") iferr_return;
+	}
+	maxon::Bool converted = inAcescg;
+	maxon::Int count = 0;
+	for (maxon::Int index = 0; index < chain.layers.GetCount(); ++index)
+	{
+		const ImagerChain::Layer& layer = chain.layers[index];
+		if (converted && index == chain.redshiftLayers)
+		{
+			convert("ACEScg", "Linear Rec.709") iferr_return;
+			converted = false;
+		}
 		const ImagerEffect& effect = *layer.effect;
 		// A layer meant for the other engine is no part of this picture (and no warning: it is as asked).
 		if ((layer.engine == IMAGERLAYER_ENGINE_CYCLES && target.eevee) || (layer.engine == IMAGERLAYER_ENGINE_EEVEE && !target.eevee))
@@ -259,7 +299,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 		if (effect.source == IMAGERLAYER_SOURCE_BUILT)
 		{
 			// Several of Blender's nodes, made by the plugin (imager_built.cpp).
-			ImagerBuildContext context{ graph, render, colors, target, writer, passes };
+			ImagerBuildContext context{ graph, render, colors, target, writer, passes, converted };
 			result = BuildImagerEffect(context, effect, &chain.values[layer.firstValue], layer.name, picture) iferr_return;
 		}
 		else
@@ -278,6 +318,10 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 		graph.Link(result, mix, "B_Color") iferr_return;
 		picture = { mix, "Result_Color"_s };
 		++count;
+	}
+	if (converted)
+	{
+		convert("ACEScg", "Linear Rec.709") iferr_return;
 	}
 	if (count == 0 && chain.exposure == 0.0)
 		return false;

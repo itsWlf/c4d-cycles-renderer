@@ -180,6 +180,9 @@ cinema::Bool CyclesVideoPost::GetDEnabling(const cinema::GeListNode* node, const
 {
 	if (node && id.GetDepth() > 0 && !IsSettingEnabled(static_cast<const cinema::BaseList2D*>(node)->GetDataInstanceRef(), id[0].id))
 		return false;
+	// Redshift's view acts only in a document with Basic colour management that is set up for Redshift.
+	if (node && id.GetDepth() > 0 && id[0].id == CYCLES_REDSHIFT_VIEW && !CanApplyRedshiftView(node->GetDocument()))
+		return false;
 	return SUPER::GetDEnabling(node, id, data, flags, itemdesc);
 }
 
@@ -509,7 +512,39 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 		iferr (converter = InitOcioConverter(vps->doc, nullptr))
 			converter = nullptr;
 	}
-	FillBuffer(rgba, reply.blobs[blobIndex], width, height, colors, converter) iferr_return;
+	// Redshift's view in a Basic document set up for Redshift (redshift_view.h): the picture's linear values become
+	// the view's display values sRGB-decoded, which then go into the buffer as any Basic picture's linear values do
+	// (with the curve while Multi-Pass is off: the display value itself, as Redshift writes it then).
+	Blob viewed;
+	const RedshiftViewChoice viewChoice = GetRedshiftView(vps->doc, settings);
+	if (viewChoice.acts)
+	{
+		maxon::String line = RedshiftView::Announcement(viewChoice);
+		iferr (_redshiftView.Prepare(viewChoice))
+			line = err.GetMessage();
+		maxon::BaseArray<maxon::String> said;
+		said.Append(line) iferr_ignore("A lost warning is not worth failing the render.");
+		Report(said);
+		const Blob& source = reply.blobs[blobIndex];
+		const maxon::Int pixelCount = maxon::Int(width) * height;
+		if (_redshiftView.IsReady() && source.GetCount() == pixelCount * 4 * SIZEOF(maxon::Float32))
+		{
+			viewed.CopyFrom(source) iferr_return;
+			maxon::Float32* const values = reinterpret_cast<maxon::Float32*>(viewed.GetFirst());
+			maxon::BaseArray<cinema::Vector32> rgb;
+			rgb.Resize(pixelCount, maxon::COLLECTION_RESIZE_FLAGS::POD_UNINITIALIZED) iferr_return;
+			for (maxon::Int i = 0; i < pixelCount; ++i)
+				rgb[i] = cinema::Vector32(values[i * 4], values[i * 4 + 1], values[i * 4 + 2]);
+			_redshiftView.Apply(rgb.GetFirst(), pixelCount);
+			for (maxon::Int i = 0; i < pixelCount; ++i)
+			{
+				values[i * 4] = rgb[i].x;
+				values[i * 4 + 1] = rgb[i].y;
+				values[i * 4 + 2] = rgb[i].z;
+			}
+		}
+	}
+	FillBuffer(rgba, viewed.IsEmpty() ? reply.blobs[blobIndex] : viewed, width, height, colors, converter) iferr_return;
 
 	// The passes follow the picture, one blob each, in the order of the reply's list.
 	const maxon::BaseArray<maxon::String> delivered = GetJsonStrings(reply.header, "passes"_s);

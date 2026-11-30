@@ -25,12 +25,14 @@ enum class CAMERAKIND
 } MAXON_ENUM_LIST(CAMERAKIND);
 
 /// Where depth of field comes from. A camera with a Cycles Camera tag is governed by the tag's
-/// checkbox "Depth of Field" alone, as Blender's camera is by its own (the maintainer, 2026-11-12).
+/// checkbox "Depth of Field", as Blender's camera is by its own (the maintainer, 2026-11-12); since 0.3.0 (F13 W12)
+/// Redshift's own depth of field of the camera (its Bokeh, or the RS Camera tag's) counts too, unless the Cycles
+/// Camera tag's box is checked (scene/redshift_camera.h, ReadRedshiftDepthOfField).
 enum class CAMERADOF
 {
-	RENDER_SETTINGS,	///< no tag: the camera's own focus distance and f-stop, when the render setting asks for it
-	ON,								///< the tag's box checked: on, with the tag's values, whatever the render setting says
-	OFF								///< the tag's box unchecked: sharp, whatever the camera and the render setting say
+	RENDER_SETTINGS,	///< no tag, no Redshift bokeh: the camera's own focus distance and f-stop, when the render setting asks for it
+	ON,								///< the tag's box checked (the tag's values), or Redshift's bokeh (its values): on, whatever the render setting says
+	OFF								///< the tag's box unchecked and no Redshift bokeh: sharp, whatever the camera and the render setting say
 } MAXON_ENUM_LIST(CAMERADOF);
 
 /// Things about a camera the exporter can only approximate; each becomes a warning.
@@ -39,7 +41,13 @@ enum class CAMERANOTE
 	NONE = 0,
 	SPHERICAL_CROPPED = 1 << 1,		///< a spherical camera's range without "Fit Frame": rendered over the full range
 	SPHERICAL_MAPPING = 1 << 2,		///< a spherical camera's cubic or dome mapping: rendered as lat-long
-	SPHERICAL_PARALLEL = 1 << 3		///< a spherical camera with a parallel projection: rendered as lat-long
+	SPHERICAL_PARALLEL = 1 << 3,	///< a spherical camera with a parallel projection: rendered as lat-long
+	// Redshift's depth of field (0.3.0, F13 W12; scene/redshift_camera.h):
+	BOKEH_IMAGE = 1 << 4,					///< Redshift's diaphragm "Image" (or the RS Camera tag's bokeh image): rendered round
+	BOKEH_ABERRATION = 1 << 5,		///< Redshift's spherical aberration: a uniform bokeh as wide in the mean
+	BOKEH_AUTO_FOCUS = 1 << 6,		///< Redshift's Auto Focus Distance: the distance the camera holds
+	BOKEH_BLADES = 1 << 7,				///< more blades than Blender's 16: rendered round
+	BOKEH_POWER = 1 << 8					///< the RS Camera tag's or RS Post-Effects' bokeh "Power": as the aberration
 } MAXON_ENUM_FLAGS(CAMERANOTE);
 
 /// Blender's panorama settings (Lens panel), angles in radians. Defaults are Blender's.

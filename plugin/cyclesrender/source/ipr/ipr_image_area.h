@@ -8,6 +8,7 @@
 #include "c4d.h"
 #include "c4d_gui.h"
 
+#include "../scene/redshift_view.h"
 #include "../session/frame_reader.h"
 #include "ipr_navigation.h"
 
@@ -45,9 +46,10 @@ public:
 //----------------------------------------------------------------------------------------
 /// How the IPR shows a frame's values on the screen: the document's OCIO view transform, or
 /// with "Basic" colour management what the Picture Viewer does with a final frame (the sRGB
-/// curve with Linear Workflow on, nothing with it off; DocumentColors::CurveOnScreen). The
-/// transform is sampled into a table once per colour setting (ipr_image_area.cpp). Used by
-/// the window's picture, and by the test hook without a window.
+/// curve with Linear Workflow on, nothing with it off; DocumentColors::CurveOnScreen), and in a
+/// Basic document set up for Redshift Redshift's view before that curve, as a final frame has
+/// it (scene/redshift_view.h). The transform is sampled into a table once per colour setting
+/// (ipr_image_area.cpp). Used by the window's picture, and by the test hook without a window.
 //----------------------------------------------------------------------------------------
 class DisplayTransform
 {
@@ -58,15 +60,18 @@ public:
 	~DisplayTransform();
 
 	/// Builds the table for @p doc's colour settings, unless it was built for these already.
-	/// Without a document: the sRGB curve.
-	maxon::Result<void> Update(cinema::BaseDocument* doc);
+	/// Without a document: the sRGB curve. With @p report, whether Redshift's view is applied
+	/// (or why it cannot be) is written to the console once per change of it.
+	maxon::Result<void> Update(cinema::BaseDocument* doc, maxon::Bool report = false);
 	/// One pixel's RGB values to display values 0..255. Update() first.
 	void Apply(const maxon::Float32* rgb, maxon::UChar* out) const;
 
 private:
 	cinema::OcioConverter* _converter = nullptr;
+	RedshiftView _redshiftView;									///< Redshift's view, when the document gets it
 	maxon::BaseArray<cinema::Vector32> _lut;	///< the transform sampled on a 3D grid
 	maxon::String _key;												///< the colour settings the table was built for
+	maxon::String _reportedView;							///< the view's key last written to the console
 };
 
 //----------------------------------------------------------------------------------------
@@ -76,8 +81,9 @@ private:
 /// holds linear values and the linear profile, as Cinema 4D's own multi-pass render does: the
 /// Picture Viewer shows them through the sRGB curve and an EXR keeps them as they are (what
 /// Cinema 4D writes for a final frame, measured); without Linear Workflow the frame's sRGB
-/// numbers are linearised for that. Used by the window (IprImageArea::CreateFloatBitmap) and
-/// by the test hook.
+/// numbers are linearised for that. Where the document gets Redshift's view the values are
+/// the view's display values sRGB-decoded, as a final frame's (scene/redshift_view.h). Used by
+/// the window (IprImageArea::CreateFloatBitmap) and by the test hook.
 //----------------------------------------------------------------------------------------
 cinema::BaseBitmap* CreateFrameBitmap(const Frame& frame, maxon::Int32 x0, maxon::Int32 y0, maxon::Int32 x1, maxon::Int32 y1, cinema::BaseDocument* doc);
 

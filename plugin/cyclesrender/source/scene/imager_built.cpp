@@ -286,7 +286,11 @@ static maxon::Result<NodeOutput> BuildWhiteBalance(ImagerBuildContext& context, 
 	const NodeOutput& picture)
 {
 	iferr_scope;
-	const cinema::Vector white = context.colors.Input(Colour(effect, values, "White Point", cinema::Vector(1.0)));
+	// A colour as Cinema 4D's renderers take it (decoded in a Basic document, as Redshift decodes its white point there,
+	// measured), in the space the picture is in here.
+	cinema::Vector white = context.colors.Input(Colour(effect, values, "White Point", cinema::Vector(1.0)));
+	if (context.acescg)
+		white = Rec709ToAcescg(white);
 	cinema::Vector inverse(1.0 / maxon::Max(white.x, 1e-4), 1.0 / maxon::Max(white.y, 1e-4), 1.0 / maxon::Max(white.z, 1e-4));
 	const maxon::Float64 luminance = LUMINANCE[0] * inverse.x + LUMINANCE[1] * inverse.y + LUMINANCE[2] * inverse.z;
 	inverse /= luminance;
