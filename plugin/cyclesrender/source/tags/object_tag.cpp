@@ -55,6 +55,7 @@ public:
 		data.SetBool(CYCLESOBJECT_INSTANCES_ENABLE, false);
 		data.SetFloat(CYCLESOBJECT_INSTANCES_SCALE, 1.0);
 		data.SetBool(CYCLESOBJECT_INSTANCES_USE_RADIUS, false);
+		InitLineArt(data);
 		return true;
 	}
 
@@ -75,13 +76,47 @@ public:
 			enable = CYCLESOBJECT_LINKING_ENABLE;
 		else if (parameter > CYCLESOBJECT_SHADOW_LINKING_ENABLE && parameter < CYCLESOBJECT_INSTANCES_ENABLE)
 			enable = CYCLESOBJECT_SHADOW_LINKING_ENABLE;
-		else if (parameter > CYCLESOBJECT_INSTANCES_ENABLE && parameter < CYCLESOBJECT_GROUP_VOLUME)
+		else if (parameter > CYCLESOBJECT_INSTANCES_ENABLE && parameter < CYCLESOBJECT_LINEART_ENABLE)
 			enable = CYCLESOBJECT_INSTANCES_ENABLE;
+		else if (parameter > CYCLESOBJECT_LINEART_ENABLE && parameter < CYCLESOBJECT_GROUP_VOLUME)
+			enable = CYCLESOBJECT_LINEART_ENABLE;
 		if (item && enable && !item->GetDataInstanceRef().GetBool(enable))
 			return false;
+		// Within the Line Art tab: the one width that counts, the angle of creases, the custom camera.
+		if (item && enable == CYCLESOBJECT_LINEART_ENABLE)
+		{
+			const cinema::BaseContainer& values = item->GetDataInstanceRef();
+			if (parameter == CYCLESOBJECT_LINEART_PIXELS)
+				return values.GetBool(CYCLESOBJECT_LINEART_USE_PIXELS);
+			if (parameter == CYCLESOBJECT_LINEART_WIDTH)
+				return !values.GetBool(CYCLESOBJECT_LINEART_USE_PIXELS);
+			if (parameter == CYCLESOBJECT_LINEART_CREASE_ANGLE)
+				return values.GetBool(CYCLESOBJECT_LINEART_CREASE);
+			if (parameter == CYCLESOBJECT_LINEART_CAMERA)
+				return values.GetInt32(CYCLESOBJECT_LINEART_CAMERA_MODE) == CYCLESOBJECT_LINEART_CAMERA_CUSTOM;
+		}
 		return SUPER::GetDEnabling(node, id, data, flags, itemdesc);
 	}
 };
+
+void InitLineArt(cinema::BaseContainer& data)
+{
+	// Ticked alone, a black outline two pixels wide with the creases and intersections of the objects (0.3.0,
+	// F14): visible at any scale of the scene. The crease angle is Blender's default.
+	data.SetBool(CYCLESOBJECT_LINEART_ENABLE, false);
+	data.SetVector(CYCLESOBJECT_LINEART_COLOR, cinema::Vector(0.0));
+	data.SetFloat(CYCLESOBJECT_LINEART_OPACITY, 1.0);
+	data.SetBool(CYCLESOBJECT_LINEART_USE_PIXELS, true);
+	data.SetFloat(CYCLESOBJECT_LINEART_PIXELS, 2.0);
+	data.SetFloat(CYCLESOBJECT_LINEART_WIDTH, 1.0);
+	data.SetBool(CYCLESOBJECT_LINEART_CONTOUR, true);
+	data.SetBool(CYCLESOBJECT_LINEART_CREASE, true);
+	data.SetFloat(CYCLESOBJECT_LINEART_CREASE_ANGLE, LINEART_CREASE_ANGLE_DEFAULT);
+	data.SetBool(CYCLESOBJECT_LINEART_INTERSECTION, true);
+	data.SetBool(CYCLESOBJECT_LINEART_MATERIAL, false);
+	data.SetInt32(CYCLESOBJECT_LINEART_HIDDEN, 0);
+	data.SetInt32(CYCLESOBJECT_LINEART_CAMERA_MODE, CYCLESOBJECT_LINEART_CAMERA_ACTIVE);
+}
 
 const cinema::BaseTag* FindObjectTag(const cinema::BaseObject* op, maxon::Int32 enableId)
 {

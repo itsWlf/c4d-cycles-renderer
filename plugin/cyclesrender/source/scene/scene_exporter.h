@@ -9,6 +9,7 @@
 #include "maxon/hashmap.h"
 
 #include "../materials/material_export.h"
+#include "camera_export.h"
 #include "coords.h"
 #include "document_colors.h"
 #include "element_data.h"
@@ -64,6 +65,9 @@ struct ExportSettings
 	/// which Blender then gives the datablock: for a file whose Cryptomatte manifest lists those names
 	/// (final frames only, videopost/file_output.h). Off, the items are the same as before 0.3.0.
 	maxon::Bool itemNames = false;
+	/// Where the camera's picture lies in the image, for a custom camera of Line Art (the IPR's window may be of another
+	/// shape: its framing). Without a width: the camera's picture fills the image of width x height.
+	CameraFraming framing;
 };
 
 /// What one Write() did with the meshes, for tests and measurements.
@@ -451,6 +455,8 @@ private:
 		const cinema::BaseObject* volumeSet = nullptr;     ///< volumes: the Volume Set (a loaded file) around it
 		const cinema::BaseTag* linkTag = nullptr;          ///< the Cycles Object tag whose light list counts for it
 		const cinema::BaseTag* shadowLinkTag = nullptr;    ///< the Cycles Object tag whose shadow list counts for it (none: its shadows follow linkTag)
+		const cinema::BaseTag* lineTag = nullptr;          ///< the Cycles Object tag whose Line Art draws its lines (0.3.0, F14)
+		maxon::UInt64 lineKey = 0;                         ///< which `lines` item that is (Walk)
 		Visibility visibility;
 		/// The keys Redshift's random nodes (Jitter, Random Color Switch) vary by, as the object
 		/// properties OBJECT_NAME_KEY and OBJECT_ID_KEY (material_export.h): a number in 0..1 from
@@ -480,6 +486,8 @@ private:
 		const cinema::BaseObject* volumeSet = nullptr;
 		const cinema::BaseTag* linkTag = nullptr;
 		const cinema::BaseTag* shadowLinkTag = nullptr;
+		const cinema::BaseTag* lineTag = nullptr;
+		maxon::UInt64 lineKey = 0;
 		maxon::Bool forceVisible = false;    ///< the next object is shown whatever its render dot says (instanced by a Cycles Object tag)
 		maxon::Bool deformed = false;        ///< inside a deform cache
 		/// The next object is the cache of a Sphere that is not itself the input of a generator. A
@@ -530,6 +538,9 @@ private:
 	/// @param[in] inCache  @p op is generated, not an object of the document.
 	maxon::Result<void> Walk(cinema::BaseObject* op, const cinema::Matrix& mg, Inherited inherited, const maxon::String& parentPath,
 		maxon::Bool instanceRoot, maxon::UInt64 key, maxon::Bool inCache);
+	/// What the Cycles Object tags of @p op (walked under @p key; @p inCache: inside a generator's cache) hand down: the
+	/// visibility, the light and shadow lists, Line Art.
+	void InheritObjectTags(const cinema::BaseObject* op, maxon::UInt64 key, maxon::Bool inCache, Inherited& inherited) const;
 	/// Instances the objects listed in a Cycles Object tag on the particles of a particle group
 	/// or the matrices of a Matrix object. Returns false when @p op has no such tag.
 	maxon::Result<maxon::Bool> WalkTagInstances(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
@@ -572,6 +583,10 @@ private:
 	/// shade it, else in its own material (ExportVolume).
 	maxon::Result<void> WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
 		const maxon::BaseArray<maxon::UInt64>& owners);
+	/// Writes the `lines` items of a whole Write() (0.3.0, F14): per Line Art tab that counts, the items its leaves became
+	/// (@p itemIds, per leaf), and with every one the items Line Art leaves out (a Cycles Fog's box, what the camera does not
+	/// see). What draws no lines (hair, particles, volumes, fog) is named in the console.
+	maxon::Result<void> WriteLines(SceneWriter& writer, const maxon::BaseArray<maxon::String>& itemIds);
 	maxon::Result<void> Resolve(const Leaf& leaf, WriteState& state, Resolved& resolved);
 	/// Everything the mesh items of @p leaf are made from (ExportSettings::reuse), as one hash.
 	/// @param[in] count  Count the leaf in the statistics (false for the second reading after its export).

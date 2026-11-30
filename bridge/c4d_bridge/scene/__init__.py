@@ -12,7 +12,8 @@ from ..errors import RequestError
 
 # Datablock collections that hold what the plugin sends. Everything in them is removed by
 # Scene.clear(), including what Blender's start-up file put there.
-_OWNED_COLLECTIONS = ("objects", "meshes", "lights", "cameras", "materials", "images", "worlds", "node_groups", "actions", "volumes", "hair_curves", "pointclouds", "collections")
+_OWNED_COLLECTIONS = ("objects", "meshes", "lights", "cameras", "materials", "images", "worlds", "node_groups", "actions", "volumes", "hair_curves", "pointclouds", "collections",
+                      "grease_pencils")
 
 
 class Scene:
@@ -33,6 +34,8 @@ class Scene:
         self.proxy_files = {}       # the .blend files they link
         self.compositor = None      # the compositor tree attached to the scene (compositor.py)
         self.compositor_action = None   # what the last request did to it: "built", "updated", "removed"
+        self.lines = {}             # `lines` items by id (lines.py)
+        self.line_groups = {}       # their Grease Pencil objects, by camera and crease angle
         self.warnings = []
 
     def clear(self):
@@ -57,6 +60,7 @@ class Scene:
         self.pointclouds.clear()
         self.light_links.clear()
         self.node_objects.clear()
+        lines.clear(self)
 
     def apply(self, header, blobs):
         """Build every item of one request. Returns (item count, warnings)."""
@@ -80,6 +84,7 @@ class Scene:
                 raise RequestError("bad_request",
                                    f"{item.get('kind')} {item.get('id')!r} lacks the field {missing}") from missing
         lights.apply_links(self)
+        lines.after_items(self)
         materials.resolve_objects(self)
         proxies.after_items(self, header)
         return len(items), self.warnings
@@ -93,6 +98,7 @@ class Scene:
         # Objects first: removing a mesh that an object still uses would take the object along.
         for item_id in item_ids:
             instancers.remove_instancer(self, item_id)
+            lines.remove_lines(self, item_id)
             proxies.remove_proxy(self, item_id)
             compositor.remove_compositor(self, item_id)
             self._remove_object(item_id)
@@ -109,6 +115,10 @@ class Scene:
             data = self.pointclouds.pop(item_id, None)
             if data is not None:
                 pointclouds.remove_data(data)
+
+    def remove_object(self, item_id):
+        """Remove the object of an item, with the light or camera data only it uses."""
+        self._remove_object(item_id)
 
     def _remove_object(self, item_id):
         """Remove the object of an item, with the light or camera data only it uses."""
@@ -136,7 +146,7 @@ class Scene:
         return obj
 
 
-from . import cameras, compositor, curves, instancers, lights, materials, meshes, native, objects, pointclouds, proxies, volumes, world  # noqa: E402
+from . import cameras, compositor, curves, instancers, lights, lines, materials, meshes, native, objects, pointclouds, proxies, volumes, world  # noqa: E402
 
 BUILDERS = {
     "mesh": meshes.build_mesh,
@@ -154,4 +164,5 @@ BUILDERS = {
     "material": materials.build_material,
     "world": world.build_world,
     "compositor": compositor.build_compositor,
+    "lines": lines.build_lines,
 }

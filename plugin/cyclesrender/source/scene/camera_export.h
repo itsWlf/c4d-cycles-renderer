@@ -154,6 +154,14 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion = nullptr);
 
 //----------------------------------------------------------------------------------------
+/// Writes the fields of a `camera` item that place and frame @p camera (its matrix, with @p motion its
+/// `motion`, its lens, sensor, parallel width, panorama, shift and clipping) into the open object
+/// @p json: ExportCamera's, and a `lines` item's own camera (lines_export.h).
+//----------------------------------------------------------------------------------------
+void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing,
+	const cinema::Matrix* motion = nullptr);
+
+//----------------------------------------------------------------------------------------
 /// The way back from the picture to the scene, for navigating from the IPR's picture:
 /// the ray that renders the point (@p x, @p y) of the image (pixels from its top left corner, the
 /// image framed by @p framing), as ExportCamera and WriteFreeView frame it: the camera's sensor (or

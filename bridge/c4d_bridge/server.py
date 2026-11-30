@@ -18,7 +18,7 @@ import bpy
 from . import BRIDGE_VERSION, final, protocol
 from .errors import RequestError
 from .render import devices, settings
-from .scene import Scene, compositor
+from .scene import Scene, compositor, lines
 
 CONNECT_TIMEOUT_SECONDS = 60.0
 
@@ -57,12 +57,12 @@ class Bridge:
             "material_preview": self.handle_material_preview,
             "edit_material": self.handle_edit_material,
             "close_material_editor": self.handle_close_material_editor,
-            "view_start": lambda header, blobs: (self._viewport().start(int(header["width"]), int(header["height"])), ()),
+            "view_start": lambda header, blobs: (self._resized(self._viewport().start(int(header["width"]), int(header["height"]))), ()),
             "view_stop": lambda header, blobs: (self._viewport().stop(), ()),
             "view_pause": lambda header, blobs: (self._viewport().pause(header.get("paused", True)), ()),
-            "view_size": lambda header, blobs: (self._viewport().resize(int(header["width"]), int(header["height"])), ()),
+            "view_size": lambda header, blobs: (self._resized(self._viewport().resize(int(header["width"]), int(header["height"]))), ()),
             "view_pass": lambda header, blobs: (self._viewport().set_pass(header["pass"]), ()),
-            "view_camera": lambda header, blobs: (self._viewport().set_view(header), ()),
+            "view_camera": self.handle_view_camera,
             "view_region": lambda header, blobs: (self._viewport().set_region(header.get("region")), ()),
             "view_window": lambda header, blobs: (self._viewport().show_window(header.get("visible", True)), ()),
             "view_test_pattern": lambda header, blobs: (
@@ -156,6 +156,8 @@ class Bridge:
         from .viewport import Viewport
 
         self.viewport = Viewport(self.token)
+        # Line Art follows the viewport's view, and waits for the rest where it is expensive (scene/lines.py).
+        lines.set_live(self._scene_changed)
 
         def setup_begin():
             self.viewport.setup_begin()
@@ -185,6 +187,11 @@ class Bridge:
         if self.viewport is None or not self.viewport.ready:
             raise RequestError("bad_request", "this operation needs a windowed Blender (viewport mode)")
         return self.viewport
+
+    def _resized(self, reply):
+        """The picture got another size: a width of Line Art in pixels is one of the picture (scene/lines.py)."""
+        lines.resized(self.scene)
+        return reply
 
     def _scene_changed(self):
         """A request changed the scene: the live render restarts its clock and its sample count."""
@@ -218,6 +225,8 @@ class Bridge:
         return {}, ()
 
     def handle_scene(self, header, blobs):
+        if self.viewport is not None:
+            lines.before_request(self.scene, header)
         count, warnings = self.scene.apply(header, blobs)
         action = self.scene.compositor_action
         reply = {"count": count, "warnings": warnings, "libraries": len(bpy.data.libraries),
@@ -268,7 +277,15 @@ class Bridge:
         from .scene import native
         return native.close(header)
 
+    def handle_view_camera(self, header, blobs):
+        reply = self._viewport().set_view(header)
+        # Line Art that follows the render's camera follows the viewport's own view too (scene/lines.py).
+        lines.follow_view(self.scene, None if header.get("camera") else header)
+        return reply, ()
+
     def handle_render(self, header, blobs):
+        # A width of Line Art in pixels is one of the picture the render makes.
+        lines.update_widths(self.scene, int(header["width"]))
         return final.render(header)
 
     def handle_material_preview(self, header, blobs):

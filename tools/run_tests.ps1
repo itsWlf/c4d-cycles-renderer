@@ -168,7 +168,12 @@ $bridgeTests = @(
                                      "${B}scene/materials.py", "${B}render/settings.py", "tests/bridge/exr_info.py") },
   # A node that names an object (0.3.0, F12): the `empty` item and a node's `object`, whatever the order of the items,
   # the empty moved alone, removed, a name not held; Cycles and Eevee.
-  @{ Name = "test_node_objects"; Covers = @("${B}scene/objects.py", "${B}scene/materials.py", "${B}scene/__init__.py", "${B}scene/world.py", "${B}scene/common.py") }
+  @{ Name = "test_node_objects"; Covers = @("${B}scene/objects.py", "${B}scene/materials.py", "${B}scene/__init__.py", "${B}scene/world.py", "${B}scene/common.py") },
+  # The `lines` item (0.3.0, F14): Line Art in a final frame and in the viewport, Cycles and Eevee, through the camera
+  # object, the viewport's own view and a custom camera; colour, edges, the width in metres and in pixels, objects left
+  # out, two items on one camera, removal; in the viewport the wait for the rest of a change once a computation is dear.
+  @{ Name = "test_lines"; Covers = @("${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py", "${B}server.py", "${B}viewport/__init__.py",
+                                     "${B}final/__init__.py") }
 )
 
 # Plugin inside Cinema 4D (c4dpy). Settings: for the start ("<file>" is a file of the start, emptied
@@ -306,6 +311,13 @@ $c4dTests = @(
   @{ Name = "imager_edges"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*", "${B}scene/compositor.py", "${B}server.py",
                 "${B}final/__init__.py", "${B}viewport/__init__.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
+  # Line Art on the Cycles Object tag (0.3.0, F14): the tab, lines on a cube's outline and creases and nowhere else, the
+  # width in pixels and in document units at two distances, a custom camera, two tags, a Cloner's clones, a fog left
+  # out and named, Cycles and Eevee, final frames and the IPR (the lines following the IPR's own view, off, deleted).
+  @{ Name = "line_art"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+     Covers = @("${P}scene/lines_export.*", "${P}tags/object_tag.*", "${R}description/tcyclesobject.*", "${R}strings_en-US/description/tcyclesobject.str",
+                "${P}scene/scene_exporter.*", "${P}scene/camera_export.*", "${P}ipr/ipr_controller.*", "${B}scene/lines.py", "${B}scene/cameras.py",
+                "${B}server.py", "${B}viewport/__init__.py", "${B}final/__init__.py") },
   # Redshift's camera effects and RS Post-Effects translated into Imager layers, against Redshift (0.3.0, F13 W7, W8): tone
   # mapping, white point, vignetting, colour controls' exposure, bloom, streak, the order, by hand = translated, the switch.
   @{ Name = "redshift_effects"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }

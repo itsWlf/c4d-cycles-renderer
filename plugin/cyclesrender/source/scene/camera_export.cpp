@@ -419,8 +419,7 @@ static cinema::Matrix MovedBack(const cinema::Matrix& view, maxon::Float64 units
 	return moved;
 }
 
-maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, const CameraValues& camera,
-	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion)
+void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing, const cinema::Matrix* motion)
 {
 	const maxon::Float64 sensorScale = SensorScale(framing);
 	const maxon::Float64 imageWidth = framing.width > 0 ? maxon::Float64(framing.width) : 1.0;
@@ -432,29 +431,6 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 	maxon::Float64 matrix[16];
 	coords.AimedMatrix(MovedBack(ViewMatrix(camera, camera.mg), back), matrix);
 
-	if ((camera.notes & CAMERANOTE::SPHERICAL_CROPPED) != CAMERANOTE::NONE)
-		writer.Warn(FormatString("Camera \"@\": the spherical camera's range without \"Fit Frame\" is not translated; the whole sphere is rendered.", camera.name));
-	if ((camera.notes & CAMERANOTE::SPHERICAL_MAPPING) != CAMERANOTE::NONE)
-		writer.Warn(FormatString("Camera \"@\": only the spherical camera's lat-long mapping is translated; it is rendered as lat-long.", camera.name));
-	if ((camera.notes & CAMERANOTE::SPHERICAL_PARALLEL) != CAMERANOTE::NONE)
-		writer.Warn(FormatString("Camera \"@\": the spherical camera works with the perspective projection only; it is rendered as a parallel view.", camera.name));
-	if (eevee && camera.kind == CAMERAKIND::PANORAMIC)
-		writer.Warn(FormatString("Camera \"@\": Eevee has no panoramic camera; Eevee renders it as a perspective camera. Choose Cycles to render the panorama.", camera.name));
-	if (camera.HasDepthOfField(depthOfField))
-	{
-		if ((camera.notes & CAMERANOTE::BOKEH_IMAGE) != CAMERANOTE::NONE)
-			writer.Warn(FormatString("Camera \"@\": Redshift's bokeh image is not translated; the bokeh is round.", camera.name));
-		if ((camera.notes & CAMERANOTE::BOKEH_ABERRATION) != CAMERANOTE::NONE)
-			writer.Warn(FormatString("Camera \"@\": Redshift's spherical aberration is approximated: Blender's bokeh is even, as wide on average as Redshift's, whose light gathers in the middle.", camera.name));
-		if ((camera.notes & CAMERANOTE::BOKEH_AUTO_FOCUS) != CAMERANOTE::NONE)
-			writer.Warn(FormatString("Camera \"@\": Redshift's Auto Focus Distance is not translated; the camera's Focus Distance is used.", camera.name));
-		if ((camera.notes & CAMERANOTE::BOKEH_BLADES) != CAMERANOTE::NONE)
-			writer.Warn(FormatString("Camera \"@\": Blender's aperture has at most 16 blades; the bokeh is round.", camera.name));
-		if ((camera.notes & CAMERANOTE::BOKEH_POWER) != CAMERANOTE::NONE)
-			writer.Warn(FormatString("Camera \"@\": the Power of Redshift's bokeh is approximated: Blender's bokeh is even, as wide on average as Redshift's.", camera.name));
-	}
-
-	JsonWriter& json = writer.BeginItem("camera", "camera"_s);
 	json.Floats("matrix", matrix, 16);
 	if (motion)
 	{
@@ -494,6 +470,37 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 		json.Float("clip_start", clipStart);
 		json.Float("clip_end", clipEnd);
 	}
+}
+
+maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, const CameraValues& camera,
+	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion)
+{
+	const maxon::Bool unclipped = camera.kind == CAMERAKIND::ORTHOGRAPHIC && !camera.clipsBehind;
+
+	if ((camera.notes & CAMERANOTE::SPHERICAL_CROPPED) != CAMERANOTE::NONE)
+		writer.Warn(FormatString("Camera \"@\": the spherical camera's range without \"Fit Frame\" is not translated; the whole sphere is rendered.", camera.name));
+	if ((camera.notes & CAMERANOTE::SPHERICAL_MAPPING) != CAMERANOTE::NONE)
+		writer.Warn(FormatString("Camera \"@\": only the spherical camera's lat-long mapping is translated; it is rendered as lat-long.", camera.name));
+	if ((camera.notes & CAMERANOTE::SPHERICAL_PARALLEL) != CAMERANOTE::NONE)
+		writer.Warn(FormatString("Camera \"@\": the spherical camera works with the perspective projection only; it is rendered as a parallel view.", camera.name));
+	if (eevee && camera.kind == CAMERAKIND::PANORAMIC)
+		writer.Warn(FormatString("Camera \"@\": Eevee has no panoramic camera; Eevee renders it as a perspective camera. Choose Cycles to render the panorama.", camera.name));
+	if (camera.HasDepthOfField(depthOfField))
+	{
+		if ((camera.notes & CAMERANOTE::BOKEH_IMAGE) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Redshift's bokeh image is not translated; the bokeh is round.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_ABERRATION) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Redshift's spherical aberration is approximated: Blender's bokeh is even, as wide on average as Redshift's, whose light gathers in the middle.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_AUTO_FOCUS) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Redshift's Auto Focus Distance is not translated; the camera's Focus Distance is used.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_BLADES) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Blender's aperture has at most 16 blades; the bokeh is round.", camera.name));
+		if ((camera.notes & CAMERANOTE::BOKEH_POWER) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": the Power of Redshift's bokeh is approximated: Blender's bokeh is even, as wide on average as Redshift's.", camera.name));
+	}
+
+	JsonWriter& json = writer.BeginItem("camera", "camera"_s);
+	WriteCameraFields(json, coords, camera, framing, motion);
 
 	if (camera.HasDepthOfField(depthOfField))
 	{

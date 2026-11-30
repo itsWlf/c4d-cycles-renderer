@@ -19,6 +19,7 @@ import gpu
 from mathutils import Matrix
 
 from ..errors import RequestError
+from ..scene import lines
 from . import window
 from .frame_block import DONE, PAUSED, RENDERING, STOPPED, FrameBlock
 
@@ -413,6 +414,8 @@ class Viewport:
                   "redrawn": self.redrawn, "published": self.published, "pending": self._publish_pending}
         if self.error:
             fields["draw_error"], self.error = self.error, None
+        # For tests: what Line Art's last computation took, and whether a change waits for the rest.
+        fields.update(lines.status())
         return fields
 
     def _fast_loop(self, enabled):

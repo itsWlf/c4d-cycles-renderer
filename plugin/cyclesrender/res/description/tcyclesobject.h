@@ -15,6 +15,8 @@ enum
 	CYCLESOBJECT_GROUP_VISIBILITY = 2001,
 	CYCLESOBJECT_GROUP_LINKING = 2002,
 	CYCLESOBJECT_GROUP_INSTANCES = 2003,
+	CYCLESOBJECT_GROUP_LINEART = 2004,             // 0.3.0, F14
+	CYCLESOBJECT_GROUP_LINEART_EDGES = 2005,
 
 	// Volume shading (objects that produce volume grids)
 	CYCLESOBJECT_VOLUME_DENSITY = 1000,
@@ -63,7 +65,27 @@ enum
 	CYCLESOBJECT_INSTANCES_ENABLE = 1300,
 	CYCLESOBJECT_INSTANCES_OBJECTS = 1301,
 	CYCLESOBJECT_INSTANCES_SCALE = 1302,
-	CYCLESOBJECT_INSTANCES_USE_RADIUS = 1303        // particles: scale each copy by its particle's radius
+	CYCLESOBJECT_INSTANCES_USE_RADIUS = 1303,       // particles: scale each copy by its particle's radius
+
+	// Line Art (0.3.0, F14): lines of the object and of everything below it, drawn by Blender's Grease
+	// Pencil Line Art (scene/lines_export.h). The width is in document units, or in pixels of the picture
+	// at the objects' distance from the camera the render looks through.
+	CYCLESOBJECT_LINEART_ENABLE = 1400,
+	CYCLESOBJECT_LINEART_COLOR = 1401,
+	CYCLESOBJECT_LINEART_OPACITY = 1402,            // 0 to 1, shown in percent
+	CYCLESOBJECT_LINEART_WIDTH = 1403,              // document units, the whole width of a line
+	CYCLESOBJECT_LINEART_USE_PIXELS = 1404,
+	CYCLESOBJECT_LINEART_PIXELS = 1405,             // pixels of the picture
+	CYCLESOBJECT_LINEART_CONTOUR = 1410,            // Blender's "Contour": outline and folds
+	CYCLESOBJECT_LINEART_CREASE = 1411,
+	CYCLESOBJECT_LINEART_CREASE_ANGLE = 1412,       // radians: faces meeting at this angle or sharper make a crease
+	CYCLESOBJECT_LINEART_INTERSECTION = 1413,       // where surfaces cut through each other
+	CYCLESOBJECT_LINEART_MATERIAL = 1414,           // where one material meets another
+	CYCLESOBJECT_LINEART_HIDDEN = 1415,             // also lines hidden behind up to this many surfaces (0: visible only)
+	CYCLESOBJECT_LINEART_CAMERA_MODE = 1420,
+		CYCLESOBJECT_LINEART_CAMERA_ACTIVE = 0,       // the camera the render looks through, the IPR's view included
+		CYCLESOBJECT_LINEART_CAMERA_CUSTOM = 1,       // the camera linked below, whatever the render looks through
+	CYCLESOBJECT_LINEART_CAMERA = 1421
 };
 
 #endif // TCYCLESOBJECT_H__

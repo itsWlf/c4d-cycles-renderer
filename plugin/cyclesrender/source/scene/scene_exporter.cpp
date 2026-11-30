@@ -45,6 +45,7 @@
 #include "fog_export.h"
 #include "imager_export.h"
 #include "light_export.h"
+#include "lines_export.h"
 #include "mesh_export.h"
 #include "parameters.h"
 #include "redshift_ids.h"
@@ -434,6 +435,8 @@ maxon::Result<void> SceneExporter::AddVolumeLeaf(cinema::BaseObject* op, const c
 	leaf.key = key;
 	leaf.owner = inherited.owner;
 	leaf.ownerObject = inherited.ownerObject;
+	leaf.lineTag = inherited.lineTag;
+	leaf.lineKey = inherited.lineKey;
 	leaf.volumeSet = op->GetType() == Ovolume ? inherited.volumeSet : nullptr;
 	leaf.stack = inherited.stack;
 	_leaves.Append(std::move(leaf)) iferr_return;
@@ -547,6 +550,8 @@ maxon::Result<void> SceneExporter::AddMeshLeaf(cinema::BaseObject* object, const
 	leaf.color = inherited.color;
 	leaf.instanceSet = inherited.instanceSet;
 	leaf.ownerObject = inherited.ownerObject;
+	leaf.lineTag = inherited.lineTag;
+	leaf.lineKey = inherited.lineKey;
 	leaf.tail = inherited.tail;
 	leaf.followable = inherited.followable;
 	leaf.linkTag = inherited.linkTag;
@@ -852,6 +857,44 @@ maxon::Result<void> SceneExporter::WalkScatter(cinema::BaseObject* op, const cin
 	return maxon::OK;
 }
 
+// What the Cycles Object tags of @p op hand to it and everything below it, tab by tab (Walk).
+void SceneExporter::InheritObjectTags(const cinema::BaseObject* op, maxon::UInt64 key, maxon::Bool inCache, Inherited& inherited) const
+{
+	maxon::Int32 objectTags = 0;
+	maxon::Bool lineArtHere = false;
+	for (const cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
+	{
+		if (tag->GetType() != ID_OBJECT_TAG)
+			continue;
+		++objectTags;
+		// Line Art (0.3.0, F14): the first tag of the object with the tab on draws the lines of what is below it. A tag
+		// of the document is one `lines` item, keyed by its object and its place among the object's tags; the copies of a
+		// tag inside a generator's cache are keyed by their values, so that equal copies are one item.
+		if (!lineArtHere && IsLineArtOn(tag))
+		{
+			lineArtHere = true;
+			inherited.lineTag = tag;
+			inherited.lineKey = inCache ? LineArtValues::Read(tag, _doc).Hash() : MixKeys(key, maxon::UInt64(objectTags));
+		}
+		if (GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_ENABLE, false))
+		{
+			Visibility& visibility = inherited.visibility;
+			visibility.camera = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_CAMERA, true);
+			visibility.shadow = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_SHADOW, true);
+			visibility.diffuse = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_DIFFUSE, true);
+			visibility.glossy = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_GLOSSY, true);
+			visibility.transmission = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_TRANSMISSION, true);
+			visibility.volumeScatter = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_VOLUME_SCATTER, true);
+			visibility.holdout = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_HOLDOUT, false);
+			visibility.shadowCatcher = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_SHADOW_CATCHER, false);
+		}
+		if (GetBoolParameter(tag, CYCLESOBJECT_LINKING_ENABLE, false))
+			inherited.linkTag = tag;
+		if (GetBoolParameter(tag, CYCLESOBJECT_SHADOW_LINKING_ENABLE, false))
+			inherited.shadowLinkTag = tag;
+	}
+}
+
 maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Matrix& mg, Inherited inherited, const maxon::String& parentPath,
 	maxon::Bool instanceRoot, maxon::UInt64 key, maxon::Bool inCache)
 {
@@ -934,27 +977,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 
 	// A Cycles Object tag overrides, tab by tab, for its object and everything below.
-	for (const cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
-	{
-		if (tag->GetType() != ID_OBJECT_TAG)
-			continue;
-		if (GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_ENABLE, false))
-		{
-			Visibility& visibility = inherited.visibility;
-			visibility.camera = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_CAMERA, true);
-			visibility.shadow = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_SHADOW, true);
-			visibility.diffuse = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_DIFFUSE, true);
-			visibility.glossy = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_GLOSSY, true);
-			visibility.transmission = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_TRANSMISSION, true);
-			visibility.volumeScatter = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_VOLUME_SCATTER, true);
-			visibility.holdout = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_HOLDOUT, false);
-			visibility.shadowCatcher = GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_SHADOW_CATCHER, false);
-		}
-		if (GetBoolParameter(tag, CYCLESOBJECT_LINKING_ENABLE, false))
-			inherited.linkTag = tag;
-		if (GetBoolParameter(tag, CYCLESOBJECT_SHADOW_LINKING_ENABLE, false))
-			inherited.shadowLinkTag = tag;
-	}
+	InheritObjectTags(op, key, inCache, inherited);
 	// A Cycles Light tag works only on one of Cinema 4D's lights (lights/light_tag.h).
 	if (FindLightTag(op) && !IsTaggableLight(op))
 	{
@@ -1026,6 +1049,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.path = path;
 			leaf.key = key;
 			leaf.ownerObject = inherited.ownerObject;
+			leaf.lineTag = inherited.lineTag;
+			leaf.lineKey = inherited.lineKey;
 			_leaves.Append(std::move(leaf)) iferr_return;
 		}
 		else if (shines)
@@ -1082,6 +1107,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.owner = inherited.owner;
 			leaf.generated = inCache;
 			leaf.ownerObject = inherited.ownerObject;
+			leaf.lineTag = inherited.lineTag;
+			leaf.lineKey = inherited.lineKey;
 			leaf.tail = inherited.tail;
 			leaf.followable = inherited.followable;
 			leaf.linkTag = inherited.linkTag;
@@ -1124,6 +1151,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.generated = inCache;
 			leaf.instanceSet = inherited.instanceSet;
 			leaf.ownerObject = inherited.ownerObject;
+			leaf.lineTag = inherited.lineTag;
+			leaf.lineKey = inherited.lineKey;
 			leaf.tail = inherited.tail;
 			leaf.followable = inherited.followable;
 			leaf.linkTag = inherited.linkTag;
@@ -1177,6 +1206,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.path = path;
 			leaf.key = key;
 			leaf.ownerObject = inherited.ownerObject;
+			leaf.lineTag = inherited.lineTag;
+			leaf.lineKey = inherited.lineKey;
 			_leaves.Append(std::move(leaf)) iferr_return;
 		}
 	}
@@ -2847,6 +2878,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		}
 	}
 
+	WriteLines(writer, itemIds) iferr_return;
 	WriteVolumes(writer, state, volumes, volumeOwners) iferr_return;
 
 	if (_camera && _settings.writeCamera)
@@ -2872,6 +2904,84 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	}
 	WriteWorld(writer, state) iferr_return;
 	return FinishWrite(writer, state);
+}
+
+// The `lines` items (0.3.0, F14): one per Line Art tab that counts for something, naming the items its objects became.
+maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::BaseArray<maxon::String>& itemIds)
+{
+	iferr_scope;
+	struct Lines
+	{
+		maxon::UInt64 key = 0;
+		const cinema::BaseTag* tag = nullptr;
+		maxon::BaseArray<maxon::String> objects;
+		maxon::Bool hair = false;
+		maxon::Bool particles = false;
+		maxon::Bool volumes = false;
+		maxon::Bool fog = false;
+	};
+	maxon::BaseArray<Lines> all;
+	// What Line Art leaves out of every computation: a Cycles Fog's box (a volume, no surface), and what the camera does
+	// not see (it neither has lines nor hides any in the picture).
+	maxon::BaseArray<maxon::String> ignore;
+	for (maxon::Int index = 0; index < _leaves.GetCount(); ++index)
+	{
+		const Leaf& leaf = _leaves[index];
+		const maxon::String itemId = index < itemIds.GetCount() ? itemIds[index] : maxon::String();
+		if (itemId.IsPopulated() && (leaf.kind == LEAF::FOG || !leaf.visibility.camera) && !ignore.Contains(itemId))
+		{
+			ignore.Append(itemId) iferr_return;
+		}
+		if (!leaf.lineTag || leaf.kind == LEAF::LIGHT)
+			continue;
+		Lines* lines = nullptr;
+		for (Lines& candidate : all)
+		{
+			if (candidate.key == leaf.lineKey)
+				lines = &candidate;
+		}
+		if (!lines)
+		{
+			Lines& added = all.Append() iferr_return;
+			added.key = leaf.lineKey;
+			added.tag = leaf.lineTag;
+			lines = &added;
+		}
+		lines->hair = lines->hair || leaf.kind == LEAF::HAIR;
+		lines->particles = lines->particles || leaf.kind == LEAF::PARTICLES;
+		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME;
+		lines->fog = lines->fog || leaf.kind == LEAF::FOG;
+		if (itemId.IsPopulated() && (leaf.kind == LEAF::MESH || leaf.kind == LEAF::PROXY) && leaf.visibility.camera && !lines->objects.Contains(itemId))
+		{
+			lines->objects.Append(itemId) iferr_return;
+		}
+	}
+	const CameraFraming framing = _settings.framing.width > 0 ? _settings.framing : CameraFraming::Full(_settings.width, _settings.height, _settings.pixelAspect);
+	for (const Lines& lines : all)
+	{
+		const cinema::BaseObject* const owner = lines.tag->GetObject();
+		const maxon::String name = owner ? owner->GetName() : maxon::String();
+		const LineArtValues values = LineArtValues::Read(lines.tag, _doc);
+		if (lines.hair || lines.particles || lines.volumes || lines.fog)
+		{
+			const maxon::String what = lines.hair ? "Hair"_s : lines.particles ? "Particles"_s : lines.volumes ? "Volumes"_s : "Cycles Fog objects"_s;
+			writer.Warn(FormatString("Line Art of \"@\": @ below the tag draw no lines; only surfaces do.", name, what));
+		}
+		if (lines.objects.IsEmpty())
+		{
+			writer.Warn(FormatString("Line Art of \"@\": nothing below the tag has a surface the camera sees; no lines are drawn.", name));
+			continue;
+		}
+		if (values.custom && !values.camera)
+			writer.Warn(FormatString("Line Art of \"@\": \"Custom\" is chosen but no camera is linked; the lines follow the active camera.", name));
+		const cinema::BaseObject* const seen = values.camera ? values.camera : _camera;
+		if (seen && CameraValues::Read(seen).kind == CAMERAKIND::PANORAMIC)
+			writer.Warn(FormatString("Line Art of \"@\": Blender's Line Art has no panoramic camera; the lines are computed as through a perspective camera of the same lens.", name));
+		if (_settings.motionBlur)
+			writer.Warn(FormatString("Line Art of \"@\": the lines get no motion blur; they are drawn at the frame's moment.", name));
+		ExportLines(writer, _coords, _colors, KeyId("lines_", lines.key), values, lines.objects, ignore, framing) iferr_return;
+	}
+	return maxon::OK;
 }
 
 // The `world` item, and what the IPR needs to know of it (_writtenWorld).

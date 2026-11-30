@@ -785,6 +785,8 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 	_exportSettings.eevee = _engine == CYCLES_ENGINE_EEVEE;	// the IPR's engine menu may override the render settings
 	_exportSettings.camera = ResolveCamera(doc);
 	_exportSettings.writeCamera = false;
+	// A custom camera of Line Art frames the window as the camera the IPR renders through does.
+	_exportSettings.framing = _framing;
 	// Meshes Blender holds, made from what is there now, are not exported again (Preferences >
 	// Cycles Render > IPR, "Skip Unchanged Meshes"). A scene sent from scratch is exported whole.
 	const maxon::Bool skip = GetIprSkipUnchangedMeshes();
