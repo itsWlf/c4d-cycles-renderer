@@ -193,6 +193,10 @@ $c4dTests = @(
   @{ Name = "sky_orientation"; Covers = @("${P}scene/environment_export.*", "${B}scene/world.py", "${P}scene/document_colors.*") },
   @{ Name = "settings"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "${R}strings_en-US/description/vpcyclesrender.str", "${B}render/*", "${B}scene/world.py", "tools/make_settings.py") },
+  # The render presets (0.3.0, F9): the menu below the Device, "Custom" derived from the settings, a preset in one
+  # undo step leaving the settings outside it, saved and loaded, scenes stored before presets, the generator's checks.
+  @{ Name = "render_presets"; Covers = @("${P}videopost/render_settings_*", "${P}videopost/cycles_videopost.*", "${R}description/vpcyclesrender.*",
+                                         "${R}strings_en-US/description/vpcyclesrender.str", "tools/make_settings.py") },
   @{ Name = "sequence"; Covers = @("${P}videopost/cycles_videopost.*", "${P}scene/scene_writer.*") },
   @{ Name = "render_cancel"; Covers = @("${P}videopost/cycles_videopost.*", "${P}session/bridge_client.*", "${B}final/__init__.py") },
   @{ Name = "golden"; Covers = @("tests/scenes/*", "tests/golden/*", "${P}scene/*", "${P}materials/material_export.*", "${P}materials/shader_translate.*") },

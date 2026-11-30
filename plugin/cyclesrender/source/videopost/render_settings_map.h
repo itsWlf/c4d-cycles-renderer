@@ -28,6 +28,21 @@ maxon::Block<const RenderPass> GetRenderPasses();
 void InitRenderSettings(cinema::BaseContainer& data);
 
 //----------------------------------------------------------------------------------------
+/// What the menu "Preset" (CYCLES_PRESET) shows: the first render preset of the generated table
+/// (tools/make_settings.py, PRESETS) whose every named setting has the preset's value in @p data,
+/// else CYCLES_PRESET_CUSTOM. Derived each time, never stored, so that settings saved before the
+/// presets existed show the preset they match. A missing setting counts as its default, as it is sent.
+//----------------------------------------------------------------------------------------
+maxon::Int32 GetMatchingPreset(const cinema::BaseContainer& data);
+
+//----------------------------------------------------------------------------------------
+/// Sets every setting the render preset @p preset (a CYCLES_PRESET_ value) names to the preset's
+/// value in @p data; the others keep theirs.
+/// @return  False for CYCLES_PRESET_CUSTOM or a value no preset has: then nothing changed.
+//----------------------------------------------------------------------------------------
+maxon::Bool ApplyPreset(cinema::BaseContainer& data, maxon::Int32 preset);
+
+//----------------------------------------------------------------------------------------
 /// Sends a `settings` request: engine, device, the document's render colour space, and every
 /// setting that maps onto a Blender property (the table in render_settings_map.cpp).
 /// @param[out] warnings  Receives what the bridge could not honour, in words for the user.

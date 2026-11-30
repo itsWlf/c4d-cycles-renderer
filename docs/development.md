@@ -152,6 +152,7 @@ Other common changes:
 | To | Do |
 |---|---|
 | Add a render setting | One line in `tools/make_settings.py`, run it; see [Generated files](#generated-files) |
+| Add a render preset | One line in `PRESETS` of `tools/make_settings.py`, run it; see "Adding a render preset" under [Generated files](#generated-files) |
 | Translate another shader into nodes | A case in `ShaderTranslator::Native()` (`materials/shader_translate.cpp`) |
 | Add a request the IPR sends | A handler in the bridge's `server.py`, a `PostRequest` in `ipr/ipr_controller.cpp`, an entry in the protocol |
 | Add a parameter to the Cycles Object tag | `res/description/tcyclesobject.*` in its tab's block (1000 volume, 1100 visibility, 1200 linking, 1300 instances, 1400 Line Art), a default in `tags/object_tag.cpp` (the Line Art tab's in `InitLineArt`, which `scene/lines_export.cpp` reads with the same defaults), read it where it counts; a Line Art setting also into the `lines` item (`ExportLines`), the protocol and `bridge/c4d_bridge/scene/lines.py` |
@@ -173,12 +174,27 @@ Never edit these by hand: change the tool or its input and run it again.
 
 | Tool | Writes | Needs |
 |---|---|---|
-| `tools/make_settings.py` | The Render Settings page: `res/description/vpcyclesrender.h` and `.res`, `res/strings_en-US/description/vpcyclesrender.str`, `source/videopost/render_settings_table.h` | Python only |
+| `tools/make_settings.py` | The Render Settings page: `res/description/vpcyclesrender.h` and `.res`, `res/strings_en-US/description/vpcyclesrender.str`, `source/videopost/render_settings_table.h` (with the render presets since 0.3.0) | Python only |
 | `tools/make_nodes.py` (with `dump_blender_nodes.py`) | The Cycles nodes: `source/nodespace/cycles_nodes_table.h`, the description database `res/nodes/*.json`, and the list of nodes by version `docs/reference/cycles-nodes.md` | Every supported Blender (5.0 to 5.3): it asks each for every shader node and takes the union; it prints what each version adds and fails on a node no hand-written table names |
 | `tools/make_effects.py` (with `dump_blender_effects.py`) | The effects of the Cycles Camera tag's Imager tab: `source/tags/imager_effects_table.h` (every compositor effect Blender ships and the plain compositor nodes `PLAIN_NODES` names, the Exposure node since 0.3.0 and the Glare node since F13, and the effects the plugin builds, `BUILT_EFFECTS`, with their settings, their defaults, ranges, steps and sliders, and the first Blender that has each) | Every supported Blender (5.0 to 5.3): it asks each for the compositor node groups of its bundled asset library and takes the union; it prints what each version adds and fails when something a version had is gone from a later one, or when two settings of one effect would get the same stored number |
 | `tools/make_icons.py` | `res/icons/*.png` | Python only |
 | `tools/make_native_placeholder.py` | `res/native_default.preview`, the picture of a native material that was never edited | Blender (its window shows for a moment) |
 | `tools/make_example_scene.py` | `examples/cycles_render_examples.c4d` and its picture | Cinema 4D with the plugin, and Redshift |
+
+**Adding a render preset** (0.3.0, F9; the menu "Preset" below the Device on the Render Settings page; [architecture.md](architecture.md), decision 45). A preset is one line of `PRESETS` in `tools/make_settings.py`:
+
+```python
+PRESETS = [
+    preset(1, "BLENDER_DEFAULTS", "Blender Defaults", blender_defaults()),
+    preset(2, "FAST_PREVIEW", "Fast Preview", {"CYCLES_SAMPLES": 128, "CYCLES_DENOISER": "OPTIX", "CYCLES_MAX_BOUNCES": 4,
+                                               "EEVEE_SAMPLES": 16, "EEVEE_RAYTRACING": False}),
+]
+```
+
+- The number is what the menu gives the preset (`CYCLES_PRESET_<SUFFIX>` in `vpcyclesrender.h`); scripts may set it, so never renumber one and never reuse a retired number. 0 is "Custom". The menu lists "Custom" first, then the presets in the order of the list.
+- The values are keyed by the settings' symbols, as `PAGE` names them: `True`/`False` for a checkbox, a whole number, a number, the option's suffix for a choice (`"OPTIX"` for `CYCLES_DENOISER_OPTIX`). A preset names only the settings it sets; the others keep their values when it is chosen. Cycles and Eevee settings can stand in one preset. Any checkbox, number or choice of the page can be named except the Output tab's, the render passes, and the engine, device and layout.
+- Run `python tools\make_settings.py`. It stops with the reason when a preset names a setting the page does not have or one a preset cannot set, gives a value of the wrong kind or out of the setting's range, or names an option the choice lacks; it prints the settings of each preset that an older supported Blender lacks (they are not sent there, and the console says so when the value is not the default). Then build, and run `.\tools\run_tests.ps1 -SkipBuild -Only render_presets`, which checks every preset of the list.
+- The menu shows the first preset whose every named setting has its value, else "Custom": two presets with the same values show as the first.
 
 **Adding a Blender version** (since 0.2.0 the plugin supports several side by side; the versions stand in four places that change together):
 

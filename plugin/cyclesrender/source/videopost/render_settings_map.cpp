@@ -65,21 +65,40 @@ struct EnabledBy
 	maxon::Int32 value;   // ... has this value (1 for a ticked checkbox)
 };
 
-// The tables SETTINGS, CHOICES, ENGINE_ONLY and ENABLED_BY. Every setting of the renderer is
+// One setting of a render preset and the value the preset gives it (a choice's: the option's position).
+struct PresetValue
+{
+	maxon::Int32 id;
+	maxon::Float64 value;
+};
+
+// A render preset: its value in the menu CYCLES_PRESET and the settings it names.
+struct Preset
+{
+	maxon::Int32 value;
+	const PresetValue* values;
+	maxon::Int count;
+};
+
+// The tables SETTINGS, CHOICES, ENGINE_ONLY, ENABLED_BY and PRESETS. Every setting of the renderer is
 // defined once, in tools/make_settings.py, which writes this table together with the ids, the
 // layout and the texts of the page. To add a setting: add it there and run the script.
 // Defaults are Blender's own.
 #include "render_settings_table.h"
 
-static const maxon::Char* GetChoice(const cinema::BaseContainer& data, const ChoiceSetting& choice)
+// The position of the option a choice has in @p data: its default where it is missing or out of range.
+static maxon::Int32 GetChoiceIndex(const cinema::BaseContainer& data, const ChoiceSetting& choice)
 {
-	maxon::Int32 index = data.FindIndex(choice.id) == NOTOK ? choice.fallback : data.GetInt32(choice.id);
+	const maxon::Int32 index = data.FindIndex(choice.id) == NOTOK ? choice.fallback : data.GetInt32(choice.id);
 	maxon::Int32 count = 0;
 	while (count < CHOICE_OPTIONS && choice.options[count])
 		++count;
-	if (index < 0 || index >= count)
-		index = choice.fallback;
-	return choice.options[index];
+	return index < 0 || index >= count ? choice.fallback : index;
+}
+
+static const maxon::Char* GetChoice(const cinema::BaseContainer& data, const ChoiceSetting& choice)
+{
+	return choice.options[GetChoiceIndex(data, choice)];
 }
 
 const maxon::Char* GetChoiceName(const cinema::BaseContainer& data, maxon::Int32 id)
@@ -158,6 +177,70 @@ static maxon::Float64 GetValue(const cinema::BaseContainer& data, maxon::Int32 i
 {
 	const Setting* const setting = FindSetting(id);
 	return setting ? GetValue(data, *setting) : 0.0;
+}
+
+static const ChoiceSetting* FindChoice(maxon::Int32 id)
+{
+	for (const ChoiceSetting& choice : CHOICES)
+	{
+		if (choice.id == id)
+			return &choice;
+	}
+	return nullptr;
+}
+
+// Whether the setting @p entry names has the preset's value in @p data, read as it is sent (a missing
+// value counts as the setting's default). A number matches within a millionth of its size: a value the
+// preset wrote matches exactly, one typed or stored by an older Cinema 4D needs no more than that.
+static maxon::Bool HasPresetValue(const cinema::BaseContainer& data, const PresetValue& entry)
+{
+	if (const Setting* const setting = FindSetting(entry.id))
+	{
+		const maxon::Float64 value = GetValue(data, *setting);
+		if (setting->type != SETTINGTYPE::FLOAT)
+			return value == entry.value;
+		return maxon::Abs(value - entry.value) <= 1e-6 * maxon::Max(1.0, maxon::Abs(entry.value));
+	}
+	const ChoiceSetting* const choice = FindChoice(entry.id);
+	return choice && GetChoiceIndex(data, *choice) == maxon::Int32(entry.value);
+}
+
+maxon::Int32 GetMatchingPreset(const cinema::BaseContainer& data)
+{
+	for (const Preset& preset : PRESETS)
+	{
+		maxon::Bool matches = true;
+		for (maxon::Int i = 0; i < preset.count && matches; ++i)
+			matches = HasPresetValue(data, preset.values[i]);
+		if (matches)
+			return preset.value;
+	}
+	return CYCLES_PRESET_CUSTOM;
+}
+
+maxon::Bool ApplyPreset(cinema::BaseContainer& data, maxon::Int32 presetValue)
+{
+	for (const Preset& preset : PRESETS)
+	{
+		if (preset.value != presetValue)
+			continue;
+		for (maxon::Int i = 0; i < preset.count; ++i)
+		{
+			const PresetValue& entry = preset.values[i];
+			// Stored with the type InitRenderSettings() gives the setting.
+			const Setting* const setting = FindSetting(entry.id);
+			if (!setting)
+				data.SetInt32(entry.id, maxon::Int32(entry.value));   // a choice: the option's position
+			else if (setting->type == SETTINGTYPE::BOOL)
+				data.SetBool(entry.id, entry.value != 0.0);
+			else if (setting->type == SETTINGTYPE::INT)
+				data.SetInt32(entry.id, maxon::Int32(entry.value));
+			else
+				data.SetFloat(entry.id, entry.value);
+		}
+		return true;
+	}
+	return false;
 }
 
 void InitRenderSettings(cinema::BaseContainer& data)

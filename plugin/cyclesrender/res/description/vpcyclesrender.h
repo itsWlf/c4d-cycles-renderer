@@ -18,6 +18,9 @@ enum
 	CYCLES_LAYOUT = 1002,
 		CYCLES_LAYOUT_SIMPLE = 0,
 		CYCLES_LAYOUT_ADVANCED = 1,
+	CYCLES_PRESET = 1003,	// the render presets: derived from the settings when read, never stored
+		CYCLES_PRESET_CUSTOM = 0,	// shown when no preset matches; choosing it changes nothing
+		CYCLES_PRESET_BLENDER_DEFAULTS = 1,
 
 	CYCLES_SAMPLES = 1100,
 	CYCLES_IPR_SAMPLES = 1101,

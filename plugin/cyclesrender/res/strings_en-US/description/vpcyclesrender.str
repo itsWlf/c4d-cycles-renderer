@@ -14,6 +14,9 @@ STRINGTABLE VPcyclesrender
 	CYCLES_LAYOUT "Settings";
 	CYCLES_LAYOUT_SIMPLE "Simple Layout";
 	CYCLES_LAYOUT_ADVANCED "Advanced Layout";
+	CYCLES_PRESET "Preset";
+	CYCLES_PRESET_CUSTOM "Custom";
+	CYCLES_PRESET_BLENDER_DEFAULTS "Blender Defaults";
 
 	CYCLES_TAB_RENDER "Render Settings";
 	CYCLES_GROUP_SAMPLING "Sampling";

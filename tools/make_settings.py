@@ -27,6 +27,10 @@ The one default that is not Blender's: the Device (1001), which new render setti
 2026-11-17), where Blender starts with the CPU. Its value is set in source/videopost/render_settings_map.cpp
 (InitRenderSettings); a scene saved with CPU (0) or GPU (1) keeps that.
 
+Render presets (0.3.0, F9): the menu "Preset" (1003) below the Device sets the settings a preset names to
+the preset's values. The presets are PRESETS below; how to add one is said there and in
+docs/development.md, "Generated files". This script checks every preset against the page.
+
 Each entry:
     B/I/F(id, SYMBOL, label, default, path, ...)   a checkbox, whole number or number
     C(id, SYMBOL, label, default index, [(SUFFIX, label, Blender identifier), ...], path)
@@ -150,6 +154,7 @@ PAGE = [
     group(2100, "CYCLES_TAB_RENDER", "Render Settings", [
         {"kind": "ENGINE"},     # ids 1000 and 1001: sent as named fields, not as properties
         {"kind": "DEVICE"},
+        {"kind": "PRESET"},     # id 1003: the render presets (PRESETS below); nothing in Blender, never stored
         {"kind": "LAYOUT"},     # id 1002: Simple or Advanced; changes what is shown, nothing in Blender
 
         # ---------------------------------------------------------------- Cycles
@@ -530,6 +535,115 @@ def walk(entries):
             yield from walk(entry["children"])
 
 
+# ------------------------------------------------------------------------------------------------
+# Render presets (0.3.0, F9; the maintainer, 2026-11-30: "a dropdown below the render engine CPU/GPU
+# dropdown. It consists of multiple premade presets that you can choose to set and then they override
+# the render settings when selected. They are meant for optimized defaults you can choose for certain
+# scenarios."). Choosing a preset in the menu "Preset" sets every setting it names to its value, in
+# one undo step; settings it does not name keep theirs. The menu shows the first preset whose every
+# named setting has the preset's value, else "Custom": derived from the settings each time it is read,
+# never stored (videopost/render_settings_map.cpp, GetMatchingPreset), so a scene saved before presets
+# existed shows "Blender Defaults" when its settings are the defaults.
+#
+# To add a preset: one line in PRESETS, then run this script.
+#     preset(number, SUFFIX, label, {SYMBOL: value, ...})
+# number  what the menu gives the preset (CYCLES_PRESET_<SUFFIX>): scripts may set it, so never renumber
+#         one and never reuse a retired number; 0 is "Custom". The menu lists "Custom" first, then the presets in PRESETS' order.
+# values  by the settings' symbols (CYCLES_SAMPLES, EEVEE_SAMPLES, ...): True or False for a checkbox, a
+#         whole number, a number, the option's suffix for a choice ("OPTIX" for CYCLES_DENOISER_OPTIX).
+#         Cycles and Eevee settings alike. Any checkbox, number or choice of the page outside the Output
+#         tab (whose Format writes Cinema 4D's own Output values, and whose files are not a quality
+#         choice) and outside the render passes; not the engine, the device or the layout.
+# The script stops with the reason when a preset names a setting the page does not have or one a preset
+# cannot set, gives a value of the wrong kind or outside the setting's range, or names an option the
+# choice does not have; it prints the settings of each preset that an older supported Blender lacks
+# (they are not sent to that Blender, which keeps its own value, and the console says so).
+PRESET_CUSTOM = 0
+# The tabs whose every setting is one of Blender's render properties, with Blender's default: what
+# "Blender Defaults" sets. The other tabs are the plugin's own (Object Settings, Scene Translation),
+# the passes (AOVs) and the scene's output (Output).
+BLENDER_TABS = ("CYCLES_TAB_RENDER", "CYCLES_GROUP_SCENE")
+PRESET_KINDS = ("BOOL", "INT", "FLOAT", "CHOICE")
+
+
+def preset(number, suffix, label, values):
+    return {"number": number, "suffix": suffix, "label": label, "values": values}
+
+
+def blender_defaults():
+    """{symbol: default} of every setting of BLENDER_TABS: the page's defaults there are Blender's own
+    (5.2's where older versions differ; see the docstring at the top)."""
+    values = {}
+    for tab in PAGE:
+        if tab["kind"] == "GROUP" and tab["symbol"] in BLENDER_TABS:
+            for entry in walk(tab["children"]):
+                if entry["kind"] in PRESET_KINDS:
+                    values[entry["symbol"]] = entry["options"][entry["default"]][0] if entry["kind"] == "CHOICE" else entry["default"]
+    return values
+
+
+PRESETS = [
+    preset(1, "BLENDER_DEFAULTS", "Blender Defaults", blender_defaults()),
+]
+
+
+def preset_settings():
+    """{symbol: entry} of the settings a preset may name."""
+    output = next(tab for tab in PAGE if tab.get("symbol") == "CYCLES_TAB_OUTPUT")
+    excluded = {entry.get("symbol") for entry in walk(output["children"])}
+    return {entry["symbol"]: entry for entry in walk(PAGE) if entry["kind"] in PRESET_KINDS and entry["symbol"] not in excluded}
+
+
+def check_presets(presets):
+    """The presets as the plugin's table takes them: [(preset, [(entry, value as a number)])]. Raises
+    SystemExit with the reason for anything wrong, and prints what older Blenders lack."""
+    settings = preset_settings()
+    page = {entry.get("symbol"): entry for entry in walk(PAGE)}
+    checked = []
+    numbers, suffixes = set(), set()
+    for item in presets:
+        name = f"preset \"{item['label']}\""
+        if not isinstance(item["number"], int) or isinstance(item["number"], bool) or item["number"] <= PRESET_CUSTOM:
+            raise SystemExit(f"make_settings: {name}: its number must be a whole number above {PRESET_CUSTOM} (0 is \"Custom\")")
+        if item["number"] in numbers or item["suffix"] in suffixes or item["suffix"] == "CUSTOM":
+            raise SystemExit(f"make_settings: {name}: number {item['number']} or suffix {item['suffix']} is taken")
+        numbers.add(item["number"])
+        suffixes.add(item["suffix"])
+        if not item["values"]:
+            raise SystemExit(f"make_settings: {name} names no setting")
+        values = []
+        for symbol, value in item["values"].items():
+            entry = settings.get(symbol)
+            if entry is None:
+                why = "is not one a preset can set (the Output tab, a render pass, the engine, device or layout)" if symbol in page else "is not a setting of the page"
+                raise SystemExit(f"make_settings: {name}: {symbol} {why}")
+            kind = entry["kind"]
+            if kind == "BOOL":
+                if not isinstance(value, bool):
+                    raise SystemExit(f"make_settings: {name}: {symbol} is a checkbox: give True or False, not {value!r}")
+                number = 1.0 if value else 0.0
+            elif kind == "CHOICE":
+                options = [suffix for suffix, _label, _blender in entry["options"]]
+                if value not in options:
+                    raise SystemExit(f"make_settings: {name}: {symbol} has no option {value!r}; it has {', '.join(options)}")
+                number = float(options.index(value))
+            else:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or (kind == "INT" and not isinstance(value, int)):
+                    raise SystemExit(f"make_settings: {name}: {symbol} takes a {'whole number' if kind == 'INT' else 'number'}, not {value!r}")
+                low, high = entry["min"], entry["max"]
+                if (low is not None and value < low) or (high is not None and value > high):
+                    raise SystemExit(f"make_settings: {name}: {symbol} = {value!r} is outside its range "
+                                     f"{low if low is not None else '-inf'} to {high if high is not None else 'inf'}")
+                number = float(value)
+            values.append((entry, number))
+        newer = sorted({entry["since"] for entry, _number in values if entry["since"] != "5.0"})
+        for since in newer:
+            lacking = [entry["symbol"] for entry, _number in values if entry["since"] == since]
+            print(f"{name}: Blender before {since} lacks {', '.join(lacking)} (not sent there; the console names a value other than the default)")
+        checked.append((item, values))
+    return checked
+
+
 def write(path, content):
     with open(os.path.join(ROOT, path), "w", encoding="utf-8", newline="\n") as file:
         file.write(content)
@@ -603,6 +717,12 @@ def res_entry(entry, depth):
         # Automatic first: what new render settings start with (render_settings_map.cpp).
         return (f"{tab}LONG CYCLES_DEVICE\n{tab}{{\n{tab}\tANIM OFF;\n{tab}\tCYCLE\n{tab}\t{{\n{tab}\t\tCYCLES_DEVICE_AUTOMATIC;\n"
                 f"{tab}\t\tCYCLES_DEVICE_CPU;\n{tab}\t\tCYCLES_DEVICE_GPU;\n{tab}\t}}\n{tab}}}\n")
+    if kind == "PRESET":
+        # "Custom" first (the maintainer's choice), which the menu shows when no preset matches, then the
+        # presets in PRESETS' order.
+        options = "".join(f"{tab}\t\tCYCLES_PRESET_{item['suffix']};\n" for item in PRESETS)
+        return (f"{tab}LONG CYCLES_PRESET\n{tab}{{\n{tab}\tANIM OFF;\n{tab}\tCYCLE\n{tab}\t{{\n"
+                f"{tab}\t\tCYCLES_PRESET_CUSTOM;\n{options}{tab}\t}}\n{tab}}}\n")
     if kind == "GROUP":
         inner = group_body(entry["children"], depth + 1)
         # A top-level group is a tab: only the first is open, or all would show at once.
@@ -631,13 +751,14 @@ def res_entry(entry, depth):
 
 
 def main():
-    entries = [entry for entry in walk(PAGE) if entry["kind"] not in ("ROW", "ENGINE", "DEVICE", "LAYOUT")]
+    entries = [entry for entry in walk(PAGE) if entry["kind"] not in ("ROW", "ENGINE", "DEVICE", "PRESET", "LAYOUT")]
+    presets = check_presets(PRESETS)
     ids = {}
     symbols = {}
     for entry in entries:
         assert entry["id"] not in ids, ("id used twice", entry["id"], entry["symbol"], ids[entry["id"]])
         assert entry["symbol"] not in symbols, ("symbol used twice", entry["symbol"])
-        assert entry["id"] not in (1000, 1001, 1002, 1900, 2003, 2190, 2191, 2192), entry["id"]
+        assert entry["id"] not in (1000, 1001, 1002, 1003, 1900, 2003, 2190, 2191, 2192), entry["id"]
         ids[entry["id"]] = entry["symbol"]
         symbols[entry["symbol"]] = entry
     generated = "// Generated by tools/make_settings.py. Do not edit: change the definition there and run it again.\n"
@@ -653,7 +774,11 @@ def main():
              "\tCYCLES_ENGINE = 1000,", "\t\tCYCLES_ENGINE_CYCLES = 0,", "\t\tCYCLES_ENGINE_EEVEE = 1,",
              "\tCYCLES_DEVICE = 1001,", "\t\tCYCLES_DEVICE_CPU = 0,", "\t\tCYCLES_DEVICE_GPU = 1,",
              "\t\tCYCLES_DEVICE_AUTOMATIC = 2,\t// the GPU when Blender has one, else the CPU; what new settings start with",
-             "\tCYCLES_LAYOUT = 1002,", "\t\tCYCLES_LAYOUT_SIMPLE = 0,", "\t\tCYCLES_LAYOUT_ADVANCED = 1,", ""]
+             "\tCYCLES_LAYOUT = 1002,", "\t\tCYCLES_LAYOUT_SIMPLE = 0,", "\t\tCYCLES_LAYOUT_ADVANCED = 1,",
+             "\tCYCLES_PRESET = 1003,\t// the render presets: derived from the settings when read, never stored",
+             f"\t\tCYCLES_PRESET_CUSTOM = {PRESET_CUSTOM},\t// shown when no preset matches; choosing it changes nothing"]
+    lines += [f"\t\tCYCLES_PRESET_{item['suffix']} = {item['number']}," for item, _values in presets]
+    lines += [""]
     for entry in sorted(entries, key=lambda e: e["id"]):
         lines.append(f"\t{entry['symbol']} = {entry['id']},")
         if entry["kind"] == "CHOICE":
@@ -672,7 +797,10 @@ def main():
              '\tCYCLES_ENGINE "Render Engine";', '\tCYCLES_ENGINE_CYCLES "Cycles";', '\tCYCLES_ENGINE_EEVEE "Eevee";',
              '\tCYCLES_DEVICE "Device";', '\tCYCLES_DEVICE_CPU "CPU Compute";', '\tCYCLES_DEVICE_GPU "GPU Compute";',
              '\tCYCLES_DEVICE_AUTOMATIC "Automatic";',
-             '\tCYCLES_LAYOUT "Settings";', '\tCYCLES_LAYOUT_SIMPLE "Simple Layout";', '\tCYCLES_LAYOUT_ADVANCED "Advanced Layout";', ""]
+             '\tCYCLES_LAYOUT "Settings";', '\tCYCLES_LAYOUT_SIMPLE "Simple Layout";', '\tCYCLES_LAYOUT_ADVANCED "Advanced Layout";',
+             '\tCYCLES_PRESET "Preset";', '\tCYCLES_PRESET_CUSTOM "Custom";']
+    lines += [f"\tCYCLES_PRESET_{item['suffix']} \"{item['label']}\";" for item, _values in presets]
+    lines += [""]
     for entry in entries:
         lines.append(f"\t{entry['symbol']} \"{entry['label']}\";")
         if entry["kind"] == "CHOICE":
@@ -722,6 +850,15 @@ def main():
             other, value = entry["enable"]
             assert other in symbols, other
             lines.append(f"\t{{ {entry['symbol']}, {other}, {value} }},")
+    lines += ["};", "", "// The render presets (the menu CYCLES_PRESET): per preset the settings it names and its value for each",
+              "// (a choice's value is the option's position)."]
+    for item, values in presets:
+        lines += [f"static const PresetValue PRESET_VALUES_{item['suffix']}[] =", "{"]
+        lines += [f"\t{{ {entry['symbol']}, {number(value)} }}," for entry, value in values]
+        lines += ["};"]
+    lines += ["static const Preset PRESETS[] =", "{"]
+    lines += [f"\t{{ CYCLES_PRESET_{item['suffix']}, PRESET_VALUES_{item['suffix']}, SIZEOF(PRESET_VALUES_{item['suffix']}) / SIZEOF(PresetValue) }},"
+              for item, _values in presets]
     lines += ["};", "", "#endif // RENDER_SETTINGS_TABLE_H__", ""]
     write("source/videopost/render_settings_table.h", "\n".join(lines))
     print(f"{len(entries)} entries written")

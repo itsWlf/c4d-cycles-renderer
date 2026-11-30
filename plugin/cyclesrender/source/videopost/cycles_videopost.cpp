@@ -239,6 +239,13 @@ cinema::Bool CyclesVideoPost::GetDParameter(const cinema::GeListNode* node, cons
 		flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 		return true;
 	}
+	// The render preset the settings match, else "Custom": derived, never stored (render_settings_map.h).
+	if (node && id.GetDepth() > 0 && id[0].id == CYCLES_PRESET)
+	{
+		data.SetInt32(GetMatchingPreset(static_cast<const cinema::BaseList2D*>(node)->GetDataInstanceRef()));
+		flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+		return true;
+	}
 	return SUPER::GetDParameter(node, id, data, flags);
 }
 
@@ -247,6 +254,17 @@ cinema::Bool CyclesVideoPost::SetDParameter(cinema::GeListNode* node, const cine
 	// The Output tab writes Cinema 4D's own Width, Height and Pixel Aspect too (output_settings.h).
 	if (node && id.GetDepth() > 0 && SetOutputParameter(static_cast<cinema::BaseList2D*>(node), id[0].id, data))
 	{
+		flags |= cinema::DESCFLAGS_SET::PARAM_SET;
+		return true;
+	}
+	// A render preset writes the settings it names into the container, inside the undo step Cinema 4D
+	// opened for this one parameter (it holds the whole container), and the page shows them. "Custom"
+	// changes nothing. The menu's own value is not stored: GetDParameter derives it.
+	if (node && id.GetDepth() > 0 && id[0].id == CYCLES_PRESET)
+	{
+		cinema::BaseList2D* const item = static_cast<cinema::BaseList2D*>(node);
+		if (ApplyPreset(item->GetDataInstanceRef(), data.GetInt32()))
+			item->SetDirty(cinema::DIRTYFLAGS::DATA);
 		flags |= cinema::DESCFLAGS_SET::PARAM_SET;
 		return true;
 	}
