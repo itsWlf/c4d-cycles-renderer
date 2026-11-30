@@ -20,6 +20,7 @@
 #include "oenvironment.h"
 #include "olight.h"
 #include "orslight.h"
+#include "drsfile.h"
 #include "customgui_inexclude.h"
 #include "ocyclesenvironment.h"
 #include "ocyclesfog.h"
@@ -32,7 +33,9 @@
 #include "../ids.h"
 #include "../lights/light_tag.h"
 #include "../materials/material_export.h"
+#include "../materials/redshift_material.h"
 #include "../objects/scatter_object.h"
+#include "../tags/object_tag.h"
 #include "../sdk_compat.h"
 #include "camera_export.h"
 #include "curves_export.h"
@@ -391,17 +394,66 @@ maxon::Result<void> SceneExporter::AddWorldSource(WORLDPART kind, cinema::BaseOb
 	return maxon::OK;
 }
 
+// The .vdb file a Redshift Volume object names, as a path that exists; empty without one.
+static cinema::Filename RedshiftVolumeFile(const cinema::BaseObject* op, const cinema::BaseDocument* doc)
+{
+	cinema::GeData data;
+	if (!op->GetParameter(CreateDescID(cinema::DescLevel(REDSHIFT_VOLUME_FILE, REDSHIFT_FILE_TYPE, 0), cinema::DescLevel(REDSHIFT_FILE_PATH, cinema::DTYPE_STRING, 0)),
+		data, cinema::DESCFLAGS_GET::NONE) || data.GetType() != cinema::DA_STRING || data.GetString().IsEmpty())
+	{
+		return cinema::Filename();
+	}
+	maxon::String text = data.GetString();
+	if (text.StartsWith("file:///"_s))
+		text = text.GetPart(8, text.GetLength() - 8);
+	const cinema::Filename file(text);
+	if (cinema::GeFExist(file))
+		return file;
+	// A name relative to the document's folder.
+	if (doc)
+	{
+		const cinema::Filename beside = doc->GetDocumentPath() + file;
+		if (cinema::GeFExist(beside))
+			return beside;
+	}
+	return cinema::Filename();
+}
+
+maxon::Result<void> SceneExporter::AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+	maxon::UInt64 key)
+{
+	iferr_scope;
+	Leaf leaf;
+	leaf.kind = LEAF::VOLUME;
+	leaf.object = op;
+	// A volume object's own matrix is its grid's transform (voxel size and position), which a .vdb file holds as well: what
+	// counts is where the object's parent is (volume_export.h). Redshift's Volume object (0.3.0, F13 W25) places the file it
+	// loads itself: its own matrix (RedshiftVolumeFile; its material is read in WriteVolumes).
+	leaf.mg = op->GetType() == Ovolume ? mg * ~op->GetMl() : mg;
+	leaf.path = path;
+	leaf.key = key;
+	leaf.owner = inherited.owner;
+	leaf.ownerObject = inherited.ownerObject;
+	leaf.volumeSet = op->GetType() == Ovolume ? inherited.volumeSet : nullptr;
+	leaf.stack = inherited.stack;
+	_leaves.Append(std::move(leaf)) iferr_return;
+	return maxon::OK;
+}
+
 maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op, const Inherited& inherited, maxon::Bool renders)
 {
 	iferr_scope;
 	const maxon::Int32 type = op->GetType();
-	// A material on a volume or on what makes it (a Pyro Output) is not read (W25 would translate it).
-	if (type == Ovolume && renders)
+	// A material on a volume or on what makes it (a Pyro Output), or on Redshift's Volume object, that is not a Redshift volume
+	// material (those are translated, 0.3.0 F13 W25: MaterialExporter::GetVolumeMaterialId).
+	if ((type == Ovolume && renders) || (type == Orsvolume && op->GetDeformMode() && !HoldsVolume(op->GetCache())))
 	{
-		if (const cinema::BaseMaterial* const material = GetStackMaterial(inherited.stack))
+		const cinema::BaseMaterial* const material = GetStackMaterial(inherited.stack);
+		if (material && !IsRedshiftVolumeMaterial(material))
 		{
-			_notes.Append(FormatString("Volume \"@\": its material \"@\" is not translated; the volume is shaded with the values of a Cycles Object tag's Volume tab, or with the defaults.",
-				inherited.ownerObject ? inherited.ownerObject->GetName() : op->GetName(), material->GetName())) iferr_return;
+			_notes.Append(FormatString("Volume \"@\": its material \"@\" is not translated (only Redshift volume materials are); the volume is shaded with "
+				"the values of a Cycles Object tag's Volume tab, or with the defaults.", inherited.ownerObject ? inherited.ownerObject->GetName() : op->GetName(),
+				material->GetName())) iferr_return;
 		}
 	}
 	if (type == Orslight && IsLightSwitchedOn(op))
@@ -430,9 +482,9 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 			}
 		}
 	}
-	else if (type == Orsvolume && !HoldsVolume(op->GetCache()))
+	else if (type == Orsvolume && op->GetDeformMode() && !HoldsVolume(op->GetCache()) && !RedshiftVolumeFile(op, _doc).IsPopulated())
 	{
-		_notes.Append(FormatString("Volume \"@\": Redshift's Volume object is not translated; it renders nothing.", op->GetName())) iferr_return;
+		_notes.Append(FormatString("Volume \"@\": the file of Redshift's Volume object is not given or not found; it renders nothing.", op->GetName())) iferr_return;
 	}
 	else if (type == Oenvironment && GetBoolParameter(op, ENVIRONMENT_FOGENABLE, false) && _settings.eevee)
 	{
@@ -1098,22 +1150,14 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			WalkScatter(op, mg, inherited, path, key, inCache) iferr_return;
 		}
 	}
-	else if (type == Ovolume)
+	else if (type == Ovolume || (type == Orsvolume && !HoldsVolume(op->GetCache())))
 	{
-		if (renders && inherited.instanceSet == NOTOK)
+		// Redshift's Volume object carries the "used by a generator" mark itself, like a Redshift light, so that mark does not
+		// hide it; its green check counts.
+		const maxon::Bool shown = type == Ovolume ? renders : (inherited.visible && layerVisible && op->GetDeformMode() && RedshiftVolumeFile(op, _doc).IsPopulated());
+		if (shown && inherited.instanceSet == NOTOK)
 		{
-			Leaf leaf;
-			leaf.kind = LEAF::VOLUME;
-			leaf.object = op;
-			// A volume object's own matrix is its grid's transform (voxel size and position), which
-			// a .vdb file holds as well: what counts is where the object's parent is (volume_export.h).
-			leaf.mg = mg * ~op->GetMl();
-			leaf.path = path;
-			leaf.key = key;
-			leaf.owner = inherited.owner;
-			leaf.ownerObject = inherited.ownerObject;
-			leaf.volumeSet = inherited.volumeSet;
-			_leaves.Append(std::move(leaf)) iferr_return;
+			AddVolumeLeaf(op, mg, inherited, path, key) iferr_return;
 		}
 	}
 	else if (type == Ohair || type == Ofpgroup)
@@ -2574,11 +2618,17 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				source.owner = leaf.ownerObject;
 				source.set = leaf.volumeSet;
 				source.mg = leaf.mg;
+				source.material = GetStackMaterial(leaf.stack);
+				if (leaf.object->GetType() == Orsvolume)
+					source.file = RedshiftVolumeFile(leaf.object, _doc);
 				volumes.Append(std::move(source)) iferr_return;
 				volumeOwners.Append(leaf.owner) iferr_return;
 				position = volumes.GetCount() - 1;
 			}
-			volumes[position].grids.Append(static_cast<const cinema::VolumeObject*>(leaf.object)) iferr_return;
+			if (leaf.object->GetType() == Ovolume)
+			{
+				volumes[position].grids.Append(static_cast<const cinema::VolumeObject*>(leaf.object)) iferr_return;
+			}
 			NoteFixed(leaf.ownerObject) iferr_return;
 			continue;
 		}
@@ -2797,10 +2847,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		}
 	}
 
-	for (maxon::Int i = 0; i < volumes.GetCount(); ++i)
-	{
-		ExportVolume(writer, _coords, _doc, KeyId("volume_", volumeOwners[i]), volumes[i]) iferr_return;
-	}
+	WriteVolumes(writer, state, volumes, volumeOwners) iferr_return;
 
 	if (_camera && _settings.writeCamera)
 	{
@@ -2828,6 +2875,30 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 }
 
 // The `world` item, and what the IPR needs to know of it (_writtenWorld).
+maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
+	const maxon::BaseArray<maxon::UInt64>& owners)
+{
+	iferr_scope;
+	for (maxon::Int i = 0; i < volumes.GetCount(); ++i)
+	{
+		// A Redshift volume material on the owner shades the volume (0.3.0, F13 W25), unless a Cycles Object tag's Volume tab
+		// says how: the tag is the plugin's own setting, asked for explicitly.
+		maxon::String materialId;
+		cinema::BaseMaterial* const material = volumes[i].material;
+		if (material && !FindObjectTag(volumes[i].owner, CYCLESOBJECT_VOLUME_ENABLE))
+		{
+			materialId = state.materials.GetVolumeMaterialId(material) iferr_return;
+		}
+		else if (material && IsRedshiftVolumeMaterial(material))
+		{
+			writer.Warn(FormatString("Volume \"@\": its Redshift material \"@\" is not used; the Volume tab of its Cycles Object tag shades it.",
+				volumes[i].owner ? volumes[i].owner->GetName() : maxon::String(), material->GetName()));
+		}
+		ExportVolume(writer, _coords, _doc, KeyId("volume_", owners[i]), volumes[i], materialId) iferr_return;
+	}
+	return maxon::OK;
+}
+
 maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& state)
 {
 	iferr_scope;

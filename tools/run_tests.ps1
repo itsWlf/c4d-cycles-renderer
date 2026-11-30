@@ -241,6 +241,13 @@ $c4dTests = @(
   # ray contributions and several domes on a diffuse, a mirror and a glass ball, Cycles and Eevee.
   @{ Name = "redshift_dome"; Covers = @("${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${B}scene/world.py",
                                        "${P}scene/scene_exporter.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
+  # Redshift's volume material, the Standard Volume (0.3.0, F13 W25), against Redshift: its extinction, scattering and phase, emission
+  # and black body on a box of constant density, a smoke and a fire column with the parity scenes' graphs, on Redshift's Volume
+  # object, a Volume Loader and a Volume Builder, Cycles and Eevee; what is not translated named.
+  @{ Name = "redshift_volume"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/redshift_volume.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*",
+                "${P}materials/redshift_scene_data.*", "${P}materials/material_export.*", "${P}scene/volume_export.*",
+                "${P}scene/scene_exporter.*", "${P}scene/redshift_ids.h", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",

@@ -1437,6 +1437,42 @@ maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const c
 	return id;
 }
 
+maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseMaterial* material)
+{
+	iferr_scope;
+	if (!IsRedshiftVolumeMaterial(material))
+		return maxon::String();
+	const maxon::String key = FormatString("volume:@", maxon::String::HexToString(maxon::UInt64(reinterpret_cast<maxon::UInt>(material)), false));
+	if (_known)
+	{
+		// Only what an earlier export wrote (SetKnownIds).
+		const auto* const known = _known->ids.Find(key);
+		_unknown = _unknown || !known;
+		return known ? known->GetValue() : maxon::String();
+	}
+	if (const auto* const known = _materials.Find(key))
+		return known->GetValue();
+	// The image items and warnings come while the graph is built, before the material item.
+	NodeGraph graph;
+	NodeOutput volume;
+	const maxon::Bool built = BuildRedshiftVolume(*this, graph, material, volume) iferr_return;
+	maxon::String id;
+	if (built)
+	{
+		id = FormatString("material_volume_@", _materials.GetCount());
+		const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
+		graph.Link(volume, output, "Volume") iferr_return;
+		JsonWriter& json = _writer.BeginItem("material", id);
+		if (_itemNames)
+			json.String("name", maxon::String(material->GetName()));
+		graph.Write(json);
+		_writer.EndItem();
+	}
+	// A material that could not be translated is remembered too (an empty id), so that it is said once.
+	_materials.Insert(key, id) iferr_return;
+	return id;
+}
+
 maxon::Result<maxon::String> MaterialExporter::GetMaterialId(const maxon::BaseArray<MaterialLayer>& layers)
 {
 	iferr_scope;

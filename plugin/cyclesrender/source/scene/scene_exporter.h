@@ -17,6 +17,7 @@
 #include "proxy_export.h"
 #include "redshift_camera.h"
 #include "scene_writer.h"
+#include "volume_export.h"
 
 namespace cyclesrender
 {
@@ -537,6 +538,8 @@ private:
 	/// (matrices and MoGraph colours). Its children are not walked as objects of their own.
 	maxon::Result<void> WalkScatter(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key,
 		maxon::Bool inCache);
+	/// The leaf of a volume object (`Ovolume`, its grids) or of Redshift's Volume object (its file), with its owner and material.
+	maxon::Result<void> AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
 	maxon::Result<void> AddMeshLeaf(cinema::BaseObject* object, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool generated);
 	/// The stack for @p op: @p parent extended by the object's own texture tags.
@@ -564,6 +567,11 @@ private:
 	/// What a whole Write() writes after the lights, volumes and camera: the `world` item from the environments the walk
 	/// found, by roles (_worlds; the highest per role, a Background object behind the rest), naming the ones not used.
 	maxon::Result<void> WriteWorld(SceneWriter& writer, WriteState& state);
+	/// Writes the `volume` items of a whole Write(), one per object of the document, @p owners their keys: each in the Redshift
+	/// volume material it wears (MaterialExporter::GetVolumeMaterialId) unless a Cycles Object tag's Volume tab says how to
+	/// shade it, else in its own material (ExportVolume).
+	maxon::Result<void> WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
+		const maxon::BaseArray<maxon::UInt64>& owners);
 	maxon::Result<void> Resolve(const Leaf& leaf, WriteState& state, Resolved& resolved);
 	/// Everything the mesh items of @p leaf are made from (ExportSettings::reuse), as one hash.
 	/// @param[in] count  Count the leaf in the statistics (false for the second reading after its export).

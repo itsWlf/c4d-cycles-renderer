@@ -1176,4 +1176,46 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	return BuildSurfaceNode(exporter, graph, material, node, surface, 0);
 }
 
+// The node wired into the Output's Volume of a Redshift node material; invalid for any other material.
+static maxon::Result<maxon::GraphNode> VolumeNode(const cinema::BaseMaterial* material)
+{
+	iferr_scope;
+	const maxon::Id space("com.redshift3d.redshift4c4d.class.nodespace");
+	if (!material || material->GetType() != Mmaterial)
+		return maxon::GraphNode();
+	const cinema::NodeMaterial* const nodeMaterial = static_cast<const cinema::NodeMaterial*>(material);
+	if (!nodeMaterial->HasSpace(space))
+		return maxon::GraphNode();
+	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
+	if (!model)
+		return maxon::GraphNode();
+	return OutputSurface(model, maxon::Id("com.redshift3d.redshift4c4d.node.output.volume"));
+}
+
+maxon::Bool IsRedshiftVolumeMaterial(const cinema::BaseMaterial* material)
+{
+	iferr (const maxon::GraphNode node = VolumeNode(material))
+		return false;
+	return node.IsValid();
+}
+
+maxon::Result<maxon::Bool> BuildRedshiftVolume(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& volume)
+{
+	iferr_scope;
+	const maxon::GraphNode node = VolumeNode(material) iferr_return;
+	if (!node.IsValid())
+		return false;
+	const maxon::String name = RedshiftNodes::ShortName(node) iferr_return;
+	if (name != "standardvolume"_s)
+	{
+		// The older Volume node (and anything else at the Output's Volume) is not read.
+		exporter.Warn(FormatString("Material \"@\": the \"@\" node at its Output's Volume is not translated (only the Standard Volume is); "
+			"the volume is shaded with the defaults.", material->GetName(), name));
+		return false;
+	}
+	RedshiftNodes nodes(exporter, graph, material);
+	volume = nodes.StandardVolume(node) iferr_return;
+	return volume.IsValid();
+}
+
 } // namespace cyclesrender

@@ -55,6 +55,12 @@ public:
 	/// A warning about this material.
 	void Warn(const maxon::String& text) const;
 
+	/// A Standard Volume node as Blender's Volume Coefficients (redshift_volume.cpp, 0.3.0 F13 W25): its extinction, scattering
+	/// with Redshift's phase function, and its emission (a colour or a black body), with the nodes wired into its inputs, in
+	/// Blender's units per metre; measured against Redshift (docs/reference/c4d-sdk.md, "Redshift volume materials"). What it
+	/// does not translate is named. Invalid when it cannot be built.
+	maxon::Result<NodeOutput> StandardVolume(const maxon::GraphNode& node);
+
 	/// A value inside a translation: the output of a Blender node, or a constant (a number is its
 	/// x). @p alpha is the alpha of a constant colour; a wired colour counts as opaque.
 	struct Term
@@ -114,6 +120,15 @@ private:
 	/// Object ID and display colour, and its own user data), the Vertex Attribute and the Point
 	/// Attribute node (a mesh's vertex maps and vertex colours).
 	maxon::Result<NodeOutput> SceneDataNodes(const Source& source, const maxon::String& name, const maxon::Char* what, maxon::Bool& handled);
+	/// The Volume Scalar and Color Attribute nodes (redshift_volume.cpp): a grid of the volume by its name, a scalar through its
+	/// remap (linear, not clamped, measured). Invalid (named) without a channel.
+	maxon::Result<NodeOutput> VolumeAttribute(const Source& source, const maxon::String& name, const maxon::Char* what);
+	/// A Standard Volume's density: its Channel's grid times Density (wired or not), or what is wired into Density alone.
+	maxon::Result<Term> VolumeDensity(const maxon::GraphNode& node, const maxon::Char* what);
+	/// A Standard Volume's emission coefficients per metre (a colour; zero when it emits nothing).
+	maxon::Result<Term> VolumeEmission(const maxon::GraphNode& node, const maxon::Char* what);
+	/// Redshift's volume black body at @p kelvin, per centimetre and per unit of Scale, in the render space.
+	maxon::Result<Term> BlackbodyRadiance(const Term& kelvin);
 	/// What a user data node reads: as a colour or vector (@p size 3) or a number (1), as one number
 	/// (a colour's mean), and its alpha. @p found is false when its default is to be used.
 	struct SceneValue

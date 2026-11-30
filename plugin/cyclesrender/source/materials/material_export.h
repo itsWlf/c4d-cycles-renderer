@@ -173,6 +173,14 @@ public:
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetDisplayColorMaterialId(const cinema::Vector& color);
 
+	//----------------------------------------------------------------------------------------
+	/// The id of the material a volume renders in when it wears @p material (0.3.0, F13 W25): a Redshift volume material
+	/// (IsRedshiftVolumeMaterial, redshift_material.h) translated into a shader on the Material Output's Volume socket and nothing
+	/// on its Surface. Empty when @p material is no such material or its volume cannot be translated (said in the console):
+	/// the volume then takes its own defaults (scene/volume_export.h).
+	//----------------------------------------------------------------------------------------
+	maxon::Result<maxon::String> GetVolumeMaterialId(cinema::BaseMaterial* material);
+
 	/// True when the file of a bitmap shader has an alpha channel. "Image Alpha" reads that
 	/// channel if there is one, and the picture's brightness if not.
 	maxon::Bool ImageHasAlpha(cinema::BaseShader* shader);

@@ -33,6 +33,21 @@ class MaterialExporter;
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface);
 
+//----------------------------------------------------------------------------------------
+/// True when @p material is a Redshift node material with something wired into its Output's Volume: a volume material
+/// (0.3.0, F13 W25), which Redshift uses on a Pyro Output, a Redshift Volume object and other volumes.
+//----------------------------------------------------------------------------------------
+maxon::Bool IsRedshiftVolumeMaterial(const cinema::BaseMaterial* material);
+
+//----------------------------------------------------------------------------------------
+/// The volume shader of a Redshift volume material: its Standard Volume (RedshiftNodes::StandardVolume, redshift_volume.cpp)
+/// with the nodes wired into it. Another node at the Output's Volume (the older Volume node) is named and not translated.
+///
+/// @param[out] volume  The output for the Material Output's Volume socket, added to @p graph.
+/// @return             False, with a warning, when the material holds no Standard Volume at its Output's Volume.
+//----------------------------------------------------------------------------------------
+maxon::Result<maxon::Bool> BuildRedshiftVolume(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& volume);
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_REDSHIFT_MATERIAL_H__

@@ -120,6 +120,11 @@ static const maxon::Int32 REDSHIFT_GV_OUTPUT = 1036746;
 static const maxon::Int32 REDSHIFT_GV_C4D_SHADER = 1036762;
 static const maxon::Int32 REDSHIFT_GV_C4D_SHADER_LINK = 1000;
 
+/// Redshift's Volume object (Orsvolume, ge_prepass.h): its "File", a parameter of REDSHIFT_FILE_TYPE whose REDSHIFT_FILE_PATH is
+/// the .vdb file it loads. Read from the object's description in Cinema 4D 2027 (0.3.0, F13 W25, internal/f13/probe_w25_units.py,
+/// "describe"); in no SDK.
+static const maxon::Int32 REDSHIFT_VOLUME_FILE = 10000;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_REDSHIFT_IDS_H__

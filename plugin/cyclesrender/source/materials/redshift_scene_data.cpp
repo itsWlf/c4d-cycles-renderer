@@ -273,6 +273,10 @@ maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, co
 		return NodeOutput { node, source.output == "outscalar"_s ? "Fac"_s : "Color"_s };
 	}
 
+	// The grids of a volume (0.3.0, F13 W25; redshift_volume.cpp).
+	if (name == "volumescalarattribute"_s || name == "volumecolorattribute"_s)
+		return VolumeAttribute(source, name, what);
+
 	handled = false;
 	return NodeOutput();
 }

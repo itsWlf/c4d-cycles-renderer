@@ -195,65 +195,12 @@ static maxon::Result<cinema::Filename> SaveGrids(const maxon::String& id, const 
 	return SaveVolumeFile(id, volumes, sourceKey);
 }
 
-maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coords, cinema::BaseDocument* doc, const maxon::String& id,
-	const VolumeSource& source)
+// The volume's own material, `<id>.material`: a Principled Volume reading the grids by name, with the values of a Cycles
+// Object tag on the owner. Returns its id.
+static maxon::Result<maxon::String> WriteOwnMaterial(SceneWriter& writer, cinema::BaseDocument* doc, const maxon::String& id, const VolumeSource& source,
+	const maxon::BaseArray<maxon::String>& names, const maxon::String& firstFog)
 {
 	iferr_scope;
-
-	// The grids that can render, and their names.
-	maxon::BaseArray<const cinema::VolumeObject*> grids;
-	maxon::BaseArray<maxon::String> names;
-	maxon::String firstFog;
-	maxon::Bool renamed = false;
-	maxon::UInt64 sourceKey = maxon::UInt64(reinterpret_cast<maxon::UInt>(doc));
-	for (const cinema::VolumeObject* grid : source.grids)
-	{
-		const maxon::VolumeInterface* const volume = grid ? grid->GetVolume() : nullptr;
-		if (!volume)
-			continue;
-		const maxon::GRIDCLASS gridClass = volume->GetGridClass();
-		if (gridClass == maxon::GRIDCLASS::SDF)
-			continue;
-		maxon::String name = volume->GetGridName();
-		// The grid of a Volume Builder has no name in Cinema 4D 2024.5 (2027: the object's name,
-		// measured 2026-11-16), and Blender reads grids by name: one without gets one here.
-		renamed = renamed || name.IsEmpty();
-		if (name.IsEmpty())
-			name = names.IsEmpty() && gridClass == maxon::GRIDCLASS::FOG ? "density"_s : FormatString("grid_@", names.GetCount());
-		if (gridClass == maxon::GRIDCLASS::FOG && firstFog.IsEmpty())
-			firstFog = name;
-		grids.Append(grid) iferr_return;
-		names.Append(name) iferr_return;
-		sourceKey = HashBytes(reinterpret_cast<const maxon::Char*>(&volume), SIZEOF(volume), sourceKey);
-	}
-	if (grids.IsEmpty())
-		return false;
-	// Files of other programs (EmberGen) leave the class of their grids unset: any grid that is
-	// no distance field can be fog.
-	if (firstFog.IsEmpty())
-		firstFog = names[0];
-
-	// The file.
-	maxon::Float64 unitScale = 1.0;
-	// A file with a grid that had to be named (above) is written anew, with the names Blender is told.
-	cinema::Filename file = renamed ? cinema::Filename() : FindLoadedFile(source);
-	const maxon::Bool loaded = file.IsPopulated();
-	if (loaded)
-	{
-		unitScale = LoadedUnitScale(source, doc);
-	}
-	else
-	{
-		if (source.owner)
-			sourceKey = sourceKey * 31 + maxon::UInt64(source.owner->GetDirty(cinema::DIRTYFLAGS::CACHE | cinema::DIRTYFLAGS::DATA));
-		iferr (file = SaveGrids(id, grids, names, sourceKey))
-		{
-			writer.Warn(FormatString("Volume \"@\" could not be written for Blender and is left out. @", source.owner ? source.owner->GetName() : maxon::String(), err));
-			return false;
-		}
-	}
-
-	// The material: a Principled Volume reading the grids by name.
 	const cinema::BaseTag* const tag = FindObjectTag(source.owner, CYCLESOBJECT_VOLUME_ENABLE);
 	auto has = [&names](const maxon::Char* name) -> maxon::Bool
 	{
@@ -324,10 +271,78 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	graph.Link(NodeOutput { shader, "Volume"_s }, output, "Volume") iferr_return;
 
 	const maxon::String materialId = id + ".material"_s;
+	JsonWriter& json = writer.BeginItem("material", materialId);
+	graph.Write(json);
+	writer.EndItem();
+	return materialId;
+}
+
+maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coords, cinema::BaseDocument* doc, const maxon::String& id,
+	const VolumeSource& source, const maxon::String& materialId)
+{
+	iferr_scope;
+
+	// The grids that can render, and their names.
+	maxon::BaseArray<const cinema::VolumeObject*> grids;
+	maxon::BaseArray<maxon::String> names;
+	maxon::String firstFog;
+	maxon::Bool renamed = false;
+	maxon::UInt64 sourceKey = maxon::UInt64(reinterpret_cast<maxon::UInt>(doc));
+	for (const cinema::VolumeObject* grid : source.grids)
 	{
-		JsonWriter& json = writer.BeginItem("material", materialId);
-		graph.Write(json);
-		writer.EndItem();
+		const maxon::VolumeInterface* const volume = grid ? grid->GetVolume() : nullptr;
+		if (!volume)
+			continue;
+		const maxon::GRIDCLASS gridClass = volume->GetGridClass();
+		if (gridClass == maxon::GRIDCLASS::SDF)
+			continue;
+		maxon::String name = volume->GetGridName();
+		// The grid of a Volume Builder has no name in Cinema 4D 2024.5 (2027: the object's name,
+		// measured 2026-11-16), and Blender reads grids by name: one without gets one here.
+		renamed = renamed || name.IsEmpty();
+		if (name.IsEmpty())
+			name = names.IsEmpty() && gridClass == maxon::GRIDCLASS::FOG ? "density"_s : FormatString("grid_@", names.GetCount());
+		if (gridClass == maxon::GRIDCLASS::FOG && firstFog.IsEmpty())
+			firstFog = name;
+		grids.Append(grid) iferr_return;
+		names.Append(name) iferr_return;
+		sourceKey = HashBytes(reinterpret_cast<const maxon::Char*>(&volume), SIZEOF(volume), sourceKey);
+	}
+	const maxon::Bool named = source.file.IsPopulated();
+	if (grids.IsEmpty() && !named)
+		return false;
+	// Files of other programs (EmberGen) leave the class of their grids unset: any grid that is
+	// no distance field can be fog. Of a file named directly the names are not known here.
+	if (firstFog.IsEmpty())
+		firstFog = names.IsEmpty() ? "density"_s : names[0];
+
+	// The file.
+	maxon::Float64 unitScale = 1.0;
+	// A file with a grid that had to be named (above) is written anew, with the names Blender is told.
+	cinema::Filename file = named ? source.file : renamed ? cinema::Filename() : FindLoadedFile(source);
+	const maxon::Bool loaded = file.IsPopulated();
+	if (loaded)
+	{
+		// A file named directly is in document units (Redshift's Volume object reads it so, measured).
+		if (!named)
+			unitScale = LoadedUnitScale(source, doc);
+	}
+	else
+	{
+		if (source.owner)
+			sourceKey = sourceKey * 31 + maxon::UInt64(source.owner->GetDirty(cinema::DIRTYFLAGS::CACHE | cinema::DIRTYFLAGS::DATA));
+		iferr (file = SaveGrids(id, grids, names, sourceKey))
+		{
+			writer.Warn(FormatString("Volume \"@\" could not be written for Blender and is left out. @", source.owner ? source.owner->GetName() : maxon::String(), err));
+			return false;
+		}
+	}
+
+	// The material: the one given (a Redshift volume material), else a Principled Volume reading the grids by name.
+	maxon::String material = materialId;
+	if (material.IsEmpty())
+	{
+		material = WriteOwnMaterial(writer, doc, id, source, names, firstFog) iferr_return;
 	}
 
 	maxon::Float64 matrix[16];
@@ -338,7 +353,7 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	json.String("path", file.GetString());
 	json.Floats("matrix", matrix, 16);
 	json.BeginArray("materials");
-	json.String(nullptr, materialId);
+	json.String(nullptr, material);
 	json.EndArray();
 	writer.EndItem();
 	return true;

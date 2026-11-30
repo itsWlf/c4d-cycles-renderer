@@ -110,7 +110,8 @@ plugin/cyclesrender/            the Cinema 4D module
                                 axes, oblique ones slanted), its spherical camera, the Cycles Camera tag,
                                 clipping; or the free view of the IPR; and the way back, the ray through
                                 a point of the picture
-      volume_export             Volume Loader, Volume Builder and Pyro grids as `volume` items; the .vdb files
+      volume_export             Volume Loader, Volume Builder, Pyro grids and Redshift's Volume object's file as
+                                `volume` items, in a Redshift volume material or their own; the .vdb files
                                 the plugin writes (also the fog's noise)
       fog_export                the Cycles Fog object: a box `mesh` with a volume-only `material`; with a noise
                                 or a texture, Cinema 4D's noise and the shader sampled into a grid sent as a `volume`
@@ -159,6 +160,9 @@ plugin/cyclesrender/            the Cinema 4D module
                                 Texture with the type's measured mean, spread and feature size
       redshift_legacy           the legacy "RS Shader Graph" material: its Xpresso graph copied into a
                                 Redshift node graph, which the node-material translation then reads
+      redshift_volume           Redshift volume materials: the Standard Volume as Blender's Volume
+                                Coefficients (extinction, scattering, Redshift's phase function, colour and
+                                black body emission) and the Volume Attribute nodes, as measured
       exchange_material         other node materials through Cinema 4D's material exchange (approximation)
       cycles_node_material      a material of Cycles nodes, written node for node
       cycles_curves             the curves of RGB Curves, Vector Curves and Float Curve: a Cinema 4D spline

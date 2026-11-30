@@ -19,9 +19,13 @@ namespace cyclesrender
 struct VolumeSource
 {
 	const cinema::BaseObject* owner = nullptr;   ///< the object of the document that produced them; carries the Cycles Object tag
+	cinema::BaseMaterial* material = nullptr;    ///< the material the owner wears (its texture tags), or nullptr
 	const cinema::BaseObject* set = nullptr;     ///< the Volume Set (a loaded .vdb file) the grids sit in, or nullptr
 	cinema::Matrix mg;                           ///< global matrix of what holds the grids (their parent in the cache)
 	maxon::BaseArray<const cinema::VolumeObject*> grids;
+	/// A .vdb file named directly, without grids in Cinema 4D's memory: the file of a Redshift Volume object (0.3.0, F13 W25),
+	/// in document units as Redshift reads it (measured), placed by the object's matrix @p mg.
+	cinema::Filename file;
 };
 
 //----------------------------------------------------------------------------------------
@@ -38,15 +42,18 @@ struct VolumeSource
 /// object's own matrix is its grid's transform, global for grids built in the scene: a saved
 /// file therefore needs no placing, and a loaded file is placed by the loader.
 ///
-/// The material is a Principled Volume that reads the grid named "density" (or the first
-/// fog grid), and "temperature" (as fire) and "color" when they exist. A Cycles Object tag
-/// on the owner sets its density, colour, emission and blackbody strength.
+/// The material is @p materialId when one is given (a Redshift volume material on the owner,
+/// translated by MaterialExporter::GetVolumeMaterialId; 0.3.0, F13 W25). Otherwise it is a
+/// Principled Volume that reads the grid named "density" (or the first fog grid), and
+/// "temperature" (as fire) and "color" when they exist; a Cycles Object tag on the owner sets
+/// its density, colour, emission and blackbody strength.
 ///
-/// @param[in] id  Id of the `volume` item; the material item is `<id>.material`.
-/// @return        False when there is no fog grid and nothing was written.
+/// @param[in] id          Id of the `volume` item; its own material item is `<id>.material`.
+/// @param[in] materialId  The material to render it in, or empty for its own.
+/// @return                False when there is no fog grid and nothing was written.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coords, cinema::BaseDocument* doc, const maxon::String& id,
-	const VolumeSource& source);
+	const VolumeSource& source, const maxon::String& materialId = maxon::String());
 
 //----------------------------------------------------------------------------------------
 /// The .vdb file last saved for the volume item @p id (SaveVolumeFile), if it was made from
