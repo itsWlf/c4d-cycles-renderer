@@ -19,10 +19,24 @@ namespace cyclesrender
 /// The id of the one `compositor` item: the camera that renders decides whose effects it holds.
 maxon::String ImagerItemId();
 
+/// The Color tab's corrections after the exposure (0.3.0, the controls of OctaneRender's camera Imager), applied in
+/// this order to the scene-linear picture (scene/imager_built.cpp, BuildCameraColor; docs/architecture.md, decision 48).
+/// Each is at the value that changes nothing by default.
+struct CameraColor
+{
+	maxon::Float64 highlightCompression = 0.0;	///< 0 to 1: the colour times (1 - c) + c / (1 + L), L its luminance
+	maxon::Float64 gamma = 1.0;									///< 0.1 to 32: every channel above 0 to the power 1 / gamma
+	maxon::Float64 saturation = 1.0;						///< 0 to 4: every channel L + s (c - L), at least 0
+	maxon::Float64 saturateToWhite = 0.0;				///< 0 to 1: towards (m, m, m) by w (1 - 1 / m) where the largest channel m passes 1
+
+	/// True when every control is at the value that changes nothing: then no node is made for them.
+	maxon::Bool IsNeutral() const { return highlightCompression == 0.0 && gamma == 1.0 && saturation == 1.0 && saturateToWhite == 0.0; }
+};
+
 //----------------------------------------------------------------------------------------
 /// What the exporter reads of a camera's picture: the exposure applied first (the Color tab of its
 /// Cycles Camera tag and, for a Redshift camera, Redshift's own exposure: their stops add, so their
-/// factors multiply), then the Imager tab's layers that are switched on, in the order they are
+/// factors multiply), then the Color tab's other corrections (CameraColor), then the Imager tab's layers that are switched on, in the order they are
 /// applied (the list's bottom layer first, its top layer last, as Cinema 4D's field lists apply
 /// theirs). Kept apart from the tag, like CameraValues, so that the IPR can go on rendering through
 /// a camera as it was (its camera lock).
@@ -52,6 +66,9 @@ struct ImagerChain
 	/// the view: the Color tab's (CYCLESCAMERA_COLOR_EXPOSURE) plus a Redshift camera's (ReadRedshiftExposure).
 	/// It does not depend on the Imager tab's switch.
 	maxon::Float64 exposure = 0.0;
+	/// The Color tab's corrections after the exposure, before Redshift's layers and the tag's own; also independent of
+	/// the Imager tab's switch.
+	CameraColor color;
 	/// What of the camera's picture settings is not translated (a Redshift camera's tone mapping): a warning each.
 	maxon::BaseArray<maxon::String> notes;
 	/// How many of the first layers were made from Redshift's settings (ReadRedshiftEffects), and whether Redshift's
@@ -61,7 +78,7 @@ struct ImagerChain
 	maxon::Int redshiftLayers = 0;
 	maxon::Bool redshiftAcescg = false;
 
-	maxon::Bool IsEmpty() const { return layers.IsEmpty() && unknown.IsEmpty() && exposure == 0.0 && notes.IsEmpty(); }
+	maxon::Bool IsEmpty() const { return layers.IsEmpty() && unknown.IsEmpty() && exposure == 0.0 && color.IsNeutral() && notes.IsEmpty(); }
 	maxon::Result<void> CopyFrom(const ImagerChain& other);
 
 	/// One value of a layer the plugin makes itself (a translated effect), by the setting's identifier.
@@ -97,11 +114,12 @@ struct ImagerTarget
 //----------------------------------------------------------------------------------------
 /// Writes @p chain as the `compositor` item: the rendered picture, then the camera's exposure (an
 /// Exposure node, there at 0 stops too, so that another exposure is another value and never another
-/// graph), then per layer the effect and a Mix by the layer's opacity, then the output.
+/// graph), then the Color tab's other corrections (all four, when one of them is not neutral, so that
+/// another value of one of them is never another graph; none while all are neutral), then per layer the effect and a Mix by the layer's opacity, then the output.
 /// A layer for the other engine than @p target's is left out, as if it were switched off.
 /// What the Blender in use (@p target's blenderVersion) does not have is left out and
 /// named in a warning: an effect, a setting that is not at its default, a menu's option.
-/// @return  False when nothing was written (no exposure and no layer this Blender has): the picture
+/// @return  False when nothing was written (no exposure, neutral corrections and no layer this Blender has): the picture
 ///          is the render.
 ///          In a request of some items only, the caller then names the item for removal.
 //----------------------------------------------------------------------------------------

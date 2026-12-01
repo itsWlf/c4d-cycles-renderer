@@ -200,21 +200,47 @@ static maxon::Result<maxon::Int> MixColours(NodeGraph& graph, const maxon::Char*
 // channels of @p separated (a Separate Color node in RGB).
 static const maxon::Float64 LUMINANCE[3] = { 0.2126, 0.7152, 0.0722 };
 
-static maxon::Result<NodeOutput> Luminance(NodeGraph& graph, maxon::Int separated)
+// The luminance of the channels of @p separated with the weights @p weights (LUMINANCE, or the working space's).
+static maxon::Result<NodeOutput> Luminance(NodeGraph& graph, maxon::Int separated, const maxon::Float64 (&weights)[3] = LUMINANCE)
 {
 	iferr_scope;
 	const maxon::Char* const channels[3] = { "Red", "Green", "Blue" };
-	NodeOutput sum = Math(graph, "MULTIPLY", { separated, "Red"_s }, LUMINANCE[0]) iferr_return;
+	NodeOutput sum = Math(graph, "MULTIPLY", { separated, "Red"_s }, weights[0]) iferr_return;
 	for (maxon::Int i = 1; i < 3; ++i)
 	{
 		const maxon::Int node = graph.Add("ShaderNodeMath") iferr_return;
 		graph.SetProperty(node, "operation", "MULTIPLY_ADD"_s);
 		graph.Link({ separated, maxon::String(channels[i]) }, node, "Value") iferr_return;
-		graph.SetInput(node, "Value_001", LUMINANCE[i]);
+		graph.SetInput(node, "Value_001", weights[i]);
 		graph.Link(sum, node, "Value_002") iferr_return;
 		sum = { node, "Value"_s };
 	}
 	return sum;
+}
+
+// The saturation of @p picture by @p gain around its luminance L (with @p weights): every channel L + (c - L) gain, at
+// least 0. Made whatever the gain (at 1 it changes nothing but negative channels), so another gain is a value.
+static maxon::Result<NodeOutput> Saturate(NodeGraph& graph, const NodeOutput& picture, maxon::Float64 gain, const maxon::Float64 (&weights)[3] = LUMINANCE)
+{
+	iferr_scope;
+	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link(picture, separate, "Image") iferr_return;
+	const NodeOutput luminance = Luminance(graph, separate, weights) iferr_return;
+	const NodeOutput grey = Math(graph, "MULTIPLY", luminance, 1.0 - gain) iferr_return;
+	const maxon::Int combine = graph.Add("CompositorNodeCombineColor") iferr_return;
+	const maxon::Char* const channels[3] = { "Red", "Green", "Blue" };
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		const maxon::Int channel = graph.Add("ShaderNodeMath") iferr_return;
+		graph.SetProperty(channel, "operation", "MULTIPLY_ADD"_s);
+		graph.Link({ separate, maxon::String(channels[i]) }, channel, "Value") iferr_return;
+		graph.SetInput(channel, "Value_001", gain);
+		graph.Link(grey, channel, "Value_002") iferr_return;
+		const NodeOutput positive = Math(graph, "MAXIMUM", { channel, "Value"_s }, 0.0) iferr_return;
+		graph.Link(positive, combine, channels[i]) iferr_return;
+	}
+	graph.Link({ separate, "Alpha"_s }, combine, "Alpha") iferr_return;
+	return NodeOutput{ combine, "Image"_s };
 }
 
 //----------------------------------------------------------------------------------------
@@ -257,25 +283,7 @@ static maxon::Result<NodeOutput> BuildToneMapping(ImagerBuildContext& context, c
 	}
 
 	// The saturation, around the luminance of the compressed colour (there at 0 too: another value is never another tree).
-	const maxon::Float64 gain = 1.0 + saturation;
-	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
-	graph.Link(compressed, separate, "Image") iferr_return;
-	const NodeOutput luminance = Luminance(graph, separate) iferr_return;
-	const NodeOutput grey = Math(graph, "MULTIPLY", luminance, 1.0 - gain) iferr_return;
-	const maxon::Int combine = graph.Add("CompositorNodeCombineColor") iferr_return;
-	const maxon::Char* const channels[3] = { "Red", "Green", "Blue" };
-	for (maxon::Int i = 0; i < 3; ++i)
-	{
-		const maxon::Int channel = graph.Add("ShaderNodeMath") iferr_return;
-		graph.SetProperty(channel, "operation", "MULTIPLY_ADD"_s);
-		graph.Link({ separate, maxon::String(channels[i]) }, channel, "Value") iferr_return;
-		graph.SetInput(channel, "Value_001", gain);
-		graph.Link(grey, channel, "Value_002") iferr_return;
-		const NodeOutput positive = Math(graph, "MAXIMUM", { channel, "Value"_s }, 0.0) iferr_return;
-		graph.Link(positive, combine, channels[i]) iferr_return;
-	}
-	graph.Link({ separate, "Alpha"_s }, combine, "Alpha") iferr_return;
-	return NodeOutput{ combine, "Image"_s };
+	return Saturate(graph, compressed, 1.0 + saturation);
 }
 
 //----------------------------------------------------------------------------------------
@@ -370,6 +378,76 @@ maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const I
 	// A built effect this file does not know is a fault of the table's generator.
 	context.writer.Warn(FormatString("Imager: the effect \"@\" (layer \"@\") is not built by this version of the plugin; it is left out.", name, layerName));
 	return picture;
+}
+
+//----------------------------------------------------------------------------------------
+// The Color tab's corrections after the exposure, modelled on the Imager of OctaneRender's camera tag (its controls,
+// ranges, defaults and order; Octane publishes no formulas, so each is a sound curve of the described behaviour, a
+// look-alike: docs/architecture.md, decision 48). L is the luminance with the weights of the space Blender calculates in.
+//   Highlight Compression c: the colour times (1 - c) + c / (1 + L), L at least 0: the shoulder of Redshift's tone
+//     mapping measured for "Tone Mapping" (H x + (1 - H) x / (1 + x) with H = 1 - c), by luminance so the hue stays.
+//   Gamma g: every channel above 0 to the power 1 / g (Octane's sense: 2.2 brightens a linear picture); Blender's
+//     Gamma node raises to its value and leaves channels of 0 and below as they are.
+//   Saturation s: every channel L + s (c - L), at least 0 (0 grey, 1 unchanged).
+//   Saturate to White w: with m the largest channel, the colour moves towards (m, m, m) by w (1 - 1 / max(m, 1)): a
+//     colour within 0 to 1 is untouched, an over-bright one keeps its largest channel and loses its tint the more it
+//     passes 1 (at w = 1 every channel is at least m - 1, so a colour twice over-bright shows white after clipping).
+//----------------------------------------------------------------------------------------
+maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& color, const DocumentColors& colors, const NodeOutput& picture)
+{
+	iferr_scope;
+	const cinema::Vector working = colors.LuminanceWeights();
+	const maxon::Float64 weights[3] = { working.x, working.y, working.z };
+
+	// Highlight compression: the factor (1 - c) + c / (1 + max(L, 0)) on the whole colour.
+	const maxon::Float64 compression = maxon::Clamp01(color.highlightCompression);
+	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link(picture, separate, "Image") iferr_return;
+	const NodeOutput luminance = Luminance(graph, separate, weights) iferr_return;
+	const NodeOutput positive = Math(graph, "MAXIMUM", luminance, 0.0) iferr_return;
+	const NodeOutput onePlus = Math(graph, "ADD", positive, 1.0) iferr_return;
+	const maxon::Int share = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(share, "operation", "DIVIDE"_s);
+	graph.SetInput(share, "Value", compression);
+	graph.Link(onePlus, share, "Value_001") iferr_return;
+	const NodeOutput factor = Math(graph, "ADD", { share, "Value"_s }, 1.0 - compression) iferr_return;
+	const maxon::Int compressed = MixColours(graph, "MULTIPLY", picture, factor, cinema::Vector(), 1.0) iferr_return;
+
+	// Gamma.
+	const maxon::Int gamma = graph.Add("ShaderNodeGamma") iferr_return;
+	graph.Link({ compressed, "Result_Color"_s }, gamma, "Color") iferr_return;
+	graph.SetInput(gamma, "Gamma", 1.0 / maxon::ClampValue(color.gamma, 0.1, 32.0));
+
+	// Saturation.
+	const NodeOutput saturated = Saturate(graph, { gamma, "Color"_s }, maxon::ClampValue(color.saturation, 0.0, 4.0), weights) iferr_return;
+
+	// Saturate to white: the share w (1 - 1 / max(m, 1)) of the way to (m, m, m).
+	const maxon::Int channels = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link(saturated, channels, "Image") iferr_return;
+	const NodeOutput redGreen = Math(graph, "MAXIMUM", { channels, "Red"_s }, 0.0, { channels, "Green"_s }) iferr_return;
+	const NodeOutput largest = Math(graph, "MAXIMUM", redGreen, 0.0, { channels, "Blue"_s }) iferr_return;
+	const NodeOutput atLeastOne = Math(graph, "MAXIMUM", largest, 1.0) iferr_return;
+	const maxon::Int inverse = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(inverse, "operation", "DIVIDE"_s);
+	graph.SetInput(inverse, "Value", 1.0);
+	graph.Link(atLeastOne, inverse, "Value_001") iferr_return;
+	const maxon::Int over = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(over, "operation", "SUBTRACT"_s);
+	graph.SetInput(over, "Value", 1.0);
+	graph.Link({ inverse, "Value"_s }, over, "Value_001") iferr_return;
+	const NodeOutput whiteShare = Math(graph, "MULTIPLY", { over, "Value"_s }, maxon::Clamp01(color.saturateToWhite)) iferr_return;
+	const maxon::Int white = graph.Add("CompositorNodeCombineColor") iferr_return;
+	graph.Link(largest, white, "Red") iferr_return;
+	graph.Link(largest, white, "Green") iferr_return;
+	graph.Link(largest, white, "Blue") iferr_return;
+	graph.Link({ channels, "Alpha"_s }, white, "Alpha") iferr_return;
+	const maxon::Int mix = graph.Add("ShaderNodeMix") iferr_return;
+	graph.SetProperty(mix, "data_type", "RGBA"_s);
+	graph.SetProperty(mix, "blend_type", "MIX"_s);
+	graph.Link(whiteShare, mix, "Factor_Float") iferr_return;
+	graph.Link(saturated, mix, "A_Color") iferr_return;
+	graph.Link({ white, "Image"_s }, mix, "B_Color") iferr_return;
+	return NodeOutput{ mix, "Result_Color"_s };
 }
 
 } // namespace cyclesrender

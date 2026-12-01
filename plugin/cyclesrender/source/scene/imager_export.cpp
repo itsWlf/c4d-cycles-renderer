@@ -29,6 +29,7 @@ maxon::Result<void> ImagerChain::CopyFrom(const ImagerChain& other)
 	values.CopyFrom(other.values) iferr_return;
 	unknown.CopyFrom(other.unknown) iferr_return;
 	exposure = other.exposure;
+	color = other.color;
 	notes.CopyFrom(other.notes) iferr_return;
 	redshiftLayers = other.redshiftLayers;
 	redshiftAcescg = other.redshiftAcescg;
@@ -105,6 +106,11 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 		return chain;
 	const cinema::BaseContainer& data = tag->GetDataInstanceRef();
 	chain.exposure += data.GetFloat(CYCLESCAMERA_COLOR_EXPOSURE, CAMERATAG_DEFAULT::EXPOSURE);
+	// The Color tab's other controls, held to their ranges (a value set by script beyond them is taken at the end).
+	chain.color.highlightCompression = maxon::Clamp01(data.GetFloat(CYCLESCAMERA_COLOR_HIGHLIGHT_COMPRESSION, CAMERATAG_DEFAULT::HIGHLIGHT_COMPRESSION));
+	chain.color.gamma = maxon::ClampValue(data.GetFloat(CYCLESCAMERA_COLOR_GAMMA, CAMERATAG_DEFAULT::GAMMA), 0.1, 32.0);
+	chain.color.saturation = maxon::ClampValue(data.GetFloat(CYCLESCAMERA_COLOR_SATURATION, CAMERATAG_DEFAULT::SATURATION), 0.0, 4.0);
+	chain.color.saturateToWhite = maxon::Clamp01(data.GetFloat(CYCLESCAMERA_COLOR_SATURATE_TO_WHITE, CAMERATAG_DEFAULT::SATURATE_TO_WHITE));
 	if (!data.GetBool(CYCLESCAMERA_IMAGER_ENABLE, true))
 		return chain;
 	maxon::BaseArray<maxon::Int32> order;
@@ -255,6 +261,13 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	graph.SetInput(exposure, "Exposure", chain.exposure);
 	graph.Link(picture, exposure, "Image") iferr_return;
 	picture = { exposure, "Image"_s };
+	// The Color tab's other corrections, on the exposed scene-linear picture in the space Blender calculates in, before
+	// Redshift's layers and the tag's own (as the exposure: decision 48). Only while one of them changes something, so
+	// that a tag at its defaults gives the tree and the picture it gave before they existed.
+	if (!chain.color.IsNeutral())
+	{
+		picture = BuildCameraColor(graph, chain.color, colors, picture) iferr_return;
+	}
 	// Redshift's own layers in a Basic document: Redshift calculates them in its rendering space, ACEScg, where Blender
 	// works in linear Rec.709 (measured: the white point, the tone mapping per channel and by luminance and its
 	// saturation follow ACEScg exactly; docs/reference/c4d-sdk.md, "Redshift's view in a document with Basic colour
@@ -323,7 +336,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	{
 		convert("ACEScg", "Linear Rec.709") iferr_return;
 	}
-	if (count == 0 && chain.exposure == 0.0)
+	if (count == 0 && chain.exposure == 0.0 && chain.color.IsNeutral())
 		return false;
 	// The tree's one output is the picture (the bridge gives the tree that socket).
 	const maxon::Int output = graph.Add("NodeGroupOutput") iferr_return;

@@ -49,6 +49,10 @@ STRINGTABLE Tcyclescamera
 
 	CYCLESCAMERA_GROUP_COLOR                "Color";
 	CYCLESCAMERA_COLOR_EXPOSURE             "Exposure";
+	CYCLESCAMERA_COLOR_HIGHLIGHT_COMPRESSION "Highlight Compression";
+	CYCLESCAMERA_COLOR_GAMMA                "Gamma";
+	CYCLESCAMERA_COLOR_SATURATION           "Saturation";
+	CYCLESCAMERA_COLOR_SATURATE_TO_WHITE    "Saturate to White";
 
 	CYCLESCAMERA_GROUP_IMAGER               "Imager";
 	CYCLESCAMERA_IMAGER_ENABLE              "Imager";

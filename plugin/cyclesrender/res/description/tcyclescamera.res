@@ -90,12 +90,18 @@ CONTAINER Tcyclescamera
 		}
 	}
 
-	// The Color tab: the camera's base colour correction, before the Imager's layers. Exposure in
-	// stops, with Blender's range for exposure: a slider from -10 to 10, a value typed up to 32
-	// either way is kept. Later corrections go below it.
+	// The Color tab: the camera's base colour correction, before the Imager's layers, applied from
+	// the top down. Exposure in stops, with Blender's range for exposure: a slider from -10 to 10, a
+	// value typed up to 32 either way is kept. The four below it have the ranges of the Imager of
+	// OctaneRender's camera tag; Gamma's slider ends at 4 (Octane's slider is logarithmic up to 32),
+	// a value typed up to 32 is kept.
 	GROUP CYCLESCAMERA_GROUP_COLOR
 	{
 		REAL CYCLESCAMERA_COLOR_EXPOSURE { MIN -32.0; MAX 32.0; STEP 0.01; CUSTOMGUI REALSLIDER; MINSLIDER -10.0; MAXSLIDER 10.0; }
+		REAL CYCLESCAMERA_COLOR_HIGHLIGHT_COMPRESSION { MIN 0.0; MAX 1.0; STEP 0.01; CUSTOMGUI REALSLIDER; MINSLIDER 0.0; MAXSLIDER 1.0; }
+		REAL CYCLESCAMERA_COLOR_GAMMA { MIN 0.1; MAX 32.0; STEP 0.01; CUSTOMGUI REALSLIDER; MINSLIDER 0.1; MAXSLIDER 4.0; }
+		REAL CYCLESCAMERA_COLOR_SATURATION { MIN 0.0; MAX 4.0; STEP 0.01; CUSTOMGUI REALSLIDER; MINSLIDER 0.0; MAXSLIDER 4.0; }
+		REAL CYCLESCAMERA_COLOR_SATURATE_TO_WHITE { MIN 0.0; MAX 1.0; STEP 0.01; CUSTOMGUI REALSLIDER; MINSLIDER 0.0; MAXSLIDER 1.0; }
 	}
 
 	// The Imager tab. Below its switch everything is made at run time (tags/imager_tab.cpp), in this

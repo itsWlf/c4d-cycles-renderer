@@ -2,7 +2,8 @@
 // The Imager's effects that the plugin builds of several of Blender's compositor nodes (a layer of the
 // source IMAGERLAYER_SOURCE_BUILT, 0.3.0, F13): what each does and the measurements behind it are in
 // docs/reference/blender.md, "The compositor" (Edges, Tone Mapping, White Balance, Lens Vignetting, Lens Glare). Their settings are in the generated table like every
-// other effect's (tools/make_effects.py, BUILT_EFFECTS); this file turns the values into nodes.
+// other effect's (tools/make_effects.py, BUILT_EFFECTS); this file turns the values into nodes. The Color tab's
+// corrections after the exposure are made here too, of the same nodes (BuildCameraColor).
 
 #ifndef CYCLESRENDER_IMAGER_BUILT_H__
 #define CYCLESRENDER_IMAGER_BUILT_H__
@@ -35,6 +36,13 @@ struct ImagerBuildContext
 /// @return  The output that is the effect's picture.
 maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
 	const maxon::String& layerName, const NodeOutput& picture);
+
+/// Adds the nodes of the Color tab's corrections after the exposure (0.3.0) to the tree, fed by @p picture, in their
+/// order: highlight compression, gamma, saturation, saturate to white, each made whatever its value (the caller
+/// leaves them all out while @p color is neutral), so that another value is never another tree. The luminance is the
+/// one of the space Blender calculates in (@p colors). Formulas: CameraColor; docs/architecture.md, decision 48.
+/// @return  The output that is the corrected picture.
+maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& color, const DocumentColors& colors, const NodeOutput& picture);
 
 } // namespace cyclesrender
 

@@ -69,13 +69,19 @@ enum
 	CYCLESCAMERA_LENS_CYLINDER_V_MAX = 1117,
 	CYCLESCAMERA_LENS_CYLINDER_RADIUS = 1118,
 
-	// The Color tab (0.3.0, F13 W6): the camera's base colour correction, applied to the scene-linear
+	// The Color tab (0.3.0, F13 W6; the four after Exposure since 2026-12-01, after the Imager of
+	// OctaneRender's camera tag): the camera's base colour correction, applied to the scene-linear
 	// picture before the Imager's layers and before the view transform, whatever the Imager's switch
-	// says. 1300 to 1399 are kept for it; corrections that come later (white balance, tone mapping,
-	// saturation) go below exposure in the order they are applied, each as a group of its own.
-	// Blender's compositor applies it (scene/imager_export.cpp: the tree's first node); a Redshift
-	// camera's own exposure multiplies with it.
+	// says, in the order of these ids (docs/architecture.md, decision 48). 1300 to 1399 are kept for
+	// it; a correction that comes later goes below the others in the order it is applied.
+	// Blender's compositor applies it (scene/imager_export.cpp: the tree's first nodes; the four after
+	// Exposure scene/imager_built.cpp, BuildCameraColor); a Redshift camera's own exposure multiplies
+	// with the tab's. At their defaults the controls change nothing and add no node.
 	CYCLESCAMERA_COLOR_EXPOSURE = 1300,        // stops: 1 doubles the picture; 0 (the default) changes nothing
+	CYCLESCAMERA_COLOR_HIGHLIGHT_COMPRESSION = 1301, // 0 to 1: c, the colour times (1 - c) + c / (1 + L), L its luminance; 0 (the default) changes nothing
+	CYCLESCAMERA_COLOR_GAMMA = 1302,           // 0.1 to 32: every channel above 0 to the power 1 / gamma (2.2 brightens); 1 (the default) changes nothing
+	CYCLESCAMERA_COLOR_SATURATION = 1303,      // 0 to 4: L + s (c - L) per channel, at least 0; 0 grey, 1 (the default) changes nothing
+	CYCLESCAMERA_COLOR_SATURATE_TO_WHITE = 1304, // 0 to 1: w, a colour whose largest channel m passes 1 moves towards (m, m, m) by w (1 - 1 / m); 0 (the default) changes nothing
 
 	// The Imager tab: effects on the rendered picture, made by Blender's compositor, as a list of
 	// layers like Cinema 4D's field lists: each layer is one effect with a name, a switch and an

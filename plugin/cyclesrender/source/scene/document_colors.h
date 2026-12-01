@@ -58,6 +58,11 @@ public:
 	/// use (Bradford adaptation from D65 to ACES' white), for Rec.2020 with ITU-R BT.2087's.
 	//----------------------------------------------------------------------------------------
 	cinema::Vector FromXyz(const cinema::Vector& xyz) const;
+
+	/// The weights of the red, green and blue values of the space Blender calculates in for their
+	/// luminance (CIE Y): Rec.709's 0.2126, 0.7152, 0.0722, carried into ACEScg or Rec.2020 through the
+	/// same matrices as FromXyz (ACEScg 0.2676, 0.6744, 0.0580; Rec.2020 0.2627, 0.6780, 0.0593). They add up to 1.
+	cinema::Vector LuminanceWeights() const;
 	/// True when Cinema 4D calculates with linear values: always with OCIO, with "Basic" when
 	/// Linear Workflow is on.
 	maxon::Bool IsLinear() const { return _ocio || _linearWorkflow; }
