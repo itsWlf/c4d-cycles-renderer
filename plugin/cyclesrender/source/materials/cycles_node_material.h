@@ -53,14 +53,19 @@ struct CyclesWorldOutputs
 /// without it (the material is on an object) the World Outputs are not, and a material that has only a
 /// wired World Output, nothing wired into a Material Output, is named in the console, as it shows nothing there.
 ///
+/// With @p volume (the material shades a volume object, MaterialExporter::GetVolumeMaterialId; 0.3.0) what is wired into the
+/// Material Output's Volume input is handed back through it, and nothing is said about an empty Surface: the caller says
+/// what is missing. Without it (the material is on a mesh) a wired Volume input is named as not rendered.
+///
 /// @param[out] surface       What is wired into the Surface input; invalid if nothing is.
 /// @param[out] displacement  The same for Displacement.
 /// @param[out] settings      The material settings on the Material Output node, for the item's `props`.
 /// @param[out] world         If given: the World Output's inputs.
+/// @param[out] volume        If given: what is wired into the Volume input; invalid if nothing is.
 /// @return                   False, with nothing added, when the material has no graph in the Cycles space.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material,
-	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world = nullptr);
+	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world = nullptr, NodeOutput* volume = nullptr);
 
 /// The same for a graph that is at hand without its material (a preview is asked for a graph).
 /// @param[in] materialName  For the warnings.
@@ -69,7 +74,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 ///                          as if it named none.
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, const maxon::GraphModelRef& model,
 	const maxon::String& materialName, NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world = nullptr,
-	const cinema::BaseMaterial* material = nullptr);
+	const cinema::BaseMaterial* material = nullptr, NodeOutput* volume = nullptr);
 
 /// Whether @p material is a world material: a material of Cycles nodes whose graph has a World Output node.
 maxon::Bool IsCyclesWorldMaterial(const cinema::BaseMaterial* material);

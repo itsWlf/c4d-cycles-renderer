@@ -457,7 +457,7 @@ maxon::Bool IsCyclesWorldMaterial(const cinema::BaseMaterial* material)
 }
 
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material,
-	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world)
+	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world, NodeOutput* volume)
 {
 	iferr_scope;
 
@@ -468,7 +468,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
 	if (!model)
 		return false;
-	return BuildCyclesNodeSurface(exporter, graph, model, material->GetName(), surface, displacement, settings, world, material);
+	return BuildCyclesNodeSurface(exporter, graph, model, material->GetName(), surface, displacement, settings, world, material, volume);
 }
 
 maxon::Result<void> WriteCyclesGraphMaterial(MaterialExporter& exporter, const maxon::GraphModelRef& model, const maxon::String& id)
@@ -508,7 +508,7 @@ maxon::Result<void> WriteCyclesGraphMaterial(MaterialExporter& exporter, const m
 
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, const maxon::GraphModelRef& model,
 	const maxon::String& materialName, NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world,
-	const cinema::BaseMaterial* material)
+	const cinema::BaseMaterial* material, NodeOutput* volume)
 {
 	iferr_scope;
 
@@ -690,12 +690,15 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				settings.names.Append(property.identifier + 9) iferr_return;   // without "material:"
 				settings.values.Append(value) iferr_return;
 			}
+			// The Volume input: what a volume object renders (0.3.0). On a mesh it is not rendered yet.
 			const maxon::GraphNode volumePort = inputs.FindChild(maxon::Id("in.volume")) iferr_return;
 			if (volumePort.IsValid())
 			{
-				const NodeOutput volume = source(volumePort) iferr_return;
-				if (volume.IsValid())
-					exporter.Warn(FormatString("Material \"@\": what is wired into the Volume input of the Material Output is not rendered yet.", materialName));
+				const NodeOutput wiredVolume = source(volumePort) iferr_return;
+				if (volume)
+					*volume = wiredVolume;
+				else if (wiredVolume.IsValid())
+					exporter.Warn(FormatString("Material \"@\": what is wired into the Volume input of the Material Output is not rendered on a surface yet.", materialName));
 			}
 			continue;
 		}
@@ -915,8 +918,9 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 		}
 	}
 
-	// For the world the Material Output is not read.
-	if (world)
+	// For the world the Material Output is not read. For a volume only its Volume input counts, and the caller says when
+	// nothing is wired there.
+	if (world || volume)
 		return true;
 	// On an object: a material whose only use is a World Output shows nothing of it there, which is said. With
 	// something wired into its Material Output too it is a material for both places, and nothing is said.

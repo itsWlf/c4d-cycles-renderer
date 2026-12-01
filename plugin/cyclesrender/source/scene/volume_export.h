@@ -42,8 +42,8 @@ struct VolumeSource
 /// object's own matrix is its grid's transform, global for grids built in the scene: a saved
 /// file therefore needs no placing, and a loaded file is placed by the loader.
 ///
-/// The material is @p materialId when one is given (a Redshift volume material on the owner,
-/// translated by MaterialExporter::GetVolumeMaterialId; 0.3.0, F13 W25). Otherwise it is a
+/// The material is @p materialId when one is given (a Redshift volume material or a material of
+/// Cycles nodes on the owner, by MaterialExporter::GetVolumeMaterialId; 0.3.0). Otherwise it is a
 /// Principled Volume that reads the grid named "density" (or the first fog grid), and
 /// "temperature" (as fire) and "color" when they exist; a Cycles Object tag on the owner sets
 /// its density, colour, emission and blackbody strength.

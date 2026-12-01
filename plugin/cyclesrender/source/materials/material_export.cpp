@@ -1440,7 +1440,8 @@ maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const c
 maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseMaterial* material)
 {
 	iferr_scope;
-	if (!IsRedshiftVolumeMaterial(material))
+	const maxon::Bool cycles = IsCyclesNodeMaterial(material);
+	if (!cycles && !IsRedshiftVolumeMaterial(material))
 		return maxon::String();
 	const maxon::String key = FormatString("volume:@", maxon::String::HexToString(maxon::UInt64(reinterpret_cast<maxon::UInt>(material)), false));
 	if (_known)
@@ -1455,7 +1456,28 @@ maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseM
 	// The image items and warnings come while the graph is built, before the material item.
 	NodeGraph graph;
 	NodeOutput volume;
-	const maxon::Bool built = BuildRedshiftVolume(*this, graph, material, volume) iferr_return;
+	CyclesMaterialSettings settings;
+	maxon::Bool built = false;
+	if (cycles)
+	{
+		// A material of Cycles nodes: what its graph wires into the Material Output's Volume input, with the grids read by name
+		// (Attribute, Volume Info, a Principled Volume's attribute names), as Blender renders a volume object. Its Surface and
+		// Displacement do nothing on a volume and are not linked.
+		NodeOutput surface;
+		NodeOutput displacement;
+		built = BuildCyclesNodeSurface(*this, graph, material, surface, displacement, settings, nullptr, &volume) iferr_return;
+		_currentReads.Reset();   // the grids it reads are the volume's own, not data sent with what wears it
+		if (built && !volume.IsValid())
+		{
+			built = false;
+			Warn(FormatString("Material \"@\": nothing is wired into the Volume input of its Material Output for @; a volume that wears it is shaded with its own "
+				"defaults (or a Cycles Object tag's Volume tab).", material->GetName(), _eevee ? "Eevee"_s : "Cycles"_s));
+		}
+	}
+	else
+	{
+		built = BuildRedshiftVolume(*this, graph, material, volume) iferr_return;
+	}
 	maxon::String id;
 	if (built)
 	{
@@ -1466,6 +1488,14 @@ maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseM
 		if (_itemNames)
 			json.String("name", maxon::String(material->GetName()));
 		graph.Write(json);
+		// Blender's settings of the material (Volume Sampling, Interpolation, Step Rate, ...) from its Material Output.
+		if (!settings.names.IsEmpty())
+		{
+			json.BeginObject("props");
+			for (maxon::Int i = 0; i < settings.names.GetCount(); ++i)
+				json.Raw(settings.names[i], settings.values[i]);
+			json.EndObject();
+		}
 		_writer.EndItem();
 	}
 	// A material that could not be translated is remembered too (an empty id), so that it is said once.

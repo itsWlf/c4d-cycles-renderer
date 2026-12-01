@@ -191,7 +191,7 @@ $c4dTests = @(
   @{ Name = "lights"; Covers = @("${P}scene/light_export.*", "${P}scene/light_falloff.*", "${B}scene/lights.py", "${P}scene/document_colors.*") },
   @{ Name = "materials"; Covers = @("${P}materials/material_export.*", "${P}materials/shader_translate.*", "${P}materials/node_graph.*", "${B}scene/materials.py", "${P}scene/document_colors.*") },
   @{ Name = "sky_orientation"; Covers = @("${P}scene/environment_export.*", "${B}scene/world.py", "${P}scene/document_colors.*") },
-  @{ Name = "settings"; Settings = @{ g_cyclesRenderCapture = "<file>" }
+  @{ Name = "settings"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "${R}strings_en-US/description/vpcyclesrender.str", "${B}render/*", "${B}scene/world.py", "tools/make_settings.py") },
   # The render presets (0.3.0, F9): the menu below the Device, "Custom" derived from the settings, a preset in one
   # undo step leaving the settings outside it, saved and loaded, scenes stored before presets, the generator's checks.
@@ -215,8 +215,11 @@ $c4dTests = @(
   @{ Name = "file_output"; Settings = @{ g_cyclesRenderLogCalls = "true" }; Covers = @("${P}videopost/file_output.*", "${P}videopost/cycles_videopost.*", "${P}videopost/render_settings_map.*",
                                       "${P}scene/scene_exporter.*", "${P}materials/material_export.*", "${R}description/vpcyclesrender.*",
                                       "${R}strings_en-US/description/vpcyclesrender.str", "tools/make_settings.py", "${B}final/*", "tests/bridge/exr_info.py") },
-  @{ Name = "volumes"; Settings = @{ g_cyclesRenderCapture = "<file>" }
-     Covers = @("${P}scene/volume_export.*", "${B}scene/volumes.py", "${P}tags/object_tag.*") },
+  # With a material of Cycles nodes on the Volume Loader, Builder and Redshift's Volume object (0.3.0): its Volume input
+  # shades them, against the tag's Volume tab, with nothing on the input, and edited in the IPR.
+  @{ Name = "volumes"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}scene/volume_export.*", "${B}scene/volumes.py", "${P}tags/object_tag.*", "${P}materials/cycles_node_material.*",
+                "${P}materials/material_export.*", "tests/c4d/data/volume_box.vdb") },
   @{ Name = "hair_particles"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/curves_export.*", "${B}scene/curves.py", "${B}scene/pointclouds.py", "${P}scene/document_colors.*") },
   # Hair (0.3.0, F2): the hair material's shape against the hairs Cinema 4D generates, a texture tag's material

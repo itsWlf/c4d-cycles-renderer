@@ -579,8 +579,8 @@ private:
 	/// found, by roles (_worlds; the highest per role, a Background object behind the rest), naming the ones not used.
 	maxon::Result<void> WriteWorld(SceneWriter& writer, WriteState& state);
 	/// Writes the `volume` items of a whole Write(), one per object of the document, @p owners their keys: each in the Redshift
-	/// volume material it wears (MaterialExporter::GetVolumeMaterialId) unless a Cycles Object tag's Volume tab says how to
-	/// shade it, else in its own material (ExportVolume).
+	/// volume material or the material of Cycles nodes it wears (MaterialExporter::GetVolumeMaterialId) unless a Cycles Object
+	/// tag's Volume tab is switched on (then the material is named as unused), else in its own material (ExportVolume).
 	maxon::Result<void> WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
 		const maxon::BaseArray<maxon::UInt64>& owners);
 	/// Writes the `lines` items of a whole Write() (0.3.0, F14): per Line Art tab that counts, the items its leaves became

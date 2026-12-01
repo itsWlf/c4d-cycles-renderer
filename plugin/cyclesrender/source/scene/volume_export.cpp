@@ -338,7 +338,8 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 		}
 	}
 
-	// The material: the one given (a Redshift volume material), else a Principled Volume reading the grids by name.
+	// The material: the one given (a Redshift volume material, a material of Cycles nodes), else a Principled Volume reading the
+	// grids by name.
 	maxon::String material = materialId;
 	if (material.IsEmpty())
 	{

@@ -145,6 +145,8 @@ FILE_ON = ("CYCLES_FILE_WRITE", 1)
 
 
 POOLS = [(size, size + " MB", size) for size in ("16", "32", "64", "128", "256", "512", "1024")]
+# Blender's Simplify texture size limits (cycles.texture_limit, cycles.texture_limit_render), in Blender's order.
+TEXTURE_LIMITS = [("OFF", "No Limit", "OFF")] + [(size, size, size) for size in ("128", "256", "512", "1024", "2048", "4096", "8192")]
 ADV = True   # shorthand below: advanced=ADV marks what the Simple layout leaves out
 
 # The layout follows the project's design mockups: per engine a Simple and an Advanced layout of
@@ -412,6 +414,16 @@ PAGE = [
               "render.hair_type", engine="EEVEE"),
             I(1451, "EEVEE_CURVES_SUBDIVISIONS", "Additional Subdivisions", 0, "render.hair_subdiv", min=0, max=3, engine="EEVEE"),
         ]),
+        # Blender's Simplify, of which only the texture size limits act on what the plugin sends (0.3.0: a crowd of
+        # textured clones held 8 to 9 GB of pictures in RAM and on the graphics card; docs/reference/blender.md, "Memory
+        # of pictures"). Blender's limit acts on Cycles; the bridge makes Eevee's pictures follow it too, through
+        # Blender's GPU texture limit (render/settings.py, follow_gpu_texture_limit). Off by default, as in Blender.
+        group(2167, "CYCLES_GROUP_SIMPLIFY", "Simplify", [
+            B(1826, "CYCLES_SIMPLIFY", "Simplify", False, "render.use_simplify"),
+            row(C(1827, "CYCLES_TEXTURE_LIMIT_RENDER", "Texture Size Limit Render", 0, TEXTURE_LIMITS, "cycles.texture_limit_render",
+                  enable=("CYCLES_SIMPLIFY", 1)),
+                C(1828, "CYCLES_TEXTURE_LIMIT_VIEWPORT", "Viewport", 0, TEXTURE_LIMITS, "cycles.texture_limit", enable=("CYCLES_SIMPLIFY", 1))),
+        ], open=False),
         group(2160, "CYCLES_GROUP_PERFORMANCE", "Performance", [
             B(1452, "EEVEE_HQ_NORMALS", "High Quality Normals", False, "render.use_high_quality_normals", engine="EEVEE"),
             group(2162, "CYCLES_GROUP_THREADS", "Threads", [

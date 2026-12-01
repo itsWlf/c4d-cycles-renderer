@@ -6,6 +6,10 @@ ready-made (property path, value) pairs. Paths are relative to the scene, for ex
 `cycles.samples` or `render.film_transparent`; `view_layer` holds such pairs relative to the
 view layer (the render passes). Some settings need more than an assignment and travel as
 named fields instead: `engine`, `device` (with `device_type` and `devices`) and `working_space`.
+
+One setting follows another here (follow_gpu_texture_limit): Blender's limit of the size of the pictures it gives the
+graphics card, a preference that Eevee follows, takes the scene's Simplify texture size limit, which in Blender acts on
+Cycles only.
 """
 
 import bpy
@@ -64,6 +68,8 @@ def apply(header):
         except (AttributeError, ValueError, TypeError) as error:
             raise RequestError("bad_request", f"cannot set view_layer.{path} to {value!r} ({error})") from error
 
+    follow_gpu_texture_limit(scene)
+
     device = header.get("device")
     reply = {}
     if device is not None:
@@ -78,6 +84,21 @@ def apply(header):
     if display:
         reply["display_gpu"] = display
     return {"warnings": warnings, "engine": scene.render.engine, "device": scene.cycles.device, **reply}, ()
+
+
+def follow_gpu_texture_limit(scene):
+    """Blender's GPU texture limit (`preferences.system.gl_texture_limit`, which Eevee's pictures follow, in the viewport and
+    in a final frame) takes the scene's Simplify texture size limit while Simplify is on: the final driver (a background
+    Blender) the render one, the viewport driver the viewport one; no limit otherwise. Blender's own Simplify limits only
+    Cycles' pictures; the preference is this Blender's alone (started with factory settings, never saved). Set only when it
+    changes: setting it frees every picture on the graphics card, to be made again."""
+    limit = "OFF"
+    if scene.render.use_simplify:
+        limit = scene.cycles.texture_limit_render if bpy.app.background else scene.cycles.texture_limit
+    wanted = "CLAMP_" + limit
+    system = bpy.context.preferences.system
+    if system.gl_texture_limit != wanted:
+        system.gl_texture_limit = wanted
 
 
 def read(header):

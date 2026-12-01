@@ -32,6 +32,7 @@
 
 #include "../ids.h"
 #include "../lights/light_tag.h"
+#include "../materials/cycles_node_material.h"
 #include "../materials/material_export.h"
 #include "../materials/redshift_material.h"
 #include "../objects/scatter_object.h"
@@ -447,16 +448,17 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 {
 	iferr_scope;
 	const maxon::Int32 type = op->GetType();
-	// A material on a volume or on what makes it (a Pyro Output), or on Redshift's Volume object, that is not a Redshift volume
-	// material (those are translated, 0.3.0 F13 W25: MaterialExporter::GetVolumeMaterialId).
+	// A material on a volume or on what makes it (a Pyro Output), or on Redshift's Volume object, that is neither a Redshift
+	// volume material (translated since 0.3.0 F13 W25) nor a material of Cycles nodes (its Volume input, since 0.3.0:
+	// MaterialExporter::GetVolumeMaterialId).
 	if ((type == Ovolume && renders) || (type == Orsvolume && op->GetDeformMode() && !HoldsVolume(op->GetCache())))
 	{
 		const cinema::BaseMaterial* const material = GetStackMaterial(inherited.stack);
-		if (material && !IsRedshiftVolumeMaterial(material))
+		if (material && !IsRedshiftVolumeMaterial(material) && !IsCyclesNodeMaterial(material))
 		{
-			_notes.Append(FormatString("Volume \"@\": its material \"@\" is not translated (only Redshift volume materials are); the volume is shaded with "
-				"the values of a Cycles Object tag's Volume tab, or with the defaults.", inherited.ownerObject ? inherited.ownerObject->GetName() : op->GetName(),
-				material->GetName())) iferr_return;
+			_notes.Append(FormatString("Volume \"@\": its material \"@\" is not translated (only Redshift volume materials and materials of Cycles nodes are); "
+				"the volume is shaded with the values of a Cycles Object tag's Volume tab, or with the defaults.",
+				inherited.ownerObject ? inherited.ownerObject->GetName() : op->GetName(), material->GetName())) iferr_return;
 		}
 	}
 	if (type == Orslight && IsLightSwitchedOn(op))
@@ -2991,17 +2993,18 @@ maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState&
 	iferr_scope;
 	for (maxon::Int i = 0; i < volumes.GetCount(); ++i)
 	{
-		// A Redshift volume material on the owner shades the volume (0.3.0, F13 W25), unless a Cycles Object tag's Volume tab
-		// says how: the tag is the plugin's own setting, asked for explicitly.
+		// A Redshift volume material (0.3.0, F13 W25) or a material of Cycles nodes (its Volume input, 0.3.0) on the owner
+		// shades the volume, unless a Cycles Object tag's Volume tab is switched on: the tab is a setting of the volume itself,
+		// on the object, asked for explicitly, and the one rule holds for every material (docs/architecture.md, decision 46).
 		maxon::String materialId;
 		cinema::BaseMaterial* const material = volumes[i].material;
 		if (material && !FindObjectTag(volumes[i].owner, CYCLESOBJECT_VOLUME_ENABLE))
 		{
 			materialId = state.materials.GetVolumeMaterialId(material) iferr_return;
 		}
-		else if (material && IsRedshiftVolumeMaterial(material))
+		else if (material && (IsRedshiftVolumeMaterial(material) || IsCyclesNodeMaterial(material)))
 		{
-			writer.Warn(FormatString("Volume \"@\": its Redshift material \"@\" is not used; the Volume tab of its Cycles Object tag shades it.",
+			writer.Warn(FormatString("Volume \"@\": its material \"@\" is not used; the Volume tab of its Cycles Object tag, which is switched on, shades it.",
 				volumes[i].owner ? volumes[i].owner->GetName() : maxon::String(), material->GetName()));
 		}
 		ExportVolume(writer, _coords, _doc, KeyId("volume_", owners[i]), volumes[i], materialId) iferr_return;

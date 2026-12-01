@@ -174,10 +174,13 @@ public:
 	maxon::Result<maxon::String> GetDisplayColorMaterialId(const cinema::Vector& color);
 
 	//----------------------------------------------------------------------------------------
-	/// The id of the material a volume renders in when it wears @p material (0.3.0, F13 W25): a Redshift volume material
-	/// (IsRedshiftVolumeMaterial, redshift_material.h) translated into a shader on the Material Output's Volume socket and nothing
-	/// on its Surface. Empty when @p material is no such material or its volume cannot be translated (said in the console):
-	/// the volume then takes its own defaults (scene/volume_export.h).
+	/// The id of the material a volume renders in when it wears @p material: a Redshift volume material (0.3.0, F13 W25;
+	/// IsRedshiftVolumeMaterial, redshift_material.h) translated into a shader on the Material Output's Volume socket and nothing
+	/// on its Surface, or a material of Cycles nodes (0.3.0; IsCyclesNodeMaterial, cycles_node_material.h) with what its graph
+	/// wires into the Volume input of the Material Output that counts for the engine, its material settings, and nothing on its
+	/// Surface. One item per material, whatever wears it. Empty when @p material is neither, has nothing on its Volume input, or
+	/// its volume cannot be translated (said in the console, once per material): the volume then takes its own defaults
+	/// (scene/volume_export.h).
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetVolumeMaterialId(cinema::BaseMaterial* material);
 
