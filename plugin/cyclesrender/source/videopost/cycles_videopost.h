@@ -15,6 +15,10 @@
 namespace cyclesrender
 {
 
+/// Ends the final render's Blender that g_cyclesRenderKeepBlender (a development setting for tests) kept after the
+/// last render job, if any. Called when the plugin ends.
+void FreeKeptFinalBlender();
+
 //----------------------------------------------------------------------------------------
 /// The renderer the user selects in the Render Settings. Cinema 4D creates one instance per
 /// render job (it renders a clone of the document) and calls Execute() for every stage of

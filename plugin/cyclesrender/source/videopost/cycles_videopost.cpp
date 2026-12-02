@@ -21,6 +21,7 @@
 #include "../prefs/settings.h"
 #include "../scene/document_colors.h"
 #include "../scene/scene_exporter.h"
+#include "../materials/baked_files.h"
 #include "../scene/scene_writer.h"
 #include "../session/capture.h"
 #include "../session/json.h"
@@ -34,8 +35,64 @@
 MAXON_CONFIGURATION_BOOL(g_cyclesRenderLogCalls, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
 	"Cycles Render: write every renderer call (stage, open/close, buffer format) and the stages of each frame to the console.");
 
+// For tests: the test runner starts c4dpy with g_cyclesRenderKeepBlender=true, so that the hundreds of small final renders
+// of a start share one Blender instead of starting one each (about 1.5 s of every such render).
+MAXON_CONFIGURATION_BOOL(g_cyclesRenderKeepBlender, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
+	"Cycles Render: keep the Blender of a finished final render for the next render job (tests). Every job still clears the scene and "
+	"sends all render settings; a job that writes Blender's own file starts and ends its own.");
+
 namespace cyclesrender
 {
+
+// The Blender kept between render jobs (g_cyclesRenderKeepBlender): at most one, owned here while no job holds it.
+static maxon::Spinlock g_keptLock;
+static BridgeClient* g_keptClient = nullptr;
+
+/// The kept Blender if there is one still running (the caller owns it then), else nullptr.
+static BridgeClient* TakeKeptBlender()
+{
+	BridgeClient* client = nullptr;
+	{
+		maxon::ScopedLock guard(g_keptLock);
+		client = g_keptClient;
+		g_keptClient = nullptr;
+	}
+	if (client && !client->IsAlive())
+		DeleteObj(client);
+	return client;
+}
+
+/// Keeps @p client (taken over) for the next job; one kept before is ended. Its holds on baked files end
+/// here: the next job clears the scene before anything reads them.
+static void KeepBlender(BridgeClient* client)
+{
+	ForgetBakedFileClient(client);
+	BridgeClient* previous = nullptr;
+	{
+		maxon::ScopedLock guard(g_keptLock);
+		previous = g_keptClient;
+		g_keptClient = client;
+	}
+	if (previous)
+	{
+		iferr (previous->Shutdown())
+		{
+		}
+		DeleteObj(previous);
+	}
+}
+
+void FreeKeptFinalBlender()
+{
+	BridgeClient* client = TakeKeptBlender();
+	if (!client)
+		return;
+	iferr (client->Shutdown())
+	{
+		// Destroying the client below stops Blender in any case.
+	}
+	DeleteObj(client);
+}
 
 cinema::Bool CyclesVideoPost::Init(cinema::GeListNode* node, cinema::Bool isCloneInit)
 {
@@ -317,17 +374,29 @@ maxon::Result<void> CyclesVideoPost::OpenSession(const cinema::BaseContainer& se
 	};
 
 	_sync.Reset();
-	_client = NewObj(BridgeClient) iferr_return;
-	_client->Open(BRIDGEMODE::FINAL) iferr_return;
-	if (g_cyclesRenderLogCalls)
-		ApplicationOutput("Cycles Render job: Blender started");
+	// What only the file Blender writes needs: its passes and Cryptomatte (file_output.h). Such a job switches passes on
+	// that no later settings request switches off, so it never shares a kept Blender (g_cyclesRenderKeepBlender).
+	_writesFile = WritesBlenderFile(settings, vps->renderflags);
+	if (g_cyclesRenderKeepBlender && !_writesFile)
+		_client = TakeKeptBlender();
+	if (_client)
+	{
+		// The first scene request of the job clears what the job before sent (_sync is empty).
+		if (g_cyclesRenderLogCalls)
+			ApplicationOutput("Cycles Render job: Blender kept from the job before");
+	}
+	else
+	{
+		_client = NewObj(BridgeClient) iferr_return;
+		_client->Open(BRIDGEMODE::FINAL) iferr_return;
+		if (g_cyclesRenderLogCalls)
+			ApplicationOutput("Cycles Render job: Blender started");
+	}
 
 	maxon::BaseArray<maxon::String> warnings;
 	SendRenderSettings(*_client, settings, vps->doc, vps->thread, warnings) iferr_return;
 	Report(warnings);
 
-	// What only the file Blender writes needs: its passes and Cryptomatte (file_output.h).
-	_writesFile = WritesBlenderFile(settings, vps->renderflags);
 	if (_writesFile)
 	{
 		JsonWriter request;
@@ -342,17 +411,31 @@ void CyclesVideoPost::CloseSession(maxon::Bool cleanly)
 {
 	if (!_client)
 		return;
-	if (cleanly)
+	const maxon::Bool keep = cleanly && g_cyclesRenderKeepBlender && !_writesFile && _client->IsAlive();
+	if (keep)
 	{
-		iferr (_client->Shutdown())
-		{
-			// Destroying the client below stops Blender in any case.
-		}
+		KeepBlender(_client);
+		_client = nullptr;
 	}
-	DeleteObj(_client);
+	else
+	{
+		if (cleanly)
+		{
+			iferr (_client->Shutdown())
+			{
+				// Destroying the client below stops Blender in any case.
+			}
+		}
+		DeleteObj(_client);
+	}
 	_sync.Reset();
 	if (g_cyclesRenderLogCalls)
-		ApplicationOutput("Cycles Render job: Blender stopped after @ frame(s)", _framesRendered);
+	{
+		if (keep)
+			ApplicationOutput("Cycles Render job: Blender kept for the next job after @ frame(s)", _framesRendered);
+		else
+			ApplicationOutput("Cycles Render job: Blender stopped after @ frame(s)", _framesRendered);
+	}
 	_framesRendered = 0;
 	_passesMissingReported = false;
 	_writesFile = false;

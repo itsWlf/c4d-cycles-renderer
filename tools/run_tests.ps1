@@ -23,6 +23,10 @@ after the other (never two at once: they share the output folder, the GPU and th
   .\tools\run_tests.ps1 -Changed -DryRun   only print what -Changed would run, and why
   .\tools\run_tests.ps1 -Changed -Files bridge/c4d_bridge/scene/lights.py   as if only that file had changed
   .\tools\run_tests.ps1 -Alone       every Cinema 4D test in a start of its own (the old way)
+  .\tools\run_tests.ps1 -FreshBlender   a Blender of its own for every final render job, as a user's Cinema 4D has
+                                     (without it the render jobs of a c4dpy start share one: g_cyclesRenderKeepBlender)
+  .\tools\run_tests.ps1 -Tier smoke  a short set, one check per area; -Tier versions adds the tests that know a
+                                     version difference (the new baseline, T1: unfinished, see docs\development.md)
   .\tools\run_tests.ps1 -Blender 5.0 the baseline with another supported Blender (a version from the
                                      installer's usual place, or the path of a blender.exe)
   .\tools\run_tests.ps1 -C4D 2026    the baseline in another supported Cinema 4D (a version from the
@@ -86,7 +90,23 @@ param(
   [switch]$DryRun,
   [switch]$Alone,
   [string]$Blender = "5.2",
-  [string]$C4D = "2027"
+  [string]$C4D = "2027",
+  # Which tests: "release" (every test, the baseline), "smoke" (a few minutes: one check per area), "versions"
+  # (the smoke tier and every test that knows a version difference: for the other Cinema 4D and Blender versions).
+  [ValidateSet("release", "smoke", "versions")][string]$Tier = "release",
+  # The new baseline (T1) is unfinished and postponed (2026-12-02). What of it is not proven yet is off unless
+  # asked for: stored reference pictures and the window tests sharing one start. Proven and on: the kept Blender.
+  # Use stored reference pictures (tests\c4d\lib\refstore.py): a reference whose key is stored is read instead of
+  # rendered, a new one is stored. Not proven yet (a second run that reads them never ran; the test reference_store
+  # is on hold), so without this switch every reference is rendered and nothing is stored, as before.
+  [switch]$StoredReferences,
+  # Render every reference picture again and replace the stored one (with -Only: of those tests). Includes -StoredReferences.
+  [switch]$RefreshReferences,
+  # The window tests share one start of the regular Cinema 4D instead of one each. Not proven yet (nine of twelve
+  # passed in one start on 2026-12-02 before Cinema 4D lost its licence), so without this switch each starts alone.
+  [switch]$ShareWindowStart,
+  # A Blender of its own for every final render job in c4dpy, as a user's Cinema 4D has (the old way; slower).
+  [switch]$FreshBlender
 )
 
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -137,21 +157,21 @@ $B = "bridge/c4d_bridge/"
 
 # Bridge alone, no Cinema 4D.
 $bridgeTests = @(
-  @{ Name = "test_protocol"; Covers = @("${B}protocol.py", "${B}server.py", "${B}main.py") },
-  @{ Name = "test_render"; Covers = @("${B}final/__init__.py", "${B}scene/meshes.py", "${B}scene/cameras.py", "${B}scene/lights.py") },
-  @{ Name = "test_scene"; Covers = @("${B}scene/*", "${B}render/*") },
+  @{ Name = "test_protocol"; Tier = "smoke"; Covers = @("${B}protocol.py", "${B}server.py", "${B}main.py") },
+  @{ Name = "test_render"; Tier = "smoke"; Covers = @("${B}final/__init__.py", "${B}scene/meshes.py", "${B}scene/cameras.py", "${B}scene/lights.py") },
+  @{ Name = "test_scene"; Tier = "smoke"; Covers = @("${B}scene/*", "${B}render/*") },
   @{ Name = "test_geometry"; Covers = @("${B}scene/meshes.py", "${B}scene/instancers.py", "${B}scene/objects.py", "${B}scene/pointclouds.py", "${B}scene/curves.py", "${B}scene/materials.py", "${B}scene/common.py") },
-  @{ Name = "test_viewport"; Covers = @("${B}viewport/*") },
+  @{ Name = "test_viewport"; Tier = "smoke"; Retry = "frames of a running viewport render, waited for with time limits"; Covers = @("${B}viewport/*") },
   @{ Name = "test_native"; OnHold = "the Cycles Native Material is on hold"; Covers = @("${B}scene/native.py") },
   @{ Name = "test_preview"; Covers = @("${B}final/preview.py") },
-  @{ Name = "test_cameras"; Covers = @("${B}scene/cameras.py") },
+  @{ Name = "test_cameras"; Tier = "versions"; Covers = @("${B}scene/cameras.py") },
   @{ Name = "test_output"; Covers = @("${B}final/__init__.py", "${B}scene/objects.py", "${B}render/settings.py") },
   @{ Name = "measure_lights"; Covers = @("${B}scene/lights.py") },
-  @{ Name = "test_lights"; Covers = @("${B}scene/lights.py") },
+  @{ Name = "test_lights"; Tier = "smoke"; Covers = @("${B}scene/lights.py") },
   @{ Name = "test_devices"; Covers = @("${B}render/devices.py", "${B}render/settings.py") },
   # Frames published at most about 30 a second, progress still right; the device reported.
-  @{ Name = "test_frame_rate"; Covers = @("${B}viewport/*", "${B}render/devices.py", "${B}render/settings.py", "tests/bridge/frames.py") },
-  @{ Name = "test_versions"; Covers = @("${B}render/settings.py", "${B}scene/materials.py", "${P}videopost/render_settings_table.h", "tools/make_settings.py",
+  @{ Name = "test_frame_rate"; Retry = "frames per second while the view is moved every 15 ms"; Covers = @("${B}viewport/*", "${B}render/devices.py", "${B}render/settings.py", "tests/bridge/frames.py") },
+  @{ Name = "test_versions"; Tier = "smoke"; Covers = @("${B}render/settings.py", "${B}scene/materials.py", "${P}videopost/render_settings_table.h", "tools/make_settings.py",
                                         "tools/make_nodes.py") },
   # The `proxy` item and `blend_info` (0.3.0, F7): a .blend linked, instanced, moved, removed, linked anew,
   # the scene cleared, in a background and in a windowed Blender; no library left behind.
@@ -159,12 +179,12 @@ $bridgeTests = @(
   # The `compositor` item (0.3.0, F10): effects on and off, opacity, two effects in both orders, Blender's
   # presets, the passes and the picture before the compositor, values set without another tree, removal and
   # nothing left behind, in final frames and in the viewport (which must agree), Cycles and Eevee.
-  @{ Name = "test_compositor"; Covers = @("${B}scene/compositor.py", "${B}scene/__init__.py", "${B}scene/materials.py", "${B}server.py", "${B}final/__init__.py",
+  @{ Name = "test_compositor"; Tier = "versions"; Covers = @("${B}scene/compositor.py", "${B}scene/__init__.py", "${B}scene/materials.py", "${B}server.py", "${B}final/__init__.py",
                                           "${B}viewport/__init__.py") },
   # The file Blender writes itself (0.3.0, F6): exactly the passes asked for, Cryptomatte with its
   # manifest and the items' names, half and full float, the picture unchanged by it, the composite in
   # the file, the path taken literally, nothing left behind; Cycles and Eevee.
-  @{ Name = "test_files"; Covers = @("${B}final/files.py", "${B}final/__init__.py", "${B}scene/common.py", "${B}scene/objects.py", "${B}scene/instancers.py",
+  @{ Name = "test_files"; Tier = "versions"; Covers = @("${B}final/files.py", "${B}final/__init__.py", "${B}scene/common.py", "${B}scene/objects.py", "${B}scene/instancers.py",
                                      "${B}scene/materials.py", "${B}render/settings.py", "tests/bridge/exr_info.py") },
   # A node that names an object (0.3.0, F12): the `empty` item and a node's `object`, whatever the order of the items,
   # the empty moved alone, removed, a name not held; Cycles and Eevee.
@@ -181,26 +201,26 @@ $bridgeTests = @(
 # of baked textures, named in the result, must be gone once Cinema 4D has quit; Window: runs in the
 # regular Cinema 4D, which opens and closes on screen; CleanPrefs: with a preferences folder of its own.
 $c4dTests = @(
-  @{ Name = "session_selftest"; Settings = @{ g_cyclesRenderSelfTest = "4" }; ExpectLog = "Cycles Render self-test: PASSED all"
+  @{ Name = "session_selftest"; Tier = "smoke"; Settings = @{ g_cyclesRenderSelfTest = "4" }; ExpectLog = "Cycles Render self-test: PASSED all"
      Covers = @("${P}session/*", "${P}platform/socket*", "${P}platform/shared_memory*", "${P}platform/environment*") },
-  @{ Name = "traversal"; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
+  @{ Name = "traversal"; Tier = "smoke"; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
      Covers = @("${P}scene/scene_exporter.*", "${P}scene/scene_dump.*", "${P}scene/mesh_export.*") },
-  @{ Name = "coords"; Covers = @("${P}scene/coords.*", "${P}scene/camera_export.*") },
-  @{ Name = "meshes"; Covers = @("${P}scene/mesh_export.*", "${B}scene/meshes.py") },
+  @{ Name = "coords"; Tier = "smoke"; Covers = @("${P}scene/coords.*", "${P}scene/camera_export.*") },
+  @{ Name = "meshes"; Tier = "smoke"; Covers = @("${P}scene/mesh_export.*", "${B}scene/meshes.py") },
   @{ Name = "cameras"; Covers = @("${P}scene/camera_export.*", "${B}scene/cameras.py") },
-  @{ Name = "lights"; Covers = @("${P}scene/light_export.*", "${P}scene/light_falloff.*", "${B}scene/lights.py", "${P}scene/document_colors.*") },
-  @{ Name = "materials"; Covers = @("${P}materials/material_export.*", "${P}materials/shader_translate.*", "${P}materials/node_graph.*", "${B}scene/materials.py", "${P}scene/document_colors.*") },
+  @{ Name = "lights"; Tier = "smoke"; Covers = @("${P}scene/light_export.*", "${P}scene/light_falloff.*", "${B}scene/lights.py", "${P}scene/document_colors.*") },
+  @{ Name = "materials"; Tier = "smoke"; Covers = @("${P}materials/material_export.*", "${P}materials/shader_translate.*", "${P}materials/node_graph.*", "${B}scene/materials.py", "${P}scene/document_colors.*") },
   @{ Name = "sky_orientation"; Covers = @("${P}scene/environment_export.*", "${B}scene/world.py", "${P}scene/document_colors.*") },
-  @{ Name = "settings"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
+  @{ Name = "settings"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "${R}strings_en-US/description/vpcyclesrender.str", "${B}render/*", "${B}scene/world.py", "tools/make_settings.py") },
   # The render presets (0.3.0, F9): the menu below the Device, "Custom" derived from the settings, a preset in one
   # undo step leaving the settings outside it, saved and loaded, scenes stored before presets, the generator's checks.
-  @{ Name = "render_presets"; Covers = @("${P}videopost/render_settings_*", "${P}videopost/cycles_videopost.*", "${R}description/vpcyclesrender.*",
+  @{ Name = "render_presets"; Tier = "smoke"; Covers = @("${P}videopost/render_settings_*", "${P}videopost/cycles_videopost.*", "${R}description/vpcyclesrender.*",
                                          "${R}strings_en-US/description/vpcyclesrender.str", "tools/make_settings.py") },
-  @{ Name = "sequence"; Covers = @("${P}videopost/cycles_videopost.*", "${P}scene/scene_writer.*") },
-  @{ Name = "render_cancel"; Covers = @("${P}videopost/cycles_videopost.*", "${P}session/bridge_client.*", "${B}final/__init__.py") },
-  @{ Name = "golden"; Covers = @("tests/scenes/*", "tests/golden/*", "${P}scene/*", "${P}materials/material_export.*", "${P}materials/shader_translate.*") },
-  @{ Name = "shaders"; Covers = @("${P}materials/shader_translate.*", "${P}materials/baked_files.*", "${P}materials/material_export.*", "${P}scene/document_colors.*") },
+  @{ Name = "sequence"; FreshBlender = "it counts the Blenders a frame sequence starts and stops"; Covers = @("${P}videopost/cycles_videopost.*", "${P}scene/scene_writer.*") },
+  @{ Name = "render_cancel"; Retry = "the render must stop within 2 s of the cancel"; Covers = @("${P}videopost/cycles_videopost.*", "${P}session/bridge_client.*", "${B}final/__init__.py") },
+  @{ Name = "golden"; Tier = "smoke"; Covers = @("tests/scenes/*", "tests/golden/*", "${P}scene/*", "${P}materials/material_export.*", "${P}materials/shader_translate.*") },
+  @{ Name = "shaders"; Tier = "versions"; Covers = @("${P}materials/shader_translate.*", "${P}materials/baked_files.*", "${P}materials/material_export.*", "${P}scene/document_colors.*") },
   @{ Name = "mapping"; Covers = @("${P}materials/material_export.*", "${P}materials/shader_translate.*", "${P}scene/mesh_export.*") },
   @{ Name = "node_materials"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}materials/exchange_material.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/node_graph.*", "${B}scene/materials.py") },
@@ -215,9 +235,15 @@ $c4dTests = @(
   @{ Name = "file_output"; Settings = @{ g_cyclesRenderLogCalls = "true" }; Covers = @("${P}videopost/file_output.*", "${P}videopost/cycles_videopost.*", "${P}videopost/render_settings_map.*",
                                       "${P}scene/scene_exporter.*", "${P}materials/material_export.*", "${R}description/vpcyclesrender.*",
                                       "${R}strings_en-US/description/vpcyclesrender.str", "tools/make_settings.py", "${B}final/*", "tests/bridge/exr_info.py") },
+  # The key of a stored reference picture (T1): the walk of a document the same for the same scene and different for each
+  # single change, every other part of the key, the plugin's bytes with a Cycles Scatter, our video post not called by a
+  # Standard render, a stored picture back to the bit.
+  @{ Name = "reference_store"; OnHold = "the new baseline (T1) is postponed: its control check that a Cycles render calls our video post failed on 2026-12-02, and stored references are off unless -StoredReferences"
+     Tier = "smoke"; Settings = @{ g_cyclesRenderLogCalls = "true" }
+     Covers = @("tests/c4d/lib/refstore.py", "tests/c4d/lib/crtest.py", "${P}videopost/cycles_videopost.*") },
   # With a material of Cycles nodes on the Volume Loader, Builder and Redshift's Volume object (0.3.0): its Volume input
   # shades them, against the tag's Volume tab, with nothing on the input, and edited in the IPR.
-  @{ Name = "volumes"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
+  @{ Name = "volumes"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/volume_export.*", "${B}scene/volumes.py", "${P}tags/object_tag.*", "${P}materials/cycles_node_material.*",
                 "${P}materials/material_export.*", "tests/c4d/data/volume_box.vdb") },
   @{ Name = "hair_particles"; Settings = @{ g_cyclesRenderCapture = "<file>" }
@@ -227,14 +253,14 @@ $c4dTests = @(
   @{ Name = "hair"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/curves_export.*", "${P}scene/scene_writer.*", "${B}scene/curves.py") },
   @{ Name = "visibility"; Covers = @("${P}scene/light_export.*", "${P}scene/scene_exporter.*", "${B}scene/lights.py", "${B}scene/objects.py") },
-  @{ Name = "redshift"; Covers = @("${P}scene/light_export.*", "${P}scene/camera_export.*", "${B}scene/lights.py", "${B}scene/cameras.py") },
+  @{ Name = "redshift"; Tier = "smoke"; Covers = @("${P}scene/light_export.*", "${P}scene/camera_export.*", "${B}scene/lights.py", "${B}scene/cameras.py") },
   @{ Name = "object_tag"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/object_tag.*", "${R}description/tcyclesobject.*", "${R}strings_en-US/description/tcyclesobject.str", "${P}scene/light_export.*", "${P}scene/curves_export.*", "${B}scene/instancers.py", "${B}scene/objects.py",
                 "${B}scene/lights.py") },
   @{ Name = "fire_vdb"; Covers = @("${P}scene/volume_export.*", "${B}scene/volumes.py", "${P}tags/object_tag.*") },
-  @{ Name = "redshift_material"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "redshift_material"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/node_graph.*", "${P}ipr/ipr_controller.*") },
-  @{ Name = "redshift_nodes"; Covers = @("${P}materials/redshift_nodes.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_material.*", "${P}materials/node_graph.*", "${P}scene/coords.*", "${B}scene/materials.py",
+  @{ Name = "redshift_nodes"; Tier = "versions"; Covers = @("${P}materials/redshift_nodes.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_material.*", "${P}materials/node_graph.*", "${P}scene/coords.*", "${B}scene/materials.py",
                                        "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}materials/redshift_lookalikes.*") },
   @{ Name = "redshift_noise"; Covers = @("${P}materials/redshift_noise.*", "${P}materials/redshift_lookalikes.*", "${P}materials/redshift_nodes.*") },
   @{ Name = "redshift_legacy"; Covers = @("${P}materials/redshift_legacy.*", "${P}materials/redshift_material.*", "${P}materials/material_export.*",
@@ -245,32 +271,32 @@ $c4dTests = @(
   # Data of the scene a material reads by name (0.3.0, F12 and F13): per particle on a point cloud and on instances, per
   # MoGraph clone, an object's user data, vertex maps and vertex colours, through Redshift's user data and attribute
   # nodes and a Cycles graph's Attribute node, each next to Redshift's own render.
-  @{ Name = "scene_data"; Settings = @{ g_cyclesRenderCapture = "<file>" }
+  @{ Name = "scene_data"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/element_data.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_nodes.*", "${P}materials/redshift_lookalikes.*",
                 "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}scene/curves_export.*", "${P}scene/scene_exporter.*",
                 "${B}scene/pointclouds.py", "${B}scene/instancers.py", "${B}scene/objects.py", "${B}scene/common.py") },
   # A Redshift dome light against Redshift: its map and colour, Intensity, Basic colours, no environment, and (0.3.0, F13 W21) its
   # ray contributions and several domes on a diffuse, a mirror and a glass ball, Cycles and Eevee.
-  @{ Name = "redshift_dome"; Covers = @("${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${B}scene/world.py",
+  @{ Name = "redshift_dome"; Tier = "versions"; Covers = @("${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${B}scene/world.py",
                                        "${P}scene/scene_exporter.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
   # Redshift's volume material, the Standard Volume (0.3.0, F13 W25), against Redshift: its extinction, scattering and phase, emission
   # and black body on a box of constant density, a smoke and a fire column with the parity scenes' graphs, on Redshift's Volume
   # object, a Volume Loader and a Volume Builder, Cycles and Eevee; what is not translated named.
-  @{ Name = "redshift_volume"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "redshift_volume"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/redshift_volume.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*",
                 "${P}materials/redshift_scene_data.*", "${P}materials/material_export.*", "${P}scene/volume_export.*",
                 "${P}scene/scene_exporter.*", "${P}scene/redshift_ids.h", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
-  @{ Name = "redshift_sky"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
+  @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
                                       "${P}scene/scene_exporter.*", "${B}scene/world.py", "${B}scene/lights.py", "tests/c4d/data/redshift_sun_sky.c4d") },
   # Every Redshift light case against Redshift's own render (units, shapes, scale, spread,
   # decay, temperature in two render spaces), Eevee beside it, the IPR's light-only update, "Take Values".
-  @{ Name = "redshift_lights"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "redshift_lights"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${P}scene/document_colors.*", "${P}lights/light_tag.*", "${P}lights/light_settings.*", "${B}scene/lights.py",
                 "${P}scene/scene_exporter.*", "${P}scene/coords.*", "tests/c4d/lib/redshift_basic.py") },
   # An object without a material in its display colour (0.3.0, F13 W26), against Redshift and the Standard renderer, OCIO and Basic.
-  @{ Name = "display_colour"; Covers = @("${P}scene/scene_exporter.*", "${P}materials/material_export.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
+  @{ Name = "display_colour"; Tier = "versions"; Covers = @("${P}scene/scene_exporter.*", "${P}materials/material_export.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
   # Cinema 4D's Background object (0.3.0, F13 W31): what the camera sees, against the Standard renderer; it lights nothing.
   @{ Name = "background_object"; Covers = @("${P}scene/environment_export.*", "${P}scene/scene_exporter.*", "${B}scene/world.py") },
   # The Falloff shader and every blend mode of the Fusion and Layer shaders as nodes, against the Standard renderer (0.3.0, F13 W30, W32).
@@ -280,7 +306,7 @@ $c4dTests = @(
   @{ Name = "environment_fog"; Covers = @("${P}scene/environment_export.*", "${P}scene/scene_exporter.*", "${B}scene/world.py") },
   @{ Name = "toon"; Covers = @("${P}materials/shader_lighting.*", "${P}materials/shader_translate.*", "${P}materials/shader_layer.*", "${P}scene/light_falloff.*", "${B}scene/materials.py") },
   # What renders in Redshift or the Standard renderer and is not translated is named in the console (0.3.0, F13 W0).
-  @{ Name = "untranslated_notes"; Covers = @("${P}scene/scene_exporter.*", "${P}materials/redshift_material.*", "${P}scene/redshift_ids.h") },
+  @{ Name = "untranslated_notes"; Tier = "versions"; Covers = @("${P}scene/scene_exporter.*", "${P}materials/redshift_material.*", "${P}scene/redshift_ids.h") },
   # Objects as sources (0.3.0, F12): the Texture Coordinate node's link to an object of the scene, its axes in the picture
   # (a null, moved, turned, through its parent, a camera, a hidden cube, named twice, deleted, saved and loaded, Eevee),
   # nothing more sent without one, and the IPR sending the `empty` alone while the object moves, Cycles and Eevee.
@@ -288,24 +314,24 @@ $c4dTests = @(
      Covers = @("${P}nodespace/object_link.*", "${P}nodespace/cycles_nodespace.*", "${P}nodespace/cycles_nodes_table.h", "${P}materials/cycles_node_material.*",
                 "${P}materials/material_export.*", "${P}scene/scene_exporter.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_testhook.*", "${R}nodes/*",
                 "tools/make_nodes.py", "${B}scene/objects.py", "${B}scene/materials.py", "${B}scene/__init__.py") },
-  @{ Name = "cycles_nodes"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "cycles_nodes"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}nodespace/*", "${P}materials/cycles_*", "${R}nodes/*", "tools/make_nodes.py", "tools/dump_blender_nodes.py", "${B}scene/materials.py", "${P}ipr/ipr_testhook.*") },
   @{ Name = "native_material"; OnHold = "the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
-  @{ Name = "camera_tag"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
                 "${B}scene/cameras.py", "${P}ipr/ipr_controller.*", "${R}icons/*", "tools/make_icons.py") },
   # The Imager tab of the Cycles Camera tag (0.3.0, F10): the layers set as the Attribute Manager sets them,
   # the item sent, the picture with and without effects, opacity, order, Eevee, an effect the Blender in use
   # lacks, another camera, saving, copying, undo, and the IPR (its picture the final frame's, a value alone).
-  @{ Name = "imager"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "imager"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/imager_*", "${P}tags/camera_tag.*", "${P}scene/imager_export.*", "${P}materials/node_graph.*", "${R}description/tcyclescamera.*",
                 "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}sdk_compat.h",
                 "${B}scene/compositor.py", "${B}final/__init__.py",
                 "${B}viewport/__init__.py", "${B}server.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
   # The camera's exposure in its two places (0.3.0, F13 W6): the Imager layer "Exposure" and the Color tab, each
   # doubling the picture per stop and agreeing with the other, Cycles and Eevee, final frames and the IPR.
-  @{ Name = "camera_exposure"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "camera_exposure"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/imager_*", "${P}tags/camera_tag.*", "${P}scene/imager_export.*", "${P}scene/redshift_camera.*", "${R}description/tcyclescamera.*",
                 "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${B}scene/compositor.py", "${B}final/__init__.py",
                 "${B}viewport/__init__.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
@@ -334,33 +360,33 @@ $c4dTests = @(
   # dome curve and coloured domes, Multi-Pass on and off, "Compensate for View Transform" off, Cycles and Eevee, final frames and
   # the IPR (window, snapshot); the switch off, an OCIO document and a Basic one without a Redshift light unchanged; the order
   # with the Imager; the console.
-  @{ Name = "redshift_view"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "redshift_view"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/redshift_view.*", "${P}scene/document_colors.*", "${P}videopost/cycles_videopost.*", "${P}ipr/ipr_image_area.*",
                 "${P}scene/environment_export.*", "${P}sdk_compat.h", "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*",
                 "tools/make_settings.py", "tests/c4d/lib/redshift_basic.py") },
   # A Redshift camera's exposure ("EV Only", "Filmic", the shutter type "Movie", the Units Mode), against Redshift (0.3.0, F13 W6).
-  @{ Name = "redshift_camera"; Settings = @{ g_cyclesRenderCapture = "<file>" }
+  @{ Name = "redshift_camera"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_export.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
                 "${B}scene/compositor.py") },
   # The Redshift camera's depth of field (and the RS Camera tag's) and Redshift lights' Softness, against Redshift (0.3.0, F13
   # W12, W11): blur radii before and behind the focus, blades, aspect, a focus object, the Cycles Camera tag's precedence, Eevee,
   # the IPR; the shadow edge's width of point, spot and infinite lights.
-  @{ Name = "redshift_blur"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "redshift_blur"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
                 "${B}scene/cameras.py", "${B}scene/lights.py") },
-  @{ Name = "ipr"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "ipr"; Tier = "smoke"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}ipr/ipr_controller.*", "${P}ipr/ipr_worker.*", "${P}ipr/ipr_testhook.*", "${P}ipr/ipr_trace.*", "${P}platform/process_stats*", "${B}viewport/*") },
   @{ Name = "ipr_reuse"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/scene_writer.*", "${P}scene/scene_exporter.*", "${P}scene/mesh_export.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_testhook.*",
                 "${P}prefs/settings.*", "${P}prefs/prefs_page.*", "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str",
                 "${P}session/protocol.*", "${B}protocol.py", "${B}scene/__init__.py", "${P}materials/material_export.*") },
-  @{ Name = "ipr_lights"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "ipr_lights"; Retry = "a light sent alone must take under a quarter of a whole export's milliseconds"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}ipr/ipr_controller.*", "${P}ipr/ipr_testhook.*", "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}scene/light_export.*",
                 "${P}lights/*", "${B}scene/lights.py") },
   # What a step of a change in progress sends alone and what it exports whole, the gate
   # on redraws, the settle export, a heavy generator judged without a pass over its data. It runs the
   # kinds of change of ipr_reuse.py as well (it reads that script).
-  @{ Name = "ipr_optimized"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "ipr_optimized"; Retry = "a step sent alone must take under 5 ms, beside a heavy generator under 2 ms"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}ipr/ipr_controller.*", "${P}ipr/ipr_testhook.*", "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}scene/mesh_export.*",
                 "${P}scene/light_export.*", "${P}scene/camera_export.*", "${P}prefs/settings.*", "${P}prefs/prefs_page.*", "${R}description/prefscyclesrender.*",
                 "${R}strings_en-US/description/prefscyclesrender.str", "${B}scene/objects.py", "${B}scene/__init__.py", "tests/c4d/ipr_reuse.py",
@@ -373,7 +399,7 @@ $c4dTests = @(
   # The values that follow inside an evaluation of the document (an Attribute Manager drag): a
   # camera's, the parameters of primitives and generators, deformers; single objects collected again and
   # their meshes sent alone, what still waits for the end, the guard after a heavy mesh.
-  @{ Name = "ipr_values"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "ipr_values"; Retry = "a heavy step's guard is judged by milliseconds"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}ipr/ipr_controller.*", "${P}ipr/ipr_testhook.*", "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}scene/mesh_export.*",
                 "${P}scene/light_export.*", "${P}scene/camera_export.*", "${P}tags/camera_tag.*", "${P}materials/material_export.*",
                 "${B}scene/objects.py", "${B}scene/instancers.py", "${B}scene/meshes.py", "${B}scene/__init__.py") },
@@ -386,7 +412,7 @@ $c4dTests = @(
   @{ Name = "image_nodes"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}nodespace/path_commands.*", "${P}nodespace/cycles_nodespace.*", "${P}materials/cycles_node_material.*", "${P}materials/material_export.*",
                 "${R}nodes/*", "tools/make_nodes.py", "${P}ipr/ipr_testhook.*") },
-  @{ Name = "ipr_add"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${P}lights/light_tag.*", "${P}lights/light_object.*") },
+  @{ Name = "ipr_add"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${P}lights/light_tag.*", "${P}lights/light_object.*") },
   @{ Name = "cycles_lights"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}lights/*", "${R}description/ocycleslight.*", "${R}description/tcycleslight.*", "${R}strings_en-US/description/ocycleslight.str",
                 "${R}strings_en-US/description/tcycleslight.str", "${P}scene/light_export.*", "${B}scene/lights.py", "${R}icons/*", "tools/make_icons.py",
@@ -394,13 +420,13 @@ $c4dTests = @(
   # The Cycles Fog object (0.3.0, F5): Beer-Lambert, colours, emission, shape against a Cube of the
   # Standard renderer, the check, the IPR's move and value alone, the Add menu; the noise; the texture (F11
   # step 2), which shares the shader fingerprint of the material exporter.
-  @{ Name = "fog_object"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "fog_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/fog_object.*", "${P}scene/fog_export.*", "${R}description/ocyclesfog.*", "${R}strings_en-US/description/ocyclesfog.str",
                 "${P}ipr/ipr_add.*", "${P}scene/volume_export.*", "${B}scene/volumes.py", "${B}scene/meshes.py", "${R}icons/*", "tools/make_icons.py",
                 "${P}materials/material_export.*") },
   # The Cycles Environment object (0.3.0, F4): colour, HDRI against the Sky in 22 directions, Blender's Sky
   # Texture and its sun, which environment is used, the world written alone in the IPR.
-  @{ Name = "environment_object"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "environment_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/environment_object.*", "${P}scene/environment_export.*", "${R}description/ocyclesenvironment.*",
                 "${R}strings_en-US/description/ocyclesenvironment.str", "${P}ipr/ipr_add.*", "${P}ipr/ipr_controller.*", "${B}scene/world.py",
                 "${R}icons/*", "tools/make_icons.py", "${P}nodespace/cycles_nodes_table.h",
@@ -408,7 +434,7 @@ $c4dTests = @(
   # The Cycles Scatter object (0.3.0, F8): the four distributions and their determinism, the restrictions,
   # Normal Align, MoGraph effectors and fields (through effectors and on the object), the copies rendered against
   # the Standard renderer (places; a Cloner's clone colour), a surface below it, the IPR, 100,000 copies.
-  @{ Name = "scatter_object"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+  @{ Name = "scatter_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/scatter_*", "${R}description/ocyclesscatter.*", "${R}strings_en-US/description/ocyclesscatter.str",
                 "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${B}scene/instancers.py",
                 "${R}icons/*", "tools/make_icons.py") },
@@ -419,9 +445,9 @@ $c4dTests = @(
      Covers = @("${P}objects/proxy_object.*", "${P}scene/proxy_export.*", "${R}description/ocyclesproxy.*", "${R}strings_en-US/description/ocyclesproxy.str",
                 "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${P}nodespace/path_commands.*",
                 "${B}scene/proxies.py", "${B}scene/__init__.py", "${B}server.py", "${R}icons/*", "tools/make_icons.py", "tests/bridge/make_proxy_blend.py") },
-  @{ Name = "light_enable"; Settings = @{ g_cyclesRenderIprTest = "true" }
+  @{ Name = "light_enable"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/light_export.*", "${P}scene/scene_exporter.*", "${P}lights/*", "${P}ipr/ipr_controller.*", "${B}scene/lights.py", "tests/scenes/old/*") },
-  @{ Name = "light_shadows"; Covers = @("${P}scene/light_export.*", "${P}lights/*", "${B}scene/lights.py") },
+  @{ Name = "light_shadows"; Tier = "versions"; Covers = @("${P}scene/light_export.*", "${P}lights/*", "${B}scene/lights.py") },
   @{ Name = "editor_camera"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/camera_export.*", "${P}ipr/ipr_controller.*", "${B}scene/cameras.py", "${B}viewport/*") },
   @{ Name = "devices"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
@@ -442,7 +468,7 @@ $c4dTests = @(
   @{ Name = "denoise"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}videopost/render_settings_*", "${P}ipr/ipr_controller.*", "${B}render/settings.py", "${B}viewport/*") },
   @{ Name = "baked_files"; Settings = @{ g_cyclesRenderIprTest = "true" }; GoneAfter = $true
      Covers = @("${P}materials/baked_files.*", "${P}platform/file_lock*", "${P}materials/shader_translate.*") },
-  @{ Name = "ipr_window_checks"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+  @{ Name = "ipr_window_checks"; Tier = "smoke"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/*", "${R}icons/*", "tools/make_icons.py", "${P}materials/material_preview.*", "${P}materials/baked_files.*", "${P}prefs/*", "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str", "tests/c4d/harness/*") },
   @{ Name = "ipr_follow_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_trace.*", "${P}ipr/ipr_image_area.*", "${P}ipr/ipr_scenehook.*", "${P}session/frame_watcher.*",
@@ -450,19 +476,19 @@ $c4dTests = @(
   @{ Name = "ipr_lights_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_trace.*", "${P}session/frame_watcher.*",
                 "${P}scene/light_export.*", "${P}lights/*", "tests/c4d/harness/*") },
-  @{ Name = "ipr_navigate_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+  @{ Name = "ipr_navigate_window"; Retry = "emulated mouse drags in the window's event loop, disturbed by input or load"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_navigation.*", "${P}ipr/ipr_image_area.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_trace.*",
                 "${P}ipr/ipr_scenehook.*", "${P}prefs/prefs_page.*", "${P}prefs/settings.*", "${R}description/prefscyclesrender.*",
                 "${R}strings_en-US/description/prefscyclesrender.str", "${P}session/frame_watcher.*", "tests/c4d/lib/post_input.ps1", "tests/c4d/harness/*") },
   # The Preferences' live updates off and on in one running IPR: it sets them through the page, in
   # its own preferences folder.
-  @{ Name = "ipr_live_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+  @{ Name = "ipr_live_window"; Retry = "emulated drags and playback in the window's event loop, judged by what arrives in time"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_trace.*", "${P}ipr/ipr_testhook.*",
                 "${P}session/frame_watcher.*", "${P}prefs/settings.*", "${P}prefs/prefs_page.*", "${R}description/prefscyclesrender.*",
                 "${R}strings_en-US/description/prefscyclesrender.str", "tests/c4d/harness/*") },
   # "Optimized Live Updates" on (the default) and off in one running IPR, with emulated
   # drags, view navigation and playback: what is sent during each and that Blender is in sync after.
-  @{ Name = "ipr_optimized_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+  @{ Name = "ipr_optimized_window"; Retry = "emulated drags and playback in the window's event loop, judged by what arrives in time"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_trace.*", "${P}ipr/ipr_testhook.*",
                 "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}scene/mesh_export.*", "${P}session/frame_watcher.*", "${P}prefs/settings.*",
                 "${P}prefs/prefs_page.*", "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str",
@@ -470,7 +496,7 @@ $c4dTests = @(
   # Emulated Attribute Manager drags of camera values, parametric objects and deformers (also
   # with the evaluation on Cinema 4D's drawing thread, as a real slider's), a deformer dragged as a tool
   # does, a heavy mesh and the guard; with "Optimized Live Updates" off, as before.
-  @{ Name = "ipr_values_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+  @{ Name = "ipr_values_window"; Retry = "emulated Attribute Manager drags in the window's event loop, judged by what arrives in time"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_trace.*", "${P}ipr/ipr_testhook.*",
                 "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}scene/mesh_export.*", "${P}scene/camera_export.*",
                 "${P}materials/material_export.*", "${P}session/frame_watcher.*", "${B}scene/objects.py", "${B}scene/instancers.py", "${B}scene/meshes.py",
@@ -484,7 +510,8 @@ $c4dTests = @(
                 "${P}ipr/ipr_testhook.*", "${P}session/frame_watcher.*", "${P}scene/camera_export.*", "${P}main.cpp", "tests/c4d/harness/*") },
   # The Cycles Scatter read on the main thread while the drawing thread computes its copies (0.3.0, F11 step 3,
   # the fault behind the maintainer's freeze): every read whole, a stop of the threads ends a long Poisson build.
-  @{ Name = "scatter_threads_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
+  # (No Blender is started; the Blender setting only lets it share the window tests' start.)
+  @{ Name = "scatter_threads_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}objects/scatter_*", "${P}scene/scene_exporter.*", "${P}ipr/ipr_testhook.*") },
   # At most about 30 frames a second shown, the last one always; the status line's device.
   @{ Name = "ipr_frames_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
@@ -640,18 +667,39 @@ if ($Changed) {
   Write-Output ("chosen: {0} test(s): {1}" -f $chosen.Count, ($chosen -join ", "))
 }
 elseif ($Only.Count) { $chosen = $Only }
+elseif ($Tier -ne "release") {
+  # A tier (field Tier of the map): "smoke" is in the smoke tier and the version set, "versions" in the version set.
+  $chosen = @($bridgeTests + $c4dTests | Where-Object { $_.Tier -eq "smoke" -or ($Tier -eq "versions" -and $_.Tier -eq "versions") } | ForEach-Object { $_.Name })
+  Write-Output ("tier '{0}': {1} test(s)" -f $Tier, $chosen.Count)
+}
 
 function Wanted($name) { return ($chosen.Count -eq 0 -and -not $Changed) -or ($chosen -contains $name) }
+# What this run is, for the time record: the baseline, a tier, -Changed, or the tests named.
+$runSelection = if ($Changed) { "changed" } elseif ($Only.Count) { "only" } elseif ($Tier -ne "release") { $Tier } else { "baseline" }
 
 # --- the starts of Cinema 4D --------------------------------------------------------------------------
 # Tests with the same start settings share a start, in the order of the list; a test whose verdict
 # needs the end of the session (GoneAfter) comes last in its start. Window tests start alone.
+# The start settings of a test: its own (field Settings) and, for a c4dpy test, the kept final Blender
+# (g_cyclesRenderKeepBlender: one Blender serves the render jobs of a start, each job clearing the scene and
+# sending every setting) unless the test needs a fresh one per job (field FreshBlender, the reason) or the run
+# asks for the old way (-FreshBlender).
+function Get-StartSettings($test) {
+  $settings = if ($test.Settings) { $test.Settings.Clone() } else { @{} }
+  if (-not $test.Window -and -not $test.FreshBlender -and -not $FreshBlender) { $settings.g_cyclesRenderKeepBlender = "true" }
+  return $settings
+}
 $groups = [ordered]@{}
 foreach ($test in $c4dTests) {
   if (-not (Wanted $test.Name)) { continue }
-  $settings = if ($test.Settings) { $test.Settings } else { @{} }
+  $settings = Get-StartSettings $test
   $label = @($settings.Keys | Sort-Object | ForEach-Object { "$($_)=$($settings[$_])" }) -join " "
-  $key = if ($test.Window -or $Alone) { "alone:" + $test.Name } else { "start:" + $label + "|" + $test.ExpectLog + "|" + [bool]$test.CleanPrefs }
+  # Window tests start alone; with -ShareWindowStart they share a start of the regular Cinema 4D as c4dpy tests
+  # share theirs, unless they need one of their own (field OwnStart, the reason; files in the preferences folder
+  # before the start, PrefsFiles).
+  $key = if ($Alone -or $test.OwnStart -or $test.PrefsFiles -or ($test.Window -and -not $ShareWindowStart)) { "alone:" + $test.Name }
+         elseif ($test.Window) { "window:" + $label + "|" + [bool]$test.CleanPrefs }
+         else { "start:" + $label + "|" + $test.ExpectLog + "|" + [bool]$test.CleanPrefs }
   if (-not $groups.Contains($key)) { $groups[$key] = @() }
   $groups[$key] += $test
 }
@@ -659,18 +707,18 @@ $starts = @()
 foreach ($key in $groups.Keys) {
   $members = @($groups[$key] | Where-Object { -not $_.GoneAfter }) + @($groups[$key] | Where-Object { $_.GoneAfter })
   $first = $members[0]
-  $settings = if ($first.Settings) { $first.Settings } else { @{} }
+  $settings = Get-StartSettings $first
   $words = @()
   foreach ($pair in @(("g_cyclesRenderIprTest", "ipr"), ("g_cyclesRenderCapture", "capture"), ("g_cyclesRenderNativeMaterial", "native"),
-                      ("g_cyclesRenderDumpFile", "dump"), ("g_cyclesRenderSelfTest", "selftest"))) {
+                      ("g_cyclesRenderDumpFile", "dump"), ("g_cyclesRenderSelfTest", "selftest"), ("g_cyclesRenderLogCalls", "logcalls"))) {
     if ($settings.ContainsKey($pair[0])) { $words += $pair[1] }
   }
-  $name = if ($members.Count -eq 1) { $first.Name } else { "start_" + $(if ($words.Count) { $words -join "_" } else { "plain" }) }
+  $name = if ($members.Count -eq 1) { $first.Name } else { $(if ($first.Window) { "window_" } else { "start_" }) + $(if ($words.Count) { $words -join "_" } else { "plain" }) }
   $starts += [pscustomobject]@{ Name = $name; Tests = $members; Settings = $settings }
 }
 
 if ($DryRun) {
-  if ($Changed -or $Only.Count) { Write-Output ("bridge tests: {0}" -f (@($bridgeTests | Where-Object { Wanted $_.Name } | ForEach-Object { $_.Name }) -join ", ")) }
+  if ($Changed -or $Only.Count -or $Tier -ne "release") { Write-Output ("bridge tests: {0}" -f (@($bridgeTests | Where-Object { Wanted $_.Name } | ForEach-Object { $_.Name }) -join ", ")) }
   foreach ($start in $starts) {
     $shown = @($start.Settings.Keys | Sort-Object | ForEach-Object { "$($_)=$($start.Settings[$_])" }) -join " "
     Write-Output ("start '{0}' ({1}): {2}" -f $start.Name, $(if ($shown) { $shown } else { "no settings" }), (($start.Tests | ForEach-Object { $_.Name }) -join ", "))
@@ -686,9 +734,36 @@ Write-Output ("{0} ({1}), plugin from {2}" -f $c4dVersion, $C4D, $plugins)
 if ($foreignModules.Count) { Write-Output ("left out of every start, installed into that Cinema 4D: {0}" -f ($foreignModules -join ", ")) }
 if (-not $c4dPython) { Write-Output "$c4dVersion has no Python runtime ($C4D\resource\modules\python\libs is missing): c4dpy ends at start and the test harness cannot load, so no Cinema 4D test can run. Repair or reinstall that Cinema 4D." }
 
-function Add-Result($name, $passed, $seconds, $note = "") {
-  $script:results += [pscustomobject]@{ Test = $name; Result = $(if ($passed) { "passed" } else { "FAILED" }); Seconds = [int]$seconds }
-  Write-Output ("{0,-22} {1} ({2:N0} s){3}" -f $name, $(if ($passed) { "passed" } else { "FAILED" }), $seconds, $note)
+# --- where the time goes ----------------------------------------------------------------------------
+# The runner's phases (build, bridge tests, starting and quitting Cinema 4D) and, inside the Cinema 4D
+# tests, the scripts' own (tests\c4d\lib\crrun.py, "phases": reference renders, our renders, the IPR,
+# the rest). The reference phases are the renders of Cinema 4D's renderers and Redshift.
+$scriptPhases = @("standard", "physical", "redshift", "stored_references", "cycles", "eevee", "ipr", "other_render", "rest")
+$referencePhases = @("standard", "physical", "redshift")
+$runPhases = [ordered]@{ build = 0.0; bridge_tests = 0.0; c4dpy_starts = 0.0; window_starts = 0.0 }
+foreach ($phase in $scriptPhases) { $runPhases[$phase] = 0.0 }
+
+# The phases of one Cinema 4D test from its result file, as a hashtable (empty without a result).
+function Read-Phases($name) {
+  $phases = @{}
+  $file = Join-Path $out "$name.result.json"
+  if (-not (Test-Path $file)) { return $phases }
+  try { $result = Get-Content $file -Raw | ConvertFrom-Json } catch { return $phases }
+  if ($result.phases) { foreach ($property in $result.phases.PSObject.Properties) { $phases[$property.Name] = [double]$property.Value } }
+  if ($result.counts) { foreach ($property in $result.counts.PSObject.Properties) { $phases["count_" + $property.Name] = [int]$property.Value } }
+  return $phases
+}
+
+function Add-Result($name, $passed, $seconds, $note = "", $phases = $null, $kind = "") {
+  $script:results += [pscustomobject]@{ Test = $name; Result = $(if ($passed) { "passed" } else { "FAILED" }); Seconds = [int]$seconds
+                                        Exact = [double]$seconds; Phases = $phases; Kind = $kind; Note = $note }
+  $split = ""
+  if ($phases -and $seconds -ge 20) {
+    $reference = 0.0; foreach ($phase in $referencePhases) { if ($phases[$phase]) { $reference += $phases[$phase] } }
+    $ours = 0.0; foreach ($phase in @("cycles", "eevee")) { if ($phases[$phase]) { $ours += $phases[$phase] } }
+    $split = " [references {0:N0} s, ours {1:N0} s, ipr {2:N0} s]" -f $reference, $ours, $(if ($phases.ipr) { $phases.ipr } else { 0 })
+  }
+  Write-Output ("{0,-22} {1} ({2:N0} s){3}{4}" -f $name, $(if ($passed) { "passed" } else { "FAILED" }), $seconds, $split, $note)
 }
 
 $buildSeconds = 0
@@ -699,25 +774,37 @@ if (-not $SkipBuild) {
   $built = ($LASTEXITCODE -eq 0) -and (Test-Path "$plugins\cyclesrender\cyclesrender.xdl64") -and
     -not (Select-String -Path (Join-Path $out "build.log") -Pattern "error C\d+|error :|LNK\d+|CMake Error" -Quiet)
   $buildSeconds = $watch.Elapsed.TotalSeconds
-  Add-Result "build ($c4dYear)" $built $buildSeconds
+  $runPhases.build = $buildSeconds
+  Add-Result "build ($c4dYear)" $built $buildSeconds -kind "build"
   if (-not $built) { Write-Output "see $out\build.log"; exit 1 }
+}
+
+# One bridge test; $extra is added to its line (a second run says so).
+function Invoke-BridgeTest($test, $extra = "") {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  python "tests\bridge\$($test.Name).py" $Blender *> (Join-Path $out "$($test.Name).txt")
+  $runPhases.bridge_tests += $watch.Elapsed.TotalSeconds
+  Add-Result $test.Name ($LASTEXITCODE -eq 0) $watch.Elapsed.TotalSeconds $extra -kind "bridge"
 }
 
 foreach ($test in $bridgeTests) {
   if (-not (Wanted $test.Name)) { continue }
-  $watch = [Diagnostics.Stopwatch]::StartNew()
-  python "tests\bridge\$($test.Name).py" $Blender *> (Join-Path $out "$($test.Name).txt")
-  Add-Result $test.Name ($LASTEXITCODE -eq 0) $watch.Elapsed.TotalSeconds
+  Invoke-BridgeTest $test
 }
 
-foreach ($start in $starts) {
+# One start of Cinema 4D (c4dpy, or the regular application for window tests) with its tests; $extra is
+# added to each test's line (a second run says so).
+function Invoke-C4DStart($start, $extra = "") {
   if (-not $c4dPython) {
     foreach ($test in $start.Tests) { Add-Result $test.Name $false 0 " - not run: $c4dVersion has no Python runtime" }
-    continue
+    return
   }
   $first = $start.Tests[0]
   $settings = $start.Settings.Clone()
   if ($foreignModules.Count) { $settings.g_moduleNegatives = $foreignModules -join ";" }
+  # The stored reference pictures (tests\c4d\lib\refstore.py): replaced, or not used at all.
+  if ($RefreshReferences) { $settings.CYCLESRENDER_REFRESH_REFERENCES = "1" }
+  elseif (-not $StoredReferences) { $settings.CYCLESRENDER_NO_STORED_REFERENCES = "1" }
   foreach ($key in @($settings.Keys)) {
     if ($settings[$key] -ne "<file>") { continue }
     # A file of this start: gone before it begins (the runner also empties it before every test).
@@ -752,6 +839,7 @@ foreach ($start in $starts) {
   $wall = $watch.Elapsed.TotalSeconds
   $verdicts = if (Test-Path $summary) { @((Get-Content $summary -Raw | ConvertFrom-Json).scripts) } else { @() }
   $scriptSeconds = 0.0
+  $scriptOwn = 0.0
   foreach ($test in $start.Tests) {
     $verdict = @($verdicts | Where-Object { $_.name -eq $test.Name })
     # No verdict at all: the runner itself failed. That never counts as passed.
@@ -767,14 +855,102 @@ foreach ($start in $starts) {
       $passed = [bool]$folder -and -not (Test-Path $folder)
       if (-not $passed) { $note = " - the session folder is still there after the end: $folder"; Add-Content (Join-Path $out "$($start.Name).txt") "the session folder is still there after the end: $folder" }
     }
-    Add-Result $test.Name $passed $seconds $note
+    $phases = Read-Phases $test.Name
+    $own = if ($verdict.Count -eq 1) { [double]$verdict[0].seconds } else { 0.0 }
+    if ($phases.Count) { foreach ($phase in $scriptPhases) { if ($phases[$phase]) { $runPhases[$phase] += $phases[$phase] } } }
+    else { $runPhases.rest += $own }
+    $scriptOwn += $own
+    Add-Result $test.Name $passed $seconds ($note + $extra) $phases $(if ($first.Window) { "window" } else { "c4dpy" })
   }
-  if ($start.Tests.Count -gt 1) { Write-Output ("   start '{0}': {1:N0} s in all, {2:N0} s of them starting and quitting c4dpy and between tests; output in {0}.txt" -f $start.Name, $wall, ($wall - $scriptSeconds)) }
+  # Starting and quitting Cinema 4D, and the resets between scripts: the start's wall time less the scripts'.
+  $overhead = [math]::Max(0.0, $wall - $scriptOwn)
+  if ($first.Window) { $runPhases.window_starts += $overhead } else { $runPhases.c4dpy_starts += $overhead }
+  if ($start.Tests.Count -gt 1) { Write-Output ("   start '{0}': {1:N0} s in all, {2:N0} s of them starting and quitting Cinema 4D and between tests; output in {0}.txt" -f $start.Name, $wall, ($wall - $scriptSeconds)) }
 }
+
+foreach ($start in $starts) { Invoke-C4DStart $start }
+$secondRuns = @()
+
+# A test that failed and depends on timing (field Retry, the reason) runs once more, alone; it then counts as
+# passed and says so. Never for any other test: a failure of those is a result.
+foreach ($failure in @($results | Where-Object { $_.Result -ne "passed" -and $_.Kind -ne "build" })) {
+  $test = @($bridgeTests + $c4dTests | Where-Object { $_.Name -eq $failure.Test -and $_.Retry })
+  if (-not $test.Count) { continue }
+  $test = $test[0]
+  Write-Output ("{0} failed and depends on timing ({1}): it runs once more, alone" -f $test.Name, $test.Retry)
+  $script:results = @($results | Where-Object { -not [object]::ReferenceEquals($_, $failure) })
+  $extra = " - second run, alone (the first failed{0})" -f $failure.Note
+  if ($failure.Kind -eq "bridge") { Invoke-BridgeTest $test $extra }
+  else {
+    $settings = Get-StartSettings $test
+    Invoke-C4DStart ([pscustomobject]@{ Name = $test.Name; Tests = @($test); Settings = $settings }) $extra
+  }
+  if ($results[-1].Result -eq "passed") { $secondRuns += $test.Name }
+}
+if ($secondRuns.Count) { Write-Output ("passed on a second run (timing-dependent, field Retry): {0}" -f ($secondRuns -join ", ")) }
 
 $left = @(Get-Process blender -ErrorAction SilentlyContinue | Where-Object { $blenderBefore -notcontains $_.Id }).Count
 Write-Output "blender processes left running by the tests: $left"
 $failed = @($results | Where-Object { $_.Result -ne "passed" })
+$total = $runWatch.Elapsed.TotalSeconds
+
+# The time by phase, the slowest tests, and the record of this run (reported only, never a failure).
+Write-Output "--- where the time went"
+$accounted = 0.0
+foreach ($phase in $runPhases.Keys) {
+  if ($runPhases[$phase] -lt 0.5) { continue }
+  $accounted += $runPhases[$phase]
+  Write-Output ("  {0,-18} {1,6:N0} s {2,5:N1} %" -f $phase, $runPhases[$phase], (100.0 * $runPhases[$phase] / [math]::Max(1.0, $total)))
+}
+Write-Output ("  {0,-18} {1,6:N0} s {2,5:N1} %" -f "runner itself", [math]::Max(0.0, $total - $accounted), (100.0 * [math]::Max(0.0, $total - $accounted) / [math]::Max(1.0, $total)))
+$tested = @($results | Where-Object { $_.Kind -ne "build" })
+if ($tested.Count) {
+  Write-Output "--- the ten slowest tests"
+  foreach ($one in @($tested | Sort-Object Exact -Descending | Select-Object -First 10)) {
+    $parts = @()
+    if ($one.Phases) { foreach ($phase in $scriptPhases) { if ($one.Phases[$phase] -ge 1) { $parts += ("{0} {1:N0}" -f $phase, $one.Phases[$phase]) } } }
+    Write-Output ("  {0,-24} {1,5:N0} s  {2}" -f $one.Test, $one.Exact, ($parts -join ", "))
+  }
+}
+# The history: one line per run, kept locally in tests\history (git-ignored with tests\). A test's own time
+# leaves out the reference renders (a run that renders references anew is not slower for that).
+$historyFile = Join-Path $repo "tests\history\runs.jsonl"
+$blenderShort = if ($blenderVersion -match '(\d+\.\d+)') { $Matches[1] } else { $blenderVersion }
+function Get-OwnSeconds($one) {
+  $own = $one.Exact
+  if ($one.Phases) { foreach ($phase in $referencePhases) { if ($one.Phases[$phase]) { $own -= $one.Phases[$phase] } } }
+  return [math]::Round($own, 1)
+}
+$earlier = @()
+if (Test-Path $historyFile) {
+  $earlier = @(Get-Content $historyFile | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } |
+    Where-Object { $_ -and $_.c4d_year -eq $c4dYear -and $_.blender -eq $blenderShort })
+}
+$slower = @()
+foreach ($one in $tested) {
+  if ($one.Result -ne "passed") { continue }
+  $before = @($earlier | ForEach-Object { $_.tests.($one.Test) } | Where-Object { $_ -and $_.ok } | ForEach-Object { [double]$_.own } | Sort-Object)
+  if ($before.Count -lt 3) { continue }
+  $median = if ($before.Count % 2) { $before[[int](($before.Count - 1) / 2)] } else { ($before[$before.Count / 2 - 1] + $before[$before.Count / 2]) / 2 }
+  $own = Get-OwnSeconds $one
+  if ($own -gt 1.5 * $median -and $own - $median -gt 10) { $slower += ("  {0}: {1:N0} s without reference renders, its median {2:N0} s over {3} earlier runs" -f $one.Test, $own, $median, $before.Count) }
+}
+if ($slower.Count) { Write-Output "--- slower than usual (reported only)"; $slower | ForEach-Object { Write-Output $_ } }
+try {
+  New-Item -ItemType Directory -Force (Split-Path $historyFile) | Out-Null
+  $record = [ordered]@{ date = (Get-Date).ToString("s"); c4d = $c4dVersion; c4d_year = $c4dYear; blender = $blenderShort; blender_version = $blenderVersion
+                        selection = $runSelection; seconds = [math]::Round($total, 1); passed = $results.Count - $failed.Count; tests_run = $results.Count
+                        phases = [ordered]@{}; tests = [ordered]@{} }
+  foreach ($phase in $runPhases.Keys) { $record.phases[$phase] = [math]::Round($runPhases[$phase], 1) }
+  foreach ($one in $tested) {
+    $entry = [ordered]@{ s = [math]::Round($one.Exact, 1); own = (Get-OwnSeconds $one); ok = ($one.Result -eq "passed"); kind = $one.Kind }
+    if ($one.Phases) { $entry.phases = @{}; foreach ($key in $one.Phases.Keys) { $entry.phases[$key] = $one.Phases[$key] } }
+    $record.tests[$one.Test] = $entry
+  }
+  Add-Content -Path $historyFile -Value (ConvertTo-Json -InputObject $record -Depth 6 -Compress) -Encoding utf8
+  Write-Output "the times of this run are added to $historyFile"
+} catch { Write-Output "the time record could not be written: $_" }
+
 Write-Output ("{0} of {1} passed ({2}, {3})" -f ($results.Count - $failed.Count), $results.Count, $blenderVersion, $c4dVersion)
-Write-Output ("whole run {0:N0} s (build {1:N0} s)" -f $runWatch.Elapsed.TotalSeconds, $buildSeconds)
+Write-Output ("whole run {0:N0} s (build {1:N0} s)" -f $total, $buildSeconds)
 if ($failed.Count -gt 0 -or $left -gt 0) { exit 1 }

@@ -106,6 +106,8 @@ void cinema::PluginEnd()
 	cyclesrender::FreeMaterialPreviews();
 	// Ends the IPR's worker thread, its frame thread and its Blender.
 	cyclesrender::IprController::Free();
+	// The final render's Blender kept for tests (g_cyclesRenderKeepBlender), if any.
+	cyclesrender::FreeKeptFinalBlender();
 	// Last, once no Blender the plugin started runs any more.
 	cyclesrender::FreeBakedFiles();
 	cyclesrender::FreeVolumeFiles();

@@ -2,7 +2,7 @@
 
 All notable changes to Cycles Render. Version numbers follow [Semantic Versioning](https://semver.org); a release is the Cinema 4D plugin and the Blender bridge with the same number.
 
-## 0.3.0 (in preparation)
+## 0.3.0
 
 - The Cycles Light's sun shows its Angle in the viewport: a cone around its ray, as wide as the angle (nothing at 0). It has no handle.
 - The IPR window's "Add" menu is two menus with icons: "Objects" (Cycles Camera, which adds a camera with a Cycles Camera tag, Cycles Light, Cycles Environment, Cycles Fog, Cycles Scatter, Cycles Proxy) and "Materials" (Cycles Material, Cycles World Material). The entries that put the plugin's tags on the selected objects are gone from it; the tags are in the Object Manager's Tags menu as before.
