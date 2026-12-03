@@ -53,6 +53,11 @@ struct OctaneEmission
 	NodeOutput strengthOut;        ///< a strength computed in nodes (per object, one-sided), or invalid
 };
 
+/// The colour of Octane's Blackbody Emission per unit of its power and efficiency, in linear Rec.709 (octane_emission.cpp; measured
+/// with "Surface brightness" on): the black body's chromaticity at a luminance of 1.4143 + 123.4 / T with @p normalize, times
+/// Planck's luminance relative to 6500 K's over 3.863 without. An Octane light's blackbody is the same colour (scene/octane_light.h).
+cinema::Vector OctaneBlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize);
+
 //----------------------------------------------------------------------------------------
 /// Translates the shaders of one Octane material, and names, once per material, whatever of it is not translated.
 /// Translated kinds (0.4.0, O2): RGB Spectrum, Float, Image Texture (its file, colour space, legacy gamma, power, invert,
@@ -67,7 +72,13 @@ class OctaneShaders
 {
 public:
 	OctaneShaders(MaterialExporter& exporter, NodeGraph& graph, const cinema::BaseMaterial* material)
-		: _exporter(exporter), _graph(graph), _material(material) { }
+		: _exporter(exporter), _graph(graph), _material(material), _name(material->GetName()),
+		  _label(FormatString("Material \"@\"", material->GetName())) { }
+
+	/// The shaders of something that is no material (an Octane Environment tag, 0.4.0 O4): @p label starts its lines in the console
+	/// ("Environment \"Sky\""), @p name names it where a translated Cinema 4D shader needs a name.
+	OctaneShaders(MaterialExporter& exporter, NodeGraph& graph, const maxon::String& label, const maxon::String& name)
+		: _exporter(exporter), _graph(graph), _material(nullptr), _name(name), _label(label) { }
 
 	//----------------------------------------------------------------------------------------
 	/// The Blender output of @p shader, linked into the channel named @p channel (words for the console); invalid when it
@@ -76,6 +87,13 @@ public:
 	/// whatever the image's colour space.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<NodeOutput> Translate(cinema::BaseShader* shader, maxon::Bool colorData, const maxon::Char* channel, maxon::Bool normalMap = false);
+
+	//----------------------------------------------------------------------------------------
+	/// The value of @p shader in linear Rec.709, its textures looked up at @p lookup (UV coordinates the caller computes: an
+	/// environment's direction, 0.4.0 O4) instead of the UV map and the texture tag; a constant where it folds into one. Invalid
+	/// (named) when it cannot be translated. Colours are brought into the render space by the caller (Color, ToRenderSpace).
+	//----------------------------------------------------------------------------------------
+	maxon::Result<OctaneValue> EvaluateAt(cinema::BaseShader* shader, const NodeOutput& lookup, const maxon::Char* channel);
 
 	//----------------------------------------------------------------------------------------
 	/// A Blackbody or Texture Emission shader in a material's emission channel (octane_emission.cpp), measured against Octane's
@@ -95,7 +113,7 @@ public:
 	/// colour settings (measured), so it is brought into the render space (DocumentColors::FromRec709).
 	cinema::Vector Color(const cinema::Vector& stored) const;
 
-	/// Names @p text in the console as "Material "<name>": <text>", once per material.
+	/// Names @p text in the console as "Material "<name>": <text>" (or the label given), once per material.
 	void NotTranslated(const maxon::String& text);
 
 	/// True when @p type is one of Octane's shader plugins (OCTANE_SHADERS, scene/octane_ids.h).
@@ -215,7 +233,9 @@ private:
 
 	MaterialExporter& _exporter;
 	NodeGraph& _graph;
-	const cinema::BaseMaterial* _material;
+	const cinema::BaseMaterial* _material;     ///< nullptr for shaders of something that is no material
+	maxon::String _name;                       ///< the material's (or the owner's) name
+	maxon::String _label;                      ///< what starts the console's lines
 	maxon::BaseArray<maxon::String> _said;     ///< what NotTranslated() named already
 };
 

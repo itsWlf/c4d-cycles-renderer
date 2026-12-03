@@ -48,6 +48,8 @@
 #include "light_export.h"
 #include "lines_export.h"
 #include "mesh_export.h"
+#include "octane_environment.h"
+#include "octane_light.h"
 #include "parameters.h"
 #include "redshift_ids.h"
 #include "scene_exporter.h"
@@ -387,6 +389,9 @@ maxon::Result<void> SceneExporter::AddWorldSource(WORLDPART kind, cinema::BaseOb
 	// A Redshift dome light or Sun & Sky: the roles its ray contributions give it (0.3.0, F13 W21; before, both).
 	if (kind == WORLDPART::DOME)
 		source.roles = GetDomeRoles(op);
+	// A Sky with Octane's Environment tag: a primary environment for both, a visible one for the camera (0.4.0, O4).
+	if (kind == WORLDPART::OCTANE)
+		source.roles = GetOctaneEnvironmentRoles(op);
 	source.object = op;
 	source.mg = mg;
 	source.material = GetStackMaterial(inherited.stack);
@@ -1044,6 +1049,11 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		}
 		else if (shines && inherited.instanceSet == NOTOK)
 		{
+			// Octane's Daylight tag: its sky is a candidate for the world, its sun the light (0.4.0, O4).
+			if (FindOctaneDaylight(op))
+			{
+				AddWorldSource(WORLDPART::OCTANE, op, mg, inherited) iferr_return;
+			}
 			Leaf leaf;
 			leaf.kind = LEAF::LIGHT;
 			leaf.object = op;
@@ -1218,7 +1228,9 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		// (Cinema 4D's Background object since 0.3.0, F13 W31: what the camera sees, behind every other environment.)
 		if (renders)
 		{
-			AddWorldSource(type == Osky ? WORLDPART::SKY : WORLDPART::BACKGROUND, op, mg, inherited) iferr_return;
+			// A Sky with Octane's Environment tag is Octane's environment, its own material aside (0.4.0, O4).
+			const WORLDPART kind = type == Obackground ? WORLDPART::BACKGROUND : (FindOctaneEnvironmentTag(op) ? WORLDPART::OCTANE : WORLDPART::SKY);
+			AddWorldSource(kind, op, mg, inherited) iferr_return;
 		}
 	}
 	else if (type == Oinstance && GetIntParameter(op, INSTANCEOBJECT_RENDERINSTANCE_MODE, INSTANCEOBJECT_RENDERINSTANCE_MODE_NONE) != INSTANCEOBJECT_RENDERINSTANCE_MODE_NONE)
@@ -1980,6 +1992,9 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 	// the light's shadow, and whether the objects below it count too; an include list lights, and lets cast shadows,
 	// only what it names with those switches, nothing when it names nothing.
 	const maxon::Int32 lightType = light.object->GetType();
+	// An Octane light follows its Project tab only while the render settings' "C4D Light Linking" is on (0.4.0, O3: measured).
+	if (IsOctaneLight(light.object) && !OctaneFollowsLightLists(_doc))
+		return false;
 	const maxon::Bool own = lightType == ID_LIGHT_OBJECT;
 	const maxon::Bool redshift = lightType == Orslight;
 	const cinema::GeData data = GetParameterData(light.object, own ? CYCLESLIGHT_LINKING_LIST : redshift ? maxon::Int32(REDSHIFT_LIGHT_EXCLUSION_LIST) : maxon::Int32(LIGHT_EXCLUSION_LIST));
@@ -3071,6 +3086,16 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 	// Without one for the camera and none for the light, the plain world of the render settings.
 	_writtenWorld = WrittenWorld();
 	const WorldSource* used[3] = { nullptr, nullptr, nullptr };
+	// Octane's visible environment is what the camera sees, in front of any other wherever it is in the Object Manager, as Octane
+	// shows it (0.4.0, O4: measured, a visible environment below a primary one is seen); of several, the highest.
+	for (const WorldSource& source : _worlds)
+	{
+		if (source.kind == WORLDPART::OCTANE && IsOctaneBackplate(source.object))
+		{
+			used[0] = &source;
+			break;
+		}
+	}
 	for (const WorldSource& source : _worlds)
 	{
 		if (source.kind == WORLDPART::BACKGROUND)
@@ -3110,7 +3135,8 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 		return source.kind == WORLDPART::DOME && ((source.roles.camera && used[0] && used[0]->kind == WORLDPART::DOME) ||
 			(source.roles.lighting && used[1] && used[1]->kind == WORLDPART::DOME));
 	};
-	static const maxon::Char* const KIND_NAMES[] = { "", "Sky object", "Redshift dome light", "Cycles Environment", "Background object", "Environment object" };
+	static const maxon::Char* const KIND_NAMES[] = { "", "Sky object", "Redshift dome light", "Cycles Environment", "Background object", "Environment object",
+		"Octane environment" };
 	maxon::Bool alone = used[0] || used[1];
 	for (const WorldSource& source : _worlds)
 	{
@@ -3234,6 +3260,8 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 	{
 		if (source.kind == WORLDPART::SKY)
 			text += FormatString("sky \"@\" material=\"@\"\n", source.object->GetName(), source.material ? source.material->GetName() : maxon::String());
+		else if (source.kind == WORLDPART::OCTANE)
+			text += FormatString("octane environment \"@\"\n", source.object->GetName());
 		else if (source.kind == WORLDPART::DOME)
 			text += FormatString("@ \"@\"\n", source.object->GetType() == Orssky ? "redshift sky"_s : "dome"_s, source.object->GetName());
 		else if (source.kind == WORLDPART::BACKGROUND)

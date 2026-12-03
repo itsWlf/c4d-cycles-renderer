@@ -23,6 +23,7 @@
 #include "coords.h"
 #include "environment_export.h"
 #include "light_export.h"
+#include "octane_environment.h"
 #include "parameters.h"
 #include "redshift_ids.h"
 #include "redshift_sky.h"
@@ -1132,6 +1133,7 @@ static maxon::Result<NodeOutput> AddPart(MaterialExporter& materials, NodeGraph&
 		}
 		case WORLDPART::ENVIRONMENT: return AddEnvironment(materials, graph, part.object, part.mg, defaultColor, defaultStrength, images);
 		case WORLDPART::BACKGROUND: return AddBackgroundObject(materials, graph, part.object, part.material);
+		case WORLDPART::OCTANE: return AddOctaneEnvironment(materials, graph, part.object, part.mg);
 		default: return AddBackground(graph, cinema::Vector(0.0), 0.0);
 	}
 }
@@ -1223,13 +1225,26 @@ static maxon::Bool HasRedshiftLight(const cinema::BaseObject* op)
 	return false;
 }
 
-// Camera rays see @p seen, every other ray @p lights (the Light Path node's "Is Camera Ray").
-static maxon::Result<NodeOutput> AddCameraSplit(NodeGraph& graph, const NodeOutput& seen, const NodeOutput& lights)
+// Camera rays see @p seen, every other ray @p lights (the Light Path node's "Is Camera Ray"); with @p rays (an Octane visible
+// environment's "Reflections" and "Refractions", 0.4.0 O4) glossy and transmission rays see @p seen as well.
+static maxon::Result<NodeOutput> AddCameraSplit(NodeGraph& graph, const NodeOutput& seen, const NodeOutput& lights, const OctaneVisibleRays& rays = OctaneVisibleRays())
 {
 	iferr_scope;
 	const maxon::Int path = graph.Add("ShaderNodeLightPath") iferr_return;
 	const maxon::Int mix = graph.Add("ShaderNodeMixShader") iferr_return;
-	graph.Link(NodeOutput { path, "Is Camera Ray"_s }, mix, "Fac") iferr_return;
+	NodeOutput factor { path, "Is Camera Ray"_s };
+	const maxon::Char* const kinds[2] = { rays.glossy ? "Is Glossy Ray" : nullptr, rays.transmission ? "Is Transmission Ray" : nullptr };
+	for (const maxon::Char* const kind : kinds)
+	{
+		if (!kind)
+			continue;
+		const maxon::Int either = graph.Add("ShaderNodeMath") iferr_return;
+		graph.SetProperty(either, "operation", "MAXIMUM"_s);
+		graph.Link(factor, either, "Value") iferr_return;
+		graph.Link(NodeOutput { path, maxon::String(kind) }, either, "Value_001") iferr_return;
+		factor = NodeOutput { either, "Value"_s };
+	}
+	graph.Link(factor, mix, "Fac") iferr_return;
 	graph.Link(lights, mix, maxon::Int(1)) iferr_return;
 	graph.Link(seen, mix, maxon::Int(2)) iferr_return;
 	return NodeOutput { mix, "Shader"_s };
@@ -1296,6 +1311,7 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	}
 	else if (camera.kind == WORLDPART::NONE && lighting.kind == WORLDPART::NONE)
 	{
+		// (Set up for Octane, 0.4.0 O4: Octane's default environment, a uniform white, unless the Render Settings' world is set.)
 		// No environment for either role: the Render Settings' world (a colour parameter, read as any). A scene set up
 		// for Redshift is black there, as Redshift renders it (0.3.0, F13 W24, for the maintainer to confirm: measured on
 		// RS_Parity_PyroSmoke, Redshift's background 0 where the default world gave 0.0039 and lit the scene), while the
@@ -1308,6 +1324,11 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 			writer.Warn("The scene is set up for Redshift and has no environment: its world is black, as Redshift renders it (a world colour set in the Render Settings is used instead)."_s);
 			surface = AddBackground(graph, cinema::Vector(0.0), 0.0) iferr_return;
 		}
+		else if (untouched && IsSetUpForOctane(materials.GetDocument()))
+		{
+			writer.Warn("The scene is set up for Octane and has no environment: its world is Octane's default, a uniform white, as Octane renders it (a world colour set in the Render Settings is used instead)."_s);
+			surface = AddBackground(graph, materials.GetColors().FromRec709(OCTANE_DEFAULT_WORLD_COLOR), 1.0) iferr_return;
+		}
 		else
 		{
 			surface = AddBackground(graph, materials.GetColors().Input(defaultColor), defaultStrength) iferr_return;
@@ -1319,10 +1340,19 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	}
 	else
 	{
-		// Two environments: the camera's for camera rays, the other one for every other ray.
-		const NodeOutput seen = AddPart(materials, graph, camera, defaultColor, defaultStrength, read) iferr_return;
-		const NodeOutput lights = AddPart(materials, graph, lighting, defaultColor, defaultStrength, read) iferr_return;
-		surface = AddCameraSplit(graph, seen, lights) iferr_return;
+		// Two environments: the camera's for camera rays, the other one for every other ray. In a scene set up for Octane a role
+		// nothing fills is Octane's default white (an Octane visible environment without a primary one: 0.4.0 O4), else black.
+		const maxon::Bool octaneDefault = defaultColor == RENDER_SETTINGS_WORLD_COLOR && defaultStrength == 1.0 && !IsSetUpForRedshift(materials.GetDocument()) &&
+			IsSetUpForOctane(materials.GetDocument());
+		const auto part = [&](const WorldPart& one) -> maxon::Result<NodeOutput>
+		{
+			if (one.kind == WORLDPART::NONE && octaneDefault)
+				return AddBackground(graph, materials.GetColors().FromRec709(OCTANE_DEFAULT_WORLD_COLOR), 1.0);
+			return AddPart(materials, graph, one, defaultColor, defaultStrength, read);
+		};
+		const NodeOutput seen = part(camera) iferr_return;
+		const NodeOutput lights = part(lighting) iferr_return;
+		surface = AddCameraSplit(graph, seen, lights, camera.kind == WORLDPART::OCTANE ? GetOctaneVisibleRays(camera.object) : OctaneVisibleRays()) iferr_return;
 	}
 	graph.Link(surface, output, "Surface") iferr_return;
 	if (fog.kind == WORLDPART::ENVIRONMENT && fog.object)

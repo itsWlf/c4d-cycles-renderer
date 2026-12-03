@@ -24,7 +24,8 @@ enum class WORLDPART
 	DOME,                ///< a Redshift dome light
 	ENVIRONMENT,         ///< a Cycles Environment object
 	BACKGROUND,          ///< Cinema 4D's Background object: seen by the camera only, behind every other environment
-	FOG                  ///< Cinema 4D's Environment object with its fog on: the world's fog only (0.3.0, F13 W28)
+	FOG,                 ///< Cinema 4D's Environment object with its fog on: the world's fog only (0.3.0, F13 W28)
+	OCTANE               ///< a Sky object with Octane's Environment tag (0.4.0, O4: scene/octane_environment.h)
 } MAXON_ENUM_LIST(WORLDPART);
 
 struct WorldPart

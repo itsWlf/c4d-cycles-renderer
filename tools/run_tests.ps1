@@ -316,6 +316,20 @@ $c4dTests = @(
   @{ Name = "octane_nodes"; Octane = $true
      Covers = @("${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "${P}scene/scene_exporter.*",
                 "tests/c4d/lib/octane.py") },
+  # Octane's lights (0.4.0, O3), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
+  # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
+  # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,
+  # analytic, cylinder and cube as look-alikes); light linking through "C4D Light Linking"; a Cycles Light tag winning; what is not
+  # translated named; the tag's power followed live in the IPR. Field Octane.
+  @{ Name = "octane_lights"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}scene/octane_light.*", "${P}scene/octane_ids.h", "${P}scene/light_export.*", "${P}lights/light_tag.*", "${P}scene/scene_exporter.*",
+                "${P}materials/octane_emission.cpp", "${B}scene/lights.py", "tests/c4d/lib/octane.py") },
+  # Octane's environments (0.4.0, O4), against OctaneRender itself: the Environment tag's colour, power and texture seen and lighting,
+  # an HDRI's orientation with RotX, RotY and the Sky turned, the primary and the visible environment, which environment counts,
+  # Octane's default white for a scene without one, the Daylight tag as a look-alike. Field Octane.
+  @{ Name = "octane_environment"; Octane = $true
+     Covers = @("${P}scene/octane_environment.*", "${P}scene/environment_export.*", "${P}scene/octane_ids.h", "${P}scene/scene_exporter.*",
+                "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${B}scene/world.py", "tests/c4d/lib/octane.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",

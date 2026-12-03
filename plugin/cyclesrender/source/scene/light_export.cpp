@@ -20,6 +20,8 @@
 #include "light_export.h"
 #include "redshift_sky.h"
 #include "light_falloff.h"
+#include "octane_ids.h"
+#include "octane_light.h"
 #include "parameters.h"
 #include "redshift_ids.h"
 
@@ -50,6 +52,11 @@ static maxon::Float64 SpotBlend(maxon::Float64 innerAngle, maxon::Float64 outerA
 	if (range < 1e-9)
 		return 0.0;
 	return maxon::Clamp01((cosInner - cosOuter) / range);
+}
+
+maxon::Float64 SpotBlendFor(maxon::Float64 innerAngle, maxon::Float64 outerAngle)
+{
+	return SpotBlend(innerAngle, outerAngle);
 }
 
 static void Warn(SceneWriter* writer, const maxon::String& message)
@@ -833,6 +840,13 @@ maxon::Bool TranslateLight(const cinema::BaseObject* light, const Coords& coords
 		const cinema::Vector scale(mg.sqmat.v1.GetLength(), mg.sqmat.v2.GetLength(), mg.sqmat.v3.GetLength());
 		return TranslateRedshiftLight(light, coords, colors, multiplier, scale, mg.sqmat.v3, out, writer);
 	}
+	// A Cinema 4D light with an Octane Light tag is Octane's light, never the Cinema 4D light under the tag (0.4.0, O3;
+	// docs/architecture.md, decision 51): with the tag switched off it emits nothing, as in Octane.
+	if (IsOctaneLight(light))
+		return TranslateOctaneLight(light, coords, colors, multiplier, mg, out, writer);
+	// A light with Octane's Daylight tag is Octane's sun and sky, not the Cinema 4D light (0.4.0, O4).
+	if (FindOctaneDaylightTag(light))
+		return TranslateOctaneDaylightLight(light, coords, colors, multiplier, mg, out, writer);
 	return TranslateStandardLight(light, coords, colors, multiplier, out, writer);
 }
 
@@ -1008,25 +1022,37 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 	}
 
 	// One of Cinema 4D's lights, perhaps with a Cycles Light tag. Its Light tab replaces what the
-	// light emits; the light's own switch "No Light Radiation" still turns it off.
+	// light emits, a Redshift light's or an Octane light's too (the tag wins over both: decision 51 of
+	// docs/architecture.md); the light's own switch "No Light Radiation" still turns it off.
 	const cinema::BaseTag* const tag = FindLightTag(light);
 	if (tag && GetBoolParameter(tag, CYCLESLIGHTTAG_LIGHT_ENABLE, false))
 	{
 		if (light->GetType() == Olight && GetBoolParameter(light, LIGHT_NOLIGHTRADIATION, false))
 			return false;
+		const maxon::Bool octane = IsOctaneLight(light);
 		// Shadows as without the Light tab (TranslateLight: always for a standard light, the light's
-		// own switch for a Redshift light) until the Settings tab says otherwise.
-		const maxon::Bool shadow = light->GetType() != Orslight || RedshiftLightCastsShadow(light);
+		// own switch for a Redshift light, the Octane Light tag's "Cast shadows") until the Settings tab says otherwise.
+		maxon::Bool shadow = light->GetType() != Orslight || RedshiftLightCastsShadow(light);
+		if (octane)
+			shadow = GetBoolParameter(FindOctaneLightTag(light), LIGHTTAG_CAST_SHADOWS, true);
 		ReadLightPanel(tag, coords, colors, values);
 		values.useShadow = shadow;
 		values.energy *= multiplier;
-		// How the light is seen stays the light's own (a Redshift area light's camera visibility),
-		// until the Visibility tab says otherwise; what it emits, its back side included, is the tab's.
+		// How the light is seen stays the light's own (a Redshift area light's camera visibility, an Octane
+		// light's ray visibility), until the Visibility tab says otherwise; what it emits, its back side
+		// included, is the tab's.
 		BlenderLight own;
-		if (light->GetType() == Orslight && TranslateLight(light, coords, colors, multiplier, mg, own, nullptr) && own.rayVisibility)
+		if ((light->GetType() == Orslight || octane) && TranslateLight(light, coords, colors, multiplier, mg, own, nullptr) && own.rayVisibility)
 		{
 			values.rayVisibility = true;
 			values.visibleCamera = own.visibleCamera;
+			if (octane)
+			{
+				values.visibleDiffuse = own.visibleDiffuse;
+				values.visibleGlossy = own.visibleGlossy;
+				values.visibleTransmission = own.visibleTransmission;
+				values.visibleVolumeScatter = own.visibleVolumeScatter;
+			}
 		}
 	}
 	else if (!TranslateLight(light, coords, colors, multiplier, mg, values, &writer))

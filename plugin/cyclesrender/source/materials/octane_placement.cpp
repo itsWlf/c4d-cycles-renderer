@@ -279,7 +279,7 @@ maxon::Result<NodeOutput> OctaneShaders::Placement(cinema::BaseShader* texture, 
 		const TextureMapping& mapping = _exporter.GetCurrentMapping();
 		if (!mapping.IsPlain())
 		{
-			const ProjectedUv projected = _exporter.GetCurrentProjection(_graph, _material->GetName()) iferr_return;
+			const ProjectedUv projected = _exporter.GetCurrentProjection(_graph, _name) iferr_return;
 			box = projected.box;
 			clip = projected.clip;
 			if (box)

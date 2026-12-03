@@ -55,7 +55,7 @@ cinema::Vector BlackbodyXyz(maxon::Float64 kelvin)
 // functions, within 1 to 3 % of Octane's per channel) at a luminance of 1.4143 + 123.4 / T (1.476 at 2000 K, 1.4315 at 6500 K,
 // 1.4225 at 15000 K, fitted); with it off the same times Planck's luminance relative to 6500 K's, over 3.863 (within 1 % from
 // 2000 to 15000 K, where Planck's luminance spans 1 : 77000).
-static cinema::Vector BlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize)
+cinema::Vector OctaneBlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize)
 {
 	kelvin = maxon::ClampValue(kelvin, 500.0, 25000.0);
 	const cinema::Vector xyz = BlackbodyXyz(kelvin);
@@ -93,7 +93,7 @@ maxon::Result<OctaneEmission> OctaneShaders::Emission(cinema::BaseShader* shader
 	{
 		// The black body's colour times its "Texture" (the efficiency, 0.025 by default; a linked texture multiplies each channel:
 		// measured with (0.05, 0.025, 0.0125), within 2 %).
-		const cinema::Vector body = BlackbodyColor(GetFloatParameter(shader, BB_TEMPERATURE, 6500.0), GetBoolParameter(shader, BB_NORMALIZE, true));
+		const cinema::Vector body = OctaneBlackbodyColor(GetFloatParameter(shader, BB_TEMPERATURE, 6500.0), GetBoolParameter(shader, BB_NORMALIZE, true));
 		const OctaneValue efficiency = PinNumber(shader, BB_EFFICIENCY, BB_TEXTURE_LINK, walk, 0.025) iferr_return;
 		color = VectorMath("MULTIPLY", efficiency, OctaneValue::Of(body)) iferr_return;
 		if (GetShaderParameter(shader, BB_TEMPERATURE_LINK, doc))

@@ -261,6 +261,65 @@ static const maxon::Int32 TE_TRANSPARENT = 2179, TE_CAST_SHADOWS = 2181, TE_VISI
 static const maxon::Int32 OCTANE_ROUND_EDGES = 1053013, ROUND_MODE = 2603, ROUND_RADIUS = 2600, ROUND_ROUNDNESS = 2604, ROUND_SAMPLES = 2606;
 static const maxon::Int32 ROUND_OTHERS = 2605;
 
+// --- Lights and environments (0.4.0, O3 and O4) -----------------------------------------------------------------
+// Types and defaults read from the tags' run-time descriptions and containers (internal/o3/probe_dump.py, 2026-12-03).
+
+/// The Octane Light tag (ID_OCTANE_LIGHT_TAG) on a Cinema 4D light, and its parameters (octaneLightTag.h, an enum from 1150):
+/// LIGHTTAG_POWER (W), _BB_TEMPERATURE (K), _NORMALIZE, _DISTRIBUTION (a link: an IES file's Image Texture, a spotlight
+/// distribution), _EFFIC_OR_TEX (the "Texture": a link only), _SAMPL_RATE, _OPACITY, OCT_LIGHTTAG_TYPE_SELECT (0 Blackbody,
+/// 1 Texture), _USELIGHT_PARAMS ("Use light color"), _ENABLE, _VIS_GEN (general visibility 0..1), _VIS_CAM, _VIS_SHADOW,
+/// _LIGHT_PASSID, _SURFACE_BRIGHTNESS, _VISIBLE_ON_DIFFUSE, _TRANSPARENT_EMISSION, _VISIBLE_ON_SPECULAR, _CAST_SHADOWS,
+/// _DOUBLE_SIDED, _KEEP_INSTANCE_POWER, _MEDIUMSHD_LNK (the light's medium: the "volumetric" of Octane's spot command),
+/// _BARN_DOORS and its size and four angles, _USE_PRIMITIVE ("Light type": 0 Default, 1 Use primitives, the default,
+/// 2 Use analytics), _OBJECT_MOBLUR, the analytic light's spread angle, cutoff hardness, falloff radius and normalize power,
+/// _USE_IN_POST_VOLUME, _NOT_TOON_LIGHT (hidden; set by the Directional command), _DIR_SPREAD_ANGLE (degrees), _ANALYTIC_
+/// LIGHT_NORMALIZE, _VISIBLE_ON_SCATTERING, _TRACE_SETS (a text). LIGHTTAG_EXCLUSION_MODE and _LIST (1184, 1185) are not
+/// in the tag's description nor its container at run time (measured): Octane has no light list of its own on the tag.
+static const maxon::Int32 OCTANE_LIGHT_TAG = 1029526;
+static const maxon::Int32 LIGHTTAG_POWER = 1151, LIGHTTAG_TEMPERATURE = 1152, LIGHTTAG_NORMALIZE = 1153, LIGHTTAG_DISTRIBUTION = 1154;
+static const maxon::Int32 LIGHTTAG_TEXTURE = 1155, LIGHTTAG_OPACITY = 1158, LIGHTTAG_TYPE = 1159, LIGHTTAG_USE_LIGHT_COLOR = 1160;
+static const maxon::Int32 LIGHTTAG_ENABLE = 1161, LIGHTTAG_VIS_GENERAL = 1162, LIGHTTAG_VIS_CAMERA = 1163, LIGHTTAG_VIS_SHADOW = 1164;
+static const maxon::Int32 LIGHTTAG_PASS_ID = 1165, LIGHTTAG_SURFACE_BRIGHTNESS = 1166, LIGHTTAG_VISIBLE_DIFFUSE = 1167;
+static const maxon::Int32 LIGHTTAG_TRANSPARENT_EMISSION = 1169, LIGHTTAG_VISIBLE_SPECULAR = 1170, LIGHTTAG_CAST_SHADOWS = 1171;
+static const maxon::Int32 LIGHTTAG_DOUBLE_SIDED = 1172, LIGHTTAG_KEEP_INSTANCE_POWER = 1175, LIGHTTAG_MEDIUM = 1176, LIGHTTAG_BARN_DOORS = 1177;
+static const maxon::Int32 LIGHTTAG_BARN_DOOR_SIZE = 1178, LIGHTTAG_BARN_DOOR_ANGLE1 = 1179, LIGHTTAG_PRIMITIVE = 1183, LIGHTTAG_MOTION = 1188;
+static const maxon::Int32 LIGHTTAG_ANALYTIC_SPREAD = 1191, LIGHTTAG_ANALYTIC_HARDNESS = 1192, LIGHTTAG_ANALYTIC_FALLOFF = 1193;
+static const maxon::Int32 LIGHTTAG_POST_VOLUME = 1194, LIGHTTAG_NOT_TOON = 1195, LIGHTTAG_DIRECTIONAL_SPREAD = 1196, LIGHTTAG_ANALYTIC_NORMALIZE = 1197;
+static const maxon::Int32 LIGHTTAG_VISIBLE_SCATTERING = 1198, LIGHTTAG_TRACE_SETS = 1199;
+static const maxon::Int32 LIGHTTAG_TYPE_TEXTURE = 1, LIGHTTAG_PRIMITIVE_ANALYTIC = 2;
+
+/// The Environment tag (ID_OCTANE_ENVIRONMENT_TAG) on a Sky object (octaneEnvironmentTag.h, an enum from 1150): ENVIRONMENTTAG_
+/// TEXTURE (a link: RGB Spectrum, Float, an Image Texture), _POWER, _ROTX and _ROTY (turns, -1..1: measured, offsets of the
+/// picture's U and V), _IMPORTANCE (importance sampling), ENVTAG_MEDIUM, ENVTAG_VIS_BACKPLATE, _VIS_REFLECT, _VIS_REFRACT, ENVTAG_
+/// SLOT (0 primary, 1 visible environment; absent from the container of a new tag: primary), ENVTAG_AO_TEXTURE, ENVTAG_CAST_PHOTON,
+/// and the environment's exclusion list (ENVTAG_EXCLUSION_LIST 100000, ENVTAG_EXCLUSION_MODE 100001: 0 include, 1 exclude).
+static const maxon::Int32 OCTANE_ENVIRONMENT_TAG = 1029643;
+static const maxon::Int32 ENVTAG_TEXTURE = 1150, ENVTAG_POWER = 1151, ENVTAG_ROTX = 1154, ENVTAG_ROTY = 1155, ENVTAG_MEDIUM = 1157;
+static const maxon::Int32 ENVTAG_VIS_BACKPLATE = 1159, ENVTAG_VIS_REFLECT = 1160, ENVTAG_VIS_REFRACT = 1161, ENVTAG_SLOT = 1162, ENVTAG_AO_TEXTURE = 1163;
+static const maxon::Int32 ENVTAG_EXCLUSION_LIST = 100000, ENVTAG_EXCLUSION_MODE = 100001;
+static const maxon::Int32 ENVTAG_SLOT_PRIMARY = 0, ENVTAG_SLOT_VISIBLE = 1;
+
+/// The Daylight tag (ID_OCTANE_DAYLIGHT_TAG) on an infinite light (OctaneDayLightTag.h, an enum from 1230): turbidity, power,
+/// north offset (turns), model (0 Preetham, 1 Octane, the default, 2 Nishita, 3 Hosek-Wilkie), sky colour, sun colour, sun size,
+/// the medium, the visible environment's switches and slot, the ground colour and angles, the planetary type (DAYLIGHTTAG_ENV_TYPE
+/// 1249: 0 daylight, 1 planetary), the sun intensity.
+static const maxon::Int32 OCTANE_DAYLIGHT_TAG = 1029754;
+static const maxon::Int32 DAYLIGHT_TURBIDITY = 1230, DAYLIGHT_POWER = 1231, DAYLIGHT_NORTH = 1232, DAYLIGHT_MODEL = 1233, DAYLIGHT_SKY_COLOR = 1234;
+static const maxon::Int32 DAYLIGHT_SUN_COLOR = 1235, DAYLIGHT_SUN_SIZE = 1236, DAYLIGHT_MEDIUM = 1240, DAYLIGHT_VIS_BACKPLATE = 1242;
+static const maxon::Int32 DAYLIGHT_VIS_REFLECT = 1243, DAYLIGHT_VIS_REFRACT = 1244, DAYLIGHT_SLOT = 1245, DAYLIGHT_GROUND_COLOR = 1246;
+static const maxon::Int32 DAYLIGHT_ENV_TYPE = 1249, DAYLIGHT_SUN_INTENSITY = 1261;
+static const maxon::Int32 DAYLIGHT_MODEL_PREETHAM = 0, DAYLIGHT_MODEL_OCTANE = 1, DAYLIGHT_MODEL_NISHITA = 2, DAYLIGHT_MODEL_HOSEK = 3;
+
+/// The render settings' "C4D Light Linking" switch of the path-tracing kernel (vprenderer.h: SET_PATHTRACE_C4D_LIGHT_LINKING), and
+/// those of the direct-light, photon and PMC kernels (SET_DIRECT_, SET_PHOTON_, SET_PMC_C4D_LIGHT_LINKING): Octane follows a
+/// Cinema 4D light's Project tab only with it on. The kernel (SET_KERNEL_TYPE 3001: 1 direct light, 2 path tracing, 3 PMC,
+/// 4 photon tracing).
+static const maxon::Int32 OCTANE_KERNEL = 3001, OCTANE_KERNEL_DIRECT = 1, OCTANE_KERNEL_PMC = 3, OCTANE_KERNEL_PHOTON = 4;
+static const maxon::Int32 OCTANE_DIRECT_LIGHT_LINKING = 3801, OCTANE_PATH_LIGHT_LINKING = 3802, OCTANE_PHOTON_LIGHT_LINKING = 3803;
+static const maxon::Int32 OCTANE_PMC_LIGHT_LINKING = 3804;
+/// The document's container of Octane's own settings (O1: Octane's example script reads its kernel there).
+static const maxon::Int32 OCTANE_DOCUMENT_SETTINGS = 1029499;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_OCTANE_IDS_H__

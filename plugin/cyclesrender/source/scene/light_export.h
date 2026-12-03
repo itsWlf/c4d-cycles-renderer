@@ -189,6 +189,10 @@ maxon::Bool TranslateLight(const cinema::BaseObject* light, const Coords& coords
 /// light item @p id.
 maxon::String BackLightId(const maxon::String& id);
 
+/// Blender's spot blend that starts fading at the inner angle of a cone of @p outerAngle (both full angles in radians), as a
+/// translated Cinema 4D spot's (an Octane spot light's too: scene/octane_light.h).
+maxon::Float64 SpotBlendFor(maxon::Float64 innerAngle, maxon::Float64 outerAngle);
+
 /// Whether the Redshift that renders @p light (a Redshift light) is 2026 or newer, the versions most rules were measured
 /// with: its lights list the units 5 and 6, which Redshift 3.6.04 (Cinema 4D 2024's) lacks. Asked once per session.
 maxon::Bool IsRedshift2026OrNewer(const cinema::BaseObject* light);

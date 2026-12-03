@@ -42,7 +42,7 @@ void OctaneShaders::NotTranslated(const maxon::String& text)
 	}
 	iferr (_said.Append(text))
 		return;
-	_exporter.Warn(FormatString("Material \"@\": @", _material->GetName(), text));
+	_exporter.Warn(FormatString("@: @", _label, text));
 }
 
 //----------------------------------------------------------------------------------------
@@ -161,6 +161,15 @@ maxon::Result<NodeOutput> OctaneShaders::Translate(cinema::BaseShader* shader, m
 	if (value.IsConstant())
 		return Constant(convert ? Color(value.value) : value.value);
 	return convert ? ToRenderSpace(value.out) : value.out;
+}
+
+maxon::Result<OctaneValue> OctaneShaders::EvaluateAt(cinema::BaseShader* shader, const NodeOutput& lookup, const maxon::Char* channel)
+{
+	Walk walk;
+	walk.colorData = true;
+	walk.channel = channel;
+	walk.lookup = lookup;
+	return Evaluate(shader, walk);
 }
 
 maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, const Walk& walk)
@@ -723,11 +732,11 @@ maxon::Result<OctaneValue> OctaneShaders::CinemaShader(cinema::BaseShader* shade
 	iferr_scope;
 	// Octane bakes a Cinema 4D shader itself ("C4D Shader resolution"); the plugin takes it as a classic material's channel
 	// does: nodes where exact, a baked texture otherwise, on the texture tag's placement.
-	ShaderTranslator translator(_exporter, _graph, maxon::String(_material->GetName()));
+	ShaderTranslator translator(_exporter, _graph, _name);
 	const TextureMapping& mapping = _exporter.GetCurrentMapping();
 	if (!mapping.IsPlain())
 	{
-		const ProjectedUv projected = _exporter.GetCurrentProjection(_graph, _material->GetName()) iferr_return;
+		const ProjectedUv projected = _exporter.GetCurrentProjection(_graph, _name) iferr_return;
 		if (projected.box)
 		{
 			translator.SetCoordinates(projected.uv, true, projected.clip);
