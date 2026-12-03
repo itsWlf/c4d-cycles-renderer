@@ -7,6 +7,7 @@
 #include "c4d.h"
 #include "maxon/atomictypes.h"
 
+#include "../scene/blend_export.h"
 #include "../scene/camera_export.h"
 #include "../scene/imager_export.h"
 #include "../scene/scene_exporter.h"
@@ -39,6 +40,28 @@ struct IprPass
 {
 	const maxon::Char* label;
 	const maxon::Char* id;
+};
+
+/// Where the export of a Blender file stands (IprController::ExportBlendFile).
+enum class IPREXPORT
+{
+	NONE,			///< none was asked for
+	RUNNING,	///< Blender writes the file
+	DONE,			///< written
+	FAILED		///< not written; IprExportStatus::message says why
+} MAXON_ENUM_LIST(IPREXPORT);
+
+/// The export of a Blender file the IPR was last asked for.
+struct IprExportStatus
+{
+	IPREXPORT state = IPREXPORT::NONE;
+	maxon::String path;							///< the file asked for
+	maxon::String message;					///< the line the status shows when it ended
+	maxon::Bool stale = false;			///< Blender's scene was older than the document when it was asked for (the manual mode, a pause)
+	maxon::String staleNote;				///< what the message then adds: that, and how to bring Blender up to date
+	maxon::Float64 started = 0.0;		///< UnixTime
+	maxon::Float64 finished = 0.0;
+	BlendExportResult result;				///< Blender's reply, when DONE
 };
 
 /// Memory figures for the status bar, in bytes; 0 where unknown.
@@ -103,8 +126,9 @@ private:
 /// (the "for tests" getters of the last step, its counts, the followed items). What takes none: the
 /// getters of the window's state (GetState, GetMessage, GetEngine, GetPass, GetFraming, GetRegion,
 /// GetSize, GetStatus, GetDeviceText, the camera mode and lock, the priorities, the latency, the last
-/// whole export's figures): only the main thread writes those, under the lock, so the main thread reads
-/// them as they are. They are not for any other thread.
+/// whole export's figures, CanExportBlendFile, GetExportStatus, GetExportText): only the main thread writes
+/// those, under the lock, so the main thread reads them as they are. They are not for any other thread.
+/// The names of what Blender holds (_blenderNames) are what a step writes, like the sync states.
 /// What a step on the evaluating thread writes: what Blender is known to hold (the sync states, the
 /// followed objects and their counters, the last view sent), the step's figures, the clock of the
 /// latency measurement, the warnings already printed, and a failure, which it only notes (Fail; the
@@ -251,6 +275,29 @@ public:
 	/// Shows Blender's own window to the user, or hides it (Options > Show Blender Window).
 	void ShowBlenderWindow(maxon::Bool visible);
 	maxon::Bool IsBlenderWindowShown() const { return _windowShown; }
+
+	// --- File > "Export Blender File..." (0.4.0, E1; scene/blend_export.h) ---
+	/// Whether the IPR holds a scene a Blender file can be saved from: it renders or is paused. The window greys
+	/// its entry otherwise.
+	maxon::Bool CanExportBlendFile() const { return _worker && (_state == IPRSTATE::RUNNING || _state == IPRSTATE::PAUSED); }
+	//----------------------------------------------------------------------------------------
+	/// Asks the IPR's Blender to save the scene it holds as the Blender file @p path (`save_blend`), with
+	/// Cinema 4D's names, the camera the document renders through and its resolution. The request goes to the
+	/// worker thread, so Cinema 4D waits for nothing; Blender's live picture stands still while it writes the
+	/// copy and a Blender of its own finishes the file (about 1.1 to 1.6 s for a small scene, measured:
+	/// docs/reference/blender.md, "Saving a Blender file"). Changes of the document that wait are sent first,
+	/// unless the manual mode or a pause holds them back: the file then holds the scene as Blender has it, and the
+	/// status says that it is older than the document (IprExportStatus::stale). Main thread.
+	/// @return  Empty when it was asked; otherwise why not, for the user. A refusal is also kept as the status of
+	///          a failed export (GetExportStatus, GetExportText), unless an export is still running.
+	//----------------------------------------------------------------------------------------
+	maxon::String ExportBlendFile(const maxon::String& path);
+	/// The export last asked for. Tick() brings it up to date when Blender answers, and then prints the result
+	/// and Blender's warnings to the console. Main thread.
+	const IprExportStatus& GetExportStatus() const { return _export; }
+	/// What the window's status line says of the export: while it runs and for EXPORT_STATUS_SECONDS after it
+	/// ended; empty otherwise. Main thread.
+	maxon::String GetExportText() const;
 
 	// --- regular calls ---
 	/// The document changed (Cinema 4D's EVMSG_CHANGE), or a change in progress has ended: the scene is
@@ -520,6 +567,8 @@ private:
 	void ReportOnce(const maxon::String& warning);
 	/// Prints the warnings the worker collected from Blender's replies.
 	void ReportWarnings();
+	/// Takes Blender's answer to the export in progress, if it has come (ExportBlendFile).
+	void FollowExport();
 	//----------------------------------------------------------------------------------------
 	/// Keeps the IPR's Blender one priority class below Cinema 4D's current class, but not below "below
 	/// normal": below normal while Cinema 4D runs at normal or below normal (its default, its
@@ -554,6 +603,8 @@ private:
 
 	SyncState _sceneState;
 	SyncState _cameraState;
+	ItemNames _blenderNames;							///< Cinema 4D's names of what Blender holds: of the last whole export and the steps since
+	IprExportStatus _export;							///< the export of a Blender file last asked for
 	/// A light of the last export, found again through a link (FollowLights).
 	struct FollowedLight
 	{

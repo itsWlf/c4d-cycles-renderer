@@ -57,6 +57,7 @@ class Bridge:
             "material_preview": self.handle_material_preview,
             "edit_material": self.handle_edit_material,
             "close_material_editor": self.handle_close_material_editor,
+            "save_blend": self.handle_save_blend,
             "view_start": lambda header, blobs: (self._resized(self._viewport().start(int(header["width"]), int(header["height"]))), ()),
             "view_stop": lambda header, blobs: (self._viewport().stop(), ()),
             "view_pause": lambda header, blobs: (self._viewport().pause(header.get("paused", True)), ()),
@@ -287,6 +288,11 @@ class Bridge:
         # A width of Line Art in pixels is one of the picture the render makes.
         lines.update_widths(self.scene, int(header["width"]))
         return final.render(header)
+
+    def handle_save_blend(self, header, blobs):
+        from . import export
+        window = self.viewport.window if self.viewport is not None and self.viewport.ready else None
+        return export.save(self.scene, header, window)
 
     def handle_material_preview(self, header, blobs):
         from .final import preview

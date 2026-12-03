@@ -504,6 +504,11 @@ private:
 		maxon::Int32 objectId = 0;           ///< Redshift Object tag's Object ID, when one above overrides it
 	};
 
+	/// What a Blender file saved from the scene calls the `instancer` of the copies @p leaf is one of
+	/// (SceneWriter::NameItem): the object of the document they belong to (a Cloner, an Instance object), else
+	/// the object the copies show.
+	static maxon::String InstancerName(const Leaf& leaf);
+
 	/// What a mesh leaf needs in Blender: the mesh item and one material per slot.
 	struct Resolved
 	{

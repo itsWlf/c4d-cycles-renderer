@@ -655,7 +655,33 @@ static maxon::Result<maxon::String> ObjectLinkCommand(const maxon::String& argum
 	return json.GetText();
 }
 
-// The status's fields of what renders, as Blender reported it, and the status line's words for it.
+// The status's fields of the export of a Blender file (IprController::ExportBlendFile, 0.4.0 E1).
+static void WriteExportStatus(JsonWriter& json, IprController& ipr)
+{
+	static const maxon::Char* const STATES[] = { "none", "running", "done", "failed" };
+	const IprExportStatus& status = ipr.GetExportStatus();
+	json.String("export_state", maxon::String(STATES[maxon::ClampValue(maxon::Int(status.state), maxon::Int(0), maxon::Int(3))]));
+	json.String("export_path", status.result.path.IsPopulated() ? status.result.path : status.path);
+	json.String("export_message", status.message);
+	json.String("export_text", ipr.GetExportText());
+	json.Bool("export_stale", status.stale);
+	json.Bool("export_possible", ipr.CanExportBlendFile());
+	json.Int("export_bytes", status.result.bytes);
+	json.Float("export_seconds", status.result.seconds);
+	json.Float("export_round_trip", status.finished > 0.0 ? status.finished - status.started : 0.0);
+	json.Int("export_packed", status.result.packed);
+	json.BeginArray("export_files");
+	for (const maxon::String& file : status.result.files)
+		json.String(nullptr, file);
+	json.EndArray();
+	json.BeginArray("export_warnings");
+	for (const maxon::String& warning : status.result.warnings)
+		json.String(nullptr, warning);
+	json.EndArray();
+}
+
+// The status's fields of what renders, as Blender reported it, and the status line's words for it (which also say
+// how an export of a Blender file goes).
 static void WriteDeviceStatus(JsonWriter& json, IprController& ipr, const Frame* shown)
 {
 	const IprDeviceInfo device = ipr.GetDeviceInfo();
@@ -677,6 +703,8 @@ static void WriteDeviceStatus(JsonWriter& json, IprController& ipr, const Frame*
 	// the window shows.
 	json.String("state_block", ipr.GetSessionToken().IsEmpty() ? maxon::String() : "cyclesrender_"_s + ipr.GetSessionToken() + "_state"_s);
 	json.Int("shown_frame", shown ? maxon::Int64(shown->frameId) : 0);
+	// The status line also says how an export of a Blender file goes.
+	WriteExportStatus(json, ipr);
 }
 
 // What the window tells the controller while a change is in progress, without the window:
@@ -903,6 +931,16 @@ static maxon::String ScatterAnswer(const maxon::String& name)
 	return json.GetText();
 }
 
+// "exportblend <file>": File > "Export Blender File..." without the window (IprController::ExportBlendFile). The request is
+// posted; "tick" until export_state is "done" or "failed". A refusal is the problem. False for any other command.
+static maxon::Bool RunExportCommand(const maxon::String& command, const maxon::String& argument, IprController& ipr, maxon::String& problem)
+{
+	if (command != "exportblend"_s)
+		return false;
+	problem = ipr.ExportBlendFile(argument);
+	return true;
+}
+
 static maxon::String Execute(const maxon::String& commandLine)
 {
 	IprController& ipr = IprController::Get();
@@ -926,9 +964,9 @@ static maxon::String Execute(const maxon::String& commandLine)
 		ipr.NoteFrame(fetched);
 	const Frame& frame = shown ? *shown : fetched;
 
-	if (RunIprDialogCommand(command, argument, problem))
+	if (RunIprDialogCommand(command, argument, problem) || RunExportCommand(command, argument, ipr, problem))
 	{
-		// A command for the window; it has been carried out.
+		// A command for the window, or the export of a Blender file; it has been carried out.
 	}
 	else if (command == "start"_s)
 	{

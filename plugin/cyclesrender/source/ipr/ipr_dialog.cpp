@@ -87,6 +87,7 @@ enum
 	ID_MENU_ADD_WORLD_MATERIAL,
 	ID_MENU_ADD_SCATTER,
 	ID_MENU_ADD_PROXY,
+	ID_MENU_EXPORT_BLEND,
 
 	CAMERA_RENDER_VIEW = 0,
 	CAMERA_AUTO = 1,
@@ -340,6 +341,9 @@ public:
 	maxon::String GetShownDevice() const { return _shownDevice; }
 	void SendSnapshot();
 	maxon::Bool SaveImage(const cinema::Filename& file);
+	/// File > "Export Blender File..." once the file is chosen: the export is asked for, and how it goes is said in
+	/// the status line (IprController::ExportBlendFile, GetExportText). @p file gets the suffix "blend".
+	void ExportBlend(cinema::Filename file);
 	void SetZoomPercent(maxon::Float64 percent);
 	/// For tests: puts @p percent into the zoom field and reacts as to a value the user typed.
 	void TypeZoomPercent(maxon::Float64 percent);
@@ -446,6 +450,8 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuSubBegin("File"_s);
 	MenuAddString(ID_MENU_SNAPSHOT, "Send Snapshot to Picture Viewer"_s);
 	MenuAddString(ID_MENU_SAVE, "Save Image As..."_s);
+	// The scene the IPR's Blender holds, as a .blend file (0.4.0, E1; IprController::ExportBlendFile).
+	MenuAddString(ID_MENU_EXPORT_BLEND, "Export Blender File..."_s);
 	MenuAddSeparator();
 	MenuAddString(ID_MENU_CLOSE, "Close"_s);
 	MenuSubEnd();
@@ -553,6 +559,8 @@ void IprDialog::RefreshMenu()
 	MenuInitString(ID_MENU_SCALE_100, true, !fit && maxon::Abs(scale - 1.0) < 0.001);
 	MenuInitString(ID_MENU_SCALE_200, true, !fit && maxon::Abs(scale - 2.0) < 0.001);
 	MenuInitString(ID_MENU_SHOW_BLENDER, true, ipr.IsBlenderWindowShown());
+	// Greyed while the IPR holds no scene (stopped, starting, failed).
+	MenuInitString(ID_MENU_EXPORT_BLEND, ipr.CanExportBlendFile(), false);
 }
 
 void IprDialog::RefreshCameras(maxon::Bool force)
@@ -634,6 +642,7 @@ void IprDialog::RefreshControls(maxon::Bool force)
 		SetButtonIcon(_pauseButton, state == IPRSTATE::PAUSED ? ICON::PAUSE_ACTIVE : ICON::PAUSE);
 		Enable(ID_BUTTON_PAUSE, state == IPRSTATE::RUNNING || state == IPRSTATE::PAUSED);
 		_shownState = state;
+		RefreshMenu();	// File > "Export Blender File..." follows the state
 	}
 	// Every time, not only when the state changes: a second failure can have another reason
 	// (SetMessage redraws only when the text differs).
@@ -683,8 +692,10 @@ void IprDialog::RefreshStatus()
 		_status.Set(IprStatusArea::VRAM, vram);
 	}
 
-	// (The manual mode: a change that was not sent is said where the device is named, until Reload.)
-	const maxon::String device = ipr.IsRefreshWaiting() ? "Scene changed: Reload to update"_s : ipr.GetDeviceText();
+	// (The manual mode: a change that was not sent is said where the device is named, until Reload. An export of a
+	// Blender file is said there while it runs and for a while after it ended.)
+	const maxon::String exported = ipr.GetExportText();
+	const maxon::String device = exported.IsPopulated() ? exported : ipr.IsRefreshWaiting() ? "Scene changed: Reload to update"_s : ipr.GetDeviceText();
 	if (device != _shownDevice)
 	{
 		_shownDevice = device;
@@ -979,6 +990,15 @@ maxon::Bool IprDialog::SaveImage(const cinema::Filename& file)
 	return saved;
 }
 
+void IprDialog::ExportBlend(cinema::Filename file)
+{
+	if (file.IsPopulated() && !file.CheckSuffix("blend"_s))
+		file.SetSuffix("blend"_s);
+	// A refusal (no scene, an export still running) is said in the status line like the result.
+	IprController::Get().ExportBlendFile(file.GetString());
+	RefreshStatus();
+}
+
 void IprDialog::SetZoomPercent(maxon::Float64 percent)
 {
 	_image.SetZoom(percent / 100.0);
@@ -1108,6 +1128,27 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 				if (!SaveImage(file))
 					cinema::MessageDialog("The image could not be saved."_s);
 			}
+			break;
+		}
+		case ID_MENU_EXPORT_BLEND:
+		{
+			// Without a scene (the entry is greyed then) the refusal is said in the status line, without a dialog.
+			if (!ipr.CanExportBlendFile())
+			{
+				ExportBlend(cinema::Filename());
+				break;
+			}
+			// The document's name and folder as the default: "Scene.c4d" becomes "Scene.blend".
+			cinema::Filename file;
+			if (cinema::BaseDocument* const doc = cinema::GetActiveDocument())
+			{
+				file = doc->GetDocumentName();
+				file.SetSuffix("blend"_s);
+				if (doc->GetDocumentPath().IsPopulated())
+					file = doc->GetDocumentPath() + file;
+			}
+			if (file.FileSelect(cinema::FILESELECTTYPE::ANYTHING, cinema::FILESELECT::SAVE, "Export Blender File"_s, "blend"_s))
+				ExportBlend(file);
 			break;
 		}
 		case ID_MENU_CLOSE:
@@ -1289,7 +1330,7 @@ maxon::Bool RunIprDialogCommand(const maxon::String& command, const maxon::Strin
 		return true;
 	}
 	if (command != "zoom"_s && command != "type_zoom"_s && command != "fit"_s && command != "snapshot"_s && command != "save"_s && command != "click"_s &&
-			command != "pick_camera"_s)
+			command != "pick_camera"_s && command != "export_blend"_s)
 		return false;
 	if (!g_dialog || !g_dialog->IsOpen())
 	{
@@ -1304,6 +1345,16 @@ maxon::Bool RunIprDialogCommand(const maxon::String& command, const maxon::Strin
 		action.SetInt32(cinema::BFM_ACTION_VALUE, IPR_IMAGE_CLICKED);
 		g_dialog->Command(ID_AREA_IMAGE, action);
 	}
+	else if (command == "export_blend"_s)
+	{
+		// What File > "Export Blender File..." does once the file is chosen.
+		g_dialog->ExportBlend(cinema::Filename(argument));
+	}
+	else if (command == "click"_s && argument == "export_blend"_s && IprController::Get().CanExportBlendFile())
+	{
+		// With a scene the entry opens a file dialog, which would wait for a hand.
+		problem = "the entry opens a file dialog while the IPR holds a scene; use export_blend <file>"_s;
+	}
 	else if (command == "click"_s)
 	{
 		// The same call a click on the control makes.
@@ -1315,7 +1366,7 @@ maxon::Bool RunIprDialogCommand(const maxon::String& command, const maxon::Strin
 			{ "add_camera_tag", ID_MENU_ADD_CAMERA_TAG }, { "add_object_tag", ID_MENU_ADD_OBJECT_TAG }, { "add_light", ID_MENU_ADD_LIGHT },
 			{ "add_light_tag", ID_MENU_ADD_LIGHT_TAG }, { "add_fog", ID_MENU_ADD_FOG },
 			{ "add_environment", ID_MENU_ADD_ENVIRONMENT }, { "add_world_material", ID_MENU_ADD_WORLD_MATERIAL },
-			{ "add_scatter", ID_MENU_ADD_SCATTER }, { "add_proxy", ID_MENU_ADD_PROXY } };
+			{ "add_scatter", ID_MENU_ADD_SCATTER }, { "add_proxy", ID_MENU_ADD_PROXY }, { "export_blend", ID_MENU_EXPORT_BLEND } };
 		for (const auto& control : CONTROLS)
 		{
 			if (argument == maxon::String(control.name))

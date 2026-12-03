@@ -135,6 +135,47 @@ void SceneWriter::SendWith(const maxon::String& id)
 	}
 }
 
+void SceneWriter::NameItem(const maxon::String& name)
+{
+	if (!_items.IsEmpty())
+		_items[_items.GetCount() - 1].name = name;
+}
+
+maxon::Result<void> SceneWriter::GetItemNames(maxon::BaseArray<ItemName>& names, maxon::Bool sentOnly) const
+{
+	iferr_scope;
+	for (const Item& item : _items)
+	{
+		if (item.name.IsEmpty() || (sentOnly && !item.send))
+			continue;
+		ItemName& entry = names.Append() iferr_return;
+		entry.id = item.id;
+		entry.name = item.name;
+	}
+	return maxon::OK;
+}
+
+maxon::Result<void> ItemNames::Take(const SceneWriter& writer, maxon::Bool whole)
+{
+	iferr_scope;
+	maxon::BaseArray<ItemName> taken;
+	writer.GetItemNames(taken, !whole) iferr_return;
+	if (whole)
+		Reset();
+	for (ItemName& entry : taken)
+	{
+		const auto* const known = _index.Find(entry.id);
+		if (known)
+		{
+			_names[known->GetValue()].name = std::move(entry.name);
+			continue;
+		}
+		_index.Insert(entry.id, _names.GetCount()) iferr_return;
+		_names.Append(std::move(entry)) iferr_return;
+	}
+	return maxon::OK;
+}
+
 void SceneWriter::EndItem()
 {
 	_itemOpen = false;

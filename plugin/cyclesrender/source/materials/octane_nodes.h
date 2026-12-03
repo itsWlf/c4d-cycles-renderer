@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+// OctaneRender's shaders linked into an Octane material's channels, as Blender nodes: the shader walker of the
+// Octane translation (octane_material.h). Octane has no node space: its nodes are BaseShader plugins linked from
+// the material's channels and from each other, read with GetParameter. One function per shader kind; a kind it does
+// not know is named in the console; a Cinema 4D shader in an Octane channel goes to ShaderTranslator. What each kind
+// becomes, measured against Octane's render, is in docs/reference/c4d-sdk.md, "Octane".
+//
+// The kinds live in four files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
+// reroutes), octane_color.cpp (Color Correction, Gradient), octane_placement.cpp (Image Texture, Transform, UVW Transform,
+// Projection, Triplanar, Checks, Falloff) and octane_emission.cpp (Blackbody and Texture Emission, Round Edges).
+
+#ifndef CYCLESRENDER_OCTANE_NODES_H__
+#define CYCLESRENDER_OCTANE_NODES_H__
+
+#include "c4d.h"
+
+#include "node_graph.h"
+
+namespace cyclesrender
+{
+
+class MaterialExporter;
+
+//----------------------------------------------------------------------------------------
+/// A value inside the walk: Octane computes in linear Rec.709 (measured: a gradient's knots, a hue shift, a gamma and a
+/// product all come out as in Rec.709), so every value is kept in it and brought into the render space where a colour
+/// channel takes it (OctaneShaders::Translate). A number is a grey (x = y = z); a Blender float socket linked into a
+/// vector socket gives the same. A constant is folded where it is plain.
+//----------------------------------------------------------------------------------------
+struct OctaneValue
+{
+	NodeOutput out;               ///< the node's output; invalid for a constant
+	cinema::Vector value;         ///< the constant (or Blender's fallback beside a link)
+	maxon::Bool valid = false;    ///< false: nothing was translated (the pin's own empty value applies)
+
+	maxon::Bool IsConstant() const { return !out.IsValid(); }
+	static OctaneValue Of(const cinema::Vector& vector) { OctaneValue made; made.value = vector; made.valid = true; return made; }
+	static OctaneValue Of(maxon::Float64 number) { return Of(cinema::Vector(number)); }
+	static OctaneValue Of(const NodeOutput& output) { OctaneValue made; made.out = output; made.valid = output.IsValid(); return made; }
+};
+
+//----------------------------------------------------------------------------------------
+/// What a material's emission channel gives Blender's emission (OctaneShaders::Emission): a colour in the render space times
+/// a strength, the strength already per square metre of the surface (Octane's watts over the object's area where its surface
+/// brightness is off) and one-sided where Octane's is.
+//----------------------------------------------------------------------------------------
+struct OctaneEmission
+{
+	maxon::Bool valid = false;
+	cinema::Vector color;          ///< the constant colour, or the fallback beside @p colorOut
+	NodeOutput colorOut;           ///< a textured colour, or invalid
+	maxon::Float64 strength = 0.0; ///< the constant strength, or the fallback beside @p strengthOut
+	NodeOutput strengthOut;        ///< a strength computed in nodes (per object, one-sided), or invalid
+};
+
+//----------------------------------------------------------------------------------------
+/// Translates the shaders of one Octane material, and names, once per material, whatever of it is not translated.
+/// Translated kinds (0.4.0, O2): RGB Spectrum, Float, Image Texture (its file, colour space, legacy gamma, power, invert,
+/// border modes per direction, type, its Transform and Projection), Mix, Cosine Mix, Multiply, Add, Subtract, Invert, Clamp,
+/// Color Correction, Gradient, Comparison, the channel picker, merger, mapper and inverter, Checks, Falloff, Triplanar,
+/// Random Color, UVW Transform, RefShader, the reroutes and NodeGraph; the emissions and Round Edges for the material
+/// (Emission, RoundEdges). Textures lie on the texture tag's projection, offset and tiles (MaterialExporter::GetCurrentMapping),
+/// which Octane follows as Cinema 4D does (measured). Every other Octane kind is named and stands for nothing: the channel's
+/// own value counts.
+//----------------------------------------------------------------------------------------
+class OctaneShaders
+{
+public:
+	OctaneShaders(MaterialExporter& exporter, NodeGraph& graph, const cinema::BaseMaterial* material)
+		: _exporter(exporter), _graph(graph), _material(material) { }
+
+	//----------------------------------------------------------------------------------------
+	/// The Blender output of @p shader, linked into the channel named @p channel (words for the console); invalid when it
+	/// cannot be translated, which has then been named. @p colorData: the channel takes colours (brought into the render space),
+	/// else data (heights, roughness: Octane's numbers). @p normalMap: the channel is a normal map, which Octane reads at gamma 1
+	/// whatever the image's colour space.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<NodeOutput> Translate(cinema::BaseShader* shader, maxon::Bool colorData, const maxon::Char* channel, maxon::Bool normalMap = false);
+
+	//----------------------------------------------------------------------------------------
+	/// A Blackbody or Texture Emission shader in a material's emission channel (octane_emission.cpp), measured against Octane's
+	/// render: its colour (the blackbody's from Planck's law, normalized or not; the texture's), its power per square metre with
+	/// "Surface brightness" on, spread over the object's own area with it off (OBJECT_SURFACE_AREA), one-sided unless "Double
+	/// sided", and its visibility to diffuse and glossy rays. Invalid (named) for another kind.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<OctaneEmission> Emission(cinema::BaseShader* shader);
+
+	//----------------------------------------------------------------------------------------
+	/// A Round Edges shader as Blender's Bevel node (octane_emission.cpp): the shading normal with rounded edges, on @p normal
+	/// (invalid: the surface's). Invalid when it rounds nothing (mode off, radius 0) or for another kind (named). Cycles only.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<NodeOutput> RoundEdges(cinema::BaseShader* shader, const NodeOutput& normal);
+
+	/// An Octane colour as Blender calculates with it: Octane takes a stored colour as linear Rec.709 whatever the document's
+	/// colour settings (measured), so it is brought into the render space (DocumentColors::FromRec709).
+	cinema::Vector Color(const cinema::Vector& stored) const;
+
+	/// Names @p text in the console as "Material "<name>": <text>", once per material.
+	void NotTranslated(const maxon::String& text);
+
+	/// True when @p type is one of Octane's shader plugins (OCTANE_SHADERS, scene/octane_ids.h).
+	static maxon::Bool IsOctaneShader(maxon::Int32 type);
+
+	MaterialExporter& GetExporter() const { return _exporter; }
+	NodeGraph& GetGraph() const { return _graph; }
+	const cinema::BaseMaterial* GetMaterial() const { return _material; }
+
+	// --- small node helpers the surfaces use as well
+	/// A colour as a node (Combine Color).
+	maxon::Result<NodeOutput> Constant(const cinema::Vector& color);
+	/// Blender's Math node: @p a (an output) @p operation @p b (a number).
+	maxon::Result<NodeOutput> Math(const maxon::Char* operation, const NodeOutput& a, maxon::Float64 b);
+	/// One number of a colour: RGB to BW (Blender's own weights).
+	maxon::Result<NodeOutput> Gray(const NodeOutput& color);
+	/// A colour of linear Rec.709 computed in nodes, brought into the render space (three dot products; nothing in a Basic document).
+	maxon::Result<NodeOutput> ToRenderSpace(const NodeOutput& rec709);
+	/// The other way: a colour of the render space (an image Blender converted on loading, a Cinema 4D shader) in linear Rec.709.
+	maxon::Result<NodeOutput> ToRec709(const NodeOutput& rendered);
+	/// @p a and @p b mixed by @p factor on colours (Mix, RGBA, factor not clamped); @p a and @p b may be outputs or, when
+	/// invalid, the constants beside them.
+	maxon::Result<NodeOutput> MixColor(maxon::Float64 factor, const NodeOutput& a, const cinema::Vector& aValue, const NodeOutput& b,
+		const cinema::Vector& bValue);
+
+private:
+	//----------------------------------------------------------------------------------------
+	/// Where the walk is: the channel it serves, how its images are read, and what a Triplanar or UVW Transform above asks of the
+	/// textures below it.
+	//----------------------------------------------------------------------------------------
+	struct Walk
+	{
+		maxon::Bool colorData = true;
+		const maxon::Char* channel = "";
+		maxon::Bool normalMap = false;
+		maxon::Int depth = 0;
+		NodeOutput lookup;                            ///< UV coordinates a Triplanar gives the textures below it; invalid: their own
+		cinema::BaseShader* uvwTransforms[4] = {};    ///< the Transforms of the UVW Transform nodes above, the nearest last
+		maxon::Int uvwCount = 0;
+	};
+
+	/// The value of @p shader in linear Rec.709 (or numbers); invalid (named) when it cannot be translated.
+	maxon::Result<OctaneValue> Evaluate(cinema::BaseShader* shader, const Walk& walk);
+	/// What is linked into @p owner's link @p linkId, or @p empty (Octane's value for an empty pin, measured per kind) when
+	/// nothing is or it cannot be translated.
+	maxon::Result<OctaneValue> Pin(cinema::BaseList2D* owner, maxon::Int32 linkId, const Walk& walk, const cinema::Vector& empty);
+	/// A float parameter with a link beside it: the link's value, else the float.
+	maxon::Result<OctaneValue> PinNumber(cinema::BaseList2D* owner, maxon::Int32 valueId, maxon::Int32 linkId, const Walk& walk, maxon::Float64 fallback);
+	/// The next level of the walk.
+	static Walk Deeper(const Walk& walk) { Walk next = walk; ++next.depth; return next; }
+
+	// --- the kinds (octane_nodes.cpp)
+	maxon::Result<OctaneValue> RgbSpectrum(cinema::BaseShader* shader);
+	maxon::Result<OctaneValue> FloatTexture(cinema::BaseShader* shader);
+	/// Mix: (1 - t) texture 1 + t texture 2, t per component; Cosine Mix with t through (1 - cos pi t) / 2.
+	maxon::Result<OctaneValue> MixTexture(cinema::BaseShader* shader, const Walk& walk, maxon::Bool cosine);
+	/// Multiply, Add, Subtract: per component, not clamped.
+	maxon::Result<OctaneValue> Arithmetic(cinema::BaseShader* shader, const Walk& walk, maxon::Int32 kind);
+	maxon::Result<OctaneValue> InvertTexture(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> ClampTexture(cinema::BaseShader* shader, const Walk& walk);
+	/// Comparison: A against B by their luminance, then "if true" or "if false".
+	maxon::Result<OctaneValue> Comparison(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> ChannelPicker(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> ChannelMerger(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> ChannelMapper(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> ChannelInverter(cinema::BaseShader* shader, const Walk& walk);
+	/// Random Color: a look-alike, a colour per object (and per copy) from Blender's own random number.
+	maxon::Result<OctaneValue> RandomColor(cinema::BaseShader* shader);
+	/// A Cinema 4D shader (or another plugin's) in an Octane channel: ShaderTranslator, on the texture tag's placement.
+	maxon::Result<OctaneValue> CinemaShader(cinema::BaseShader* shader, const Walk& walk);
+
+	// --- octane_color.cpp
+	/// Color Correction in Octane's order (measured): invert, hue, saturation, brightness, gamma, contrast, gain and exposure,
+	/// then mixed with the input by the mask.
+	maxon::Result<OctaneValue> ColorCorrection(cinema::BaseShader* shader, const Walk& walk);
+	/// Gradient map: its gradient at the luminance of its input (or along U without one), with Octane's interpolations.
+	maxon::Result<OctaneValue> GradientTexture(cinema::BaseShader* shader, const Walk& walk);
+
+	// --- octane_placement.cpp
+	maxon::Result<OctaneValue> ImageTexture(cinema::BaseShader* shader, const Walk& walk);
+	/// Where a texture of the UV map looks up: the Triplanar's coordinates above, or the texture tag's projection, offset and tiles
+	/// and then the texture's Projection, its own Transform and those of UVW Transform nodes above. @p box turns true for a box
+	/// projection (Blender's box projection of images), @p clip for the tag's "Tile" off. Invalid: the UV map as it is.
+	maxon::Result<NodeOutput> Placement(cinema::BaseShader* texture, maxon::Int32 transformId, maxon::Int32 projectionId, const Walk& walk,
+		maxon::Bool& box, maxon::Bool& clip);
+	/// @p uv moved by a Transform shader as Octane looks a texture up through it: R(-rz) (uv - c - t) / s + c about the centre @p c
+	/// (an Image Texture's is the middle of the UV square, 0.5; Checks' the origin, 0; both measured); the 3D types with all three
+	/// axes. Invalid @p uv: the UV map.
+	maxon::Result<NodeOutput> ApplyTransform(const NodeOutput& uv, cinema::BaseShader* transform, const Walk& walk, maxon::Float64 centre = 0.5);
+	/// A Texture Projection other than the UV map: its coordinates (box, spherical, cylindrical, XYZ to UVW); invalid (named) for
+	/// the kinds not translated.
+	maxon::Result<NodeOutput> Projection(cinema::BaseShader* projection, const Walk& walk, maxon::Bool& box);
+	maxon::Result<OctaneValue> UvwTransform(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> Triplanar(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> Checks(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> Falloff(cinema::BaseShader* shader, const Walk& walk);
+
+	// --- values in nodes (constants folded)
+	/// A value as a node output (a constant becomes a Combine Color node).
+	maxon::Result<NodeOutput> Output(const OctaneValue& value);
+	/// Blender's Vector Math node on two or three values: ADD, SUBTRACT, MULTIPLY, DIVIDE, MULTIPLY_ADD, MINIMUM, MAXIMUM, folded.
+	maxon::Result<OctaneValue> VectorMath(const maxon::Char* operation, const OctaneValue& a, const OctaneValue& b, const OctaneValue& c = OctaneValue());
+	/// (1 - t) a + t b per component (t a colour or a grey), not clamped.
+	maxon::Result<OctaneValue> Lerp(const OctaneValue& t, const OctaneValue& a, const OctaneValue& b);
+	/// The dot product of a value with constant @p weights, as a grey (Rec.709's luminance with its weights).
+	maxon::Result<OctaneValue> Dot(const OctaneValue& a, const cinema::Vector& weights);
+	/// One component (0, 1, 2) as a grey, and three greys as a colour.
+	maxon::Result<OctaneValue> Component(const OctaneValue& a, maxon::Int index);
+	maxon::Result<OctaneValue> Combine(const OctaneValue& x, const OctaneValue& y, const OctaneValue& z);
+	/// Blender's Math node on greys, folded where constant (Blender's own operations: POWER, COSINE, LESS_THAN, ...).
+	maxon::Result<OctaneValue> ScalarMath(const maxon::Char* operation, const OctaneValue& a, const OctaneValue& b = OctaneValue(), const OctaneValue& c = OctaneValue());
+	/// A colour converted by one of the channel nodes' conversions (1 RGB to HSV, 2 HSV to RGB, 3 RGB to HSL, 4 HSL to RGB, 9 RGB to
+	/// XYZ, 10 XYZ to RGB); invalid for one not translated (xyY), which @p label then names.
+	maxon::Result<OctaneValue> Convert(const OctaneValue& a, maxon::Int32 conversion, const Walk& walk, const maxon::Char* label);
+	/// The Rec.709 luminance weights (0.2126, 0.7152, 0.0722), measured: Octane's saturation, gradient input and comparison use them.
+	static cinema::Vector Luminance() { return cinema::Vector(0.2126, 0.7152, 0.0722); }
+
+	MaterialExporter& _exporter;
+	NodeGraph& _graph;
+	const cinema::BaseMaterial* _material;
+	maxon::BaseArray<maxon::String> _said;     ///< what NotTranslated() named already
+};
+
+} // namespace cyclesrender
+
+#endif // CYCLESRENDER_OCTANE_NODES_H__

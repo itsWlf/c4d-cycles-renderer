@@ -436,6 +436,9 @@ def _create(scene, item_id, key):
     material.grease_pencil.show_fill = False
     obj.data.materials.append(material)
     collection = bpy.data.collections.new(item_id)       # linked to no scene: its objects render once
+    # The modifier's pointer counts no user, and Blender saves no datablock without one: without a fake user a
+    # .blend saved from this scene (`save_blend`) would lose the collection and its lines (measured, 0.4.0 E1).
+    collection.use_fake_user = True
     modifier = obj.modifiers.new(item_id, 'LINEART')
     modifier.source_type = 'COLLECTION'
     modifier.source_collection = collection

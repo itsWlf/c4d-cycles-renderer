@@ -58,6 +58,9 @@ public:
 	/// use (Bradford adaptation from D65 to ACES' white), for Rec.2020 with ITU-R BT.2087's.
 	//----------------------------------------------------------------------------------------
 	cinema::Vector FromXyz(const cinema::Vector& xyz) const;
+	/// A colour of linear Rec.709 in the space Blender calculates in, with the same matrices: OctaneRender's colours, which it
+	/// takes as linear Rec.709 whatever the document's colour settings (measured, 0.4.0 O2: docs/reference/c4d-sdk.md, "Octane").
+	cinema::Vector FromRec709(const cinema::Vector& rec709) const;
 
 	/// The weights of the red, green and blue values of the space Blender calculates in for their
 	/// luminance (CIE Y): Rec.709's 0.2126, 0.7152, 0.0722, carried into ACEScg or Rec.2020 through the

@@ -19,6 +19,9 @@ maxon::Result<maxon::String> WriteJson(const maxon::DataDictionary& dictionary);
 /// Reads a number as an integer, whichever numeric type the parser stored. @p fallback if absent.
 maxon::Int64 GetJsonInt(const maxon::DataDictionary& dictionary, const maxon::String& key, maxon::Int64 fallback);
 
+/// Reads a number as a float, whichever numeric type the parser stored. @p fallback if absent.
+maxon::Float64 GetJsonFloat(const maxon::DataDictionary& dictionary, const maxon::String& key, maxon::Float64 fallback);
+
 /// Reads a string. Empty if absent or not a string.
 maxon::String GetJsonString(const maxon::DataDictionary& dictionary, const maxon::String& key);
 

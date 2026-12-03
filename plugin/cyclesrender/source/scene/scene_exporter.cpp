@@ -1714,6 +1714,32 @@ maxon::Result<void> SceneExporter::JoinReads(SceneWriter& writer, const maxon::B
 	return maxon::OK;
 }
 
+// The area of a polygon object's own polygons in square metres: its points as they are, its matrix (and so its scale) left out,
+// as an Octane emission without "Surface brightness" spreads its power (OBJECT_SURFACE_AREA). A quadrangle counts as two triangles.
+static maxon::Float64 SurfaceArea(const cinema::BaseObject* object, maxon::Float64 metresPerUnit)
+{
+	if (!object || !object->IsInstanceOf(Opolygon))
+		return 0.0;
+	const cinema::PolygonObject* const mesh = static_cast<const cinema::PolygonObject*>(object);
+	const cinema::Vector* const points = mesh->GetPointR();
+	const cinema::CPolygon* const polygons = mesh->GetPolygonR();
+	const maxon::Int32 pointCount = mesh->GetPointCount();
+	if (!points || !polygons)
+		return 0.0;
+	maxon::Float64 area = 0.0;
+	for (maxon::Int32 i = 0; i < mesh->GetPolygonCount(); ++i)
+	{
+		const cinema::CPolygon& polygon = polygons[i];
+		if (polygon.a >= pointCount || polygon.b >= pointCount || polygon.c >= pointCount || polygon.d >= pointCount)
+			continue;
+		const cinema::Vector& a = points[polygon.a];
+		area += 0.5 * Cross(points[polygon.b] - a, points[polygon.c] - a).GetLength();
+		if (polygon.c != polygon.d)
+			area += 0.5 * Cross(points[polygon.c] - a, points[polygon.d] - a).GetLength();
+	}
+	return area * metresPerUnit * metresPerUnit;
+}
+
 maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, const Leaf& leaf, const Resolved& resolved, maxon::Bool perCopy,
 	const maxon::BaseArray<ElementRef>* copyElements)
 {
@@ -1744,6 +1770,12 @@ maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, 
 			if (!perCopy)
 				add(name, FormatString("@", leaf.objectId));
 			present(name);
+			continue;
+		}
+		// The area an Octane emission spreads its power over: the object's (in an instancer, of what the copies show).
+		if (name == maxon::String(OBJECT_SURFACE_AREA))
+		{
+			add(name, NumberText(SurfaceArea(leaf.object, _coords.GetScale())));
 			continue;
 		}
 		// What is known per particle and per clone (per copy in an instancer: its `attributes`).
@@ -2109,6 +2141,12 @@ static void WriteObjectItem(SceneWriter& writer, const Coords& coords, const cin
 	writer.EndItem();
 }
 
+maxon::String SceneExporter::InstancerName(const Leaf& leaf)
+{
+	const cinema::BaseObject* const named = leaf.ownerObject ? leaf.ownerObject : leaf.object;
+	return named ? named->GetName() : maxon::String();
+}
+
 maxon::Result<void> SceneExporter::WriteObject(SceneWriter& writer, const Leaf& leaf, const Resolved& resolved)
 {
 	iferr_scope;
@@ -2132,6 +2170,9 @@ maxon::Result<void> SceneExporter::WriteObject(SceneWriter& writer, const Leaf& 
 	// cache object carries the generator's name).
 	const maxon::String name = _settings.itemNames && leaf.object ? leaf.object->GetName() : maxon::String();
 	WriteObjectItem(writer, _coords, leaf.mg, id, resolved.meshId, resolved.materialIds, leaf.visibility, properties, moves ? motion : nullptr, name);
+	// The same name for a Blender file saved from the scene (save_blend), which the item does not carry.
+	if (leaf.object)
+		writer.NameItem(leaf.object->GetName());
 
 	if (!_settings.noteFollowed)
 		return maxon::OK;
@@ -2215,10 +2256,12 @@ maxon::Result<maxon::String> SceneExporter::WriteProxy(SceneWriter& writer, cons
 		json.Int("matrices", matricesBlob);
 		WriteProxyFields(json, source, leaf.visibility);
 		writer.EndItem();
+		writer.NameItem(leaf.object->GetName());
 		NoteUnfollowed(leaf.ownerObject) iferr_return;
 		return id;
 	}
 	WriteProxyItem(writer, _coords, leaf.mg, id, source, leaf.visibility);
+	writer.NameItem(leaf.object->GetName());
 	if (!_settings.noteFollowed)
 		return id;
 	if (!leaf.followable || !leaf.ownerObject)
@@ -2580,6 +2623,8 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				_settings.reuse != nullptr || _settings.noteSources, &kept) iferr_return;
 			_stats.hairsKept += kept ? 1 : 0;
 			_stats.hairsGenerated += written && !kept ? 1 : 0;
+			if (written)
+				writer.NameItem(leaf.object->GetName());   // the curves item is the last one written, also when kept
 			NoteFixed(leaf.ownerObject) iferr_return;
 			continue;
 		}
@@ -2593,7 +2638,9 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			// What the material reads per particle goes with the points; a name particles do not have is said.
 			const maxon::BaseArray<maxon::String>* const reads = materialId.IsPopulated() ? state.materials.GetReads(materialId) : nullptr;
 			NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
-			ExportParticles(writer, _coords, leaf.object, leaf.mg, KeyId("particles_", leaf.key), materialId, reads, _elements) iferr_return;
+			const maxon::Bool written = ExportParticles(writer, _coords, leaf.object, leaf.mg, KeyId("particles_", leaf.key), materialId, reads, _elements) iferr_return;
+			if (written)
+				writer.NameItem(leaf.object->GetName());   // the point cloud item is the last one written
 			NoteFixed(leaf.ownerObject) iferr_return;
 			continue;
 		}
@@ -2611,6 +2658,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				const maxon::Bool written = ExportFogGrid(writer, _coords, _colors, _doc, leaf.object, leaf.mg, volumeId, volumeId + ".material"_s) iferr_return;
 				if (written)
 				{
+					writer.NameItem(leaf.object->GetName());   // the volume item is the last one written (fog_export.cpp)
 					NoteOwned(leaf.ownerObject, volumeId) iferr_return;
 					NoteOwned(leaf.ownerObject, volumeId + ".material"_s) iferr_return;
 				}
@@ -2762,6 +2810,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			copies.name = first.object->GetName();
 		const maxon::String instancerId = KeyId("instancer_", first.key);
 		WriteInstancer(writer, instancerId, group.resolved[0], *set.matrices, set.colors ? &colors : nullptr, nullptr, first.visibility, copies, &parts) iferr_return;
+		writer.NameItem(InstancerName(first));
 		NoteOwned(first.ownerObject, instancerId) iferr_return;
 		for (maxon::Int index : group.leaves)
 		{
@@ -2841,6 +2890,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		const maxon::String instancerId = KeyId("instancer_", _leaves[group.leaves[0]].key);
 		WriteInstancer(writer, instancerId, group.resolved, matrices, group.hasColor ? &colors : nullptr, group.resolved.objectKeys ? &keys : nullptr,
 			_leaves[group.leaves[0]].visibility, copies) iferr_return;
+		writer.NameItem(InstancerName(_leaves[group.leaves[0]]));
 		NoteOwned(_leaves[group.leaves[0]].ownerObject, instancerId) iferr_return;
 		for (maxon::Int index : group.leaves)
 		{
@@ -3120,6 +3170,8 @@ maxon::Result<void> SceneExporter::FinishWrite(SceneWriter& writer, WriteState& 
 	for (const NamedObject& named : state.materials.GetNamedObjects())
 	{
 		WriteEmptyAlone(writer, _coords, named.id, named.object);
+		if (named.object)
+			writer.NameItem(named.object->GetName());   // for a Blender file saved from the scene (save_blend)
 		_namedObjects.Append(named) iferr_return;
 	}
 	if (_settings.noteFollowed)

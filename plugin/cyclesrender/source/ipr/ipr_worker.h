@@ -42,6 +42,10 @@ struct IprTask
 	KIND kind = KIND::REQUEST;
 	JsonWriter request;						///< for REQUEST: a request with its top-level object still open
 	SceneWriter* scene = nullptr;	///< for SCENE; owned by the task
+	/// For REQUEST: not 0, the reply is kept for IprWorker::TakeAnswer() under this number, and an error reply of
+	/// the bridge is kept as the answer instead of ending the session (a request the user asked for, such as
+	/// `save_blend`, may fail without the render failing).
+	maxon::Int32 answer = 0;
 
 	~IprTask() { DeleteObj(scene); }
 };
@@ -63,6 +67,15 @@ public:
 	/// Queues a task; the worker takes ownership.
 	void Post(IprTask* task);
 	void PostRequest(const JsonWriter& request);
+	/// Queues a request whose reply the main thread collects with TakeAnswer(@p answer) (IprTask::answer). One
+	/// answer is kept at a time: a later one replaces an earlier one nobody took.
+	void PostRequest(const JsonWriter& request, maxon::Int32 answer);
+	//----------------------------------------------------------------------------------------
+	/// The reply to the request posted with @p answer, once it has come: true, with @p reply its header (`ok` false
+	/// with `error` for an error reply of the bridge), or with @p failure why there is none (the request could
+	/// not be sent, the session ended meanwhile). The answer is handed over once.
+	//----------------------------------------------------------------------------------------
+	maxon::Bool TakeAnswer(maxon::Int32 answer, maxon::DataDictionary& reply, maxon::String& failure);
 
 	/// Tasks posted and not finished yet. 0 means Blender has everything that was sent.
 	maxon::Int32 GetPendingCount() const { return _pending.LoadRelaxed(); }
@@ -105,6 +118,10 @@ private:
 	maxon::BaseArray<maxon::String> _warnings;
 	maxon::Float64 _sceneAnswerTime = 0.0;
 	IprDeviceInfo _device;
+	maxon::Int32 _awaited = 0;						///< the number of the answer a request was posted for (PostRequest), 0: none
+	maxon::Bool _answered = false;				///< it has come
+	maxon::DataDictionary _answer;
+	maxon::String _answerFailure;
 
 	maxon::AtomicInt32 _pending;
 	maxon::AtomicInt32 _scenesSent;

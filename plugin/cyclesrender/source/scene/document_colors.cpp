@@ -83,6 +83,11 @@ cinema::Vector DocumentColors::FromXyz(const cinema::Vector& xyz) const
 		3.2409699419 * xyz.x - 1.5373831776 * xyz.y - 0.4986107603 * xyz.z,
 		-0.9692436363 * xyz.x + 1.8759675015 * xyz.y + 0.0415550574 * xyz.z,
 		0.0556300797 * xyz.x - 0.2039769589 * xyz.y + 1.0569715142 * xyz.z);
+	return FromRec709(rec709);
+}
+
+cinema::Vector DocumentColors::FromRec709(const cinema::Vector& rec709) const
+{
 	switch (_space)
 	{
 		case RENDERSPACE::ACESCG:

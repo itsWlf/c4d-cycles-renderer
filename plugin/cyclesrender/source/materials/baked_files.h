@@ -81,6 +81,10 @@ void RemoveBakedFilesOfEarlierSessions();
 /// At the end of the session, when no Blender runs any more: deletes every file and the folder.
 void FreeBakedFiles();
 
+/// The folder the session folders lie in (<preferences>/cyclesrender/baked): files in it do not last, so a
+/// Blender file saved from a scene packs the pictures it holds from there (scene/blend_export.h).
+cinema::Filename GetBakedFilesRoot();
+
 /// The bookkeeping as JSON, for tests (the IPR test hook's command "bakes").
 maxon::String DescribeBakedFiles();
 

@@ -31,6 +31,11 @@ static cinema::Filename BakeRoot()
 	return cinema::GeGetC4DPath(C4D_PATH_PREFS) + cinema::Filename("cyclesrender"_s) + cinema::Filename("baked"_s);
 }
 
+cinema::Filename GetBakedFilesRoot()
+{
+	return BakeRoot();
+}
+
 static maxon::Bool IsHexDigit(maxon::Utf32Char c)
 {
 	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');

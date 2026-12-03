@@ -91,7 +91,7 @@ maxon::Result<BridgeMessage> BridgeClient::Request(maxon::DataDictionary header,
 	return AwaitReply(id, nullptr);
 }
 
-maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const BlobViews& blobs, cinema::BaseThread* cancel)
+maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const BlobViews& blobs, cinema::BaseThread* cancel, maxon::Bool errorReplies)
 {
 	iferr_scope;
 
@@ -109,7 +109,7 @@ maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const Blo
 		Capture("request", header.GetText() + " blobs=["_s + lengths + "]"_s);
 	}
 	WriteFrameText(_socket, header.GetText(), blobs) iferr_return;
-	BridgeMessage reply = AwaitReply(id, cancel) iferr_return;
+	BridgeMessage reply = AwaitReply(id, cancel, errorReplies) iferr_return;
 	if (IsCapturing())
 	{
 		const maxon::Result<maxon::String> text = WriteJson(reply.header);
@@ -118,7 +118,7 @@ maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const Blo
 	return std::move(reply);
 }
 
-maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel)
+maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies)
 {
 	iferr_scope;
 
@@ -138,7 +138,7 @@ maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::B
 		if (GetJsonString(message.header, "op"_s) != "reply"_s || GetJsonInt(message.header, "id"_s, -1) != id)
 			continue; // An event, or a reply to something else: not handled yet.
 
-		if (!GetJsonBool(message.header, "ok"_s, false))
+		if (!GetJsonBool(message.header, "ok"_s, false) && !errorReplies)
 		{
 			maxon::String code = "unknown"_s;
 			maxon::String text;

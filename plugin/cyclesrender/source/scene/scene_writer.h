@@ -43,6 +43,36 @@ private:
 	maxon::HashMap<maxon::String, maxon::UInt64> _sourcesAfter;   ///< item id -> that signature as it read after the export (NoteMeshSource)
 };
 
+/// What Cinema 4D calls the thing a scene item shows (SceneWriter::NameItem).
+struct ItemName
+{
+	maxon::String id;
+	maxon::String name;
+};
+
+class SceneWriter;
+
+//----------------------------------------------------------------------------------------
+/// The Cinema 4D names of the items a Blender holds, in the order they were written: what a Blender file
+/// saved from that scene calls them (`save_blend`, scene/blend_export.h). One per live session, next to its
+/// SyncState; the names never travel with the items themselves (docs/architecture.md, decision 49).
+//----------------------------------------------------------------------------------------
+class ItemNames
+{
+public:
+	void Reset() { _names.Reset(); _index.Reset(); }
+	/// Takes the names @p writer gave its items, after its KeepChanges(): with @p whole the request held the whole
+	/// scene and its names replace those known; otherwise the names of the items it sends are added (a step's).
+	/// An item a step writes unchanged keeps the name it had when Blender got it, so that in the manual mode a
+	/// rename waits for Reload like the rest (measured in export_blend_window: the file had the new name before).
+	maxon::Result<void> Take(const SceneWriter& writer, maxon::Bool whole);
+	const maxon::BaseArray<ItemName>& Get() const { return _names; }
+
+private:
+	maxon::BaseArray<ItemName> _names;
+	maxon::HashMap<maxon::String, maxon::Int> _index;   ///< item id -> its entry in _names
+};
+
 //----------------------------------------------------------------------------------------
 /// One `scene` request under construction. Exporters append items through BeginItem() and
 /// bulk data through the Alloc functions. Allocate an item's blobs before or while the item
@@ -76,6 +106,17 @@ public:
 	/// For the open item: whenever delta sync sends the item @p id (written earlier), this one
 	/// is sent too, changed or not. For data that the bridge loses when it rebuilds the other.
 	void SendWith(const maxon::String& id);
+	//----------------------------------------------------------------------------------------
+	/// For the item opened last (BeginItem, or KeepItem's): what Cinema 4D calls what it shows, the name a
+	/// Blender file saved from the scene gives it (ItemNames, `save_blend`). Kept apart from the item: it is
+	/// neither sent with it nor part of its fingerprint, so a whole export costs a string's copy per item and
+	/// Blender renames nothing while it renders (measured: 10,000 objects built in 1.4 s with names, 0.35 to
+	/// 0.75 s without; docs/reference/blender.md, "Saving a Blender file").
+	//----------------------------------------------------------------------------------------
+	void NameItem(const maxon::String& name);
+	/// Every name NameItem() gave, with its item's id, in the order of the items; with @p sentOnly only those of
+	/// the items KeepChanges() left to send.
+	maxon::Result<void> GetItemNames(maxon::BaseArray<ItemName>& names, maxon::Bool sentOnly = false) const;
 
 	/// Reserves a blob of @p count values and returns the memory to fill. The pointer stays
 	/// valid until the writer is destroyed. @p blobIndex is what the item's field must hold.
@@ -159,6 +200,7 @@ private:
 		maxon::Bool hasSource = false;   ///< NoteMeshSource() or KeepMesh() gave it its signatures
 		maxon::UInt64 source = 0;
 		maxon::UInt64 sourceAfter = 0;
+		maxon::String name;              ///< NameItem(): not sent, not fingerprinted
 	};
 
 	maxon::UInt64 Fingerprint(const Item& item) const;

@@ -38,6 +38,11 @@ static cinema::Filename VolumeFolder()
 	return cinema::GeGetC4DPath(C4D_PATH_PREFS) + cinema::Filename("cyclesrender"_s) + cinema::Filename("volumes"_s);
 }
 
+cinema::Filename GetVolumeFilesFolder()
+{
+	return VolumeFolder();
+}
+
 void FreeVolumeFiles()
 {
 	maxon::ScopedLock lock(g_writtenLock);
@@ -357,6 +362,8 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	json.String(nullptr, material);
 	json.EndArray();
 	writer.EndItem();
+	if (source.owner)
+		writer.NameItem(source.owner->GetName());   // for a Blender file saved from the scene (save_blend)
 	return true;
 }
 

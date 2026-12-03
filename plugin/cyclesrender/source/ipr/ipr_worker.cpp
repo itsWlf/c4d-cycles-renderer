@@ -61,6 +61,37 @@ void IprWorker::PostRequest(const JsonWriter& request)
 	Post(task);
 }
 
+void IprWorker::PostRequest(const JsonWriter& request, maxon::Int32 answer)
+{
+	iferr (IprTask* const task = NewObj(IprTask))
+		return;
+	task->kind = IprTask::KIND::REQUEST;
+	task->request = request;
+	task->answer = answer;
+	{
+		maxon::ScopedLock guard(_lock);
+		_awaited = answer;
+		_answered = false;
+		_answer = maxon::DataDictionary();
+		_answerFailure = maxon::String();
+	}
+	Post(task);
+}
+
+maxon::Bool IprWorker::TakeAnswer(maxon::Int32 answer, maxon::DataDictionary& reply, maxon::String& failure)
+{
+	maxon::ScopedLock guard(_lock);
+	if (answer == 0 || _awaited != answer || !_answered)
+		return false;
+	reply = _answer;
+	failure = _answerFailure;
+	_awaited = 0;
+	_answered = false;
+	_answer = maxon::DataDictionary();
+	_answerFailure = maxon::String();
+	return true;
+}
+
 IprTask* IprWorker::Pop()
 {
 	maxon::ScopedLock guard(_lock);
@@ -137,6 +168,12 @@ void IprWorker::Fail(const maxon::String& message)
 	maxon::ScopedLock guard(_lock);
 	_failed = true;
 	_failure = message;
+	// A request whose answer is awaited gets none: say why.
+	if (_awaited != 0 && !_answered)
+	{
+		_answerFailure = message;
+		_answered = true;
+	}
 	for (IprTask*& task : _queue)
 	{
 		DeleteObj(task);
@@ -184,9 +221,28 @@ maxon::Result<void> IprWorker::Run(IprTask& task)
 		{
 			// Without a session there is nobody to tell; the failure that ended it was reported.
 			if (!_client)
+			{
+				maxon::ScopedLock guard(_lock);
+				if (task.answer != 0 && _awaited == task.answer && !_answered)
+				{
+					_answerFailure = "Blender is not running."_s;
+					_answered = true;
+				}
 				return maxon::OK;
-			const BridgeMessage reply = _client->Request(task.request, BlobViews(), Get()) iferr_return;
+			}
+			const BridgeMessage reply = _client->Request(task.request, BlobViews(), Get(), task.answer != 0) iferr_return;
 			_requestsSent.SwapIncrement();
+			if (task.answer != 0)
+			{
+				// The caller reads the whole reply, its warnings included (IprController::ExportBlendFile).
+				maxon::ScopedLock guard(_lock);
+				if (_awaited == task.answer)
+				{
+					_answer = reply.header;
+					_answered = true;
+				}
+				return maxon::OK;
+			}
 			// What Blender could not honour (a `settings` request: a GPU it does not have, an option it lacks)
 			// is said in the console like a scene's warnings, so that a GPU render that fell back to the CPU
 			// says so in the IPR too.

@@ -59,6 +59,11 @@ documents only runs nothing. -Only adds tests to what -Changed chose; without -C
 the whole choice. When the sprint's full run finds a fault that a selected run missed, connect
 the file to the test here in the same piece of work.
 
+OctaneRender (0.4.0, O2): a test whose entry has the field Octane renders references with Octane, which the
+runner loads from $octaneFolder beside the build, in starts of their own; on a machine without that folder, or
+without Octane's module for the Cinema 4D version, such a test is "skipped: Octane not found", neither passed nor
+failed (docs\development.md, "Tests").
+
 Bridge tests need only Blender. Cinema 4D tests run in c4dpy (no window) with the plugin from
 build\plugin and the bridge from the repository. Tests that need the same start settings
 (the g_cyclesRender... settings Cinema 4D reads once at start) share one start of c4dpy and
@@ -68,7 +73,7 @@ start and is emptied before every script. When c4dpy ends before every test of a
 reported, the test that was running fails and the ones not yet run are run again, each alone.
 The last tests, ipr_window_checks, ipr_follow_window, ipr_lights_window, ipr_navigate_window,
 ipr_live_window, ipr_optimized_window, ipr_values_window, ipr_threads_window, ipr_frames_window, new_light_window, baked_files_window,
-scatter_threads_window,
+scatter_threads_window, export_blend_window,
 blender_missing_window and default_engine_window,
 need windows and start the
 regular Cinema 4D for about half a minute each, with a preferences folder of their own so that the
@@ -132,6 +137,11 @@ if (-not (Test-Path "tests\c4d\run_c4d_test.ps1")) {
 $out = Join-Path $env:TEMP "cyclesrender_c4d_tests"
 New-Item -ItemType Directory -Force $out | Out-Null
 $plugins = if ($c4dYear -eq "2027") { "build\plugin\bin\Release\plugins" } else { "build\plugin-$c4dYear\bin\Release\plugins" }
+# OctaneRender (0.4.0, O2): its folder, in this one place. The tests that render against Octane (field Octane of the map) load it
+# beside the build through g_additionalModulePath, in starts of their own (it costs a c4dpy start 3.6 s, internal/o0); on a
+# machine without the folder, or without Octane's module for this Cinema 4D version, they are skipped: neither passed nor failed.
+$octaneFolder = "C:\Program Files\Maxon Cinema 4D 2026\Oct_2027"
+$octaneThere = @(Get-ChildItem $octaneFolder -Recurse -Filter "c4doctane-$c4dYear.xdl64" -ErrorAction SilentlyContinue).Count -gt 0
 # The licence method "Maxon App", as Cinema 4D writes it into licensetype.prf of a preferences folder
 # when it is chosen; without it c4dpy asks on its console. It holds no account data.
 $licenceMethod = [byte[]](("ff 4d 41 58 4f 4e 1f 6e 65 74 2e 6d 61 78 6f 6e 2e 66 69 6c 65 69 64 2e 6c 69 63 65 6e 73 65 74 79 70 65 2e 76 32 76 01 02 ff 00 06 " +
@@ -193,7 +203,12 @@ $bridgeTests = @(
   # object, the viewport's own view and a custom camera; colour, edges, the width in metres and in pixels, objects left
   # out, two items on one camera, removal; in the viewport the wait for the rest of a change once a computation is dear.
   @{ Name = "test_lines"; Covers = @("${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py", "${B}server.py", "${B}viewport/__init__.py",
-                                     "${B}final/__init__.py") }
+                                     "${B}final/__init__.py") },
+  # `save_blend` (0.4.0, E1): the session's scene as a .blend, in both modes; the session unchanged (picture, paths, the live
+  # render not started over); the file in a plain Blender: names, camera, resolution, packed and copied files, renders as
+  # the session; Blender writes the file, so this one also runs on the other Blender versions.
+  @{ Name = "test_save_blend"; Covers = @("${B}export/*", "${B}server.py", "${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py",
+                                          "${B}scene/instancers.py", "${B}scene/volumes.py", "${B}scene/materials.py", "tests/bridge/blend_check.py") }
 )
 
 # Plugin inside Cinema 4D (c4dpy). Settings: for the start ("<file>" is a file of the start, emptied
@@ -286,6 +301,21 @@ $c4dTests = @(
      Covers = @("${P}materials/redshift_volume.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*",
                 "${P}materials/redshift_scene_data.*", "${P}materials/material_export.*", "${P}scene/volume_export.*",
                 "${P}scene/scene_exporter.*", "${P}scene/redshift_ids.h", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb") },
+  # Octane materials (0.4.0, O2 step 1), against OctaneRender itself: the Octane Material's Diffuse, Glossy, Specular, Metallic and
+  # Universal types and Standard Surface, the channel rule (colour, float, texture, mix, switch), RGB Spectrum, Float and Image
+  # Texture (colour spaces, legacy gamma, power, invert, border modes, Transform), the texture tag's tiles and offset, OCIO and
+  # Basic documents; what is not translated named. Field Octane: loads Octane (skipped where it is not installed).
+  @{ Name = "octane_materials"; Octane = $true
+     Covers = @("${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "${P}scene/document_colors.*",
+                "tests/c4d/lib/octane.py") },
+  # Octane's shader kinds and emissions (0.4.0, O2 step 2), against OctaneRender itself: Mix, Cosine Mix, Multiply, Add, Subtract,
+  # Invert, Clamp, Comparison, the channel nodes, Color Correction, Gradient, Checks, Falloff, Transform and UVW Transform, the
+  # Image Texture's border modes per direction and its invert before decoding, the references and reroutes; Blackbody and Texture
+  # Emission (power per area, surface brightness, normalize, temperature, double sided, opacity) and the light they throw; what is
+  # not translated named. Field Octane.
+  @{ Name = "octane_nodes"; Octane = $true
+     Covers = @("${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "${P}scene/scene_exporter.*",
+                "tests/c4d/lib/octane.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
@@ -522,6 +552,12 @@ $c4dTests = @(
      Covers = @("${P}ipr/ipr_add.*", "${P}lights/light_object.*", "tests/c4d/harness/*") },
   @{ Name = "baked_files_window"; Window = $true; CleanPrefs = $true; GoneAfter = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}materials/baked_files.*", "${P}materials/material_preview.*", "tests/c4d/harness/*") },
+  # File > "Export Blender File..." (0.4.0, E1): refused without a scene, the document's camera while the IPR looks through
+  # another, Cinema 4D's names, the baked picture packed, the file rendered in a plain Blender as the IPR shows it, the
+  # status line, a paused IPR's older scene said.
+  @{ Name = "export_blend_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+     Covers = @("${P}scene/blend_export.*", "${P}scene/scene_writer.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*", "${P}ipr/ipr_worker.*",
+                "${P}ipr/ipr_testhook.*", "${P}session/bridge_client.*", "${P}session/json.*", "${B}export/*", "tests/bridge/blend_check.py", "tests/c4d/harness/*") },
   # No g_cyclesRenderBlender: the Blender is the one the Preferences page holds; detection looks in an
   # empty folder (g_cyclesRenderBlenderSearch), so this machine's Blenders are not found. The supported
   # one it renders with at one point comes as CYCLESRENDER_TEST_BLENDER, which Cinema 4D does not read.
@@ -697,9 +733,10 @@ foreach ($test in $c4dTests) {
   # Window tests start alone; with -ShareWindowStart they share a start of the regular Cinema 4D as c4dpy tests
   # share theirs, unless they need one of their own (field OwnStart, the reason; files in the preferences folder
   # before the start, PrefsFiles).
+  # Octane's tests (field Octane) share starts only with each other: only they pay for loading Octane.
   $key = if ($Alone -or $test.OwnStart -or $test.PrefsFiles -or ($test.Window -and -not $ShareWindowStart)) { "alone:" + $test.Name }
-         elseif ($test.Window) { "window:" + $label + "|" + [bool]$test.CleanPrefs }
-         else { "start:" + $label + "|" + $test.ExpectLog + "|" + [bool]$test.CleanPrefs }
+         elseif ($test.Window) { "window:" + $label + "|" + [bool]$test.CleanPrefs + "|" + [bool]$test.Octane }
+         else { "start:" + $label + "|" + $test.ExpectLog + "|" + [bool]$test.CleanPrefs + "|" + [bool]$test.Octane }
   if (-not $groups.Contains($key)) { $groups[$key] = @() }
   $groups[$key] += $test
 }
@@ -713,6 +750,7 @@ foreach ($key in $groups.Keys) {
                       ("g_cyclesRenderDumpFile", "dump"), ("g_cyclesRenderSelfTest", "selftest"), ("g_cyclesRenderLogCalls", "logcalls"))) {
     if ($settings.ContainsKey($pair[0])) { $words += $pair[1] }
   }
+  if ($first.Octane) { $words += "octane" }
   $name = if ($members.Count -eq 1) { $first.Name } else { $(if ($first.Window) { "window_" } else { "start_" }) + $(if ($words.Count) { $words -join "_" } else { "plain" }) }
   $starts += [pscustomobject]@{ Name = $name; Tests = $members; Settings = $settings }
 }
@@ -738,8 +776,8 @@ if (-not $c4dPython) { Write-Output "$c4dVersion has no Python runtime ($C4D\res
 # The runner's phases (build, bridge tests, starting and quitting Cinema 4D) and, inside the Cinema 4D
 # tests, the scripts' own (tests\c4d\lib\crrun.py, "phases": reference renders, our renders, the IPR,
 # the rest). The reference phases are the renders of Cinema 4D's renderers and Redshift.
-$scriptPhases = @("standard", "physical", "redshift", "stored_references", "cycles", "eevee", "ipr", "other_render", "rest")
-$referencePhases = @("standard", "physical", "redshift")
+$scriptPhases = @("standard", "physical", "redshift", "octane", "stored_references", "cycles", "eevee", "ipr", "other_render", "rest")
+$referencePhases = @("standard", "physical", "redshift", "octane")
 $runPhases = [ordered]@{ build = 0.0; bridge_tests = 0.0; c4dpy_starts = 0.0; window_starts = 0.0 }
 foreach ($phase in $scriptPhases) { $runPhases[$phase] = 0.0 }
 
@@ -752,6 +790,12 @@ function Read-Phases($name) {
   if ($result.phases) { foreach ($property in $result.phases.PSObject.Properties) { $phases[$property.Name] = [double]$property.Value } }
   if ($result.counts) { foreach ($property in $result.counts.PSObject.Properties) { $phases["count_" + $property.Name] = [int]$property.Value } }
   return $phases
+}
+
+# A test that cannot run on this machine (an Octane test without Octane): skipped, neither passed nor failed.
+function Add-Skipped($name, $why) {
+  $script:results += [pscustomobject]@{ Test = $name; Result = "skipped"; Seconds = 0; Exact = 0.0; Phases = $null; Kind = "skipped"; Note = $why }
+  Write-Output ("{0,-22} skipped: {1}" -f $name, $why)
 }
 
 function Add-Result($name, $passed, $seconds, $note = "", $phases = $null, $kind = "") {
@@ -820,8 +864,9 @@ function Invoke-C4DStart($start, $extra = "") {
     if ($first.PrefsFiles) { foreach ($name in $first.PrefsFiles.Keys) { Copy-Item $first.PrefsFiles[$name] (Join-Path $prefs $name) } }
   }
   elseif (-not $first.Window) {
-    # c4dpy: one preferences folder per version, kept between runs like c4dpy's own.
-    $prefs = Join-Path $out "prefs_c4dpy_$c4dYear"
+    # c4dpy: one preferences folder per version, kept between runs like c4dpy's own; one of its own with Octane, which writes
+    # its log (c4doctanelog.txt) into it.
+    $prefs = Join-Path $out ("prefs_c4dpy_$c4dYear" + $(if ($first.Octane) { "_octane" } else { "" }))
     New-PrefsFolder $prefs
     $settings.g_prefsPath = $prefs
   }
@@ -831,7 +876,8 @@ function Invoke-C4DStart($start, $extra = "") {
   }
   $summary = Join-Path $out "$($start.Name).summary.json"
   Remove-Item $summary -ErrorAction SilentlyContinue
-  $arguments = @{ Headless = (-not $first.Window); Script = @($start.Tests | ForEach-Object { "tests\c4d\$($_.Name).py" }); ModulePath = $plugins
+  $modules = @($plugins) + @(if ($first.Octane) { $octaneFolder })
+  $arguments = @{ Headless = (-not $first.Window); Script = @($start.Tests | ForEach-Object { "tests\c4d\$($_.Name).py" }); ModulePath = $modules
                   TimeoutSec = 600; Settings = $settings; Name = $start.Name; SummaryFile = $summary; Blender = $Blender; C4D = $c4dExe; C4DPy = $c4dPy }
   if ($first.ExpectLog) { $arguments.ExpectLog = $first.ExpectLog; $arguments.LogPattern = "Cycles Render self-test" }
   $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -868,12 +914,18 @@ function Invoke-C4DStart($start, $extra = "") {
   if ($start.Tests.Count -gt 1) { Write-Output ("   start '{0}': {1:N0} s in all, {2:N0} s of them starting and quitting Cinema 4D and between tests; output in {0}.txt" -f $start.Name, $wall, ($wall - $scriptSeconds)) }
 }
 
-foreach ($start in $starts) { Invoke-C4DStart $start }
+foreach ($start in $starts) {
+  if ($start.Tests[0].Octane -and -not $octaneThere) {
+    foreach ($test in $start.Tests) { Add-Skipped $test.Name "Octane not found (no c4doctane-$c4dYear.xdl64 in $octaneFolder)" }
+    continue
+  }
+  Invoke-C4DStart $start
+}
 $secondRuns = @()
 
 # A test that failed and depends on timing (field Retry, the reason) runs once more, alone; it then counts as
 # passed and says so. Never for any other test: a failure of those is a result.
-foreach ($failure in @($results | Where-Object { $_.Result -ne "passed" -and $_.Kind -ne "build" })) {
+foreach ($failure in @($results | Where-Object { $_.Result -eq "FAILED" -and $_.Kind -ne "build" })) {
   $test = @($bridgeTests + $c4dTests | Where-Object { $_.Name -eq $failure.Test -and $_.Retry })
   if (-not $test.Count) { continue }
   $test = $test[0]
@@ -891,7 +943,8 @@ if ($secondRuns.Count) { Write-Output ("passed on a second run (timing-dependent
 
 $left = @(Get-Process blender -ErrorAction SilentlyContinue | Where-Object { $blenderBefore -notcontains $_.Id }).Count
 Write-Output "blender processes left running by the tests: $left"
-$failed = @($results | Where-Object { $_.Result -ne "passed" })
+$failed = @($results | Where-Object { $_.Result -eq "FAILED" })
+$skipped = @($results | Where-Object { $_.Result -eq "skipped" })
 $total = $runWatch.Elapsed.TotalSeconds
 
 # The time by phase, the slowest tests, and the record of this run (reported only, never a failure).
@@ -903,7 +956,7 @@ foreach ($phase in $runPhases.Keys) {
   Write-Output ("  {0,-18} {1,6:N0} s {2,5:N1} %" -f $phase, $runPhases[$phase], (100.0 * $runPhases[$phase] / [math]::Max(1.0, $total)))
 }
 Write-Output ("  {0,-18} {1,6:N0} s {2,5:N1} %" -f "runner itself", [math]::Max(0.0, $total - $accounted), (100.0 * [math]::Max(0.0, $total - $accounted) / [math]::Max(1.0, $total)))
-$tested = @($results | Where-Object { $_.Kind -ne "build" })
+$tested = @($results | Where-Object { $_.Kind -ne "build" -and $_.Kind -ne "skipped" })
 if ($tested.Count) {
   Write-Output "--- the ten slowest tests"
   foreach ($one in @($tested | Sort-Object Exact -Descending | Select-Object -First 10)) {
@@ -939,7 +992,8 @@ if ($slower.Count) { Write-Output "--- slower than usual (reported only)"; $slow
 try {
   New-Item -ItemType Directory -Force (Split-Path $historyFile) | Out-Null
   $record = [ordered]@{ date = (Get-Date).ToString("s"); c4d = $c4dVersion; c4d_year = $c4dYear; blender = $blenderShort; blender_version = $blenderVersion
-                        selection = $runSelection; seconds = [math]::Round($total, 1); passed = $results.Count - $failed.Count; tests_run = $results.Count
+                        selection = $runSelection; seconds = [math]::Round($total, 1); passed = $results.Count - $failed.Count - $skipped.Count
+                        tests_run = $results.Count - $skipped.Count
                         phases = [ordered]@{}; tests = [ordered]@{} }
   foreach ($phase in $runPhases.Keys) { $record.phases[$phase] = [math]::Round($runPhases[$phase], 1) }
   foreach ($one in $tested) {
@@ -951,6 +1005,7 @@ try {
   Write-Output "the times of this run are added to $historyFile"
 } catch { Write-Output "the time record could not be written: $_" }
 
-Write-Output ("{0} of {1} passed ({2}, {3})" -f ($results.Count - $failed.Count), $results.Count, $blenderVersion, $c4dVersion)
+Write-Output ("{0} of {1} passed ({2}, {3}){4}" -f ($results.Count - $failed.Count - $skipped.Count), ($results.Count - $skipped.Count), $blenderVersion, $c4dVersion,
+  $(if ($skipped.Count) { "; {0} skipped: {1}" -f $skipped.Count, (($skipped | ForEach-Object { $_.Test }) -join ", ") } else { "" }))
 Write-Output ("whole run {0:N0} s (build {1:N0} s)" -f $total, $buildSeconds)
 if ($failed.Count -gt 0 -or $left -gt 0) { exit 1 }

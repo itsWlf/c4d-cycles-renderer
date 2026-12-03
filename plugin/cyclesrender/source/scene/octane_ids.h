@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: Apache-2.0
+// Ids of OctaneRender's own types and parameters that the exporter reads: one home for them, as
+// scene/redshift_ids.h is Redshift's. They are Octane's, not this plugin's: never change one. No SDK
+// lists them. Each says where it was found: the plugin ids in Octane's res/c4d_symbols.h, the parameter
+// ids in its res/description/<file>.h (an enum, counted as C counts it), read from OctaneRender for
+// Cinema 4D 2027.1-2.0.5; types and defaults were dumped from c4dpy (internal/o2/dump, 2026-12-03).
+// Only the numbers are kept here, no file of Octane's.
+
+#ifndef CYCLESRENDER_OCTANE_IDS_H__
+#define CYCLESRENDER_OCTANE_IDS_H__
+
+#include "c4d.h"
+
+namespace cyclesrender
+{
+
+// --- Plugin ids (c4d_symbols.h) -----------------------------------------------------------------------
+
+/// The Octane Material (ID_OCTANE_DIFFUSE_MATERIAL): one plugin for the types Diffuse, Glossy, Specular,
+/// Metallic, Toon and Universal (OCT_MATERIAL_TYPE).
+static const maxon::Int32 OCTANE_MATERIAL = 1029501;
+/// Standard Surface (ID_OCTANE_STANDARD_SURFACE).
+static const maxon::Int32 OCTANE_STANDARD_SURFACE = 1058763;
+/// The other material plugins, named in the console and not translated yet: Mix (ID_OCTANE_MIX_MATERIAL),
+/// Portal, Composite (ID_OCTANE_COMPOSITE_MATERIAL), Layered, Hair, Clipping, Shadow Catcher, Null,
+/// OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material", which settles O1's guess),
+/// Physical Optics, MaterialX Surface. Their names in the console come from the plugin (GetTypeName).
+static const maxon::Int32 OCTANE_OTHER_MATERIALS[] = { 1029622, 1029623, 1040075, 1052933, 1054119, 1056989, 1057003, 1061767, 1066802,
+	1069247, 1069248 };
+
+/// The renderer's video post (ID_OCTANE_VIDEOPOST_RENDERER).
+static const maxon::Int32 OCTANE_RENDERER = 1029525;
+
+/// Shaders translated (c4d_symbols.h): RGB Spectrum ("RGB color", ID_OCTANE_RGBSPECTRUM), Float ("Grayscale color",
+/// ID_OCTANE_FLOAT_TEXTURE), Image Texture (ID_OCTANE_IMAGE_TEXTURE); read for an Image Texture's placement: Transform
+/// (ID_OCTANE_TRANSFORM) and Texture Projection (ID_OCTANE_TEXTURE_PROJECTION).
+static const maxon::Int32 OCTANE_RGB_SPECTRUM = 1029504;
+static const maxon::Int32 OCTANE_FLOAT_TEXTURE = 1029506;
+static const maxon::Int32 OCTANE_IMAGE_TEXTURE = 1029508;
+static const maxon::Int32 OCTANE_TRANSFORM = 1030961;
+static const maxon::Int32 OCTANE_PROJECTION = 1031460;
+/// The Sub Material shader (ID_OCTANE_SUB_MATERIAL), which Composite and Layered materials hold.
+static const maxon::Int32 OCTANE_SUB_MATERIAL = 1040369;
+
+/// Every shader plugin of Octane: the 81 that register in Cinema 4D 2027 (dumped), and seven ids of c4d_symbols.h
+/// that do not register but may be in old scenes (Saw and Triangle Wave, Null Emission, Math, Normal, Position, Ray
+/// direction). A shader whose type is in this list is Octane's; any other in an Octane channel is Cinema 4D's own
+/// (or another plugin's) and goes to ShaderTranslator.
+static const maxon::Int32 OCTANE_SHADERS[] = {
+	1029503, 1029504, 1029505, 1029506, 1029507, 1029508, 1029509, 1029510, 1029511, 1029512, 1029513, 1029514, 1029515, 1029516,
+	1029517, 1029518, 1029519, 1029520, 1029521, 1029522, 1029523, 1029640, 1029641, 1029642, 1029975, 1030961, 1031460, 1031605,
+	1031901, 1032069, 1033698, 1034143, 1036940, 1036942, 1038090, 1038623, 1038877, 1038878, 1038879, 1038880, 1038882, 1039376,
+	1039377, 1039678, 1039681, 1039813, 1040143, 1040369, 1051204, 1052932, 1053013, 1053031, 1054109, 1056125, 1056186, 1056188,
+	1056189, 1056190, 1056191, 1056192, 1056193, 1056196, 1056545, 1056908, 1057000, 1057001, 1057002, 1057004, 1057005, 1057006,
+	1057007, 1058775, 1058798, 1058853, 1059470, 1059719, 1059770, 1059806, 1060155, 1060156, 1060157, 1060175, 1061972, 1064614,
+	1068302, 1072106, 1072107, 1072108 };
+
+// --- The Octane Material (description/OctaneMaterial.h) ---------------------------------------------------
+
+/// OCT_MATERIAL_TYPE and its values OCT_MAT_TYPE_DIFFUSE, _GLOSSY, _SPECULAR, _METAL, _TOON, _UNIVERSAL.
+static const maxon::Int32 OCTMAT_TYPE = 2509;
+static const maxon::Int32 OCTMAT_TYPE_DIFFUSE = 2510;
+static const maxon::Int32 OCTMAT_TYPE_GLOSSY = 2511;
+static const maxon::Int32 OCTMAT_TYPE_SPECULAR = 2513;
+static const maxon::Int32 OCTMAT_TYPE_METALLIC = 2514;
+static const maxon::Int32 OCTMAT_TYPE_TOON = 2515;
+static const maxon::Int32 OCTMAT_TYPE_UNIVERSAL = 2516;
+
+/// The channels: colour (a vector), float, texture link, mix (OCT_MATERIAL_<channel>_COLOR, _FLOAT, _LINK, _MIX).
+static const maxon::Int32 OCTMAT_DIFFUSE_COLOR = 2515, OCTMAT_DIFFUSE_FLOAT = 2518, OCTMAT_DIFFUSE_LINK = 2517, OCTMAT_DIFFUSE_MIX = 2519;
+static const maxon::Int32 OCTMAT_SPECULAR_COLOR = 2522, OCTMAT_SPECULAR_FLOAT = 2523, OCTMAT_SPECULAR_LINK = 2524, OCTMAT_SPECULAR_MIX = 2525;
+/// OCT_MAT_REFLECTION_* (hidden in every type's description as dumped; read only to name it).
+static const maxon::Int32 OCTMAT_REFLECTION_COLOR = 2526, OCTMAT_REFLECTION_FLOAT = 2527, OCTMAT_REFLECTION_LINK = 2528;
+static const maxon::Int32 OCTMAT_ROUGHNESS_COLOR = 2531, OCTMAT_ROUGHNESS_FLOAT = 2532, OCTMAT_ROUGHNESS_LINK = 2533, OCTMAT_ROUGHNESS_MIX = 2534;
+/// The film layer: OCT_MATERIAL_FILMWIDTH_LINK, _COLOR, _FLOAT (no mix), OCT_MATERIAL_FILMINDEX.
+static const maxon::Int32 OCTMAT_FILMWIDTH_LINK = 2535, OCTMAT_FILMWIDTH_COLOR = 2536, OCTMAT_FILMWIDTH_FLOAT = 2537, OCTMAT_FILMINDEX = 2538;
+/// OCT_MATERIAL_BUMP_LINK, OCT_MAT_BUMP_HEIGHT, OCT_MATERIAL_NORMAL_LINK.
+static const maxon::Int32 OCTMAT_BUMP_LINK = 2539, OCTMAT_BUMP_HEIGHT = 2643, OCTMAT_NORMAL_LINK = 2542;
+static const maxon::Int32 OCTMAT_OPACITY_LINK = 2545, OCTMAT_OPACITY_COLOR = 2546, OCTMAT_OPACITY_FLOAT = 2547, OCTMAT_OPACITY_MIX = 2548;
+/// OCT_MATERIAL_INDEX (the dielectric IOR), OCT_MATERIAL_DISPCOEFF_B, OCT_MAT_1_DIV_IOR_LINK, OCT_MATERIAL_INDEX_LINK.
+static const maxon::Int32 OCTMAT_INDEX = 2551, OCTMAT_DISPERSION = 2552, OCTMAT_INVERSE_IOR_LINK = 2619, OCTMAT_INDEX_LINK = 2649;
+/// OCT_MATERIAL_TRANSMISSION_COLOR, _LINK, _FLOAT (no mix), UNIVMAT_TRANSMISSION_TYPE (0 specular, 1 diffuse, 2 thin wall,
+/// 3 thin wall diffuse).
+static const maxon::Int32 OCTMAT_TRANSMISSION_COLOR = 2554, OCTMAT_TRANSMISSION_LINK = 2555, OCTMAT_TRANSMISSION_FLOAT = 2556;
+static const maxon::Int32 OCTMAT_TRANSMISSION_TYPE = 2632;
+/// Links named when used: OCT_MATERIAL_EMISSION, _MEDIUM, _DISPLACEMENT_LINK, _ROUNDEDGE_LINK, OCT_MAT_MATERIAL_LAYER.
+static const maxon::Int32 OCTMAT_EMISSION = 2557, OCTMAT_MEDIUM = 2560, OCTMAT_DISPLACEMENT = 2580, OCTMAT_ROUNDEDGE = 2582, OCTMAT_MATERIAL_LAYER = 2630;
+/// Switches of the Common group: OCT_MATERIAL_MATTE (shadow catcher), _SMOOTH, _FAKESHADOW, _AFFECT_ALPHA, _THIN_WALL,
+/// _PRIORITY, OCT_MAT_ROUNDED_EDGES_RADIUS.
+static const maxon::Int32 OCTMAT_MATTE = 2558, OCTMAT_SMOOTH = 2559, OCTMAT_FAKESHADOW = 2562, OCTMAT_AFFECT_ALPHA = 2583, OCTMAT_THIN_WALL = 2628;
+static const maxon::Int32 OCTMAT_PRIORITY = 2633;
+/// The "use" switches (OCT_MAT_USE_*): what a switched-off channel does was measured for the diffuse, specular and opacity
+/// switches (off: as if the channel were black, black, opaque) and for the specular map's (no effect).
+static const maxon::Int32 OCTMAT_USE_DIFFUSE = 2563, OCTMAT_USE_SPECULAR = 2564, OCTMAT_USE_ROUGHNESS = 2565, OCTMAT_USE_FILM = 2567;
+static const maxon::Int32 OCTMAT_USE_BUMP = 2569, OCTMAT_USE_NORMAL = 2570, OCTMAT_USE_OPACITY = 2571, OCTMAT_USE_TRANSMISSION = 2574;
+static const maxon::Int32 OCTMAT_USE_EMISSION = 2575, OCTMAT_USE_MEDIUM = 2576, OCTMAT_USE_DISPLACEMENT = 2578, OCTMAT_USE_ANISOTROPY = 2597;
+static const maxon::Int32 OCTMAT_USE_SHEEN = 2604, OCTMAT_USE_COATING = 2614, OCTMAT_USE_MATERIAL_LAYER = 2629, OCTMAT_USE_ROUNDEDGES = 2631;
+/// OCT_MAT_BRDF_MODEL (the specular lobe: 0 Octane, 1 Beckmann, 2 GGX, 3 Ward) and OCT_MAT_DIFFUSE_BRDF_MODEL (0 Octane,
+/// 1 Lambertian, 2 Oren-Nayar, 3 Oren-Nayar energy preserving, 4 Burley; the dump's labels).
+static const maxon::Int32 OCTMAT_BRDF_MODEL = 2585, OCTMAT_DIFFUSE_BRDF_MODEL = 2645;
+/// The metallic channel ("Specular map" in the symbols): OCT_MAT_SPECULAR_MAP_FLOAT, _LINK; OCT_MAT_METALLIC_MODE
+/// (0 Artistic, 1 IOR + color, 2 RGB IOR) and OCT_MAT_METALLIC_EDGETINT.
+static const maxon::Int32 OCTMAT_METALLIC_FLOAT = 2613, OCTMAT_METALLIC_LINK = 2587, OCTMAT_METALLIC_MODE = 2606, OCTMAT_EDGE_TINT = 2639;
+/// OCT_MAT_ANISOTROPY_FLOAT (-1..1), OCT_MAT_ANISOTROPY_LINK, OCT_MAT_ANISOTROPY_ROTATION_LINK.
+static const maxon::Int32 OCTMAT_ANISOTROPY = 2590, OCTMAT_ANISOTROPY_LINK = 2647, OCTMAT_ANISOTROPY_ROTATION_LINK = 2591;
+/// The sheen layer: OCT_MAT_SHEEN_MAP_FLOAT, OCT_MAT_SHEEN_LINK, OCT_MAT_SHEEN_ROUGH_FLOAT, _ROUGHNESS_LINK, _BUMP_LINK, _NORMAL_LINK.
+static const maxon::Int32 OCTMAT_SHEEN_FLOAT = 2624, OCTMAT_SHEEN_LINK = 2605, OCTMAT_SHEEN_ROUGHNESS = 2611, OCTMAT_SHEEN_ROUGHNESS_LINK = 2625;
+static const maxon::Int32 OCTMAT_SHEEN_BUMP_LINK = 2626, OCTMAT_SHEEN_NORMAL_LINK = 2627;
+/// The coating layer: OCT_MAT_COATING_MAP_FLOAT, OCT_MAT_COATING_LINK, _ROUGHNESS_FLOAT, _ROUGHNESS_LINK, _INDEX, _INDEX_LINK,
+/// _BUMP_LINK, _NORMAL_LINK.
+static const maxon::Int32 OCTMAT_COATING_FLOAT = 2620, OCTMAT_COATING_LINK = 2615, OCTMAT_COATING_ROUGHNESS = 2616, OCTMAT_COATING_ROUGHNESS_LINK = 2621;
+static const maxon::Int32 OCTMAT_COATING_INDEX = 2617, OCTMAT_COATING_INDEX_LINK = 2650, OCTMAT_COATING_BUMP_LINK = 2622, OCTMAT_COATING_NORMAL_LINK = 2623;
+/// The Toon type's ramps (OCT_MAT_TOON_DIFFUSE_RAMP), only to name.
+static const maxon::Int32 OCTMAT_TOON_DIFFUSE_RAMP = 2593;
+
+// --- The Sub Material shader (description/OctaneSubMaterial.h) --------------------------------------------------
+/// SUBMAT_MAT1_TYPE (1 Diffuse, 2 Glossy, 4 Specular, 8 Metallic, 16 Toon, 32 Universal, 64 Standard Surface) and the
+/// channels of its Octane Material part, a value and a link each (SUBMAT_MAT1_<channel>_VALUE, _LINK): no float, no mix.
+/// Its Standard Surface part has the ids of Standard Surface itself (SUBMAT_STD_*). Not reached yet: Composite and
+/// Layered materials, which hold Sub Materials, are the next step of O2.
+static const maxon::Int32 SUBMAT_TYPE = 1400;
+static const maxon::Int32 SUBMAT_DIFFUSE_VALUE = 1437, SUBMAT_DIFFUSE_LINK = 1406, SUBMAT_SPECULAR_VALUE = 1438, SUBMAT_SPECULAR_LINK = 1407;
+static const maxon::Int32 SUBMAT_ROUGHNESS_VALUE = 1439, SUBMAT_ROUGHNESS_LINK = 1408, SUBMAT_METALLIC_VALUE = 1441, SUBMAT_METALLIC_LINK = 1410;
+static const maxon::Int32 SUBMAT_OPACITY_VALUE = 1443, SUBMAT_OPACITY_LINK = 1413, SUBMAT_TRANSMISSION_VALUE = 1444, SUBMAT_TRANSMISSION_LINK = 1415;
+static const maxon::Int32 SUBMAT_SHEEN_VALUE = 1445, SUBMAT_SHEEN_LINK = 1419, SUBMAT_SHEEN_ROUGHNESS = 1458, SUBMAT_SHEEN_ROUGHNESS_LINK = 1423;
+static const maxon::Int32 SUBMAT_COATING_VALUE = 1448, SUBMAT_COATING_LINK = 1422, SUBMAT_COATING_ROUGHNESS = 1464, SUBMAT_COATING_ROUGHNESS_LINK = 1424;
+static const maxon::Int32 SUBMAT_COATING_INDEX = 1465, SUBMAT_FILMWIDTH_VALUE = 1449, SUBMAT_FILMWIDTH_LINK = 1416, SUBMAT_FILMINDEX = 1429;
+static const maxon::Int32 SUBMAT_INDEX = 1426, SUBMAT_ANISOTROPY = 1430, SUBMAT_ANISOTROPY_ROTATION_LINK = 1417, SUBMAT_BUMP_LINK = 1414;
+static const maxon::Int32 SUBMAT_BUMP_HEIGHT = 1516, SUBMAT_NORMAL_LINK = 1418, SUBMAT_EMISSION_LINK = 1411, SUBMAT_MEDIUM_LINK = 1412;
+static const maxon::Int32 SUBMAT_DISPLACEMENT_LINK = 1425, SUBMAT_ROUNDEDGE_LINK = 1502, SUBMAT_MATERIAL_LAYER = 1504, SUBMAT_TRANSMISSION_TYPE = 1506;
+static const maxon::Int32 SUBMAT_BRDF_MODEL = 1405, SUBMAT_DIFFUSE_BRDF_MODEL = 1374, SUBMAT_METALLIC_MODE = 1457;
+
+// --- Standard Surface (description/StandardSurface.h) ---------------------------------------------------------
+/// Each input a value (STDMAT_<input>_VAL or _FLOAT) and a link (_LINK) beside it.
+static const maxon::Int32 STDMAT_BASE_WEIGHT = 2515, STDMAT_BASE_WEIGHT_LINK = 2516, STDMAT_BASE_COLOR = 2517, STDMAT_BASE_COLOR_LINK = 2518;
+static const maxon::Int32 STDMAT_DIFFUSE_ROUGHNESS = 2519, STDMAT_DIFFUSE_ROUGHNESS_LINK = 2520, STDMAT_METALNESS = 2521, STDMAT_METALNESS_LINK = 2522;
+static const maxon::Int32 STDMAT_SPECULAR_WEIGHT = 2523, STDMAT_SPECULAR_WEIGHT_LINK = 2524, STDMAT_SPECULAR_COLOR = 2525, STDMAT_SPECULAR_COLOR_LINK = 2526;
+static const maxon::Int32 STDMAT_SPECULAR_ROUGHNESS = 2527, STDMAT_SPECULAR_ROUGHNESS_LINK = 2528, STDMAT_SPECULAR_IOR = 2529, STDMAT_SPECULAR_IOR_LINK = 2530;
+static const maxon::Int32 STDMAT_SPECULAR_ANISOTROPY = 2531, STDMAT_SPECULAR_ANISOTROPY_LINK = 2532, STDMAT_SPECULAR_ROTATION = 2533, STDMAT_SPECULAR_ROTATION_LINK = 2534;
+static const maxon::Int32 STDMAT_TRANSMISSION_WEIGHT = 2535, STDMAT_TRANSMISSION_WEIGHT_LINK = 2536, STDMAT_TRANSMISSION_COLOR = 2537;
+static const maxon::Int32 STDMAT_TRANSMISSION_COLOR_LINK = 2538, STDMAT_TRANSMISSION_DEPTH = 2539, STDMAT_TRANSMISSION_SCATTER = 2541;
+static const maxon::Int32 STDMAT_TRANSMISSION_ABBE = 2544, STDMAT_TRANSMISSION_EXTRA_ROUGHNESS = 2545, STDMAT_TRANSMISSION_PRIORITY = 2547;
+static const maxon::Int32 STDMAT_SUBSURFACE_WEIGHT = 2549, STDMAT_SUBSURFACE_WEIGHT_LINK = 2550, STDMAT_SUBSURFACE_COLOR = 2551, STDMAT_SUBSURFACE_COLOR_LINK = 2552;
+static const maxon::Int32 STDMAT_SUBSURFACE_RADIUS = 2553, STDMAT_SUBSURFACE_SCALE = 2555, STDMAT_SUBSURFACE_ANISOTROPY = 2556;
+static const maxon::Int32 STDMAT_COATING_WEIGHT = 2557, STDMAT_COATING_WEIGHT_LINK = 2558, STDMAT_COATING_COLOR = 2559, STDMAT_COATING_COLOR_LINK = 2560;
+static const maxon::Int32 STDMAT_COATING_ROUGHNESS = 2561, STDMAT_COATING_ROUGHNESS_LINK = 2562, STDMAT_COATING_IOR = 2563, STDMAT_COATING_ANISOTROPY = 2565;
+static const maxon::Int32 STDMAT_COATING_BUMP_LINK = 2569, STDMAT_COATING_NORMAL_LINK = 2570;
+static const maxon::Int32 STDMAT_SHEEN_WEIGHT = 2571, STDMAT_SHEEN_WEIGHT_LINK = 2572, STDMAT_SHEEN_COLOR = 2573, STDMAT_SHEEN_COLOR_LINK = 2574;
+static const maxon::Int32 STDMAT_SHEEN_ROUGHNESS = 2575, STDMAT_SHEEN_ROUGHNESS_LINK = 2576;
+static const maxon::Int32 STDMAT_EMISSION_WEIGHT = 2577, STDMAT_EMISSION_WEIGHT_LINK = 2578, STDMAT_EMISSION_COLOR = 2579, STDMAT_EMISSION_COLOR_LINK = 2580;
+static const maxon::Int32 STDMAT_EMISSION_NODE = 2661;
+static const maxon::Int32 STDMAT_FILM_THICKNESS = 2581, STDMAT_FILM_THICKNESS_LINK = 2582, STDMAT_FILM_IOR = 2583;
+static const maxon::Int32 STDMAT_THIN_WALL = 2584, STDMAT_BUMP_LINK = 2585, STDMAT_BUMP_HEIGHT = 2663, STDMAT_NORMAL_LINK = 2586;
+static const maxon::Int32 STDMAT_DISPLACEMENT_LINK = 2587, STDMAT_SMOOTH = 2588, STDMAT_ROUNDEDGE_LINK = 2590, STDMAT_OPACITY = 2591;
+static const maxon::Int32 STDMAT_OPACITY_LINK = 2592, STDMAT_MATERIAL_LAYER = 2593;
+/// "Diffuse BRDF model" in the dump (the .h calls 2628 STDMAT_BRDF_MODEL): 2 Oren-Nayar by default.
+static const maxon::Int32 STDMAT_DIFFUSE_BRDF_MODEL = 2628;
+
+// --- Shaders -----------------------------------------------------------------------------------------------
+/// RGB Spectrum: RGBSPECTRUMSHADER_COLOR (RgbSpectrum.h). Float: FLOATTEXTURE_VALUE (FloatTexture.h).
+static const maxon::Int32 OCTANE_RGB_COLOR = 1200;
+static const maxon::Int32 OCTANE_FLOAT_VALUE = 1080;
+
+/// Image Texture (ImageTexture.h): IMAGETEXTURE_FILE, _POWER_FLOAT, _POWER_LNK, _GAMMA (legacy gamma), _INVERT, _MODE ("Type":
+/// 0 normal, 1 float, 2 alpha), _TRANSFORM_LINK, _PROJECTION_LINK, IMAGETEX_BORDER_MODE (U) and _V (0 wrap, 1 black, 2 white,
+/// 3 clamp, 4 mirror), IMAGETEX_LINEAR_SPACE_INVERT, IMAGETEX_COLOR_SPACE (the dump's choices: 0 non-colour data, 1 sRGB, the
+/// default, 2 linear sRGB, 3 ACES2065-1, 4 ACEScg, 6 linear sRGB + legacy gamma, 1000 OCIO), IMAGETEX_OCIO_CSPACE_STR.
+static const maxon::Int32 IMAGETEX_FILE = 1100, IMAGETEX_POWER_LINK = 1101, IMAGETEX_GAMMA = 1102, IMAGETEX_INVERT = 1104, IMAGETEX_TYPE = 1105;
+static const maxon::Int32 IMAGETEX_POWER = 1109, IMAGETEX_TRANSFORM_LINK = 1110, IMAGETEX_PROJECTION_LINK = 1111, IMAGETEX_BORDER_U = 1112;
+static const maxon::Int32 IMAGETEX_LINEAR_INVERT = 1117, IMAGETEX_COLOR_SPACE = 1118, IMAGETEX_OCIO_SPACE = 1120, IMAGETEX_BORDER_V = 1122;
+static const maxon::Int32 IMAGETEX_SPACE_NONCOLOR = 0, IMAGETEX_SPACE_SRGB = 1, IMAGETEX_SPACE_LINEAR = 2, IMAGETEX_SPACE_ACES2065 = 3;
+static const maxon::Int32 IMAGETEX_SPACE_ACESCG = 4, IMAGETEX_SPACE_LEGACY_GAMMA = 6, IMAGETEX_SPACE_OCIO = 1000;
+
+/// Transform (Transform.h): TRANSFORM_TYPE (0 2D, 1 3D rotation, 2 3D scale, 3 3D, 4 transform value, the default),
+/// TRANSFORM_RX..RZ (degrees), _SX..SZ, _TX..TZ.
+static const maxon::Int32 TRANSFORM_TYPE = 1264, TRANSFORM_RX = 1266, TRANSFORM_RY = 1267, TRANSFORM_RZ = 1268;
+static const maxon::Int32 TRANSFORM_SX = 1269, TRANSFORM_SY = 1270, TRANSFORM_SZ = 1271, TRANSFORM_TX = 1272, TRANSFORM_TY = 1273, TRANSFORM_TZ = 1274;
+/// Texture Projection (TextureProjection.h): TEX_PROJECTION_TYPE (2 mesh UV, the default; 0 box, 1 cylindrical, 3 perspective,
+/// 4 spherical, 5 XYZ to UVW, 6 triplanar, ...), UVW_SET.
+static const maxon::Int32 PROJECTION_TYPE = 1360, PROJECTION_TYPE_MESH_UV = 2, PROJECTION_UV_SET = 1388;
+static const maxon::Int32 PROJECTION_TYPE_BOX = 0, PROJECTION_TYPE_CYLINDRICAL = 1, PROJECTION_TYPE_PERSPECTIVE = 3, PROJECTION_TYPE_SPHERICAL = 4;
+static const maxon::Int32 PROJECTION_TYPE_XYZ = 5, PROJECTION_TYPE_TRIPLANAR = 6;
+/// The projection's coordinate space (TEX_PROJECTION_COORD_SPACE: 0 world, 1 object, the default, 2 normal), its external
+/// Transform link (TEX_PROJECTION_TRANSFORM_LINK) and its internal transform (TEX_PROJECTION_TRANSFORM_TYPE, R, S, T as the
+/// Transform shader's: TEX_PROJECTION_R_X ... _T_Z).
+static const maxon::Int32 PROJECTION_SPACE = 1361, PROJECTION_TRANSFORM_LINK = 1365, PROJECTION_TRANSFORM_TYPE = 1367;
+static const maxon::Int32 PROJECTION_RX = 1369, PROJECTION_RY = 1370, PROJECTION_RZ = 1371, PROJECTION_SX = 1372, PROJECTION_SY = 1373, PROJECTION_SZ = 1374;
+static const maxon::Int32 PROJECTION_TX = 1375, PROJECTION_TY = 1376, PROJECTION_TZ = 1377;
+
+// --- The shaders of step 2 (0.4.0, O2): plugin ids (c4d_symbols.h) and parameters (description/<file>.h) ----------------
+
+/// Mix texture (ID_OCTANE_MIXTEXTURE, MixTexture.h): MIXTEXTURE_AMOUNT_FLOAT, _AMOUNT_LNK, _TEXTURE1, _TEXTURE2. Cosine mix
+/// (ID_OCTANE_COSINEMIX_TEXTURE, CosineMixTexture.h) the same with its own ids.
+static const maxon::Int32 OCTANE_MIX_TEXTURE = 1029505, MIX_AMOUNT = 1133, MIX_AMOUNT_LINK = 1130, MIX_TEXTURE1 = 1131, MIX_TEXTURE2 = 1132;
+static const maxon::Int32 OCTANE_COSINE_MIX = 1029515, COSMIX_AMOUNT = 1063, COSMIX_AMOUNT_LINK = 1060, COSMIX_TEXTURE1 = 1061, COSMIX_TEXTURE2 = 1062;
+/// Multiply (ID_OCTANE_MULTIPLY_TEXTURE), Add (ID_OCTANE_ADD_TEXTURE), Subtract (ID_OCTANE_SUBTRACT_TEXTURE): TEXTURE1, TEXTURE2
+/// (MultiplyTexture.h, AddTexture.h, SubtractTexture.h).
+static const maxon::Int32 OCTANE_MULTIPLY = 1029516, OCTANE_ADD = 1038877, OCTANE_SUBTRACT = 1038878, ARITH_TEXTURE1 = 1140, ARITH_TEXTURE2 = 1141;
+/// Invert texture (ID_OCTANE_INVERT_TEXTURE, InvertTexture.h): INVERTTEXTURE_TEXTURE.
+static const maxon::Int32 OCTANE_INVERT = 1029514, INVERT_TEXTURE = 1110;
+/// Clamp texture (ID_OCTANE_CLAMP_TEXTURE, ClampTexture.h): the input, min and max, each a float with a link.
+static const maxon::Int32 OCTANE_CLAMP = 1029511, CLAMP_INPUT = 1043, CLAMP_INPUT_LINK = 1040, CLAMP_MIN = 1044, CLAMP_MIN_LINK = 1041;
+static const maxon::Int32 CLAMP_MAX = 1045, CLAMP_MAX_LINK = 1042;
+/// Color correction (ID_OCTANE_COLORCORRECTION, ColorCorrection.h): COLORCOR_TEXTURE_LNK, _BRIGHTNESS_FLOAT and _LNK, _INVERT,
+/// _HUE, _SATURATION, _GAMMA, _CONTRAST, _GAIN, _EXPOSURE, _MASK.
+static const maxon::Int32 OCTANE_COLOR_CORRECTION = 1029512, CC_TEXTURE = 1050, CC_BRIGHTNESS = 1057, CC_BRIGHTNESS_LINK = 1052, CC_INVERT = 1051;
+static const maxon::Int32 CC_HUE = 1058, CC_SATURATION = 1059, CC_GAMMA = 1055, CC_CONTRAST = 1060, CC_GAIN = 1061, CC_EXPOSURE = 1062, CC_MASK = 1063;
+/// Gradient map (ID_OCTANE_GRADIENT_TEXTURE, GradientTexture.h): its mode (0 simple, 1 complex), interpolation (0 constant,
+/// 1 linear, 2 smooth step, 3 Hermite), interpolation colour space (0 physical, 1 perceptual), input texture, the gradient (a
+/// Cinema 4D GRADIENT), smoothing.
+static const maxon::Int32 OCTANE_GRADIENT = 1029513, GRADMAP_MODE = 1138, GRADMAP_INTERPOLATION = 1301, GRADMAP_SPACE = 1302;
+static const maxon::Int32 GRADMAP_INPUT = 1130, GRADMAP_GRADIENT = 1131;
+/// Comparison (ID_OCTANE_COMPARE_TEXTURE, CompareTexture.h): inputs A and B, if true, if false, the operation (0 <, 1 >, 2 ==,
+/// 3 !=, 4 <=, 5 >=).
+static const maxon::Int32 OCTANE_COMPARE = 1038879, COMPARE_A = 1130, COMPARE_B = 1131, COMPARE_TRUE = 1132, COMPARE_FALSE = 1133, COMPARE_OPERATION = 1134;
+/// The channel nodes (ChannelPicker.h, ChannelMerger.h, ChannelMapper.h, ChannelInverter.h; ID_OCTANE_CHN_PICK, _MERGE, _MAP,
+/// _INVERT). Their conversions: 0 none, 1 RGB to HSV, 2 HSV to RGB, 3 RGB to HSL, 4 HSL to RGB, 7 RGB to xyY, 8 xyY to RGB,
+/// 9 RGB to XYZ, 10 XYZ to RGB.
+static const maxon::Int32 OCTANE_CHANNEL_PICKER = 1056190, PICKER_INPUT = 1200, PICKER_CHANNEL = 1201, PICKER_CONVERSION = 1202;
+static const maxon::Int32 OCTANE_CHANNEL_MERGER = 1056189, MERGER_RED = 1230, MERGER_GREEN = 1231, MERGER_BLUE = 1232, MERGER_CONVERSION = 1233;
+static const maxon::Int32 OCTANE_CHANNEL_MAPPER = 1056188, MAPPER_INPUT = 1200, MAPPER_RED = 1201, MAPPER_GREEN = 1202, MAPPER_BLUE = 1203;
+static const maxon::Int32 OCTANE_CHANNEL_INVERTER = 1056191, CHANNEL_INVERTER_INPUT = 1220, CHANNEL_INVERTER_RED = 1221;
+/// RefShader (ID_REFERANCE_SHADER, RefShader.h: REFSHADER_LINK), the reroutes (ID_OCTANE_WIRE_REROUTE, _SEND_REROUTE,
+/// _RECEIVE_REROUTE: the input, or the Send node a Receive node reads, at 1110) and NodeGraph (ID_OCTANE_NODEGRAPH_TEXTURE,
+/// NodeGraphTexture.h: its first output 1100).
+static const maxon::Int32 OCTANE_REFSHADER = 1031605, REFSHADER_LINK = 1400;
+static const maxon::Int32 OCTANE_WIRE_REROUTE = 1072106, OCTANE_SEND_REROUTE = 1072107, OCTANE_RECEIVE_REROUTE = 1072108, REROUTE_INPUT = 1110;
+static const maxon::Int32 OCTANE_NODEGRAPH = 1038623, NODEGRAPH_OUTPUT = 1100;
+/// Checks (ID_OCTANE_CHECKSMIX_TEXTURE, ChecksTexture.h): its Transform and Projection links.
+static const maxon::Int32 OCTANE_CHECKS = 1029517, CHECKS_TRANSFORM_LINK = 1033, CHECKS_PROJECTION_LINK = 1034;
+/// Falloff map (ID_OCTANE_FALLOFFMAP, FalloffMap.h): mode (0 normal vs eye ray, 1 normal vs vector 90 degrees, 2 normal vs vector
+/// 180 degrees), minimum, maximum, skew factor, direction.
+static const maxon::Int32 OCTANE_FALLOFF = 1029503, FALLOFF_MODE = 1163, FALLOFF_MIN = 1160, FALLOFF_MAX = 1161, FALLOFF_SKEW = 1162;
+static const maxon::Int32 FALLOFF_DIRECTION = 1164;
+/// Triplanar map (ID_OCTANE_TRIPLANAR, TriplanarMap.h): blend angle (degrees), single texture, the six textures (+X, -X, +Y,
+/// -Y, +Z, -Z), the coordinate space (0 world, 1 object), its Transform link.
+static const maxon::Int32 OCTANE_TRIPLANAR = 1038882, TRIPLANAR_BLEND = 1130, TRIPLANAR_SINGLE = 1139, TRIPLANAR_POS_X = 1131;
+static const maxon::Int32 TRIPLANAR_SPACE = 1138, TRIPLANAR_TRANSFORM_LINK = 1137;
+/// Random color texture (ID_OCTANE_RANDOMCOLOR, RandomColorTexture.h): RANDOMCOLOR_SEED.
+static const maxon::Int32 OCTANE_RANDOM_COLOR = 1032069, RANDOM_COLOR_SEED = 1500;
+/// UVW transform (ID_OCTANE_UVW_TRANSFORM, UVWTransform.h): the texture and its Transform link.
+static const maxon::Int32 OCTANE_UVW_TRANSFORM = 1039678, UVW_TRANSFORM_TEXTURE = 1264, UVW_TRANSFORM_LINK = 1265;
+/// Transform's rotation order (TRANSFORM_ROTATION_ORDER: 0 XYZ ... 5 ZYX) and the types it can have.
+static const maxon::Int32 TRANSFORM_ORDER = 1265, TRANSFORM_TYPE_2D = 0, TRANSFORM_TYPE_3D_ROTATION = 1, TRANSFORM_TYPE_3D_SCALE = 2;
+static const maxon::Int32 TRANSFORM_TYPE_3D = 3, TRANSFORM_TYPE_VALUE = 4;
+
+/// Blackbody emission (ID_OCTANE_BLACKBODY_EMISSION, BlackBodyEmission.h; its description is made at run time and was dumped):
+/// temperature (K), power (W), normalize, its "Texture" (the efficiency, a float of 0.025 by default) and the texture's link,
+/// surface brightness, double sided, the temperature's hidden link, and the visibility switches.
+static const maxon::Int32 OCTANE_BLACKBODY_EMISSION = 1029641, BB_TEMPERATURE = 2020, BB_POWER = 2021, BB_NORMALIZE = 2022;
+static const maxon::Int32 BB_EFFICIENCY = 2038, BB_TEXTURE_LINK = 2024, BB_SURFACE_BRIGHTNESS = 2027, BB_DOUBLE_SIDED = 2034, BB_TEMPERATURE_LINK = 2043;
+static const maxon::Int32 BB_POWER_LINK = 2039, BB_DISTRIBUTION_LINK = 2023, BB_VISIBLE_DIFFUSE = 2028, BB_VISIBLE_SPECULAR = 2032;
+static const maxon::Int32 BB_TRANSPARENT = 2033, BB_CAST_SHADOWS = 2035, BB_VISIBLE_SCATTERING = 2037, BB_KEEP_INSTANCE_POWER = 2036;
+/// Texture emission (ID_OCTANE_TEXTURE_EMISSION, TextureEmission.h; run time, dumped): its "Texture" (a colour, 0.025 by default)
+/// and link, power, surface brightness, double sided, and the switches.
+static const maxon::Int32 OCTANE_TEXTURE_EMISSION = 1029642, TE_COLOR = 2184, TE_TEXTURE_LINK = 2170, TE_POWER = 2171, TE_SURFACE_BRIGHTNESS = 2175;
+static const maxon::Int32 TE_DOUBLE_SIDED = 2180, TE_POWER_LINK = 2186, TE_DISTRIBUTION_LINK = 2172, TE_VISIBLE_DIFFUSE = 2177, TE_VISIBLE_SPECULAR = 2178;
+static const maxon::Int32 TE_TRANSPARENT = 2179, TE_CAST_SHADOWS = 2181, TE_VISIBLE_SCATTERING = 2183, TE_KEEP_INSTANCE_POWER = 2182;
+/// Round edges (ID_OCTANE_ROUNDEDGES, RoundEdges.h; run time, dumped): mode (0 off, 1 fast, 2 accurate, 3 convex, 4 concave),
+/// radius, roundness, samples (a real), consider other objects.
+static const maxon::Int32 OCTANE_ROUND_EDGES = 1053013, ROUND_MODE = 2603, ROUND_RADIUS = 2600, ROUND_ROUNDNESS = 2604, ROUND_SAMPLES = 2606;
+static const maxon::Int32 ROUND_OTHERS = 2605;
+
+} // namespace cyclesrender
+
+#endif // CYCLESRENDER_OCTANE_IDS_H__

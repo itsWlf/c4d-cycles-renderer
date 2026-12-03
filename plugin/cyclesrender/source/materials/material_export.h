@@ -85,6 +85,10 @@ maxon::Result<NodeOutput> TileTextureTag(NodeGraph& graph, const NodeOutput& uv,
 /// (scene/element_data.h) or the user's own (an object's user data, by its name).
 static const maxon::Char* const OBJECT_NAME_KEY = "cr_name_key";
 static const maxon::Char* const OBJECT_ID_KEY = "cr_object_id";
+/// The object property holding the surface area of the object's own polygons, in square metres, its scale left out: an
+/// Octane emission spreads its power over it when its "Surface brightness" is off (measured, 0.4.0 O2: an object's scale
+/// changes nothing; octane_emission.cpp). Sent, like the keys, only for objects whose material reads it (UseAttribute).
+static const maxon::Char* const OBJECT_SURFACE_AREA = "cr_surface_area";
 
 /// An object of the document that a node of a material names (the Texture Coordinate node's "Object",
 /// since 0.3.0), and the id of the `empty` item that stands for it in Blender (NamedObjectId() in
@@ -140,6 +144,8 @@ struct MaterialIdTable
 ///   same thing, a baked texture otherwise.
 /// - A material of Cycles nodes: written node for node (cycles_node_material.h).
 /// - A Redshift material: its Standard Material node, option by option (redshift_material.h).
+/// - An OctaneRender material: the Octane Material's types and Standard Surface, channel by channel
+///   (octane_material.h, 0.4.0); Octane's other materials named, in a plain grey.
 /// - Any other node material: as Cinema 4D describes it to other programs, which is an
 ///   approximation (exchange_material.h).
 /// - A Cycles Native Material: its Blender data as it is (native_material.h).
@@ -220,6 +226,9 @@ public:
 	/// @param[in] bitmapProfile  BITMAPSHADER_COLORPROFILE of the bitmap shader reading the file, or NOTOK.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile = NOTOK);
+	/// The same in a colour space a translation chooses itself, by Blender's name ("sRGB", "Linear Rec.709", "ACEScg",
+	/// "Non-Color", ...): an Octane Image Texture names its own (octane_nodes.cpp), whatever the document's colour settings.
+	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::Char* colorspace);
 
 	//----------------------------------------------------------------------------------------
 	/// The file a node's image port names, as a path Blender can open: a path relative to the
@@ -318,8 +327,9 @@ public:
 	const DocumentColors& GetColors() const { return _colors; }
 
 	//----------------------------------------------------------------------------------------
-	/// While a Redshift material is written (WriteLayers): the mapping of the texture tag it sits on, which its Texture
-	/// nodes and the nodes that read UV coordinates follow (0.3.0, F13 W18); the plain UVW mapping at any other time.
+	/// While a Redshift or Octane material is written (WriteLayers): the mapping of the texture tag it sits on, which its Texture
+	/// nodes and the nodes that read UV coordinates follow (0.3.0, F13 W18; Octane's Image Texture and the Cinema 4D shaders in
+	/// its channels, 0.4.0 O2); the plain UVW mapping at any other time.
 	//----------------------------------------------------------------------------------------
 	const TextureMapping& GetCurrentMapping() const { return _currentMapping; }
 	/// That mapping's projection in @p graph (ProjectTextureTag), made on the first call while the material is written and

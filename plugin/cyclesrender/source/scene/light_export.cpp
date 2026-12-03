@@ -1003,6 +1003,7 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 		values.energy *= multiplier;
 		NoteCameraVisibility(writer, light, values, eeveeHidesLights);
 		WriteLight(writer, coords, mg, id, values, linking);
+		writer.NameItem(light->GetName());   // for a Blender file saved from the scene (save_blend)
 		return true;
 	}
 
@@ -1046,6 +1047,7 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 		FalloffForEevee(light, values, writer);
 	NoteCameraVisibility(writer, light, values, eeveeHidesLights);
 	WriteLight(writer, coords, mg, id, values, linking);
+	writer.NameItem(light->GetName());   // for a Blender file saved from the scene (save_blend)
 	if (values.twoSided && values.type == BLENDERLIGHT::AREA)
 	{
 		// The other side: the same light turned half a turn about its Y axis.
@@ -1053,6 +1055,7 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 		back.sqmat.v1 = -back.sqmat.v1;
 		back.sqmat.v3 = -back.sqmat.v3;
 		WriteLight(writer, coords, back, BackLightId(id), values, linking);
+		writer.NameItem(light->GetName());
 		written = true;
 	}
 	return true;

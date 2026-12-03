@@ -18,7 +18,9 @@
 #include "../platform/shared_memory.h"
 #include "../prefs/devices.h"
 #include "../prefs/settings.h"
+#include "../scene/blend_export.h"
 #include "../scene/camera_export.h"
+#include "../session/json.h"
 #include "../videopost/output_settings.h"
 #include "../videopost/render_settings_map.h"
 #include "ipr_controller.h"
@@ -630,6 +632,118 @@ void IprController::ShowBlenderWindow(maxon::Bool visible)
 	PostSimple("view_window", "visible", visible);
 }
 
+// --- File > "Export Blender File..." --------------------------------------------------------------
+
+// The number the worker keeps the reply to `save_blend` under (IprWorker::TakeAnswer).
+static const maxon::Int32 EXPORT_ANSWER = 1;
+
+// How long the window's status line shows how an export ended.
+static const maxon::Float64 EXPORT_STATUS_SECONDS = 12.0;
+
+maxon::String IprController::ExportBlendFile(const maxon::String& path)
+{
+	const IprLocked held(_lock);
+	if (_export.state == IPREXPORT::RUNNING)
+		return "A Blender file is still being exported."_s;
+	// A refusal is said where a result would be (GetExportText).
+	const auto refuse = [this, &path](const maxon::String& reason) -> maxon::String
+	{
+		_export.state = IPREXPORT::FAILED;
+		_export.path = path;
+		_export.message = "No Blender file exported: "_s + reason;
+		_export.stale = false;
+		_export.staleNote = maxon::String();
+		_export.started = _export.finished = platform::UnixTime();
+		_export.result = BlendExportResult();
+		return reason;
+	};
+	if (!CanExportBlendFile())
+		return refuse("the IPR holds no scene. Start the render first."_s);
+	if (_exporting)
+		return refuse("the IPR is busy. Try again in a moment."_s);
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	if (!doc || doc != _document)
+		return refuse("the IPR does not show the active document yet. Try again in a moment."_s);
+
+	// Changes that wait go first, so that the file holds the document as it is: the whole export a settle would
+	// make, posted before the request (the worker keeps the order). Not in the manual mode, which holds them back
+	// for Reload, nor while paused.
+	if (_state == IPRSTATE::RUNNING && !_manual && (_sceneDirty || _redrawn || _settlePending))
+	{
+		_sceneDirty = false;
+		iferr (SyncScene(false))
+		{
+			Fail(err.GetMessage());
+			return refuse("the scene could not be sent to Blender. "_s + err.GetMessage());
+		}
+	}
+
+	BlendExport what;
+	what.path = path;
+	iferr (DescribeDocumentForBlendFile(doc, _exportSettings.depthOfField,
+		_exportSettings.eevee && _exportSettings.blenderVersion < EEVEE_PANORAMA_VERSION, what))
+		return refuse(err.GetMessage());
+	what.names = &_blenderNames.Get();
+	JsonWriter request;
+	WriteBlendExportRequest(request, what);
+	_worker->PostRequest(request, EXPORT_ANSWER);
+
+	_export.state = IPREXPORT::RUNNING;
+	_export.path = path;
+	_export.message = maxon::String();
+	_export.stale = _refreshWaiting || _sceneDirty || (_state == IPRSTATE::PAUSED && (_redrawn || _settlePending));
+	_export.staleNote = !_export.stale ? maxon::String()
+		: _state == IPRSTATE::PAUSED ? " It holds the scene as Blender has it, which is older than the document (resume the IPR to update it)."_s
+		: " It holds the scene as Blender has it, which is older than the document (Reload to update it)."_s;
+	_export.started = platform::UnixTime();
+	_export.finished = 0.0;
+	_export.result = BlendExportResult();
+	return maxon::String();
+}
+
+void IprController::FollowExport()
+{
+	if (_export.state != IPREXPORT::RUNNING || !_worker)
+		return;
+	maxon::DataDictionary reply;
+	maxon::String failure;
+	if (!_worker->TakeAnswer(EXPORT_ANSWER, reply, failure))
+		return;
+	_export.finished = platform::UnixTime();
+	if (failure.IsEmpty() && !GetJsonBool(reply, "ok"_s, false))
+	{
+		maxon::Result<maxon::DataDictionary> error = reply.Get<maxon::DataDictionary>("error"_s);
+		failure = error == maxon::OK ? GetJsonString(error.GetValue(), "message"_s) : "Blender gave no reason."_s;
+	}
+	if (failure.IsPopulated())
+	{
+		// The status line takes the first line (a traceback follows in the console).
+		const maxon::Int end = failure.FindIndex('\n');
+		const maxon::String first = end != NOTOK ? failure.GetLeftPart(end) : failure;
+		_export.state = IPREXPORT::FAILED;
+		_export.message = "The Blender file could not be exported: "_s + first;
+		ApplicationOutput("Cycles Render IPR: the Blender file @ could not be exported: @", _export.path, failure);
+		return;
+	}
+	_export.state = IPREXPORT::DONE;
+	_export.result = ReadBlendExportReply(reply);
+	_export.message = DescribeBlendExport(_export.result) + "."_s + _export.staleNote;
+	ApplicationOutput("Cycles Render IPR: @ (@)", _export.message, _export.result.path);
+	for (const maxon::String& file : _export.result.files)
+		ApplicationOutput("Cycles Render IPR: copied beside the file: @", file);
+	for (const maxon::String& warning : _export.result.warnings)
+		ApplicationOutput("Cycles Render IPR: @", warning);
+}
+
+maxon::String IprController::GetExportText() const
+{
+	if (_export.state == IPREXPORT::RUNNING)
+		return "Exporting "_s + maxon::String(cinema::Filename(_export.path).GetFileString()) + "..."_s;
+	if ((_export.state == IPREXPORT::DONE || _export.state == IPREXPORT::FAILED) && platform::UnixTime() - _export.finished < EXPORT_STATUS_SECONDS)
+		return _export.message;
+	return maxon::String();
+}
+
 void IprController::KillBlenderForTest()
 {
 	const IprLocked held(_lock);
@@ -825,6 +939,8 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 		ApplicationOutput("Cycles Render IPR: an unchanged mesh was not where it was expected in Blender; the scene is sent again.");
 		return SyncScene(true);
 	}
+	// What a Blender file saved from this scene calls its items (ExportBlendFile).
+	_blenderNames.Take(*task->scene, true) iferr_return;
 	_lastChangeCount = maxon::Int32(changes);
 	NoteLights(exporter) iferr_return;
 	NoteFollowed(doc, exporter) iferr_return;
@@ -1112,6 +1228,7 @@ void IprController::Tick()
 		if (_state != IPRSTATE::STOPPED && _state != IPRSTATE::FAILED)
 			Fail(failure);
 	}
+	FollowExport();
 
 	// Follow the session: its frame block is named after its token.
 	maxon::String token;
@@ -2161,6 +2278,8 @@ maxon::Result<IprController::ALONE> IprController::SyncAlone(cinema::BaseDocumen
 		_resend = true;
 		return Refuse(WHOLE::MESH_NOT_HELD);
 	}
+	// Items a step adds (an object collected again) keep their names for a Blender file (ExportBlendFile).
+	_blenderNames.Take(*task->scene, false) iferr_return;
 	for (const Seen& entry : seen)
 	{
 		FollowedNode& node = _nodes[entry.node];

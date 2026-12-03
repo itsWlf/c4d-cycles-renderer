@@ -18,6 +18,7 @@
 #include "../ids.h"
 #include "exchange_material.h"
 #include "../nodespace/cycles_nodes.h"
+#include "octane_material.h"
 #include "redshift_legacy.h"
 #include "redshift_material.h"
 #include "shader_translate.h"
@@ -867,6 +868,13 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageId(const maxon::Strin
 		_writer.Warn(FormatString("The image \"@\" holds linear values; with Linear Workflow off Cinema 4D renders them with the sRGB curve "
 			"applied, which Blender cannot do when it loads the file. Its values are used as they are, so it renders darker.", resolved.GetFileString()));
 	}
+	return GetFileImageIdAs(path, colorspace);
+}
+
+maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::String& path, const maxon::Char* colorspace)
+{
+	iferr_scope;
+
 	const maxon::String key = path + "|"_s + maxon::String(colorspace);
 	if (const auto* const known = _images.Find(key))
 		return known->GetValue();
@@ -1280,9 +1288,10 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 		{
 			// A Redshift material is read from its Standard Material node; any other node
 			// material, as Cinema 4D describes it to other programs.
-			// A material of Cycles nodes goes to Blender as it is.
-			// The texture tag's placement is read for classic and Redshift materials (since 0.3.0, F13 W18:
-			// Redshift's Texture node and the nodes that read UV coordinates take it, GetCurrentProjection).
+			// A material of Cycles nodes goes to Blender as it is; an Octane material (0.4.0, O2) channel by channel.
+			// The texture tag's placement is read for classic, Redshift and Octane materials (since 0.3.0, F13 W18:
+			// Redshift's Texture node and the nodes that read UV coordinates take it, GetCurrentProjection; Octane's
+			// Image Texture and Cinema 4D shaders in its channels too).
 			NodeOutput layerDisplacement;
 			CyclesMaterialSettings layerSettings;
 			maxon::Bool described = BuildCyclesNodeSurface(*this, graph, material, layerSurface, layerDisplacement, layerSettings) iferr_return;
@@ -1312,10 +1321,16 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 					// The legacy "RS Shader Graph" (0.3.0, F13 W17): its Xpresso graph read as a Redshift node graph.
 					described = BuildRedshiftShaderGraph(*this, graph, material, layerSurface) iferr_return;
 				}
+				if (!described)
+				{
+					// An OctaneRender material (0.4.0, O2): its channels and the Octane shaders linked into them, on the texture tag's
+					// placement as Redshift's are.
+					described = BuildOctaneSurface(*this, graph, material, layerSurface) iferr_return;
+				}
 			}
 			if (!described && !layers[i].mapping.IsPlain())
 			{
-				Warn(FormatString("Material \"@\": the projection, offset and tiles of its texture tag are translated for classic and Redshift materials only; "
+				Warn(FormatString("Material \"@\": the projection, offset and tiles of its texture tag are translated for classic, Redshift and Octane materials only; "
 					"this one is placed as with UVW mapping, no offset and no tiles.", material->GetName()));
 			}
 			if (!described)
@@ -1355,17 +1370,17 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 	}
 
 	JsonWriter& json = _writer.BeginItem("material", id);
-	if (_itemNames)
+	maxon::String name;
+	for (const MaterialLayer& layer : layers)
 	{
-		maxon::String name;
-		for (const MaterialLayer& layer : layers)
-		{
-			if (name.IsPopulated())
-				name += " + "_s;
-			name += maxon::String(layer.material->GetName());
-		}
-		json.String("name", name);
+		if (name.IsPopulated())
+			name += " + "_s;
+		name += maxon::String(layer.material->GetName());
 	}
+	if (_itemNames)
+		json.String("name", name);
+	// The same name for a Blender file saved from the scene (save_blend), which the item does not carry.
+	_writer.NameItem(name);
 	graph.Write(json);
 	// A material of Cycles nodes brings Blender's own material settings.
 	if (!settings.names.IsEmpty())
@@ -1487,6 +1502,7 @@ maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseM
 		JsonWriter& json = _writer.BeginItem("material", id);
 		if (_itemNames)
 			json.String("name", maxon::String(material->GetName()));
+		_writer.NameItem(material->GetName());   // for a Blender file saved from the scene (save_blend)
 		graph.Write(json);
 		// Blender's settings of the material (Volume Sampling, Interpolation, Step Rate, ...) from its Material Output.
 		if (!settings.names.IsEmpty())
@@ -1564,6 +1580,7 @@ maxon::Result<maxon::String> MaterialExporter::GetMaterialId(const maxon::BaseAr
 				maxon::MemCopyType(bytes, blend.GetFirst(), blend.GetCount());
 			}
 			JsonWriter& json = _writer.BeginItem("material", id);
+			_writer.NameItem(layers[0].material->GetName());
 			json.Bool("native", true);
 			json.String("name", layers[0].material->GetName());
 			if (blob != NOTOK)

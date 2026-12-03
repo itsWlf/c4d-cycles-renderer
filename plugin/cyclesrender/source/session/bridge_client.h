@@ -38,7 +38,10 @@ public:
 	/// object still open: the request id is added and the object closed here.
 	/// When @p cancel is given it is tested while waiting, and a cancelled wait returns
 	/// maxon::OperationCancelledError; the connection is unusable afterwards.
-	maxon::Result<BridgeMessage> Request(JsonWriter& header, const BlobViews& blobs = BlobViews(), cinema::BaseThread* cancel = nullptr);
+	/// With @p errorReplies an error reply of the bridge is returned as the message it is (`ok` false, `error`
+	/// with its code and message) instead of as an error: the connection stays usable after one.
+	maxon::Result<BridgeMessage> Request(JsonWriter& header, const BlobViews& blobs = BlobViews(), cinema::BaseThread* cancel = nullptr,
+		maxon::Bool errorReplies = false);
 
 	/// Asks the bridge to quit, waits for Blender to exit and returns its exit code.
 	maxon::Result<maxon::Int> Shutdown();
@@ -66,7 +69,7 @@ public:
 	void KillBlender() { _process.Kill(); }
 
 private:
-	maxon::Result<BridgeMessage> AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel);
+	maxon::Result<BridgeMessage> AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies = false);
 
 	BlenderProcess _process;
 	platform::SocketHandle _socket = platform::NO_SOCKET;

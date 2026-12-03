@@ -28,7 +28,10 @@ void OpenIprDialog();
 ///   click start|pause|reload|lock|snapshot|frame|settings|close|restart_blender|show_blender|scale_50|scale_100|
 ///   fit_window|add_material|add_camera|add_camera_tag|add_object_tag|add_light|add_light_tag,
 ///   click image (a plain click on the picture: starts again after a failure, or opens the Preferences
-///   when no Blender can be started, IprController::IsBlenderMissing())
+///   when no Blender can be started, IprController::IsBlenderMissing()),
+///   export_blend <file> (File > "Export Blender File..." once the file is chosen in its dialog),
+///   click export_blend (the entry itself: only while the IPR holds no scene, when it refuses without a
+///   dialog; with a scene it would open the file dialog, so the command refuses instead)
 /// @param[out] problem  Why the command could not be carried out.
 /// @return              False when @p command is not a window command.
 //----------------------------------------------------------------------------------------
@@ -69,7 +72,8 @@ void GetIprDialogInfo(maxon::Float64& zoom, maxon::Float64& zoomField, maxon::Fl
 maxon::String GetIprDialogMessage();
 
 /// What the window's status line says about the device in use (IprController::GetDeviceText(), as the
-/// line holds it); empty when the window is closed. For tests.
+/// line holds it; in its place how an export of a Blender file goes, IprController::GetExportText()); empty
+/// when the window is closed. For tests.
 maxon::String GetIprDialogDeviceText();
 
 /// Where the window's picture is on the screen, in screen pixels, and the image point shown in its

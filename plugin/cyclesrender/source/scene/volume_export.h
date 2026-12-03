@@ -74,6 +74,10 @@ maxon::Result<cinema::Filename> SaveVolumeFile(const maxon::String& id, maxon::B
 /// Deletes the .vdb files this process wrote. Call when the plugin is unloaded.
 void FreeVolumeFiles();
 
+/// The folder SaveVolumeFile() writes into (<preferences>/cyclesrender/volumes): its files do not last, so a
+/// Blender file saved from a scene gets copies of the volumes it holds from there (scene/blend_export.h).
+cinema::Filename GetVolumeFilesFolder();
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_VOLUME_EXPORT_H__

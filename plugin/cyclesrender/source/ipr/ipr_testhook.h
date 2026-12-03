@@ -133,6 +133,13 @@ namespace cyclesrender
 /// postponed (steps left out since the IPR started, by that guard or for want of readable caches),
 /// whole_reason (why the last step could not go alone: IprController::WHOLE, 0 when it could) and
 /// mesh_quiet_ms (for how long from now the guard leaves out steps that collect).
+/// The export of a Blender file (0.4.0, E1): exportblend <file> asks for it as File > "Export Blender File..."
+/// does once the file is chosen (IprController::ExportBlendFile; a refusal is the status's problem; "tick" until
+/// it ends), and the window's own export_blend <file> and click export_blend (ipr_dialog.h). The status has
+/// export_state (none, running, done, failed), export_path, export_message, export_text (what the status line
+/// says of it now), export_stale, export_possible (CanExportBlendFile: the entry is not greyed), export_bytes,
+/// export_seconds (Blender's), export_round_trip (from the request to the answer), export_packed, export_files,
+/// export_warnings.
 /// With the window open the status also has image_rect (where the picture is on the screen: left,
 /// top, width, height) and image_center (the image point in its middle), for tests that post mouse
 /// messages to it.

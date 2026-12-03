@@ -46,6 +46,20 @@ maxon::Int64 GetJsonInt(const maxon::DataDictionary& dictionary, const maxon::St
 	return fallback;
 }
 
+maxon::Float64 GetJsonFloat(const maxon::DataDictionary& dictionary, const maxon::String& key, maxon::Float64 fallback)
+{
+	maxon::Result<maxon::Float64> asFloat = dictionary.Get<maxon::Float64>(key);
+	if (asFloat == maxon::OK)
+		return asFloat.GetValue();
+	maxon::Result<maxon::Int64> asInt64 = dictionary.Get<maxon::Int64>(key);
+	if (asInt64 == maxon::OK)
+		return maxon::Float64(asInt64.GetValue());
+	maxon::Result<maxon::Int32> asInt32 = dictionary.Get<maxon::Int32>(key);
+	if (asInt32 == maxon::OK)
+		return maxon::Float64(asInt32.GetValue());
+	return fallback;
+}
+
 maxon::String GetJsonString(const maxon::DataDictionary& dictionary, const maxon::String& key)
 {
 	maxon::Result<maxon::String> value = dictionary.Get<maxon::String>(key);
