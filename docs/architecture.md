@@ -124,6 +124,10 @@ plugin/cyclesrender/            the Cinema 4D module
                                 Medium (an Octane texture and the edge feather in nodes) or a Cinema 4D shader
                                 sampled into a grid; the VDB type's file at its import unit and frame, its grid
                                 mappings; the walk's leaf
+      octane_notes              what else an Octane scene has, named in the console and not translated (0.4.0,
+                                O7): the render camera's Octane Camera tag, the Object and Rest Position tags,
+                                Vectron, the ORBX Loader, Gaussian splats, decals, the Unit Volume, Octane's
+                                render settings; called from the walk and from Collect
       camera_export             the camera: Cinema 4D's projections (the fixed views with their own
                                 axes, oblique ones slanted), its spherical camera, Redshift's depth of field,
                                 the Cycles Camera tag,

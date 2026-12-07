@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: Apache-2.0
+// What else an OctaneRender scene has, named (octane_notes.h). Reading order: the helpers, an object's tags and Octane's objects,
+// then the document's camera tag and render settings. Nothing here is translated; every default compared against is a new tag's or
+// object's, read from c4dpy (internal/o7/probe_dump.py).
+
+#include "c4d.h"
+
+#include "octane_environment.h"
+#include "octane_ids.h"
+#include "octane_notes.h"
+#include "parameters.h"
+
+namespace cyclesrender
+{
+
+static const maxon::Float64 SAME = 1e-6;
+
+// "a", "a and b", "a, b and c".
+static maxon::String Listed(const maxon::BaseArray<maxon::String>& items)
+{
+	maxon::String text;
+	for (maxon::Int i = 0; i < items.GetCount(); ++i)
+	{
+		if (i > 0)
+			text += (i == items.GetCount() - 1) ? " and "_s : ", "_s;
+		text += items[i];
+	}
+	return text;
+}
+
+// An integer of Octane's render settings: through GetParameter, else from the container (the render layer's switch answers nothing
+// through GetParameter while its group is hidden: dumped).
+static maxon::Int32 SettingInt(const cinema::BaseList2D* node, maxon::Int32 id, maxon::Int32 fallback)
+{
+	const cinema::GeData data = GetParameterData(node, id);
+	if (data.GetType() == cinema::DA_LONG)
+		return data.GetInt32();
+	const cinema::BaseContainer* const bc = node ? node->GetDataInstance() : nullptr;
+	return bc ? bc->GetInt32(id, fallback) : fallback;
+}
+
+static maxon::Bool Differs(maxon::Float64 value, maxon::Float64 neutral)
+{
+	return maxon::Abs(value - neutral) > SAME;
+}
+
+static maxon::Bool Differs(const cinema::Vector& value, const cinema::Vector& neutral)
+{
+	return Differs(value.x, neutral.x) || Differs(value.y, neutral.y) || Differs(value.z, neutral.z);
+}
+
+static const cinema::BaseTag* FindTag(const cinema::BaseObject* op, maxon::Int32 type)
+{
+	for (const cinema::BaseTag* tag = op ? op->GetFirstTag() : nullptr; tag; tag = tag->GetNext())
+	{
+		if (tag->GetType() == type)
+			return tag;
+	}
+	return nullptr;
+}
+
+static maxon::Bool IsVectronFamily(const cinema::BaseObject* op)
+{
+	if (!op)
+		return false;
+	for (const maxon::Int32 type : OCTANE_VECTRON_FAMILY)
+	{
+		if (op->GetType() == type)
+			return true;
+	}
+	return false;
+}
+
+// --- An object ------------------------------------------------------------------------------------------------------------------
+
+// The Octane Object tag's settings that differ from a new tag's, by what they are.
+static maxon::Result<void> ObjectTagItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
+{
+	iferr_scope;
+	maxon::BaseArray<maxon::String> hidden;
+	if (Differs(GetFloatParameter(tag, OBJTAG_VISIBILITY, 1.0), 1.0))
+	{
+		hidden.Append(FormatString("general visibility @", GetFloatParameter(tag, OBJTAG_VISIBILITY, 1.0))) iferr_return;
+	}
+	if (!GetBoolParameter(tag, OBJTAG_CAMERA_VISIBILITY, true))
+	{
+		hidden.Append("camera visibility"_s) iferr_return;
+	}
+	if (!GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true))
+	{
+		hidden.Append("shadow visibility"_s) iferr_return;
+	}
+	if (!GetBoolParameter(tag, OBJTAG_DIRT_VISIBILITY, true))
+	{
+		hidden.Append("dirt visibility"_s) iferr_return;
+	}
+	if (!GetBoolParameter(tag, OBJTAG_CURVATURE_VISIBILITY, true))
+	{
+		hidden.Append("curvature visibility"_s) iferr_return;
+	}
+	if (!GetBoolParameter(tag, OBJTAG_ROUNDEDGE_VISIBILITY, true))
+	{
+		hidden.Append("round edges visibility"_s) iferr_return;
+	}
+	if (hidden.IsPopulated())
+	{
+		items.Append(Listed(hidden) + " off"_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OBJTAG_LAYER_ID, 1) != 1)
+	{
+		items.Append(FormatString("render layer ID @", GetIntParameter(tag, OBJTAG_LAYER_ID, 1))) iferr_return;
+	}
+	if (GetIntParameter(tag, OBJTAG_BAKE_ID, 1) != 1)
+	{
+		items.Append(FormatString("baking group ID @", GetIntParameter(tag, OBJTAG_BAKE_ID, 1))) iferr_return;
+	}
+	if (GetIntParameter(tag, OBJTAG_MOTION_BLUR, OBJTAG_MOTION_BLUR_TRANSFORM) != OBJTAG_MOTION_BLUR_TRANSFORM)
+	{
+		items.Append("object motion blur (its motion data)"_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OBJTAG_SUBDIVISION, 0) > 0)
+	{
+		items.Append(FormatString("subdivision level @", GetIntParameter(tag, OBJTAG_SUBDIVISION, 0))) iferr_return;
+	}
+	if (GetBoolParameter(tag, OBJTAG_RENDER_AS_HAIR, false))
+	{
+		items.Append("\"Render As Hair\""_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OBJTAG_PARTICLES, 0) != 0)
+	{
+		items.Append("particle rendering"_s) iferr_return;
+	}
+	if (GetBoolParameter(tag, OBJTAG_MESHLET, false))
+	{
+		items.Append("meshlet"_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OBJTAG_LIGHT_MASK, OBJTAG_LIGHT_MASK_ENABLED) == OBJTAG_LIGHT_MASK_ENABLED)
+	{
+		maxon::Bool masked = !GetBoolParameter(tag, OBJTAG_LIGHT_SUN, true) || !GetBoolParameter(tag, OBJTAG_LIGHT_ENVIRONMENT, true);
+		for (maxon::Int32 i = 0; i < 20 && !masked; ++i)
+			masked = !GetBoolParameter(tag, i < 8 ? OBJTAG_LIGHT_1 + i : OBJTAG_LIGHT_9 + (i - 8), true);
+		if (masked)
+		{
+			items.Append("light pass mask"_s) iferr_return;
+		}
+	}
+	return maxon::OK;
+}
+
+// What Octane makes of each of its objects that Octane alone builds, for the console; nullptr for any other object.
+static const maxon::Char* OctaneOnlyObject(const cinema::BaseObject* op)
+{
+	if (IsVectronFamily(op))
+		return "Octane's Vectron (a signed distance field Octane builds when it renders) is not translated";
+	switch (op->GetType())
+	{
+		case OCTANE_ORBX_LOADER: return "Octane's ORBX Loader (a scene in Octane's own file format) is not translated";
+		case OCTANE_GAUSSIAN_SPLAT: return "Octane's Gaussian Splat is not translated (Blender renders no Gaussian splats)";
+		case OCTANE_DECAL: return "Octane's Decal (a picture Octane lays onto the surfaces in its box) is not translated";
+		case OCTANE_UNIT_VOLUME: return "Octane's Unit Volume (a box of a medium) is not translated";
+		default: return nullptr;
+	}
+}
+
+maxon::Result<void> NoteOctaneObject(const cinema::BaseObject* op, maxon::BaseArray<maxon::String>& notes)
+{
+	iferr_scope;
+	if (!op)
+		return maxon::OK;
+	if (const cinema::BaseTag* const tag = FindTag(op, OCTANE_OBJECT_TAG))
+	{
+		maxon::BaseArray<maxon::String> items;
+		ObjectTagItems(tag, items) iferr_return;
+		if (items.IsPopulated())
+		{
+			notes.Append(FormatString("Object \"@\": its Octane Object tag's @ @ not translated.", op->GetName(), Listed(items), items.GetCount() == 1 ? "is"_s : "are"_s)) iferr_return;
+		}
+	}
+	if (const cinema::BaseTag* const rest = FindTag(op, OCTANE_REST_POSITION_TAG))
+	{
+		if (GetBoolParameter(rest, RESTPOSITION_ENABLED, true))
+		{
+			notes.Append(FormatString("Object \"@\": its Octane Rest Position tag is not translated.", op->GetName())) iferr_return;
+		}
+	}
+	// Octane's own objects: named where they are switched on, once per Vectron (its operators sit below it).
+	const maxon::Char* const what = OctaneOnlyObject(op);
+	if (what && op->GetDeformMode() && !(IsVectronFamily(op) && IsVectronFamily(op->GetUp())))
+	{
+		// None has a cache at its defaults (measured), so it renders nothing here; one that has (none seen) renders as that.
+		const maxon::String rest = op->GetCache() ? "; what Cinema 4D builds of it renders in its place."_s : "; it renders nothing."_s;
+		notes.Append(FormatString("Object \"@\": @", op->GetName(), maxon::String(what) + rest)) iferr_return;
+	}
+	return maxon::OK;
+}
+
+// --- The document -----------------------------------------------------------------------------------------------------------------
+
+// The Camera tag's Imager values that differ from a new tag's, while its Imager is on (off, none of them counts: measured).
+static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
+{
+	iferr_scope;
+	if (Differs(GetFloatParameter(tag, OCTCAM_EXPOSURE, 1.0), 1.0))
+	{
+		items.Append("exposure"_s) iferr_return;
+	}
+	if (Differs(GetFloatParameter(tag, OCTCAM_GAMMA, 1.0), 1.0))
+	{
+		items.Append("gamma"_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OCTCAM_RESPONSE, OCTCAM_RESPONSE_SRGB) != OCTCAM_RESPONSE_SRGB || GetBoolParameter(tag, OCTCAM_NEUTRAL_RESPONSE, false))
+	{
+		items.Append("response curve"_s) iferr_return;
+	}
+	if (Differs(GetFloatParameter(tag, OCTCAM_VIGNETTING, 0.0), 0.0))
+	{
+		items.Append("vignetting"_s) iferr_return;
+	}
+	if (Differs(GetFloatParameter(tag, OCTCAM_SATURATION, 1.0), 1.0))
+	{
+		items.Append("saturation"_s) iferr_return;
+	}
+	if (Differs(GetVectorParameter(tag, OCTCAM_WHITE_POINT, cinema::Vector(1.0)), cinema::Vector(1.0)))
+	{
+		items.Append("white point"_s) iferr_return;
+	}
+	if (Differs(GetFloatParameter(tag, OCTCAM_HIGHLIGHT_COMPRESSION, 0.0), 0.0))
+	{
+		items.Append("highlight compression"_s) iferr_return;
+	}
+	if (Differs(GetFloatParameter(tag, OCTCAM_CLIP_TO_WHITE, 0.0), 0.0))
+	{
+		items.Append("clip to white"_s) iferr_return;
+	}
+	if (GetStringParameter(tag, OCTCAM_CUSTOM_LUT).IsPopulated() || GetFilenameParameter(tag, OCTCAM_CUSTOM_LUT).IsPopulated() ||
+		GetIntParameter(tag, OCTCAM_LUT_PRESET, 0) != 0)
+	{
+		items.Append("LUT"_s) iferr_return;
+	}
+	if (GetBoolParameter(tag, OCTCAM_ACES_TONEMAP, false))
+	{
+		items.Append("ACES tone mapping"_s) iferr_return;
+	}
+	if (GetBoolParameter(tag, OCTCAM_OCIO_OVERRIDE, false))
+	{
+		items.Append("OCIO view"_s) iferr_return;
+	}
+	if (GetBoolParameter(tag, OCTCAM_DENOISER, false))
+	{
+		items.Append("denoiser"_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OCTCAM_UPSAMPLER, 0) != 0)
+	{
+		items.Append("upsampler"_s) iferr_return;
+	}
+	return maxon::OK;
+}
+
+// The Camera tag's settings that change the picture and differ from a new tag's.
+static maxon::Result<void> CameraTagItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
+{
+	iferr_scope;
+	static const maxon::Char* const TYPES[] = { "Thinlens", "Panoramic", "Baking", "OSL", "OSL baking", "Universal", "Realistic lens" };
+	const maxon::Int32 type = GetIntParameter(tag, OCTCAM_TYPE, 0);
+	if (type != 0)
+	{
+		const maxon::String name = type > 0 && type < maxon::Int32(sizeof(TYPES) / sizeof(TYPES[0])) ? maxon::String(TYPES[type]) : FormatString("@", type);
+		items.Append(FormatString("camera type \"@\"", name)) iferr_return;
+	}
+	if (GetBoolParameter(tag, OCTCAM_ORTHOGRAPHIC, false))
+	{
+		items.Append("orthographic"_s) iferr_return;
+	}
+	if (Differs(GetFloatParameter(tag, OCTCAM_DISTORTION, 0.0), 0.0))
+	{
+		items.Append("distortion"_s) iferr_return;
+	}
+	if (Differs(GetVectorParameter(tag, OCTCAM_LENS_SHIFT, cinema::Vector(0.0)), cinema::Vector(0.0)))
+	{
+		items.Append("lens shift"_s) iferr_return;
+	}
+	if (GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > SAME)
+	{
+		items.Append("depth of field"_s) iferr_return;
+	}
+	if (GetIntParameter(tag, OCTCAM_STEREO_OUTPUT, 0) != 0)
+	{
+		items.Append("stereo output"_s) iferr_return;
+	}
+	if (GetBoolParameter(tag, OCTCAM_IMAGER, false))
+	{
+		maxon::BaseArray<maxon::String> imager;
+		ImagerItems(tag, imager) iferr_return;
+		if (imager.IsPopulated())
+		{
+			items.Append(FormatString("Imager (@)", Listed(imager))) iferr_return;
+		}
+	}
+	if (GetBoolParameter(tag, OCTCAM_POST, false))
+	{
+		items.Append("post processing"_s) iferr_return;
+	}
+	if (GetBoolParameter(tag, OCTCAM_MOTION_BLUR, false))
+	{
+		items.Append("motion blur"_s) iferr_return;
+	}
+	return maxon::OK;
+}
+
+maxon::Result<void> NoteOctaneScene(const cinema::BaseDocument* doc, const cinema::BaseObject* camera, maxon::BaseArray<maxon::String>& notes)
+{
+	iferr_scope;
+	if (const cinema::BaseTag* const tag = FindTag(camera, OCTANE_CAMERA_TAG))
+	{
+		maxon::BaseArray<maxon::String> items;
+		CameraTagItems(tag, items) iferr_return;
+		if (items.IsPopulated())
+		{
+			notes.Append(FormatString("Camera \"@\": its Octane Camera tag's @ @ not translated.", camera->GetName(), Listed(items), items.GetCount() == 1 ? "is"_s : "are"_s)) iferr_return;
+		}
+	}
+
+	// Octane's render settings, in a document that renders with them or keeps them beside Cycles Render.
+	const cinema::BaseVideoPost* const post = FindOctaneRenderer(doc);
+	if (!post)
+		return maxon::OK;
+	const maxon::Int32 kernel = SettingInt(post, OCTANE_KERNEL, 2);
+	if (SettingInt(post, OCTANE_KERNEL_OVERRIDE, 0) != 0 && (kernel == OCTANE_KERNEL_INFO || kernel == OCTANE_KERNEL_PMC || kernel == OCTANE_KERNEL_PHOTON))
+	{
+		const maxon::String name = kernel == OCTANE_KERNEL_INFO ? "Info channel"_s : (kernel == OCTANE_KERNEL_PMC ? "PMC"_s : "Photon tracing"_s);
+		notes.Append(FormatString("Render settings: Octane's kernel \"@\" is not translated; Cycles Render renders with path tracing.", name)) iferr_return;
+	}
+	if (SettingInt(post, OCTANE_CLAY, 0) != 0)
+	{
+		notes.Append("Render settings: Octane's clay rendering is not translated; materials render as they are."_s) iferr_return;
+	}
+	if (SettingInt(post, OCTANE_RENDER_LAYERS, 0) != 0)
+	{
+		notes.Append("Render settings: Octane's render layers are not translated; every object renders."_s) iferr_return;
+	}
+	if (SettingInt(post, OCTANE_PASSES, 0) != 0)
+	{
+		notes.Append("Render settings: Octane's render passes are not translated; Cycles Render's own passes are set on its AOVs tab."_s) iferr_return;
+	}
+	if (SettingInt(post, OCTANE_AOV_GROUPS, 0) > 0 || SettingInt(post, OCTANE_RENDER_AOVS, 0) > 0)
+	{
+		notes.Append("Render settings: Octane's AOVs are not translated; Cycles Render's own passes are set on its AOVs tab."_s) iferr_return;
+	}
+	return maxon::OK;
+}
+
+} // namespace cyclesrender

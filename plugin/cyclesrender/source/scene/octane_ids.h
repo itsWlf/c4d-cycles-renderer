@@ -565,6 +565,66 @@ static const maxon::Int32 DISPLACEMENT_FILTER_RADIUS = 2058, DISPLACEMENT_MAP_TY
 static const maxon::Int32 DISPLACEMENT_SUBD_LEVEL = 2062, DISPLACEMENT_INPUT_AXES = 2063, DISPLACEMENT_CLAMP = 2067;
 static const maxon::Int32 DISPLACEMENT_TYPE_TEXTURE = 0, DISPLACEMENT_TYPE_VERTEX = 1;
 
+// --- What else an Octane scene has, named, not translated (0.4.0, O7: scene/octane_notes.h) --------------------------------------
+// What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (c4dpy, internal/o7/probe_dump.py, 2026-12-07): 18 objects, 6 tags, one
+// video post (the renderer) and one scene hook (1030798, Octane's own bookkeeping). Defaults and types are the run-time descriptions
+// of a new tag or object, dumped there; the parameter ids are the enums of the description files named.
+
+/// The Camera tag (ID_OCTANE_CAMERATAG, OctaneCameraexp.h, an enum from 1410): OCT_CAMERA_TYPE_SELECT (0 Thinlens, the default,
+/// 1 Panoramic, 2 Baking, 3 OSL, 4 OSL baking, 5 Universal, 6 Realistic lens), OCT_CAMERA_ORTHOGRAPHIC, OCT_CAMERA_DISTORTION (0),
+/// OCTANECAMERA_LENSSHIFT ((0, 0, 0)); the thin lens's depth of field: OCTANECAMERA_APERTURE (0: none), OCTANECAMERA_AUTOFOCUS (on),
+/// OCTANECAMERA_FOCALDEPTH, OCT_CAMERA_BOKEH_SIDE_CNT (6), _ROT, _ROUNDNESS; OCT_CAMERA_STEREOOUT (0 disabled); motion blur
+/// OCT_CAMERA_MOBLUR (off); post processing CAM_POSTENABLED (off). The Imager: OCTANECAMERA_ENABLE_IMAGER (off; off, none of its
+/// values counts: measured), OCTANECAMERA_EXPOSURE (1, a factor), _GAMMA (1), _RESPONSE (5401 sRGB; 5400 Linear, 5402 Gamma 1.8,
+/// 5403 Gamma 2.2, 5099 and on film responses), _VIGNETTING (0), _SATURATION (1), _WHITEBALANCE ("White point", (1, 1, 1)),
+/// _HCOMPRESSION (0), _SATURATETOWHITE ("Clip to white", 0), _NAT_RESPONSE (off), OCT_CAMERA_IMAGER_CUSTOM_LUT (a file name) and
+/// OCT_CAMERA_CUSTOMLUT_PRESETS (0 none), OCT_CAM_OCIO_OVERRIDE (off), OCT_CAMIMAGER_ACES_TONEMAP (off), OCT_CAMIMAGER_EN_DENOISER
+/// (off), OCT_CAMIMAGER_UPSAMPLER_TYPE (0 none).
+static const maxon::Int32 OCTANE_CAMERA_TAG = 1029524;
+static const maxon::Int32 OCTCAM_TYPE = 1439, OCTCAM_ORTHOGRAPHIC = 1445, OCTCAM_DISTORTION = 1443, OCTCAM_LENS_SHIFT = 1450;
+static const maxon::Int32 OCTCAM_APERTURE = 1412, OCTCAM_STEREO_OUTPUT = 1530, OCTCAM_MOTION_BLUR = 1448, OCTCAM_POST = 1520;
+static const maxon::Int32 OCTCAM_IMAGER = 1423, OCTCAM_EXPOSURE = 1424, OCTCAM_GAMMA = 1427, OCTCAM_RESPONSE = 1428, OCTCAM_VIGNETTING = 1429;
+static const maxon::Int32 OCTCAM_SATURATION = 1430, OCTCAM_WHITE_POINT = 1436, OCTCAM_HIGHLIGHT_COMPRESSION = 1454, OCTCAM_CLIP_TO_WHITE = 1435;
+static const maxon::Int32 OCTCAM_NEUTRAL_RESPONSE = 1469, OCTCAM_CUSTOM_LUT = 1478, OCTCAM_LUT_PRESET = 1489, OCTCAM_OCIO_OVERRIDE = 1588;
+static const maxon::Int32 OCTCAM_ACES_TONEMAP = 1558, OCTCAM_DENOISER = 1482, OCTCAM_UPSAMPLER = 1586;
+static const maxon::Int32 OCTCAM_RESPONSE_SRGB = 5401;
+
+/// The Object tag (ID_OCTANE_OBJECTTAG, OctaneObjectTag.h): OBJECTTAG_VISIBILITY ("General visibility", 1), _CAM_VISIBILITY (on),
+/// _SHADOW_VISIBILITY (on), _DIRT_VIS, _ROUNDEDGE_VIS, _CURVATURE_VIS (on), _LAYERID (1), _BAKEID (1), _OBJECT_MOBLUR ("Enable motion
+/// data": 0 Disabled, 1 Transform, the default, 2 Transform/vertex, 3 Vertex speed), _SUBDIV_LEVEL (0), _RENDER_AS_HAIR (off),
+/// OBJTAG_PARTICLE_ENABLE (0 none), OBJTAG_MESHLET_ENABLE (off), OBJECTTAG_USE_LGHT_MASK (1327 enabled, the default; 1328 disabled)
+/// with the light pass switches _LIGHTID_S (sun), _E (environment), _1 to _8 (1331 to 1338) and _9 to _20 (1345 to 1356), all on.
+static const maxon::Int32 OCTANE_OBJECT_TAG = 1029603;
+static const maxon::Int32 OBJTAG_VISIBILITY = 1282, OBJTAG_CAMERA_VISIBILITY = 1283, OBJTAG_SHADOW_VISIBILITY = 1284, OBJTAG_DIRT_VISIBILITY = 1339;
+static const maxon::Int32 OBJTAG_ROUNDEDGE_VISIBILITY = 1502, OBJTAG_CURVATURE_VISIBILITY = 1343, OBJTAG_LAYER_ID = 1288, OBJTAG_BAKE_ID = 1310;
+static const maxon::Int32 OBJTAG_MOTION_BLUR = 1285, OBJTAG_SUBDIVISION = 1291, OBJTAG_RENDER_AS_HAIR = 1303, OBJTAG_PARTICLES = 1295;
+static const maxon::Int32 OBJTAG_MESHLET = 1508, OBJTAG_LIGHT_MASK = 1326, OBJTAG_LIGHT_MASK_ENABLED = 1327;
+static const maxon::Int32 OBJTAG_LIGHT_SUN = 1329, OBJTAG_LIGHT_ENVIRONMENT = 1330, OBJTAG_LIGHT_1 = 1331, OBJTAG_LIGHT_9 = 1345;
+static const maxon::Int32 OBJTAG_MOTION_BLUR_TRANSFORM = 1;
+
+/// The Rest Position tag (ID_OCTANE_REST_POSITION_TAG, OctaneRestPositionTag.h): REST_POSITION_TAG_ENABLED (on).
+static const maxon::Int32 OCTANE_REST_POSITION_TAG = 1065101, RESTPOSITION_ENABLED = 1001;
+
+/// Objects of Octane's that Octane makes at render time and Cinema 4D has no cache of (measured at their defaults: none has one):
+/// Vectron (ID_OCTANE_VECTRON), the Vectron Op, displacement, Domain transform, Circular and Linear array, Avoid, Mirror, Pull,
+/// Push, Repel and Bake SDF to mesh (the "Vectron family": operators that sit below a Vectron), the ORBX Loader (OrbxLoader.h),
+/// Decal (OctaneDecal.h, a dynamic node 477), Gaussian Splat (OctaneGaussianSplat.h, a dynamic node 481) and Unit Volume
+/// (OctaneUnitVolume.h, a dynamic node 295). Meshlet (1065726) and the OSL object do not register in 2027.
+static const maxon::Int32 OCTANE_VECTRON = 1050417, OCTANE_VECTRON_OP = 1059119, OCTANE_ORBX_LOADER = 1050418, OCTANE_DECAL = 1065204;
+static const maxon::Int32 OCTANE_GAUSSIAN_SPLAT = 1065727, OCTANE_UNIT_VOLUME = 1073439;
+static const maxon::Int32 OCTANE_VECTRON_FAMILY[] = { 1050417, 1059119, 1065206, 1065207, 1065729, 1065730, 1065731, 1065732, 1065733, 1065734,
+	1065735, 1070648 };
+
+/// The render settings (vprenderer.h): VP_KERNEL_ENABLE (1005, "Override render settings (kernel, imager, post) for final renders":
+/// off, the kernel type does not count; measured: the info channel kernel renders as path tracing then), SET_KERNEL_TYPE (3001: 0 info
+/// channel, 1 direct light, 2 path tracing, 3 PMC, 4 photon tracing), VP_CLAY_SELECTION (1016, "Clay Rendering": 0 off),
+/// SET_PASSES_ENABLED (3280, the render passes), SET_AOV_GROUP_IN_CNT (1800, the AOV groups: 0, one per press of "Add group"),
+/// SET_RENDERAOV_IN_CNT (3700, the render AOVs: 0), and the render layer's "Enable" (3400; its layer id 3401). The video post's own
+/// SET_CAMIMAGER_* (3041 exposure ...) are in its container but in no description, and the final render does not follow them
+/// (measured: an exposure of 2 written there changes nothing, with and without a Camera tag): not named.
+static const maxon::Int32 OCTANE_KERNEL_OVERRIDE = 1005, OCTANE_KERNEL_INFO = 0, OCTANE_CLAY = 1016, OCTANE_PASSES = 3280;
+static const maxon::Int32 OCTANE_AOV_GROUPS = 1800, OCTANE_RENDER_AOVS = 3700, OCTANE_RENDER_LAYERS = 3400;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_OCTANE_IDS_H__

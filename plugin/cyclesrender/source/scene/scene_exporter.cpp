@@ -51,6 +51,7 @@
 #include "octane_environment.h"
 #include "octane_ids.h"
 #include "octane_light.h"
+#include "octane_notes.h"
 #include "octane_scatter.h"
 #include "octane_volume.h"
 #include "parameters.h"
@@ -260,6 +261,8 @@ maxon::Result<void> SceneExporter::Collect()
 		Walk(op, op->GetMl(), Inherited(), maxon::String(), false, ObjectKey(op), false) iferr_return;
 	}
 	_camera = _settings.camera ? _settings.camera : FindRenderCamera(_doc);
+	// What of Octane's the camera and the render settings hold and is not translated (0.4.0, O7).
+	NoteOctaneScene(_doc, _camera, _notes) iferr_return;
 	return maxon::OK;
 }
 
@@ -513,6 +516,8 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 			_notes.Append(FormatString("Object \"@\": the displacement of its Redshift Object tag is not translated; the object is not displaced.", op->GetName())) iferr_return;
 		}
 	}
+	// Octane's Object and Rest Position tags, and the objects Octane alone builds (0.4.0, O7).
+	NoteOctaneObject(op, _notes) iferr_return;
 	return maxon::OK;
 }
 

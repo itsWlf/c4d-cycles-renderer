@@ -385,6 +385,12 @@ $c4dTests = @(
      Covers = @("${P}scene/octane_volume.*", "${P}materials/octane_medium.cpp", "${P}materials/octane_color.cpp", "${P}scene/octane_ids.h",
                 "${P}scene/volume_export.*", "${P}scene/fog_export.*", "${P}scene/scene_exporter.*", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb",
                 "tests/c4d/lib/octane.py") },
+  # What else an Octane scene has, named in the console and not translated (0.4.0, O7): the render camera's Octane Camera tag, the
+  # Object and Rest Position tags, Vectron, the ORBX Loader, Gaussian Splat, Decal and Unit Volume, Octane's render settings (kernel,
+  # clay, render layers, passes, AOVs), each once per render; none for a scene without them or with them switched off. Field Octane.
+  @{ Name = "octane_notes"; Octane = $true
+     Covers = @("${P}scene/octane_notes.*", "${P}scene/octane_ids.h", "${P}scene/octane_environment.*", "${P}scene/scene_exporter.*",
+                "${P}scene/scene_writer.*", "tests/c4d/lib/octane.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
