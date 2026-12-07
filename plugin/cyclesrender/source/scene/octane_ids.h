@@ -24,13 +24,18 @@ static const maxon::Int32 OCTANE_STANDARD_SURFACE = 1058763;
 /// The other material plugins: Mix (ID_OCTANE_MIX_MATERIAL), Portal, Composite (ID_OCTANE_COMPOSITE_MATERIAL), Layered,
 /// Hair, Clipping, Shadow Catcher, Null, OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material",
 /// which settles O1's guess), Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are
-/// translated (0.4.0, O2 step 3: materials/octane_layers.cpp), the others named. Their names in the console come from the
+/// translated (0.4.0, O2 step 3: materials/octane_layers.cpp), OpenPBR, Physical Optics and Hair too (0.4.0, O8:
+/// materials/octane_surfaces.cpp); Clipping and MaterialX Surface are named. Their names in the console come from the
 /// plugin (GetTypeName).
 static const maxon::Int32 OCTANE_OTHER_MATERIALS[] = { 1029622, 1029623, 1040075, 1052933, 1054119, 1056989, 1057003, 1061767, 1066802,
 	1069247, 1069248 };
 static const maxon::Int32 OCTANE_MIX_MATERIAL = 1029622, OCTANE_PORTAL_MATERIAL = 1029623, OCTANE_COMPOSITE_MATERIAL = 1040075;
 static const maxon::Int32 OCTANE_LAYERED_MATERIAL = 1052933, OCTANE_CLIPPING_MATERIAL = 1056989, OCTANE_SHADOW_CATCHER = 1057003;
 static const maxon::Int32 OCTANE_NULL_MATERIAL = 1061767;
+/// Hair (ID_OCTANE_HAIR_MATERIAL), OpenPBR (ID_OCTANE_PBR_MATERIAL), Physical Optics and MaterialX Surface (ID_OCTANE_MX_SURFACE):
+/// 0.4.0, O8 (materials/octane_surfaces.cpp; MaterialX Surface named, not translated).
+static const maxon::Int32 OCTANE_HAIR_MATERIAL = 1054119, OCTANE_OPENPBR_MATERIAL = 1066802, OCTANE_PHYSICAL_OPTICS = 1069247;
+static const maxon::Int32 OCTANE_MATERIALX_SURFACE = 1069248;
 
 /// The renderer's video post (ID_OCTANE_VIDEOPOST_RENDERER).
 static const maxon::Int32 OCTANE_RENDERER = 1029525;
@@ -173,6 +178,71 @@ static const maxon::Int32 OCTANE_MATERIAL_LINK = 1068302, MATERIAL_LINK_LINK = 1
 static const maxon::Int32 NULLMAT_MEDIUM = 1097, NULLMAT_AFFECT_ALPHA = 1100, NULLMAT_DISPLACEMENT = 1101, NULLMAT_ROUNDEDGE = 1104, NULLMAT_EMISSION = 2001;
 /// Shadow Catcher material (ShadowCatcherMaterial.h): enabled, opacity.
 static const maxon::Int32 SHADOWCATCHER_ENABLED = 1200, SHADOWCATCHER_OPACITY = 1201;
+
+// --- Octane's "dynamic" nodes (description/OctaneNode.h; 0.4.0, O8) ----------------------------------------------------------
+// OpenPBR, Physical Optics and MaterialX Surface have no parameters of their own in their description files: the node type is in
+// OCTANE_NODE_TYPE (1000, Octane's raw NodeType), each input's value in the sub-container OCTANE_NODE_PIN_VALUES (1001) and what is
+// linked into it (a BaseLink to a shader inserted into the material) in OCTANE_NODE_PIN_LINKS (1002), both keyed by the pin's id
+// (OCTANE_P_*: Octane's pin id plus OCTANE_NODE_IDS_START, 10000). Their run-time descriptions name each as the DescID (1001, pin);
+// the containers' entries and defaults were read in c4dpy (internal/o8/probe_read.py, 2026-12-07). The generic Octane Shader
+// (ID_OCTANE_SHADER, 1064614) is any Octane node by its type: a MaterialX BSDF (NT_MAT_MX_*, 50145 to 50161) or texture (NT_TEX_MX_*).
+static const maxon::Int32 OCTANE_NODE_TYPE = 1000, OCTANE_NODE_PIN_VALUES = 1001, OCTANE_NODE_PIN_LINKS = 1002;
+
+/// OpenPBR's pins (OCTANE_P_*, in its description's groups): base weight, colour (0.8), diffuse roughness, its model ("Diffuse BRDF
+/// model": 0 Octane, 1 Lambertian, 2 Oren-Nayar, 3 Oren-Nayar energy preserving, the default, 4 Burley), metalness; specular weight,
+/// colour, roughness (0.3), haze and its spread, IOR (1.5), anisotropy, retro-reflectivity; transmission weight, colour, depth,
+/// scatter and its anisotropy, dispersion scale and Abbe number, dielectric priority; subsurface weight, colour (0.8), radius (1) and
+/// its scale (a colour, (1, 0.5, 0.25)), anisotropy; the medium; coat weight, colour, roughness, IOR (1.6), anisotropy, darkening (1),
+/// bump, normal, tangent; fuzz weight, colour, roughness (0.5); emission weight, luminance, colour, the emission link; thin film weight,
+/// thickness (micrometres, 0.5), IOR (1.4); thin wall, bump, bump height (0.001), normal, tangent, displacement, smooth, smooth shadow
+/// terminator, round edges, opacity, fake shadows, affect alpha, allow caustics, material layer.
+static const maxon::Int32 PBR_BASE_WEIGHT = 10762, PBR_BASE_COLOR = 10763, PBR_DIFFUSE_ROUGHNESS = 10768, PBR_DIFFUSE_MODEL = 10888;
+static const maxon::Int32 PBR_METALNESS = 10410, PBR_SPECULAR_WEIGHT = 10222, PBR_SPECULAR_COLOR = 10772, PBR_SPECULAR_ROUGHNESS = 10204;
+static const maxon::Int32 PBR_SPECULAR_HAZE = 12761, PBR_SPECULAR_IOR = 10951, PBR_SPECULAR_ANISOTROPY = 10764, PBR_RETRO_REFLECTIVITY = 12743;
+static const maxon::Int32 PBR_TRANSMISSION_WEIGHT = 10245, PBR_TRANSMISSION_COLOR = 10776, PBR_TRANSMISSION_DEPTH = 10777, PBR_SCATTER = 10211;
+static const maxon::Int32 PBR_DISPERSION_SCALE = 12698, PBR_DISPERSION_ABBE = 10033, PBR_PRIORITY = 10564, PBR_FAKE_SHADOWS = 10046;
+static const maxon::Int32 PBR_AFFECT_ALPHA = 10146, PBR_SUBSURFACE_WEIGHT = 10773, PBR_SUBSURFACE_COLOR = 10775, PBR_SUBSURFACE_RADIUS = 10142;
+static const maxon::Int32 PBR_SUBSURFACE_SCALE = 10209, PBR_SUBSURFACE_ANISOTROPY = 10774, PBR_MEDIUM = 10110, PBR_COAT_WEIGHT = 10437;
+static const maxon::Int32 PBR_COAT_COLOR = 12704, PBR_COAT_ROUGHNESS = 10438, PBR_COAT_IOR = 10952, PBR_COAT_ANISOTROPY = 10765;
+static const maxon::Int32 PBR_COAT_DARKENING = 12699, PBR_COAT_BUMP = 10477, PBR_COAT_NORMAL = 10478, PBR_COAT_TANGENT = 12703;
+static const maxon::Int32 PBR_FUZZ_WEIGHT = 12700, PBR_FUZZ_COLOR = 12701, PBR_FUZZ_ROUGHNESS = 12702, PBR_EMISSION_WEIGHT = 10751;
+static const maxon::Int32 PBR_EMISSION_LUMINANCE = 12705, PBR_EMISSION_COLOR = 10748, PBR_EMISSION = 10041, PBR_FILM_WEIGHT = 12697;
+static const maxon::Int32 PBR_FILM_THICKNESS = 10049, PBR_FILM_IOR = 10953, PBR_THIN_WALL = 10482, PBR_BUMP = 10018, PBR_BUMP_HEIGHT = 10959;
+static const maxon::Int32 PBR_NORMAL = 10119, PBR_TANGENT = 12598, PBR_DISPLACEMENT = 10034, PBR_SMOOTH = 10218, PBR_ROUND_EDGES = 10467;
+static const maxon::Int32 PBR_OPACITY = 10125, PBR_MATERIAL_LAYER = 10474;
+
+/// Physical Optics' pins (the same OCTANE_P_* ids where OpenPBR has the input): albedo (a colour, 0.7), transmission (a colour, black),
+/// opacity, metallic, metallic edge tint, the medium; roughness (0.1), retro-reflective (a switch), light coherence (micrometres), the grating's
+/// weight, height (micrometres), profile, lobe count, pitch X and Y (micrometres), rotation; the IOR (1.5), dispersion coefficient and mode, the
+/// extraordinary IOR delta and its dispersion, the optical axis; film thickness (micrometres), IOR (1.45), extraordinary delta, optical axis,
+/// polarizer intensity and angle; thin wall, bump, normal, displacement, priority, smooth, round edges, material layer, allow
+/// caustics, fake shadows.
+static const maxon::Int32 PO_ALBEDO = 10409, PO_TRANSMISSION = 10245, PO_OPACITY = 10125, PO_METALLIC = 10410, PO_EDGE_TINT = 10732;
+static const maxon::Int32 PO_MEDIUM = 10110, PO_ROUGHNESS = 10204, PO_RETRO_REFLECTIVE = 12743, PO_COHERENCE = 12758, PO_GRATING_WEIGHT = 12750;
+static const maxon::Int32 PO_GRATING_HEIGHT = 12744, PO_IOR = 10080, PO_DISPERSION = 10033, PO_BIREFRINGENCE = 12753, PO_FILM_THICKNESS = 10049;
+static const maxon::Int32 PO_FILM_IOR = 10953, PO_FILM_BIREFRINGENCE = 12756, PO_POLARIZER = 12757, PO_THIN_WALL = 10482, PO_BUMP = 10018;
+static const maxon::Int32 PO_BUMP_HEIGHT = 10959, PO_NORMAL = 10119, PO_DISPLACEMENT = 10034, PO_PRIORITY = 10564, PO_SMOOTH = 10218;
+static const maxon::Int32 PO_ROUND_EDGES = 10467, PO_MATERIAL_LAYER = 10474;
+
+/// MaterialX Surface's pins, only to name what it holds: its BSDF (OCTANE_P_BSDF, a link to a MaterialX BSDF node) and EDF (a colour).
+static const maxon::Int32 MX_BSDF = 12738, MX_EDF = 12739;
+
+// --- Hair material (description/HairMaterial.h, an enum from 2600; its description is made at run time and was dumped) --------
+/// HAIRMAT_ALBEDO_LINK and _COLOR (0.1), _MELANIN_LINK and _VALUE, _PHEOMELANIN_LINK and _VALUE, _MODE (0 Albedo, the default,
+/// 1 Melanin + Pheomelanin), the longitudinal roughness's link and value (0.2), the azimuthal's (0.2), the offset's (0), the material
+/// layer, the switches of the groups (albedo/specular, melanin, roughness), the specular colour's link and value (white), the IOR
+/// (1.55), the randomness (frequency, offset X and Y, intensity, albedo and its link), the opacity's link and value, the emission, the
+/// switches of IOR, randomness, opacity, emission and the material layer, the IOR's link.
+static const maxon::Int32 HAIRMAT_ALBEDO_LINK = 2600, HAIRMAT_ALBEDO = 2601, HAIRMAT_MELANIN_LINK = 2602, HAIRMAT_MELANIN = 2603;
+static const maxon::Int32 HAIRMAT_PHEOMELANIN_LINK = 2604, HAIRMAT_PHEOMELANIN = 2605, HAIRMAT_MODE = 2606, HAIRMAT_LONG_ROUGHNESS_LINK = 2607;
+static const maxon::Int32 HAIRMAT_LONG_ROUGHNESS = 2608, HAIRMAT_AZIM_ROUGHNESS_LINK = 2609, HAIRMAT_AZIM_ROUGHNESS = 2610, HAIRMAT_OFFSET_LINK = 2611;
+static const maxon::Int32 HAIRMAT_OFFSET = 2612, HAIRMAT_MATERIAL_LAYER = 2613, HAIRMAT_USE_ALBEDO = 2614, HAIRMAT_USE_MELANIN = 2615;
+static const maxon::Int32 HAIRMAT_USE_ROUGHNESS = 2616, HAIRMAT_SPECULAR_LINK = 2617, HAIRMAT_SPECULAR = 2618, HAIRMAT_IOR = 2619;
+static const maxon::Int32 HAIRMAT_RANDOM_FREQUENCY = 2620, HAIRMAT_RANDOM_INTENSITY = 2623, HAIRMAT_RANDOM_ALBEDO = 2624;
+static const maxon::Int32 HAIRMAT_RANDOM_ALBEDO_LINK = 2625, HAIRMAT_OPACITY_LINK = 2626, HAIRMAT_OPACITY = 2627, HAIRMAT_EMISSION = 2628;
+static const maxon::Int32 HAIRMAT_USE_IOR = 2632, HAIRMAT_USE_RANDOMNESS = 2633, HAIRMAT_USE_OPACITY = 2634, HAIRMAT_USE_EMISSION = 2635;
+static const maxon::Int32 HAIRMAT_USE_MATERIAL_LAYER = 2636, HAIRMAT_IOR_LINK = 2637;
+static const maxon::Int32 HAIRMAT_MODE_ALBEDO = 0, HAIRMAT_MODE_MELANIN = 1;
 
 // --- Standard Surface (description/StandardSurface.h) ---------------------------------------------------------
 /// Each input a value (STDMAT_<input>_VAL or _FLOAT) and a link (_LINK) beside it.

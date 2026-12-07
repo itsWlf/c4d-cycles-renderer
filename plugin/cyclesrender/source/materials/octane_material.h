@@ -26,8 +26,8 @@ maxon::Bool IsOctaneMaterial(const cinema::BaseMaterial* material);
 /// Universal, and Standard Surface, each as a Principled BSDF (with a second BSDF for a transmission); the Toon type as
 /// Diffuse. Its textures are placed as the texture tag it sits on says (MaterialExporter::GetCurrentMapping). Every
 /// channel, switch and shader it does not read is named in the console, once per material. Octane's Mix, Composite and
-/// Layered materials, Null and Shadow Catcher are octane_layers.h's (0.4.0, O2 step 3); Hair, OpenPBR and the rest are named
-/// and render in a plain grey.
+/// Layered materials, Null and Shadow Catcher are octane_layers.h's (0.4.0, O2 step 3); OpenPBR, Physical Optics and Hair
+/// octane_surfaces.h's (0.4.0, O8); Clipping and MaterialX Surface are named and render in a plain grey.
 ///
 /// @param[out] surface  The surface output of the nodes added to @p graph.
 /// @return              False, with nothing added, when @p material is none of Octane's.

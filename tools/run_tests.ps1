@@ -323,6 +323,19 @@ $c4dTests = @(
   @{ Name = "octane_layers"; Octane = $true
      Covers = @("${P}materials/octane_layers.*", "${P}materials/octane_material.*", "${P}materials/octane_nodes.*", "${P}scene/octane_ids.h",
                 "${P}materials/material_export.*", "${P}scene/scene_exporter.*", "${B}scene/objects.py", "tests/c4d/lib/octane.py") },
+  # Octane's OpenPBR and Physical Optics materials (0.4.0, O8), against OctaneRender itself: their inputs read by pin id from the
+  # dynamic node's sub-containers, OpenPBR input by input as a Principled BSDF (face on, glass and coat on balls, roughness balls on a
+  # black floor, its one-sided emission in the dark), Physical Optics as a look-alike; MaterialX Surface and what else is not
+  # translated named. Field Octane.
+  @{ Name = "octane_openpbr"; Octane = $true
+     Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_layers.*", "${P}materials/octane_material.*", "${P}materials/octane_nodes.*",
+                "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
+  # Octane's Hair material (0.4.0, O8), against OctaneRender itself: as Blender's Principled Hair BSDF on a mesh (albedo, roughness,
+  # IOR, opacity, offset, melanin) and on Cinema 4D hair (curtains of strands, their coverage); what is not translated named.
+  # Field Octane.
+  @{ Name = "octane_hair"; Octane = $true
+     Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_layers.*", "${P}scene/octane_ids.h", "${P}scene/curves_export.*",
+                "${B}scene/curves.py", "tests/c4d/lib/octane.py") },
   # Octane's lights (0.4.0, O3), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
   # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
   # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,
