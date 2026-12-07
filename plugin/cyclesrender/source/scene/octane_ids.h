@@ -356,6 +356,10 @@ static const maxon::Int32 OCTANE_RANDOM_COLOR = 1032069, RANDOM_COLOR_SEED = 150
 static const maxon::Int32 OCTANE_UVW_TRANSFORM = 1039678, UVW_TRANSFORM_TEXTURE = 1264, UVW_TRANSFORM_LINK = 1265;
 /// Transform's rotation order (TRANSFORM_ROTATION_ORDER: 0 XYZ ... 5 ZYX) and the types it can have.
 static const maxon::Int32 TRANSFORM_ORDER = 1265, TRANSFORM_TYPE_2D = 0, TRANSFORM_TYPE_3D_ROTATION = 1, TRANSFORM_TYPE_3D_SCALE = 2;
+/// The Transform's "Lock Aspect Ratio" (TRANSFORM_SCL_LOCK, Transform.h): on by default, and then setting S.Y alone sets S.X and
+/// S.Z too (measured in c4dpy, internal/c4/probe_octane_transform.py: S.X 1/3 and S.Y 0.5 read back as 0.5, 0.5, 0.5). A converted
+/// material switches it off before it scales (0.4.0, C4: materials/octane_writer.cpp).
+static const maxon::Int32 TRANSFORM_LOCK_ASPECT = 1275;
 static const maxon::Int32 TRANSFORM_TYPE_3D = 3, TRANSFORM_TYPE_VALUE = 4;
 
 /// Blackbody emission (ID_OCTANE_BLACKBODY_EMISSION, BlackBodyEmission.h; its description is made at run time and was dumped):

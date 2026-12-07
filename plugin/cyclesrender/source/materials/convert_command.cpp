@@ -65,6 +65,8 @@ static const ConvertKind CONVERT_KINDS[] = {
 		"Convert the selected Standard, Redshift, Standard node and Octane materials to materials of Cycles nodes" },
 	{ ID_CONVERT_TO_REDSHIFT_MATERIAL, false, CONVERT_TARGET::REDSHIFT, "Redshift", IDS_CONVERT_TO_REDSHIFT_MATERIAL_NAME,
 		"Convert the selected materials of Cycles nodes to Redshift materials" },
+	{ ID_CONVERT_TO_OCTANE_MATERIAL, false, CONVERT_TARGET::OCTANE, "Octane", IDS_CONVERT_TO_OCTANE_MATERIAL_NAME,
+		"Convert the selected materials of Cycles nodes to Octane materials" },
 };
 
 static const ConvertKind& KindOf(cinema::Int32 command)
@@ -230,7 +232,7 @@ static maxon::String Count(maxon::Int count, const maxon::Char* what)
 static maxon::String StatusLine(const ConvertRun& run, const ConvertKind& kind)
 {
 	const maxon::String word(kind.word);
-	maxon::String line = run.converted == 1 ? FormatString("Converted 1 material to a @ material", word)
+	maxon::String line = run.converted == 1 ? FormatString("Converted 1 material to @ material", WithArticle(word))
 		: FormatString("Converted @ materials to ", run.converted) + word + " materials"_s;
 	if (run.withNotes > 0)
 		line += FormatString("; @ with notes in the console", run.withNotes);
@@ -320,6 +322,8 @@ static void ConvertSelected(cinema::BaseDocument* doc, maxon::Bool replace, cons
 		}
 		for (cinema::BaseMaterial* part : parts)
 		{
+			// "Gold (Octane) A": a part is named after the material it belongs to (the writer names it "A", "B", ...).
+			part->SetName(FormatString("@ @", material->GetName(), part->GetName()));
 			Converted piece;
 			piece.original = original;
 			piece.made = part;
@@ -412,11 +416,11 @@ static cinema::BaseMaterial* ConvertOne(cinema::BaseDocument* doc, cinema::BaseM
 		else
 			++run.passedNotCycles;
 		const maxon::String why = refusal == CONVERT_FROM_REFUSAL::WORLD ? "a world material"_s : DescribeConvertibleKind(GetConvertibleKind(original));
-		Say(run, FormatString("\"@\" is not converted to a ", original->GetName()) + word + FormatString(" material: it is @, not a material of Cycles nodes.", why));
+		Say(run, FormatString("\"@\" is not converted to ", original->GetName()) + WithArticle(word) + FormatString(" material: it is @, not a material of Cycles nodes.", why));
 		return nullptr;
 	}
 	described = "a material of Cycles nodes"_s;
-	cinema::StatusSetText(FormatString("Cycles Render: converting \"@\" to a ", original->GetName()) + word + " material"_s);
+	cinema::StatusSetText(FormatString("Cycles Render: converting \"@\" to ", original->GetName()) + WithArticle(word) + " material"_s);
 	ConvertFromCyclesOptions from;
 	from.keeper = options.keeper;
 	from.eevee = options.eevee;
@@ -428,7 +432,7 @@ static cinema::BaseMaterial* ConvertOne(cinema::BaseDocument* doc, cinema::BaseM
 		for (cinema::BaseMaterial* material : made)
 			cinema::BaseMaterial::Free(material);
 		++run.failed;
-		Say(run, FormatString("\"@\" could not be converted to a ", original->GetName()) + word + FormatString(" material: @", err.GetMessage()));
+		Say(run, FormatString("\"@\" could not be converted to ", original->GetName()) + WithArticle(word) + FormatString(" material: @", err.GetMessage()));
 		return nullptr;
 	}
 	if (made.IsEmpty())

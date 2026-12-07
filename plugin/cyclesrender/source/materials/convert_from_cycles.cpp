@@ -11,12 +11,14 @@
 #include "maxon/nodesgraph.h"
 
 #include "../nodespace/cycles_nodes.h"
+#include "../scene/octane_ids.h"
 #include "../scene/redshift_ids.h"
 #include "../scene/scene_writer.h"
 #include "../sdk_compat.h"
 #include "convert_from_cycles.h"
 #include "cycles_node_material.h"
 #include "material_export.h"
+#include "octane_writer.h"
 #include "redshift_writer.h"
 
 namespace cyclesrender
@@ -29,8 +31,10 @@ maxon::Bool IsConvertTargetAvailable(CONVERT_TARGET target)
 		case CONVERT_TARGET::REDSHIFT:
 			return cinema::FindPlugin(REDSHIFT_RENDERER, cinema::PLUGINTYPE::VIDEOPOST) != nullptr;
 		case CONVERT_TARGET::OCTANE:
+			// Octane's material plugin found (a material of Octane's saved without it keeps its type, but no plugin is found).
+			return cinema::FindPlugin(OCTANE_MATERIAL, cinema::PLUGINTYPE::MATERIAL) != nullptr;
 		case CONVERT_TARGET::STANDARD_NODES:
-			break;   // no writer yet (C4's steps 4 to 7)
+			break;   // no writer yet (C4's steps 6 and 7)
 	}
 	return false;
 }
@@ -44,6 +48,12 @@ maxon::String GetConvertTargetName(CONVERT_TARGET target)
 		case CONVERT_TARGET::STANDARD_NODES: return "Standard"_s;
 	}
 	return maxon::String();
+}
+
+maxon::String WithArticle(const maxon::String& word)
+{
+	const maxon::Bool vowel = word.StartsWith("A"_s) || word.StartsWith("E"_s) || word.StartsWith("I"_s) || word.StartsWith("O"_s) || word.StartsWith("U"_s);
+	return (vowel ? "an "_s : "a "_s) + word;
 }
 
 CONVERT_FROM_REFUSAL GetConvertFromRefusal(const cinema::BaseMaterial* material)
@@ -120,7 +130,7 @@ static maxon::Result<void> NameSettings(const CyclesGraphView& view, const maxon
 	}
 	if (differing.IsPopulated())
 	{
-		notes.Say(FormatString("its settings @ have no counterpart in a @ material; they are left out.", differing, target)) iferr_return;
+		notes.Say(FormatString("its settings @ have no counterpart in @ material; they are left out.", differing, WithArticle(target))) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -179,7 +189,7 @@ maxon::Result<void> ConvertFromCyclesMaterial(cinema::BaseDocument* doc, cinema:
 	if (empty)
 	{
 		report.empty = true;
-		notes.Say(FormatString("nothing that can be converted to a @ material is wired into the Material Output's Surface; no material was made.", targetName)) iferr_return;
+		notes.Say(FormatString("nothing that can be converted to @ material is wired into the Material Output's Surface; no material was made.", WithArticle(targetName))) iferr_return;
 		return maxon::OK;
 	}
 	// What no target holds in this version (the design's D6 and G7).
@@ -194,6 +204,7 @@ maxon::Result<void> ConvertFromCyclesMaterial(cinema::BaseDocument* doc, cinema:
 		case CONVERT_TARGET::REDSHIFT:
 			return WriteRedshiftMaterial(exporter, view, options, made, report);
 		case CONVERT_TARGET::OCTANE:
+			return WriteOctaneMaterial(exporter, view, options, made, report);
 		case CONVERT_TARGET::STANDARD_NODES:
 			break;
 	}

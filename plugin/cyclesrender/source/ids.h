@@ -103,7 +103,8 @@ static const cinema::Int32 ID_CONVERT_TO_CYCLES_MATERIAL = 1075614;
 /// "Convert to Redshift Material": the selected materials of Cycles nodes each converted to a Redshift node material beside it (C4;
 /// materials/convert_from_cycles.h, redshift_writer.h).
 static const cinema::Int32 ID_CONVERT_TO_REDSHIFT_MATERIAL = 1075615;
-/// "Convert to Octane Material": a material of Cycles nodes converted to an Octane material (C4; not registered yet).
+/// "Convert to Octane Material": the selected materials of Cycles nodes each converted to Octane materials beside it (an OpenPBR, or a
+/// Mix material and its parts) (C4; materials/convert_from_cycles.h, octane_writer.h).
 static const cinema::Int32 ID_CONVERT_TO_OCTANE_MATERIAL = 1075616;
 /// "Convert to Standard Node Material": a material of Cycles nodes converted to a node material of Cinema 4D's Standard node
 /// space (C4; not registered yet).

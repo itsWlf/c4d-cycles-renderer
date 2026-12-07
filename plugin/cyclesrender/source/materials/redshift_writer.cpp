@@ -41,6 +41,11 @@ enum class PORT
 	VECTOR2D
 } MAXON_ENUM_LIST(PORT);
 
+// The writer's own types, in an unnamed namespace: octane_writer.cpp has a Surface of its own, and two classes of one name in one
+// namespace break the one-definition rule without a warning (measured there: the linker took one copy constructor for both).
+namespace
+{
+
 // A value for a port: a constant, or the output of a Redshift node made.
 struct Term
 {
@@ -90,7 +95,7 @@ private:
 		maxon::Int wired = 0;     ///< wires in
 	};
 
-	maxon::String Words(maxon::Int node) const;
+	maxon::String Words(maxon::Int node) const { return _view.Words(node); }
 	maxon::Result<maxon::Int> Add(const maxon::Char* name, maxon::Int cyclesNode, const maxon::String& comment = maxon::String());
 	maxon::Result<maxon::GraphNode> InPort(maxon::Int made, const maxon::Char* port);
 	maxon::Result<Term> Out(maxon::Int made, const maxon::Char* port);
@@ -143,15 +148,6 @@ private:
 };
 
 // ---- Nodes, ports and terms ------------------------------------------------------------------------------------------
-
-// How the console names a Cycles node: its kind, and its name where it has one ('the Noise Texture node "Dirt"').
-maxon::String RedshiftWriter::Words(maxon::Int node) const
-{
-	const CyclesNode* const definition = _view.GetDefinition(node);
-	const maxon::String kind = definition ? maxon::String(definition->label) : _view.GetType(node);
-	const maxon::String& label = _view.GetLabel(node);
-	return label.IsPopulated() && label != kind ? FormatString("the @ node \"@\"", kind, label) : FormatString("the @ node", kind);
-}
 
 maxon::Result<maxon::Int> RedshiftWriter::Add(const maxon::Char* name, maxon::Int cyclesNode, const maxon::String& comment)
 {
@@ -663,39 +659,12 @@ maxon::Result<Surface> RedshiftWriter::Lobe(maxon::Int node, maxon::Int depth)
 	return surface;
 }
 
-// The factor of a Mix Shader wired from max(Is Shadow Ray, Is Diffuse Ray) of a Light Path node, with a Transparent BSDF as its
-// second shader: the forward translations' glass shadow (redshift_material.cpp; Redshift does it by itself), read as the first
-// shader alone (the design's 4.1, the second of the two patterns it knows).
-static maxon::Bool IsGlassShadow(const CyclesGraphView& view, maxon::Int mix)
-{
-	const NodeOutput factor = view.GetWire(mix, "Fac");
-	const NodeOutput second = view.GetWireAt(mix, 2);
-	if (!factor.IsValid() || !second.IsValid() || !view.Is(second.node, "ShaderNodeBsdfTransparent") || !view.Is(factor.node, "ShaderNodeMath"))
-		return false;
-	if (view.GetOption(factor.node, "operation") != "MAXIMUM"_s)
-		return false;
-	const NodeOutput a = view.GetWire(factor.node, "Value");
-	const NodeOutput b = view.GetWire(factor.node, "Value_001");
-	if (!a.IsValid() || !b.IsValid() || !view.Is(a.node, "ShaderNodeLightPath") || !view.Is(b.node, "ShaderNodeLightPath"))
-		return false;
-	return (a.socket == "Is Shadow Ray"_s && b.socket == "Is Diffuse Ray"_s) || (a.socket == "Is Diffuse Ray"_s && b.socket == "Is Shadow Ray"_s);
-}
-
-// A Transparent BSDF of white, nothing wired into it: Blender's Mix of it and a BSDF by f is that BSDF with alpha f.
-static maxon::Bool IsClearTransparent(const CyclesGraphView& view, const NodeOutput& shader)
-{
-	if (!shader.IsValid() || !view.Is(shader.node, "ShaderNodeBsdfTransparent") || view.GetWire(shader.node, "Color").IsValid())
-		return false;
-	const cinema::Vector color = view.GetVector(shader.node, "Color");
-	return color.x >= 1.0 && color.y >= 1.0 && color.z >= 1.0;
-}
-
 maxon::Result<Surface> RedshiftWriter::MixShader(maxon::Int node, maxon::Int depth)
 {
 	iferr_scope;
 	const NodeOutput first = _view.GetWireAt(node, 1);
 	const NodeOutput second = _view.GetWireAt(node, 2);
-	if (IsGlassShadow(_view, node))
+	if (IsGlassShadowMix(_view, node))
 		return Shader(first, depth + 1);
 	const Term factor = Input(node, "Fac", depth) iferr_return;
 
@@ -1782,6 +1751,8 @@ maxon::Result<cinema::BaseMaterial*> RedshiftWriter::Write()
 	material = nullptr;
 	return result;
 }
+
+} // namespace
 
 maxon::Result<void> WriteRedshiftMaterial(MaterialExporter& exporter, const CyclesGraphView& view, const ConvertFromCyclesOptions& options,
 	maxon::BaseArray<cinema::BaseMaterial*>& made, ConvertReport& report)

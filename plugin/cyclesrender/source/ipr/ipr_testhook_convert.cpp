@@ -17,6 +17,7 @@
 #include "../materials/convert_material.h"
 #include "../materials/cycles_graph_writer.h"
 #include "../materials/material_export.h"
+#include "../materials/octane_writer.h"
 #include "../nodespace/cycles_nodes.h"
 #include "../nodespace/node_place.h"
 #include "../scene/scene_writer.h"
@@ -267,6 +268,7 @@ maxon::String ConvertLastAnswer()
 	json.Bool("replace", run.replace);
 	json.Bool("replace_option", GetConvertReplaceOnObjects(run.command ? run.command : ID_CONVERT_TO_CYCLES_MATERIAL));
 	json.Bool("replace_option_redshift", GetConvertReplaceOnObjects(ID_CONVERT_TO_REDSHIFT_MATERIAL));
+	json.Bool("replace_option_octane", GetConvertReplaceOnObjects(ID_CONVERT_TO_OCTANE_MATERIAL));
 	json.String("status", run.status);
 	WriteNames(json, "console", run.console);
 	json.EndObject();
@@ -349,8 +351,11 @@ static maxon::Result<maxon::String> ConvertFrom(const maxon::String& argument)
 	cinema::BaseMaterial* after = material;
 	for (maxon::Int i = 0; i < made.GetCount(); ++i)
 	{
+		const maxon::String mainName = FormatString("@ (", name) + GetConvertTargetName(target) + ")"_s;
 		if (i == 0)
-			made[i]->SetName(FormatString("@ (", name) + GetConvertTargetName(target) + ")"_s);
+			made[i]->SetName(mainName);
+		else
+			made[i]->SetName(FormatString("@ @", mainName, made[i]->GetName()));   // as the command names the parts: "Gold (Octane) A"
 		json.String(nullptr, made[i]->GetName());
 		doc->InsertMaterial(made[i], after);
 		after = made[i];
@@ -364,6 +369,7 @@ static maxon::Result<maxon::String> ConvertFrom(const maxon::String& argument)
 	json.Bool("empty", report.empty);
 	WriteNames(json, "lines", report.lines);
 	json.EndObject();
+	json.Int("octane_pins_written_directly", GetOctanePinsWrittenDirectly());
 	json.String("problem", maxon::String());
 	json.EndObject();
 	cinema::EventAdd();

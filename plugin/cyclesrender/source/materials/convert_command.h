@@ -25,8 +25,9 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 maxon::Block<const cinema::Int32> GetConvertCommandIds();
 
-/// Registers "Convert to Cycles Material" (ID_CONVERT_TO_CYCLES_MATERIAL) and "Convert to Redshift Material"
-/// (ID_CONVERT_TO_REDSHIFT_MATERIAL). Called once from PluginStart(). False when one could not be registered.
+/// Registers "Convert to Cycles Material" (ID_CONVERT_TO_CYCLES_MATERIAL), "Convert to Redshift Material"
+/// (ID_CONVERT_TO_REDSHIFT_MATERIAL) and "Convert to Octane Material" (ID_CONVERT_TO_OCTANE_MATERIAL), the last two greyed while
+/// their renderer is not loaded. Called once from PluginStart(). False when one could not be registered.
 cinema::Bool RegisterConvertCommands();
 
 /// The option "Replace on Objects" of the command @p command, as its options dialog last left it: kept in Cinema 4D's

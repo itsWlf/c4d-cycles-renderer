@@ -3,8 +3,8 @@
 // section 2, internal/c4/design.md): the graph the export translates it into (MaterialExporter::Translate, the NodeGraph the
 // bridge would be sent), with every value typed, the table's defaults where the graph sets none, the wires by input, the
 // images with where their files came from, a Color Ramp's stops, and what the Material Output has wired in. Built once per
-// material and shared by the writers (materials/convert_from_cycles.h): Redshift's (redshift_writer.h), and Octane's and the
-// Standard node space's when they come.
+// material and shared by the writers (materials/convert_from_cycles.h): Redshift's (redshift_writer.h), Octane's
+// (octane_writer.h), and the Standard node space's when it comes.
 //
 // Also here, because every writer needs it: where an image is looked up, read from the chain in front of its Vector input
 // (Texture Coordinate, UV Map, Mapping, constant Vector Math) as one affine map of the UV coordinates (UvPlacement).
@@ -42,6 +42,8 @@ public:
 	const maxon::String& GetLabel(maxon::Int node) const { return _translated->graph.GetNodeLabel(node); }
 	/// The node as the console names it: its label, else the table's name of its kind ("Principled BSDF").
 	maxon::String NodeName(maxon::Int node) const;
+	/// The node in a console line's words: its kind, and its name where it has one ('the Noise Texture node "Dirt"').
+	maxon::String Words(maxon::Int node) const;
 
 	/// What is wired into the input (by identifier, or by the name the node shows where only one input has it); invalid when
 	/// nothing is. The input's position counts where the translation wired by position (a Mix Shader's two shaders).
@@ -106,6 +108,14 @@ private:
 	const TranslatedMaterial* _translated = nullptr;
 	maxon::BaseArray<NodeData> _nodes;
 };
+
+/// The two patterns of the forward translations every writer reads as such (the design's 4.1, D4):
+/// - a Mix Shader whose factor is max(Is Shadow Ray, Is Diffuse Ray) of a Light Path node, with a Transparent BSDF as its second
+///   shader: the forward translations' glass shadow (redshift_material.cpp), which the target renderer does by itself: its first
+///   shader alone counts;
+/// - a Transparent BSDF of white with nothing wired into it: Blender's Mix of it and a BSDF by f is that BSDF with alpha f.
+maxon::Bool IsGlassShadowMix(const CyclesGraphView& view, maxon::Int mix);
+maxon::Bool IsClearTransparent(const CyclesGraphView& view, const NodeOutput& shader);
 
 //----------------------------------------------------------------------------------------
 /// Where an image is looked up: at M uv + t of the UV coordinates, read from what is wired into its Vector input (nothing: the

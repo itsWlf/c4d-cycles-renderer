@@ -113,25 +113,26 @@ cinema::Vector DocumentColors::LuminanceWeights() const
 	// Rec.709's luminance of each primary of the space, brought into linear Rec.709: the weight of a channel is the
 	// luminance of the colour that is 1 in it and 0 in the others.
 	auto luminance = [](const cinema::Vector& rec709) { return 0.2126 * rec709.x + 0.7152 * rec709.y + 0.0722 * rec709.z; };
-	auto toRec709 = [this](const cinema::Vector& value) -> cinema::Vector
+	return cinema::Vector(luminance(ToRec709(cinema::Vector(1.0, 0.0, 0.0))), luminance(ToRec709(cinema::Vector(0.0, 1.0, 0.0))),
+		luminance(ToRec709(cinema::Vector(0.0, 0.0, 1.0))));
+}
+
+cinema::Vector DocumentColors::ToRec709(const cinema::Vector& value) const
+{
+	switch (_space)
 	{
-		switch (_space)
-		{
-			case RENDERSPACE::ACESCG:
-				return AcescgToRec709(value);
-			case RENDERSPACE::REC2020:
-				// ITU-R BT.2087, linear Rec.2020 to linear Rec.709 (the inverse of FromXyz's matrix).
-				return cinema::Vector(
-					1.6604910021 * value.x - 0.5876411388 * value.y - 0.0728498633 * value.z,
-					-0.1245504745 * value.x + 1.1328998971 * value.y - 0.0083494226 * value.z,
-					-0.0181507634 * value.x - 0.1005788980 * value.y + 1.1187296614 * value.z);
-			case RENDERSPACE::REC709:
-				break;
-		}
-		return value;
-	};
-	return cinema::Vector(luminance(toRec709(cinema::Vector(1.0, 0.0, 0.0))), luminance(toRec709(cinema::Vector(0.0, 1.0, 0.0))),
-		luminance(toRec709(cinema::Vector(0.0, 0.0, 1.0))));
+		case RENDERSPACE::ACESCG:
+			return AcescgToRec709(value);
+		case RENDERSPACE::REC2020:
+			// ITU-R BT.2087, linear Rec.2020 to linear Rec.709 (the inverse of FromXyz's matrix).
+			return cinema::Vector(
+				1.6604910021 * value.x - 0.5876411388 * value.y - 0.0728498633 * value.z,
+				-0.1245504745 * value.x + 1.1328998971 * value.y - 0.0083494226 * value.z,
+				-0.0181507634 * value.x - 0.1005788980 * value.y + 1.1187296614 * value.z);
+		case RENDERSPACE::REC709:
+			break;
+	}
+	return value;
 }
 
 cinema::Vector Rec709ToAcescg(const cinema::Vector& rec709)
@@ -159,6 +160,17 @@ cinema::Vector DocumentColors::Input(const cinema::Vector& color) const
 		return cinema::Vector(SrgbToLinear(color.x), SrgbToLinear(color.y), SrgbToLinear(color.z));
 	if (!_linearWorkflow && _inputProfile == cinema::DOCUMENT_COLORPROFILE_LINEAR)
 		return cinema::Vector(LinearToSrgb(maxon::Float32(color.x)), LinearToSrgb(maxon::Float32(color.y)), LinearToSrgb(maxon::Float32(color.z)));
+	return color;
+}
+
+cinema::Vector DocumentColors::Uninput(const cinema::Vector& color) const
+{
+	if (_ocio)
+		return color;
+	if (_linearWorkflow && _inputProfile == cinema::DOCUMENT_COLORPROFILE_SRGB)
+		return cinema::Vector(LinearToSrgb(maxon::Float32(color.x)), LinearToSrgb(maxon::Float32(color.y)), LinearToSrgb(maxon::Float32(color.z)));
+	if (!_linearWorkflow && _inputProfile == cinema::DOCUMENT_COLORPROFILE_LINEAR)
+		return cinema::Vector(SrgbToLinear(color.x), SrgbToLinear(color.y), SrgbToLinear(color.z));
 	return color;
 }
 

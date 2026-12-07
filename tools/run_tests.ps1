@@ -453,6 +453,16 @@ $c4dTests = @(
      Covers = @("${P}materials/redshift_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
                 "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/cycles_node_material.*", "${P}nodespace/node_place.*",
                 "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h") },
+  # A material of Cycles nodes converted to Octane materials (0.4.0, C4; "Convert to Octane Material"): per node kind on balls under a
+  # uniform white the original in Cycles Render (A), the conversion in Octane (B) and in Cycles Render (C), A-B within 0.07 and A-C
+  # within 0.01 (the forward translation's inverse; its known differences and the steps per channel in ACEScg with their own limits),
+  # the colour nodes again in a Basic document; the Transform and OpenPBR's pins read back, a Mix material's parts, the lines and
+  # refusals; the command with its pass-overs, the parts in one undo step and "Replace on Objects" remembered apart; an Octane
+  # material converted to Cycles and back. Field Octane.
+  @{ Name = "convert_to_octane"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/octane_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
+                "${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}scene/document_colors.*", "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h",
+                "tests/c4d/lib/octane.py") },
   @{ Name = "native_material"; OnHold ="the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }

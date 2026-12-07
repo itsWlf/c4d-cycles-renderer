@@ -63,6 +63,37 @@ maxon::String CyclesGraphView::NodeName(maxon::Int node) const
 	return definition ? maxon::String(definition->label) : GetType(node);
 }
 
+maxon::String CyclesGraphView::Words(maxon::Int node) const
+{
+	const CyclesNode* const definition = GetDefinition(node);
+	const maxon::String kind = definition ? maxon::String(definition->label) : GetType(node);
+	const maxon::String& label = GetLabel(node);
+	return label.IsPopulated() && label != kind ? FormatString("the @ node \"@\"", kind, label) : FormatString("the @ node", kind);
+}
+
+maxon::Bool IsGlassShadowMix(const CyclesGraphView& view, maxon::Int mix)
+{
+	const NodeOutput factor = view.GetWire(mix, "Fac");
+	const NodeOutput second = view.GetWireAt(mix, 2);
+	if (!factor.IsValid() || !second.IsValid() || !view.Is(second.node, "ShaderNodeBsdfTransparent") || !view.Is(factor.node, "ShaderNodeMath"))
+		return false;
+	if (view.GetOption(factor.node, "operation") != "MAXIMUM"_s)
+		return false;
+	const NodeOutput a = view.GetWire(factor.node, "Value");
+	const NodeOutput b = view.GetWire(factor.node, "Value_001");
+	if (!a.IsValid() || !b.IsValid() || !view.Is(a.node, "ShaderNodeLightPath") || !view.Is(b.node, "ShaderNodeLightPath"))
+		return false;
+	return (a.socket == "Is Shadow Ray"_s && b.socket == "Is Diffuse Ray"_s) || (a.socket == "Is Diffuse Ray"_s && b.socket == "Is Shadow Ray"_s);
+}
+
+maxon::Bool IsClearTransparent(const CyclesGraphView& view, const NodeOutput& shader)
+{
+	if (!shader.IsValid() || !view.Is(shader.node, "ShaderNodeBsdfTransparent") || view.GetWire(shader.node, "Color").IsValid())
+		return false;
+	const cinema::Vector color = view.GetVector(shader.node, "Color");
+	return color.x >= 1.0 && color.y >= 1.0 && color.z >= 1.0;
+}
+
 // An input by identifier, else by the name the node shows where exactly one input has it.
 maxon::Int CyclesGraphView::InputIndex(maxon::Int node, const maxon::String& name) const
 {
