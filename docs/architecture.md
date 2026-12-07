@@ -194,6 +194,7 @@ plugin/cyclesrender/            the Cinema 4D module
                                 Vertex Attribute and the Point Attribute node, as Attribute nodes
       redshift_noise            Maxon Noise as a look-alike: per noise type Blender's Noise or Voronoi
                                 Texture with the type's measured mean, spread and feature size
+                                (noise_lookalike's recipe)
       redshift_legacy           the legacy "RS Shader Graph" material: its Xpresso graph copied into a
                                 Redshift node graph, which the node-material translation then reads
       redshift_volume           Redshift volume materials: the Standard Volume as Blender's Volume
@@ -215,7 +216,18 @@ plugin/cyclesrender/            the Cinema 4D module
                                 Multiply, Add, Subtract, Invert, Clamp, Comparison, the channel nodes, Random
                                 Color, RefShader, the reroutes, NodeGraph), a Cinema 4D shader through
                                 shader_translate; every other kind named
-      octane_color              its Color Correction and Gradient map
+      octane_color              its Color Correction and Gradient map (and the contrast S-curve they share
+                                with the Noise texture)
+      octane_noise              its procedural textures (0.4.0, O2 step 5): Noise (Perlin, Turbulence,
+                                Circular, Chips, Voronoi), Turbulence, Marble, Ridged fractal and the
+                                Cinema 4D noise as look-alikes on the UV map (Octane's mean, spread and
+                                feature size), the Sine, Triangle and Saw waves exactly
+      octane_geometry           Dirt and Curvature as Blender's Ambient Occlusion (look-alikes), W
+                                coordinate, Polygon side (0.4.0, O2 step 5)
+      noise_lookalike           Cinema 4D's noises as look-alikes, the recipe Redshift's Maxon Noise and
+                                Octane's Cinema 4D noise share: per type a Blender texture (fBM, its square
+                                or upper half, a ridge, Voronoi F1, edge or cells, squares) stretched to
+                                the renderer's mean and spread at a frequency for its feature size
       octane_placement          its textures that read where they are: Image Texture with its Transform and
                                 border modes, UVW Transform, Texture Projection, Triplanar, Checks, Falloff
       octane_emission           Blackbody and Texture Emission (colour from Planck's law, power per area of

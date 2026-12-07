@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Maxon Noise node as a look-alike (redshift_nodes.h, MaxonNoise; 0.3.0, F13 W14). Redshift's Maxon Noise is Cinema 4D's
 // family of noises, whose algorithms Blender does not have: each type the parity scenes use becomes Blender's Noise Texture
-// (fBM) or Voronoi Texture with the type's mean, spread and feature size as Redshift renders them (measured on planes,
-// internal/f13/probe_w14.py and analyse_w14.py; docs/reference/c4d-sdk.md, "Look-alikes"), the same kind of picture, not
-// the same pixels. The node's own settings that change the picture as a whole (the overall and per-axis scale, the
-// source, the clips, brightness, contrast, the two colours) are translated as measured; what is not is named.
+// (fBM) or Voronoi Texture (the recipe Octane's Cinema 4D noise shares, noise_lookalike.h) with the type's mean, spread and
+// feature size as Redshift renders them (measured on planes, internal/f13/probe_w14.py and analyse_w14.py;
+// docs/reference/c4d-sdk.md, "Look-alikes"), the same kind of picture, not the same pixels. The node's own settings that
+// change the picture as a whole (the overall and per-axis scale, the source, the clips, brightness, contrast, the two
+// colours) are translated as measured; what is not is named.
 
 #include "c4d.h"
 #include "maxon/graph_basics.h"
@@ -12,6 +13,7 @@
 
 #include "../scene/coords.h"
 #include "material_export.h"
+#include "noise_lookalike.h"
 #include "redshift_nodes.h"
 
 #define RS_NODE "com.redshift3d.redshift4c4d.nodes.core."
@@ -19,47 +21,34 @@
 namespace cyclesrender
 {
 
-// A noise type as Blender's texture: Voronoi or fBM noise, whether it takes the node's octaves (else one octave whatever the
-// node says, as Redshift's type "Noise" does: measured, 1, 5 and 8 octaves alike), its distortion, how much finer its
-// features are than Blender's texture's at the frequency of the type "Noise", Redshift's mean and spread of the values
-// (at the default output settings), and the spread of Blender's texture as set up here (so that the values are stretched
-// to Redshift's spread).
-struct NoiseLook
-{
-	maxon::Int type;
-	const maxon::Char* name;
-	maxon::Bool voronoi;
-	maxon::Bool octaves;
-	maxon::Float64 distortion;
-	maxon::Float64 finer;
-	maxon::Float64 mean;
-	maxon::Float64 spread;
-	maxon::Float64 blenderSpread;
-};
-
-// Measured with Redshift 2027.0.0 and fitted with Blender 5.2.3 at Overall Scale 5 (and 10) on the UV map
-// (internal/f13/probe_w14.py, sets "types" and "sizes"; analyse_w14.py).
-static const NoiseLook NOISE_LOOKS[] =
-{
-	{ 13, "Noise", false, false, 0.0, 1.65, 0.506, 0.145, 0.139 },
-	{ 8, "FBM", false, true, 0.0, 1.59, 0.499, 0.108, 0.0844 },
-	{ 21, "Turbulence", false, true, 0.0, 1.41, 0.502, 0.093, 0.0843 },
-	{ 23, "Wavy turbulence", false, true, 0.6, 0.92, 0.494, 0.128, 0.080 },
-	{ 22, "VL noise", false, true, 0.8, 0.82, 0.507, 0.145, 0.080 },
-	{ 12, "Naki", false, true, 0.3, 1.41, 0.467, 0.141, 0.0828 },
-	{ 10, "Luka", false, true, 0.0, 3.38, 0.398, 0.122, 0.0813 },
-	{ 5, "Cranal", false, true, 0.4, 2.22, 0.584, 0.080, 0.080 },
-	{ 3, "Buya", false, true, 0.0, 2.53, 0.112, 0.139, 0.0679 },
-	{ 17, "Poxo", false, true, 0.0, 3.38, 0.172, 0.080, 0.081 },
-	{ 27, "Voronoi 1", true, false, 0.0, 1.32, 0.492, 0.169, 0.162 },
-	{ 25, "Displaced voronoi", true, false, 0.3, 1.26, 0.493, 0.168, 0.1625 },
-};
-
 // The frequency of Blender's texture per unit of the UV map and per centimetre of the object at Overall Scale 1 (the type
 // "Noise" fitted to Redshift's feature size), and the mean of Blender's Voronoi F1 distance.
 static const maxon::Float64 NOISE_FREQUENCY_UV = 30.0;
 static const maxon::Float64 NOISE_FREQUENCY_CM = 4.9;
 static const maxon::Float64 BLENDER_VORONOI_MEAN = 0.512;
+
+// The types as look-alikes (noise_lookalike.h): Voronoi (F1) or fBM noise, whether it takes the node's octaves (else one octave
+// whatever the node says, as Redshift's type "Noise" does: measured, 1, 5 and 8 octaves alike), its distortion, how much finer its
+// features are than Blender's texture's at the frequency of the type "Noise", Redshift's mean and spread of the values (at the default
+// output settings), and the spread and mean of Blender's texture as set up here (so that the values are stretched to Redshift's spread).
+// Displaced Voronoi's distortion was measured as Redshift renders it but is not applied (its spread was fitted without it).
+// Measured with Redshift 2027.0.0 and fitted with Blender 5.2.3 at Overall Scale 5 (and 10) on the UV map
+// (internal/f13/probe_w14.py, sets "types" and "sizes"; analyse_w14.py).
+static const NoiseLook NOISE_LOOKS[] =
+{
+	{ 13, "Noise", NOISE_BASE::FBM, false, 0.0, 1.65, 0.506, 0.145, 0.139, 0.5 },
+	{ 8, "FBM", NOISE_BASE::FBM, true, 0.0, 1.59, 0.499, 0.108, 0.0844, 0.5 },
+	{ 21, "Turbulence", NOISE_BASE::FBM, true, 0.0, 1.41, 0.502, 0.093, 0.0843, 0.5 },
+	{ 23, "Wavy turbulence", NOISE_BASE::FBM, true, 0.6, 0.92, 0.494, 0.128, 0.080, 0.5 },
+	{ 22, "VL noise", NOISE_BASE::FBM, true, 0.8, 0.82, 0.507, 0.145, 0.080, 0.5 },
+	{ 12, "Naki", NOISE_BASE::FBM, true, 0.3, 1.41, 0.467, 0.141, 0.0828, 0.5 },
+	{ 10, "Luka", NOISE_BASE::FBM, true, 0.0, 3.38, 0.398, 0.122, 0.0813, 0.5 },
+	{ 5, "Cranal", NOISE_BASE::FBM, true, 0.4, 2.22, 0.584, 0.080, 0.080, 0.5 },
+	{ 3, "Buya", NOISE_BASE::FBM, true, 0.0, 2.53, 0.112, 0.139, 0.0679, 0.5 },
+	{ 17, "Poxo", NOISE_BASE::FBM, true, 0.0, 3.38, 0.172, 0.080, 0.081, 0.5 },
+	{ 27, "Voronoi 1", NOISE_BASE::VORONOI_F1, false, 0.0, 1.32, 0.492, 0.169, 0.162, BLENDER_VORONOI_MEAN },
+	{ 25, "Displaced voronoi", NOISE_BASE::VORONOI_F1, false, 0.0, 1.26, 0.493, 0.168, 0.1625, BLENDER_VORONOI_MEAN },
+};
 
 maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const maxon::Char* what, maxon::Int depth)
 {
@@ -79,7 +68,7 @@ maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const 
 		return NodeOutput();
 	}
 	Warn(FormatString("the Maxon Noise node (@) plugged into @ is rendered as a look-alike: Blender's @ with the type's mean, spread and feature size, "
-		"not Redshift's pattern.", maxon::String(look->name), maxon::String(what), look->voronoi ? "Voronoi Texture"_s : "Noise Texture"_s));
+		"not Redshift's pattern.", maxon::String(look->name), maxon::String(what), look->base == NOISE_BASE::FBM ? "Noise Texture"_s : "Voronoi Texture"_s));
 
 	// Where: the UV map (as the texture tag places it), the object or the world (centimetres, Cinema 4D's axes); divided by
 	// the overall scale times the per-axis scale (measured: a larger scale, larger features), moved by the offset.
@@ -112,36 +101,19 @@ maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const 
 	const cinema::Vector seeded(maxon::FMod(seed * 7.13, 97.0), maxon::FMod(seed * 3.71, 89.0), maxon::FMod(seed * 5.37, 83.0));
 	const Term at = VMath("MULTIPLY_ADD", position, Term::Of(scale), Term::Of(cinema::Vector(offset.x * scale.x, offset.y * scale.y, offset.z * scale.z) + seeded)) iferr_return;
 
-	// The pattern: Blender's texture, its values moved to the type's mean and spread.
-	Term value;
-	if (look->voronoi)
+	// The pattern: Blender's texture, its values moved to the type's mean and spread (noise_lookalike.h).
+	const NodeOutput where = Output(at, false) iferr_return;
+	maxon::Float64 octavesSetting = 1.0;
+	maxon::Float64 lacunarity = 2.1;
+	maxon::Float64 gain = 0.5;
+	if (look->base == NOISE_BASE::FBM)
 	{
-		const maxon::Int voronoi = _graph.Add("ShaderNodeTexVoronoi") iferr_return;
-		_graph.SetProperty(voronoi, "voronoi_dimensions", "3D"_s);
-		_graph.SetProperty(voronoi, "feature", "F1"_s);
-		_graph.SetInput(voronoi, "Scale", 1.0);
-		_graph.SetInput(voronoi, "Randomness", 1.0);
-		Set(voronoi, "Vector", at, false) iferr_return;
-		value = Math("MULTIPLY_ADD", Term::Of(NodeOutput { voronoi, "Distance"_s }), Term::Number(look->spread / look->blenderSpread),
-			Term::Number(look->mean - BLENDER_VORONOI_MEAN * look->spread / look->blenderSpread)) iferr_return;
+		octavesSetting = Setting(rs, "octaves", 5.0, what, " Maxon Noise") iferr_return;
+		lacunarity = Setting(rs, "lacunarity", 2.1, what, " Maxon Noise") iferr_return;
+		gain = Setting(rs, "gain", 0.5, what, " Maxon Noise") iferr_return;
 	}
-	else
-	{
-		const maxon::Float64 octavesSetting = Setting(rs, "octaves", 5.0, what, " Maxon Noise") iferr_return;
-		const maxon::Float64 octaves = look->octaves ? maxon::Max(1.0, octavesSetting) : 1.0;
-		const maxon::Float64 lacunarity = Setting(rs, "lacunarity", 2.1, what, " Maxon Noise") iferr_return;
-		const maxon::Float64 gain = Setting(rs, "gain", 0.5, what, " Maxon Noise") iferr_return;
-		const maxon::Int noise = _graph.Add("ShaderNodeTexNoise") iferr_return;
-		_graph.SetProperty(noise, "noise_dimensions", "3D"_s);
-		_graph.SetInput(noise, "Scale", 1.0);
-		_graph.SetInput(noise, "Detail", maxon::Min(15.0, octaves - 1.0));
-		_graph.SetInput(noise, "Roughness", gain);
-		_graph.SetInput(noise, "Lacunarity", lacunarity);
-		_graph.SetInput(noise, "Distortion", look->distortion);
-		Set(noise, "Vector", at, false) iferr_return;
-		value = Math("MULTIPLY_ADD", Term::Of(NodeOutput { noise, "Fac"_s }), Term::Number(look->spread / look->blenderSpread),
-			Term::Number(look->mean - 0.5 * look->spread / look->blenderSpread)) iferr_return;
-	}
+	const NodeOutput pattern = NoiseLookValue(_graph, *look, where, octavesSetting, lacunarity, gain) iferr_return;
+	Term value = Term::Of(pattern);
 
 	// The output settings (measured on "Noise"): the clips stretch low..high to 0..1, the brightness adds, the contrast
 	// spreads around 0.5 by 1 / (1 - contrast) (a negative contrast narrows by 1 + contrast [assumed]); each held to 0..1.

@@ -41,6 +41,17 @@ static maxon::Float64 ContrastK(maxon::Float64 contrast)
 	return TABLE[count - 1][1];
 }
 
+maxon::Result<OctaneValue> OctaneShaders::SCurve(const OctaneValue& x, maxon::Float64 k)
+{
+	iferr_scope;
+	// 0.5 + 0.5 tanh(k (2x - 1)) / tanh(k), on a grey.
+	const maxon::Float64 e = maxon::Exp(2.0 * k);
+	const maxon::Float64 scale = 0.5 * (e + 1.0) / (e - 1.0);   // 0.5 / tanh(k)
+	const OctaneValue u = ScalarMath("MULTIPLY_ADD", x, OctaneValue::Of(2.0 * k), OctaneValue::Of(-k)) iferr_return;
+	const OctaneValue curved = ScalarMath("TANH", u) iferr_return;
+	return ScalarMath("MULTIPLY_ADD", curved, OctaneValue::Of(scale), OctaneValue::Of(0.5));
+}
+
 maxon::Result<OctaneValue> OctaneShaders::ColorCorrection(cinema::BaseShader* shader, const Walk& walk)
 {
 	iferr_scope;
@@ -103,16 +114,12 @@ maxon::Result<OctaneValue> OctaneShaders::ColorCorrection(cinema::BaseShader* sh
 	const maxon::Float64 k = ContrastK(contrast);
 	if (k > 1e-6)
 	{
-		// Per component: 0.5 + 0.5 tanh(k (2x - 1)) / tanh(k).
-		const maxon::Float64 e = maxon::Exp(2.0 * k);
-		const maxon::Float64 scale = 0.5 * (e + 1.0) / (e - 1.0);   // 0.5 / tanh(k)
+		// Per component.
 		OctaneValue parts[3];
 		for (maxon::Int i = 0; i < 3; ++i)
 		{
 			const OctaneValue x = Component(color, i) iferr_return;
-			const OctaneValue u = ScalarMath("MULTIPLY_ADD", x, OctaneValue::Of(2.0 * k), OctaneValue::Of(-k)) iferr_return;
-			const OctaneValue curved = ScalarMath("TANH", u) iferr_return;
-			parts[i] = ScalarMath("MULTIPLY_ADD", curved, OctaneValue::Of(scale), OctaneValue::Of(0.5)) iferr_return;
+			parts[i] = SCurve(x, k) iferr_return;
 		}
 		color = Combine(parts[0], parts[1], parts[2]) iferr_return;
 		NotTranslated(FormatString("the contrast of a Color correction node in @ is translated as a look-alike (an S-curve close to Octane's).",

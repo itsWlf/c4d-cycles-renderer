@@ -277,7 +277,8 @@ $c4dTests = @(
      Covers = @("${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/node_graph.*", "${P}ipr/ipr_controller.*") },
   @{ Name = "redshift_nodes"; Tier = "versions"; Covers = @("${P}materials/redshift_nodes.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_material.*", "${P}materials/node_graph.*", "${P}scene/coords.*", "${B}scene/materials.py",
                                        "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}materials/redshift_lookalikes.*") },
-  @{ Name = "redshift_noise"; Covers = @("${P}materials/redshift_noise.*", "${P}materials/redshift_lookalikes.*", "${P}materials/redshift_nodes.*") },
+  @{ Name = "redshift_noise"; Covers = @("${P}materials/redshift_noise.*", "${P}materials/noise_lookalike.*", "${P}materials/redshift_lookalikes.*",
+                                       "${P}materials/redshift_nodes.*") },
   @{ Name = "redshift_legacy"; Covers = @("${P}materials/redshift_legacy.*", "${P}materials/redshift_material.*", "${P}materials/material_export.*",
                                         "${P}scene/redshift_ids.h", "${P}materials/baked_files.*") },
   @{ Name = "redshift_lookalikes"; Settings = @{ g_cyclesRenderIprTest = "true" }
@@ -349,6 +350,13 @@ $c4dTests = @(
   @{ Name = "octane_displacement"; Octane = $true
      Covers = @("${P}materials/octane_emission.cpp", "${P}materials/octane_material.*", "${P}materials/octane_layers.*", "${P}materials/octane_nodes.h",
                 "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
+  # Octane's procedural textures (0.4.0, O2 step 5), against OctaneRender itself: Noise (five types), Turbulence, Marble, Ridged fractal
+  # and the Cinema 4D noise node's 31 types as look-alikes (mean, spread and feature size per cell, the margins of redshift_noise); the
+  # Sine, Triangle and Saw waves, W coordinate and Polygon side exact; Dirt and Curvature on a cube on a floor as look-alikes (profiles);
+  # what is not translated named. Field Octane.
+  @{ Name = "octane_procedurals"; Octane = $true
+     Covers = @("${P}materials/octane_noise.cpp", "${P}materials/octane_geometry.cpp", "${P}materials/noise_lookalike.*", "${P}materials/octane_nodes.*",
+                "${P}materials/octane_placement.cpp", "${P}materials/octane_color.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
   # Octane's lights (0.4.0, O3), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
   # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
   # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,

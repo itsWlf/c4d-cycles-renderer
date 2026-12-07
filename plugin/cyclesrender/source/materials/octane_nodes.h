@@ -5,10 +5,12 @@
 // not know is named in the console; a Cinema 4D shader in an Octane channel goes to ShaderTranslator. What each kind
 // becomes, measured against Octane's render, is in docs/reference/c4d-sdk.md, "Octane".
 //
-// The kinds live in five files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
+// The kinds live in seven files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
 // reroutes), octane_color.cpp (Color Correction, Gradient), octane_placement.cpp (Image Texture, Transform, UVW Transform,
-// Projection, Triplanar, Checks, Falloff), octane_emission.cpp (Blackbody and Texture Emission, Round Edges, Displacement) and
-// octane_medium.cpp (the Volume Medium of Octane's volume object, its Volume Gradient, and the media inside a surface).
+// Projection, Triplanar, Checks, Falloff), octane_noise.cpp (Noise, Turbulence, Marble, Ridged fractal, the Cinema 4D noise, the
+// waves), octane_geometry.cpp (Dirt, Curvature, W coordinate, Polygon side), octane_emission.cpp (Blackbody and Texture Emission,
+// Round Edges, Displacement) and octane_medium.cpp (the Volume Medium of Octane's volume object, its Volume Gradient, and the media
+// inside a surface).
 
 #ifndef CYCLESRENDER_OCTANE_NODES_H__
 #define CYCLESRENDER_OCTANE_NODES_H__
@@ -104,7 +106,8 @@ cinema::Vector OctaneBlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize
 /// border modes per direction, type, its Transform and Projection), Mix, Cosine Mix, Multiply, Add, Subtract, Invert, Clamp,
 /// Color Correction, Gradient, Comparison, the channel picker, merger, mapper and inverter, Checks, Falloff, Triplanar,
 /// Random Color, UVW Transform, RefShader, the reroutes and NodeGraph; the emissions and Round Edges for the material
-/// (Emission, RoundEdges). Textures lie on the texture tag's projection, offset and tiles (MaterialExporter::GetCurrentMapping),
+/// (Emission, RoundEdges); since step 5 Noise, Turbulence, Marble, Ridged fractal and the Cinema 4D noise (look-alikes), the
+/// Sine, Triangle and Saw waves, Dirt and Curvature (look-alikes), W coordinate and Polygon side. Textures lie on the texture tag's projection, offset and tiles (MaterialExporter::GetCurrentMapping),
 /// which Octane follows as Cinema 4D does (measured). Every other Octane kind is named and stands for nothing: the channel's
 /// own value counts.
 //----------------------------------------------------------------------------------------
@@ -281,6 +284,36 @@ private:
 	/// A Cinema 4D gradient as Octane looks it up at @p t (0 constant, 1 linear, 2 smooth step, 3 Hermite), in linear Rec.709: the Gradient
 	/// map's and the Volume Gradient's. Invalid without knots.
 	maxon::Result<OctaneValue> GradientRamp(const cinema::Gradient* gradient, maxon::Int32 interpolation, const OctaneValue& t);
+
+	/// Octane's contrast curve on a grey: 0.5 + 0.5 tanh(k (2x - 1)) / tanh(k) (the Color Correction's and the Noise texture's, each
+	/// with its own k).
+	maxon::Result<OctaneValue> SCurve(const OctaneValue& x, maxon::Float64 k);
+
+	// --- octane_noise.cpp
+	/// The UV coordinates a procedural texture reads, as Checks reads them: the texture tag's placement and the texture's Projection,
+	/// then the UVW Transforms above and its own Transform (@p transformId, or NOTOK) about the UV origin.
+	maxon::Result<NodeOutput> ProceduralUv(cinema::BaseShader* shader, maxon::Int32 transformId, maxon::Int32 projectionId, const Walk& walk);
+	/// One octave of the Noise texture's type @p kind (NOISE_TYPE_TURBULENCE, _CIRCULAR, _CHIPS) at @p at, and Octane's normalised sum of
+	/// @p octaves of them at twice the frequency each, weighted by @p omega.
+	maxon::Result<OctaneValue> Octave(maxon::Int32 kind, const NodeOutput& at);
+	maxon::Result<OctaneValue> OctaveSum(maxon::Int32 kind, const NodeOutput& at, maxon::Int octaves, maxon::Float64 omega);
+	/// What follows a noise in Octane (measured): the contrast (the Noise texture's S-curve), x^gamma, invert, times the power.
+	maxon::Result<OctaneValue> NoiseOutput(const OctaneValue& value, maxon::Float64 contrast, maxon::Float64 gamma, maxon::Bool invert, const OctaneValue& power);
+	/// Noise, Turbulence, Marble, Ridged fractal, the Cinema 4D noise: look-alikes on the UV map.
+	maxon::Result<OctaneValue> NoiseTexture(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> TurbulenceTexture(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> MarbleTexture(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> RidgedFractal(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> CinemaNoise(cinema::BaseShader* shader, const Walk& walk);
+	/// The Sine wave of @p type (0 sine, 1 triangle, 2 saw): one period across the UV map along U.
+	maxon::Result<OctaneValue> SineWave(cinema::BaseShader* shader, const Walk& walk, maxon::Int32 type);
+
+	// --- octane_geometry.cpp
+	/// Dirt and Curvature as Blender's Ambient Occlusion (look-alikes), W coordinate, Polygon side.
+	maxon::Result<OctaneValue> DirtTexture(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> CurvatureTexture(cinema::BaseShader* shader, const Walk& walk);
+	maxon::Result<OctaneValue> WCoordinate();
+	maxon::Result<OctaneValue> PolygonSide(cinema::BaseShader* shader);
 
 	// --- octane_medium.cpp
 	/// A Volume Gradient (@p ramp) at @p value over its maximum, in linear Rec.709; @p value invalid stands for 1.

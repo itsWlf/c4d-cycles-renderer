@@ -210,6 +210,18 @@ maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, c
 		case OCTANE_FALLOFF: return Falloff(shader, walk);
 		case OCTANE_TRIPLANAR: return Triplanar(shader, walk);
 		case OCTANE_UVW_TRANSFORM: return UvwTransform(shader, walk);
+		case OCTANE_NOISE: return NoiseTexture(shader, walk);
+		case OCTANE_TURBULENCE: return TurbulenceTexture(shader, walk);
+		case OCTANE_MARBLE: return MarbleTexture(shader, walk);
+		case OCTANE_RIDGED: return RidgedFractal(shader, walk);
+		case OCTANE_C4D_NOISE: return CinemaNoise(shader, walk);
+		case OCTANE_SINE_WAVE: return SineWave(shader, walk, GetIntParameter(shader, SINEWAVE_TYPE, 0));
+		case OCTANE_TRIANGLE_WAVE: return SineWave(shader, walk, 1);
+		case OCTANE_SAW_WAVE: return SineWave(shader, walk, 2);
+		case OCTANE_DIRT: return DirtTexture(shader, walk);
+		case OCTANE_CURVATURE: return CurvatureTexture(shader, walk);
+		case OCTANE_W_COORDINATE: return WCoordinate();
+		case OCTANE_POLYGON_SIDE: return PolygonSide(shader);
 		// The links that only pass a shader on (measured: each renders what it links): RefShader, the wire and send reroutes,
 		// a receive reroute (its Send node), a NodeGraph (its first output).
 		case OCTANE_REFSHADER: return Evaluate(GetShaderParameter(shader, REFSHADER_LINK, doc), Deeper(walk));
