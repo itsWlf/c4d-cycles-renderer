@@ -20,6 +20,18 @@ namespace cyclesrender
 void FreeKeptFinalBlender();
 
 //----------------------------------------------------------------------------------------
+/// Writes the scene of @p doc at its current time into @p writer as a final frame exports it: with motion blur
+/// (ExportSettings::motionBlur) or the Vector pass the document is evaluated at the moments the shutter opens and
+/// closes (it is left at the middle of the open shutter), otherwise it is evaluated once when @p evaluate is set (a
+/// copy whose generators were not built: the Interactive Render Region's, a scene saver's clone). Every evaluation is
+/// a render's (BUILDFLAGS::EXTERNALRENDERER). For CyclesVideoPost and the scene saver (scene/blend_saver.h).
+/// @param[in] vectorPassOn  The render setting of the Vector pass (CYCLES_PASS_VECTOR).
+/// @param[in] thread        Tested for a cancel after the evaluations; may be nullptr.
+//----------------------------------------------------------------------------------------
+maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSettings& exportSettings, maxon::Bool vectorPassOn, maxon::Bool evaluate,
+	cinema::BaseThread* thread, SceneWriter& writer);
+
+//----------------------------------------------------------------------------------------
 /// The renderer the user selects in the Render Settings. Cinema 4D creates one instance per
 /// render job (it renders a clone of the document) and calls Execute() for every stage of
 /// every frame.

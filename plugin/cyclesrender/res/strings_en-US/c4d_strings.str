@@ -17,4 +17,5 @@ STRINGTABLE
 	IDS_CAMERA_COMMAND_NAME "Cycles Camera";
 	IDS_MENU_MATERIALS "Materials";
 	IDS_MENU_OBJECTS "Objects";
+	IDS_BLEND_SAVER_NAME "Blender (*.blend)";
 }

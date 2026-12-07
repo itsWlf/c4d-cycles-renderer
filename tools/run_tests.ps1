@@ -512,6 +512,18 @@ $c4dTests = @(
   @{ Name = "denoise"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}videopost/render_settings_*", "${P}ipr/ipr_controller.*", "${B}render/settings.py", "${B}viewport/*") },
   @{ Name = "baked_files"; Settings = @{ g_cyclesRenderIprTest = "true" }; GoneAfter = $true
      Covers = @("${P}materials/baked_files.*", "${P}platform/file_lock*", "${P}materials/shader_translate.*") },
+  # The scene saver "Blender (*.blend)" of File > Export (0.4.0, E2), through SaveDocument: listed, its option, the file in a
+  # plain Blender (names, camera, settings, packed and copied files) rendered as the plugin renders the document, with Cycles
+  # Render (Cycles, Eevee) and the Standard renderer (the defaults, the Preferences' engine), packing, a folder made, a path
+  # refused, the changed flag, no Blender left. Blender writes the file, so it also runs on the other Blender versions, and a
+  # saver's interface is the SDK's, so on the other Cinema 4D versions. The log line says on which thread it was called.
+  @{ Name = "export_blend"; Settings = @{ g_cyclesRenderLogCalls = "true" }
+     Covers = @("${P}scene/blend_saver.*", "${P}scene/blend_export.*", "${P}scene/scene_writer.*", "${P}videopost/cycles_videopost.*",
+                "${P}videopost/render_settings_map.*", "${R}description/fcyclesblendexport.*", "${R}strings_en-US/description/fcyclesblendexport.str",
+                "${P}main.cpp", "${B}export/*", "tests/bridge/blend_check.py") },
+  # The same without a Blender it can start (g_cyclesRenderBlender names none): refused in a render's words, nothing written.
+  @{ Name = "export_blend_missing"; Settings = @{ g_cyclesRenderBlender = (Join-Path $out "no_blender_here\blender.exe") }
+     Covers = @("${P}scene/blend_saver.*", "${P}prefs/settings.*") },
   @{ Name = "ipr_window_checks"; Tier = "smoke"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/*", "${R}icons/*", "tools/make_icons.py", "${P}materials/material_preview.*", "${P}materials/baked_files.*", "${P}prefs/*", "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str", "tests/c4d/harness/*") },
   @{ Name = "ipr_follow_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }

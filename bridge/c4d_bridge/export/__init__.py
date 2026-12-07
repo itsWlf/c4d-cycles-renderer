@@ -30,7 +30,7 @@ import bpy
 
 from ..errors import RequestError
 from ..scene import lines as line_art
-from ..scene.common import matrix_from
+from ..scene.common import MOTION_SHUTTER_FRAMES, matrix_from
 
 FINISH_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "finish.py")
 
@@ -85,6 +85,10 @@ def save(scene, header, window=None):
         "pack_images": [],
         "volumes": [],
         "bookkeeping": list(BOOKKEEPING_PROPERTIES),
+        # The shutter the session's motion keys are made for (one frame either side of the current frame,
+        # scene/common.py), which the final driver sets only when it renders (final/__init__.py): without it
+        # the file's motion blur would be a quarter of the render's (Blender's default shutter is 0.5 frames).
+        "motion_blur_shutter": MOTION_SHUTTER_FRAMES,
     }
 
     # The camera of the document: built in the copy, and the one the session renders through left out.

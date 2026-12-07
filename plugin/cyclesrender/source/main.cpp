@@ -28,6 +28,7 @@
 #include "plugin_menu.h"
 #include "prefs/prefs_page.h"
 #include "prefs/settings.h"
+#include "scene/blend_saver.h"
 #include "scene/scene_dump.h"
 #include "scene/volume_export.h"
 #include "session/selftest.h"
@@ -77,6 +78,8 @@ auto cinema::PluginStart() -> cinema::Bool
 			cyclesrender::ID_NATIVE_MATERIAL_EDITS);
 	if (!cyclesrender::RegisterIprCommand())
 		ApplicationOutput("Cycles Render: could not register the IPR command.");
+	if (!cyclesrender::RegisterBlendSaver())
+		ApplicationOutput("Cycles Render: could not register the scene saver \"Blender (*.blend)\" of File > Export (id @).", cyclesrender::ID_BLEND_SAVER);
 	if (!cyclesrender::RegisterCameraCommand())
 		ApplicationOutput("Cycles Render: could not register the Cycles Camera command (id @).", cyclesrender::ID_CAMERA_COMMAND);
 	// Without the hook no evaluation inside a modal loop is followed (ipr/ipr_scenehook.h): the meshes of

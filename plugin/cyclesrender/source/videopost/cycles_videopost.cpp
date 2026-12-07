@@ -442,6 +442,62 @@ void CyclesVideoPost::CloseSession(maxon::Bool cleanly)
 	_reported.Reset();
 }
 
+maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSettings& exportSettings, maxon::Bool vectorPassOn, maxon::Bool evaluate,
+	cinema::BaseThread* thread, SceneWriter& writer)
+{
+	iferr_scope;
+
+	// Motion blur: look at the scene when the shutter opens and when it closes, then come
+	// back to the frame. Each look is one evaluation of the document.
+	MotionSample shutterOpen;
+	MotionSample shutterClose;
+	const maxon::Bool motionBlur = exportSettings.motionBlur && exportSettings.shutter > 0.0;
+	// The Vector pass without motion blur: Blender takes its motion vectors from where things
+	// are one frame before and one frame after (the keys the bridge sets, scene/common.py), so
+	// the scene is read at exactly those moments. (With motion blur Cycles has no Vector pass.)
+	const maxon::Bool vectorPass = !motionBlur && vectorPassOn;
+	if (motionBlur || vectorPass)
+	{
+		// The picture is the scene in the middle of the open shutter, blurred by what happens
+		// from its opening to its closing. With the shutter starting or ending on the frame
+		// that middle is half a shutter after or before the frame.
+		const maxon::Float64 fps = maxon::Float64(maxon::Max(doc->GetFps(), maxon::Int32(1)));
+		const cinema::BaseTime frameTime = cinema::BaseTime(doc->GetTime().Get() + (motionBlur ? exportSettings.shutterCentre / fps : 0.0));
+		const maxon::Float64 half = motionBlur ? exportSettings.shutter * 0.5 / fps : 1.0 / fps;
+		MotionSample* const samples[2] = { &shutterOpen, &shutterClose };
+		for (maxon::Int i = 0; i < 2; ++i)
+		{
+			doc->SetTime(cinema::BaseTime(frameTime.Get() + (i == 0 ? -half : half)));
+			doc->ExecutePasses(thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
+			SceneExporter moment(doc, exportSettings);
+			moment.Collect() iferr_return;
+			moment.GetMotionSample(*samples[i]) iferr_return;
+		}
+		doc->SetTime(frameTime);
+		doc->ExecutePasses(thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
+		if (thread && thread->TestBreak())
+			return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
+	}
+	else if (evaluate)
+	{
+		doc->ExecutePasses(thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
+		if (thread && thread->TestBreak())
+			return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
+	}
+
+	SceneExporter exporter(doc, exportSettings);
+	exporter.Collect() iferr_return;
+	if (motionBlur || vectorPass)
+		exporter.SetMotion(&shutterOpen, &shutterClose);
+	if (IsCapturing())
+	{
+		const maxon::String description = exporter.GetListing() iferr_return;
+		Capture("scene", description);
+	}
+	exporter.Write(writer) iferr_return;
+	return maxon::OK;
+}
+
 maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba)
 {
 	iferr_scope;
@@ -468,58 +524,11 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 		exportSettings.blenderVersionText = _client->GetBlenderVersionText();
 		exportSettings.itemNames = _writesFile && BlenderFileNeedsNames(settings);
 
-		// Motion blur: look at the scene when the shutter opens and when it closes, then come
-		// back to the frame. Each look is one evaluation of the document.
-		MotionSample shutterOpen;
-		MotionSample shutterClose;
-		const maxon::Bool motionBlur = exportSettings.motionBlur && exportSettings.shutter > 0.0;
-		// The Vector pass without motion blur: Blender takes its motion vectors from where things
-		// are one frame before and one frame after (the keys the bridge sets, scene/common.py), so
-		// the scene is read at exactly those moments. (With motion blur Cycles has no Vector pass.)
-		const maxon::Bool vectorPass = !motionBlur && settings.GetBool(CYCLES_PASS_VECTOR, false);
-		if (motionBlur || vectorPass)
-		{
-			// The picture is the scene in the middle of the open shutter, blurred by what happens
-			// from its opening to its closing. With the shutter starting or ending on the frame
-			// that middle is half a shutter after or before the frame.
-			const maxon::Float64 fps = maxon::Float64(maxon::Max(vps->doc->GetFps(), maxon::Int32(1)));
-			const cinema::BaseTime frameTime = cinema::BaseTime(vps->doc->GetTime().Get() + (motionBlur ? exportSettings.shutterCentre / fps : 0.0));
-			const maxon::Float64 half = motionBlur ? exportSettings.shutter * 0.5 / fps : 1.0 / fps;
-			MotionSample* const samples[2] = { &shutterOpen, &shutterClose };
-			for (maxon::Int i = 0; i < 2; ++i)
-			{
-				vps->doc->SetTime(cinema::BaseTime(frameTime.Get() + (i == 0 ? -half : half)));
-				vps->doc->ExecutePasses(vps->thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
-				SceneExporter moment(vps->doc, exportSettings);
-				moment.Collect() iferr_return;
-				moment.GetMotionSample(*samples[i]) iferr_return;
-			}
-			vps->doc->SetTime(frameTime);
-			vps->doc->ExecutePasses(vps->thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
-			if (vps->thread && vps->thread->TestBreak())
-				return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
-		}
-
-		else if (vps->renderflags & cinema::RENDERFLAGS::IRR)
-		{
-			// For the Interactive Render Region Cinema 4D hands over a copy of the document whose
-			// generators have not been built: without this a Sphere primitive, for one, is missing.
-			vps->doc->ExecutePasses(vps->thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
-			if (vps->thread && vps->thread->TestBreak())
-				return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
-		}
-
-		SceneExporter exporter(vps->doc, exportSettings);
-		exporter.Collect() iferr_return;
-		if (motionBlur || vectorPass)
-			exporter.SetMotion(&shutterOpen, &shutterClose);
-		if (IsCapturing())
-		{
-			const maxon::String description = exporter.GetListing() iferr_return;
-			Capture("scene", description);
-		}
 		SceneWriter writer(_sync.GetItemCount() == 0);
-		exporter.Write(writer) iferr_return;
+		// For the Interactive Render Region Cinema 4D hands over a copy of the document whose generators have not
+		// been built: without an evaluation a Sphere primitive, for one, is missing.
+		WriteFinalScene(vps->doc, exportSettings, settings.GetBool(CYCLES_PASS_VECTOR, false), (vps->renderflags & cinema::RENDERFLAGS::IRR) != cinema::RENDERFLAGS::NONE,
+			vps->thread, writer) iferr_return;
 		const maxon::Int itemCount = writer.GetItemCount();
 		const maxon::Int changes = writer.KeepChanges(_sync) iferr_return;
 		writer.Send(*_client, vps->thread) iferr_return;

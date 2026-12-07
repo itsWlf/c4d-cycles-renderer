@@ -89,6 +89,11 @@ static const cinema::Int32 ID_PROXY_OBJECT = 1074729;
 /// (plugin_menu.h). Issued by the maintainer, 2026-11-24.
 static const cinema::Int32 ID_CAMERA_COMMAND = 1074797;
 
+/// The scene saver "Blender (*.blend)" of Cinema 4D's File > Export (scene/blend_saver.h): the document as a .blend
+/// file, written by a Blender of its own. It has a description of its own (its options, res/description/
+/// fcyclesblendexport), so it cannot share an id with another hook that has one. Issued by the maintainer, 2026-12-03.
+static const cinema::Int32 ID_BLEND_SAVER = 1075613;
+
 /// The scene hook that tells the IPR the document was evaluated during a modal loop
 /// (ipr/ipr_scenehook.h). Stored in every scene file saved with the plugin, which is why it has a
 /// number of its own and does not share the renderer's.

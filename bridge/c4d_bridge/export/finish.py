@@ -17,6 +17,7 @@ did into the plan's result file: {"warnings": [...], "packed": [paths of the pic
     renames                  [collection, name, new name]: Cinema 4D's names (objects, materials, node groups)
     lines                    [{"object", "modifier", "render_camera", "radius"}]: Line Art as the file needs it
     resolution               [width, height, pixel aspect] or None
+    motion_blur_shutter      the shutter in frames, centred on the frame, as the session renders motion blur
     bookkeeping              custom properties of the bridge's own, removed from every object
 """
 
@@ -90,6 +91,9 @@ def finish(plan, result):
         render.resolution_x, render.resolution_y, render.resolution_percentage = int(width), int(height), 100
         render.pixel_aspect_x = aspect if aspect >= 1.0 else 1.0
         render.pixel_aspect_y = 1.0 if aspect >= 1.0 else 1.0 / aspect
+    if plan.get("motion_blur_shutter"):
+        render.motion_blur_shutter = float(plan["motion_blur_shutter"])
+        render.motion_blur_position = 'CENTER'
     # What the live render left on the scene: a region of the IPR, a pause.
     render.use_border = False
     if hasattr(scene, "cycles") and hasattr(scene.cycles, "preview_pause"):
