@@ -316,6 +316,13 @@ $c4dTests = @(
   @{ Name = "octane_nodes"; Octane = $true
      Covers = @("${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "${P}scene/scene_exporter.*",
                 "tests/c4d/lib/octane.py") },
+  # Octane's Mix, Composite and Layered materials (0.4.0, O2 step 3), against OctaneRender itself: the amount and masks (a texture's
+  # red channel), slot order, nesting, the Sub Material shader of each type and both layouts, the Material Layer's types in a Layered
+  # material's slots and in a material's own link (face on and on balls), the parts' emission, the Null and Shadow Catcher materials;
+  # what is not translated named. Field Octane.
+  @{ Name = "octane_layers"; Octane = $true
+     Covers = @("${P}materials/octane_layers.*", "${P}materials/octane_material.*", "${P}materials/octane_nodes.*", "${P}scene/octane_ids.h",
+                "${P}materials/material_export.*", "${P}scene/scene_exporter.*", "${B}scene/objects.py", "tests/c4d/lib/octane.py") },
   # Octane's lights (0.4.0, O3), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
   # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
   # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,

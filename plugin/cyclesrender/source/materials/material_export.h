@@ -89,6 +89,10 @@ static const maxon::Char* const OBJECT_ID_KEY = "cr_object_id";
 /// Octane emission spreads its power over it when its "Surface brightness" is off (measured, 0.4.0 O2: an object's scale
 /// changes nothing; octane_emission.cpp). Sent, like the keys, only for objects whose material reads it (UseAttribute).
 static const maxon::Char* const OBJECT_SURFACE_AREA = "cr_surface_area";
+/// Not an attribute but an object setting a material asks for in the same way (UseAttribute): what wears the material is made
+/// Blender's shadow catcher (the `visibility` of its `object` or `instancer` item, scene_exporter.cpp), as Octane's Shadow Catcher
+/// material asks (0.4.0, O2 step 3: octane_layers.cpp). No property of this name is sent.
+static const maxon::Char* const OBJECT_SHADOW_CATCHER = "cr_shadow_catcher";
 
 /// An object of the document that a node of a material names (the Texture Coordinate node's "Object",
 /// since 0.3.0), and the id of the `empty` item that stands for it in Blender (NamedObjectId() in
@@ -145,7 +149,8 @@ struct MaterialIdTable
 /// - A material of Cycles nodes: written node for node (cycles_node_material.h).
 /// - A Redshift material: its Standard Material node, option by option (redshift_material.h).
 /// - An OctaneRender material: the Octane Material's types and Standard Surface, channel by channel
-///   (octane_material.h, 0.4.0); Octane's other materials named, in a plain grey.
+///   (octane_material.h, 0.4.0); the Mix, Composite and Layered materials, Null and Shadow Catcher from
+///   those (octane_layers.h); Octane's other materials named, in a plain grey.
 /// - Any other node material: as Cinema 4D describes it to other programs, which is an
 ///   approximation (exchange_material.h).
 /// - A Cycles Native Material: its Blender data as it is (native_material.h).

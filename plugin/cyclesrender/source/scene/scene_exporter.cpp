@@ -1790,6 +1790,9 @@ maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, 
 			add(name, NumberText(SurfaceArea(leaf.object, _coords.GetScale())));
 			continue;
 		}
+		// An object setting, not a property (WithMaterialSettings).
+		if (name == maxon::String(OBJECT_SHADOW_CATCHER))
+			continue;
 		// What is known per particle and per clone (per copy in an instancer: its `attributes`).
 		const ELEMENT which = FindElementAttribute(name);
 		if (which != ELEMENT::COUNT)
@@ -2107,6 +2110,16 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 	return linking.lightLinked || linking.shadowsApart;
 }
 
+// What a material asks of the objects that wear it, through the names it reads (MaterialExporter::UseAttribute): Octane's Shadow
+// Catcher material makes them Blender's shadow catcher (OBJECT_SHADOW_CATCHER; 0.4.0, O2 step 3).
+static ObjectVisibility WithMaterialSettings(const ObjectVisibility& visibility, const maxon::BaseArray<maxon::String>& reads)
+{
+	ObjectVisibility result = visibility;
+	if (reads.Contains(maxon::String(OBJECT_SHADOW_CATCHER)))
+		result.shadowCatcher = true;
+	return result;
+}
+
 template <typename VISIBILITY> static void WriteVisibility(JsonWriter& json, const VISIBILITY& visibility)
 {
 	if (visibility.IsDefault())
@@ -2184,7 +2197,8 @@ maxon::Result<void> SceneExporter::WriteObject(SceneWriter& writer, const Leaf& 
 	// For Cryptomatte's manifest: the name of the object the mesh is, as the walk met it (a generator's
 	// cache object carries the generator's name).
 	const maxon::String name = _settings.itemNames && leaf.object ? leaf.object->GetName() : maxon::String();
-	WriteObjectItem(writer, _coords, leaf.mg, id, resolved.meshId, resolved.materialIds, leaf.visibility, properties, moves ? motion : nullptr, name);
+	const ObjectVisibility visibility = WithMaterialSettings(leaf.visibility, resolved.reads);
+	WriteObjectItem(writer, _coords, leaf.mg, id, resolved.meshId, resolved.materialIds, visibility, properties, moves ? motion : nullptr, name);
 	// The same name for a Blender file saved from the scene (save_blend), which the item does not carry.
 	if (leaf.object)
 		writer.NameItem(leaf.object->GetName());
@@ -2199,7 +2213,7 @@ maxon::Result<void> SceneExporter::WriteObject(SceneWriter& writer, const Leaf& 
 	written.id = id;
 	written.meshId = resolved.meshId;
 	written.materialIds.CopyFrom(resolved.materialIds) iferr_return;
-	written.visibility = leaf.visibility;
+	written.visibility = visibility;
 	written.properties = properties;
 	for (maxon::Int node = leaf.tail; node != NOTOK; node = _tails[node].parent)
 	{
@@ -2507,7 +2521,7 @@ maxon::Result<void> SceneExporter::WriteInstancer(SceneWriter& writer, const max
 	}
 	if (copies.properties.IsPopulated())
 		json.Raw("properties", copies.properties);
-	WriteVisibility(json, visibility);
+	WriteVisibility(json, WithMaterialSettings(visibility, resolved.reads));
 	writer.EndItem();
 	return maxon::OK;
 }

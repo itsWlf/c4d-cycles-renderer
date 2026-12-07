@@ -10,6 +10,7 @@
 #include "../scene/octane_ids.h"
 #include "../scene/parameters.h"
 #include "material_export.h"
+#include "octane_layers.h"
 #include "octane_material.h"
 #include "octane_nodes.h"
 
@@ -21,7 +22,9 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 
 // One channel: its colour (a vector, or in a Sub Material a number), float, texture link, mix and "use" switch; NOTOK
-// where the layout has no such parameter.
+// where the layout has no such parameter. @p off: what the channel is with its switch off, a grey, where that is its default
+// value (the Sub Material's: measured on its albedo, 0.7) rather than as if the channel were absent (the Octane Material's:
+// measured, diffuse black); negative for the latter.
 struct ChannelIds
 {
 	maxon::Int32 color;
@@ -29,6 +32,7 @@ struct ChannelIds
 	maxon::Int32 link;
 	maxon::Int32 mix;
 	maxon::Int32 use;
+	maxon::Float64 off = -1.0;
 };
 
 // The Octane Material's channel set, under the ids of one layout.
@@ -69,20 +73,24 @@ static const OctaneLayout OCTANE_MATERIAL_LAYOUT =
 };
 
 // The Octane Material part of a Sub Material shader (description/OctaneSubMaterial.h): a value and a link per channel, no
-// float and no mix; the switches SUBMAT_USE_* (1471 on). Not reached by any material yet (Composite and Layered come next).
+// float and no mix; the switches SUBMAT_USE_* (1471 on). Reached through the Composite and Layered materials' slots
+// (octane_layers.cpp); its transmission colour (1444) is in the container only, not in the description (dumped).
 static const OctaneLayout SUB_MATERIAL_LAYOUT =
 {
-	{ SUBMAT_DIFFUSE_VALUE, NOTOK, SUBMAT_DIFFUSE_LINK, NOTOK, 1471 },
-	{ SUBMAT_SPECULAR_VALUE, NOTOK, SUBMAT_SPECULAR_LINK, NOTOK, 1472 },
-	{ SUBMAT_ROUGHNESS_VALUE, NOTOK, SUBMAT_ROUGHNESS_LINK, NOTOK, 1474 },
+	// Switched off, a channel is its default value (measured on the albedo: 0.7; the others' defaults taken likewise, untested).
+	{ SUBMAT_DIFFUSE_VALUE, NOTOK, SUBMAT_DIFFUSE_LINK, NOTOK, 1471, 0.7 },
+	{ SUBMAT_SPECULAR_VALUE, NOTOK, SUBMAT_SPECULAR_LINK, NOTOK, 1472, 1.0 },
+	{ SUBMAT_ROUGHNESS_VALUE, NOTOK, SUBMAT_ROUGHNESS_LINK, NOTOK, 1474, 0.0 },
 	{ SUBMAT_METALLIC_VALUE, NOTOK, SUBMAT_METALLIC_LINK, NOTOK, NOTOK },
-	{ SUBMAT_OPACITY_VALUE, NOTOK, SUBMAT_OPACITY_LINK, NOTOK, 1483 },
-	{ SUBMAT_TRANSMISSION_VALUE, NOTOK, SUBMAT_TRANSMISSION_LINK, NOTOK, 1484 },
-	{ SUBMAT_SHEEN_VALUE, NOTOK, SUBMAT_SHEEN_LINK, NOTOK, 1478 },
+	{ SUBMAT_OPACITY_VALUE, NOTOK, SUBMAT_OPACITY_LINK, NOTOK, 1483, 1.0 },
+	// Its transmission is a link only: the colour in the container (1444) is not used (measured: a Specular Sub Material of 0.5 there
+	// renders clear glass).
+	{ NOTOK, NOTOK, SUBMAT_TRANSMISSION_LINK, NOTOK, 1484, 0.0 },
+	{ SUBMAT_SHEEN_VALUE, NOTOK, SUBMAT_SHEEN_LINK, NOTOK, 1478, 0.0 },
 	{ SUBMAT_SHEEN_ROUGHNESS, NOTOK, SUBMAT_SHEEN_ROUGHNESS_LINK, NOTOK, NOTOK },
-	{ SUBMAT_COATING_VALUE, NOTOK, SUBMAT_COATING_LINK, NOTOK, 1479 },
+	{ SUBMAT_COATING_VALUE, NOTOK, SUBMAT_COATING_LINK, NOTOK, 1479, 0.0 },
 	{ SUBMAT_COATING_ROUGHNESS, NOTOK, SUBMAT_COATING_ROUGHNESS_LINK, NOTOK, NOTOK },
-	{ SUBMAT_FILMWIDTH_VALUE, NOTOK, SUBMAT_FILMWIDTH_LINK, NOTOK, 1480 },
+	{ SUBMAT_FILMWIDTH_VALUE, NOTOK, SUBMAT_FILMWIDTH_LINK, NOTOK, 1480, 0.0 },
 	SUBMAT_INDEX, SUBMAT_FILMINDEX, SUBMAT_COATING_INDEX, SUBMAT_ANISOTROPY, 1518, SUBMAT_ANISOTROPY_ROTATION_LINK, 1477,
 	SUBMAT_BUMP_LINK, SUBMAT_BUMP_HEIGHT, 1481, SUBMAT_NORMAL_LINK, 1482,
 	SUBMAT_TRANSMISSION_TYPE, SUBMAT_BRDF_MODEL, SUBMAT_DIFFUSE_BRDF_MODEL, SUBMAT_METALLIC_MODE,
@@ -126,7 +134,11 @@ public:
 		Input input;
 		input.value = absent;
 		if (ids.use != NOTOK && !GetBoolParameter(_node, ids.use, true))
+		{
+			if (ids.off >= 0.0)
+				input.value = colorData ? _shaders.Color(cinema::Vector(ids.off)) : cinema::Vector(ids.off);
 			return input;
+		}
 		const cinema::Vector color = ids.color != NOTOK ? Value(ids.color, cinema::Vector(0.0)) : cinema::Vector(0.0);
 		const maxon::Float64 number = ids.number != NOTOK ? GetFloatParameter(_node, ids.number, 0.0) : 0.0;
 		cinema::Vector plain = color;
@@ -265,10 +277,15 @@ static maxon::Result<Input> Roughness(OctaneShaders& shaders, const Input& rough
 // fitted by the Oren-Nayar term A = 1 - 0.5 s / (s + 0.33) with s = 0.66 r^2 (r 1: 0.667, 0.5: 0.833). Blender's diffuse
 // roughness keeps the energy, so the base colour is darkened by it: a look-alike (Oren-Nayar is brighter towards the light
 // at grazing angles, which this does not follow).
-static maxon::Float64 OrenNayarDarkening(maxon::Float64 roughness)
+maxon::Float64 OctaneOrenNayarDarkening(maxon::Float64 roughness)
 {
 	const maxon::Float64 s = 0.66 * roughness * roughness;
 	return 1.0 - 0.5 * s / (s + 0.33);
+}
+
+static maxon::Float64 OrenNayarDarkening(maxon::Float64 roughness)
+{
+	return OctaneOrenNayarDarkening(roughness);
 }
 
 // A colour times a constant.
@@ -356,6 +373,13 @@ static maxon::Result<NodeOutput> BumpAndNormal(OctaneShaders& shaders, const Cha
 		}
 	}
 	return normal;
+}
+
+maxon::Result<NodeOutput> OctaneBumpAndNormal(OctaneShaders& shaders, cinema::BaseList2D* node, maxon::Int32 bumpLink, maxon::Int32 heightId,
+	maxon::Int32 normalLink)
+{
+	const ChannelReader read(shaders, node);
+	return BumpAndNormal(shaders, read, bumpLink, NOTOK, heightId, normalLink, NOTOK);
 }
 
 // @p opaque and a transmitting BSDF mixed by @p weight (a constant, or a texture's grey): Blender's Principled BSDF has one colour
@@ -455,7 +479,6 @@ static void NameUntranslated(OctaneShaders& shaders, const ChannelReader& read, 
 {
 	read.NameLink(layout.medium, layout.useMedium, "its medium (scattering, absorption or random walk) is not translated yet."_s);
 	read.NameLink(layout.displacement, layout.useDisplacement, "its displacement is not translated yet."_s);
-	read.NameLink(layout.materialLayer, layout.useMaterialLayer, "its material layer is not translated yet."_s);
 	read.NameLink(layout.reflectionLink, NOTOK, "a texture in its Reflection channel is not translated."_s);
 	read.NameLink(layout.sheenBump, NOTOK, "the sheen layer's own bump is not translated (Blender's sheen has none)."_s);
 	read.NameLink(layout.sheenNormal, NOTOK, "the sheen layer's own normal map is not translated (Blender's sheen has none)."_s);
@@ -704,7 +727,6 @@ static maxon::Result<NodeOutput> BuildStandardSurface(OctaneShaders& shaders, ci
 		shaders.NotTranslated("the coating's anisotropy is not translated."_s);
 	read.NameLink(STDMAT_EMISSION_NODE, NOTOK, "its emission node (a Blackbody or Texture Emission) is not translated yet; its emission weight and colour are."_s);
 	read.NameLink(STDMAT_DISPLACEMENT_LINK, NOTOK, "its displacement is not translated yet."_s);
-	read.NameLink(STDMAT_MATERIAL_LAYER, NOTOK, "its material layer is not translated yet."_s);
 	read.NameLink(STDMAT_COATING_BUMP_LINK, NOTOK, "the coating's own bump is not translated."_s);
 	read.NameLink(STDMAT_COATING_NORMAL_LINK, NOTOK, "the coating's own normal map is not translated."_s);
 	read.NameLink(STDMAT_SPECULAR_IOR_LINK, NOTOK, "a texture in the specular IOR is not translated; its value is used."_s);
@@ -816,10 +838,9 @@ maxon::Bool IsOctaneMaterial(const cinema::BaseMaterial* material)
 	return false;
 }
 
-maxon::Result<NodeOutput> BuildOctaneChannels(OctaneShaders& shaders, cinema::BaseList2D* node)
+// The surface of one channel set before its own Material Layer.
+static maxon::Result<NodeOutput> BuildChannelSet(OctaneShaders& shaders, cinema::BaseList2D* node)
 {
-	if (!node)
-		return NodeOutput();
 	const maxon::Int32 kind = node->GetType();
 	if (kind == OCTANE_MATERIAL)
 		return BuildOctaneTypes(shaders, node, OCTANE_MATERIAL_LAYOUT, GetIntParameter(node, OCTMAT_TYPE, OCTMAT_TYPE_DIFFUSE));
@@ -843,26 +864,45 @@ maxon::Result<NodeOutput> BuildOctaneChannels(OctaneShaders& shaders, cinema::Ba
 	return NodeOutput();
 }
 
+maxon::Result<NodeOutput> BuildOctaneChannels(OctaneShaders& shaders, cinema::BaseList2D* node)
+{
+	iferr_scope;
+	if (!node)
+		return NodeOutput();
+	const NodeOutput surface = BuildChannelSet(shaders, node) iferr_return;
+	if (!surface.IsValid())
+		return surface;
+	// Its own "Material layer": the Octane Material's (OCT_MAT_MATERIAL_LAYER, its switch measured: off, the layer counts not) and the
+	// Sub Material's (whatever its type, with its switch), Standard Surface's (its switches change nothing measured: taken as on).
+	const maxon::Int32 kind = node->GetType();
+	maxon::Int32 link = STDMAT_MATERIAL_LAYER;
+	maxon::Int32 use = NOTOK;
+	if (kind == OCTANE_MATERIAL)
+	{
+		link = OCTMAT_MATERIAL_LAYER;
+		use = OCTMAT_USE_MATERIAL_LAYER;
+	}
+	else if (kind == OCTANE_SUB_MATERIAL)
+	{
+		link = SUBMAT_MATERIAL_LAYER;
+		use = SUBMAT_USE_MATERIAL_LAYER;
+	}
+	if (use != NOTOK && !GetBoolParameter(node, use, false))
+		return surface;
+	cinema::BaseShader* const layer = GetShaderParameter(node, link, shaders.GetExporter().GetDocument());
+	if (!layer)
+		return surface;
+	return ApplyOctaneMaterialLayer(shaders, layer, surface);
+}
+
 maxon::Result<maxon::Bool> BuildOctaneSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface)
 {
 	iferr_scope;
 	if (!IsOctaneMaterial(material))
 		return false;
 	OctaneShaders shaders(exporter, graph, material);
-	const maxon::Int32 type = material->GetType();
-	if (type == OCTANE_MATERIAL || type == OCTANE_STANDARD_SURFACE)
-	{
-		surface = BuildOctaneChannels(shaders, material) iferr_return;
-		return surface.IsValid();
-	}
-	// Octane's other materials (Mix, Composite, Layered, Hair, OpenPBR, ...): the next steps of O2. Named, and a plain grey (their
-	// average colour, the fallback before, is white for every Octane material).
-	shaders.NotTranslated(FormatString("the Octane material type \"@\" is not translated yet; it renders in a plain grey.", material->GetTypeName()));
-	const maxon::Int bsdf = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
-	graph.SetInput(bsdf, "Base Color", cinema::Vector(0.5));
-	graph.SetInput(bsdf, "Roughness", 0.5);
-	surface = NodeOutput { bsdf, "BSDF"_s };
-	return true;
+	surface = BuildOctaneMaterialSurface(shaders, material, 0) iferr_return;
+	return surface.IsValid();
 }
 
 } // namespace cyclesrender

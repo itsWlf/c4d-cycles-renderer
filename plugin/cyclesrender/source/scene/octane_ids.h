@@ -21,12 +21,16 @@ namespace cyclesrender
 static const maxon::Int32 OCTANE_MATERIAL = 1029501;
 /// Standard Surface (ID_OCTANE_STANDARD_SURFACE).
 static const maxon::Int32 OCTANE_STANDARD_SURFACE = 1058763;
-/// The other material plugins, named in the console and not translated yet: Mix (ID_OCTANE_MIX_MATERIAL),
-/// Portal, Composite (ID_OCTANE_COMPOSITE_MATERIAL), Layered, Hair, Clipping, Shadow Catcher, Null,
-/// OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material", which settles O1's guess),
-/// Physical Optics, MaterialX Surface. Their names in the console come from the plugin (GetTypeName).
+/// The other material plugins: Mix (ID_OCTANE_MIX_MATERIAL), Portal, Composite (ID_OCTANE_COMPOSITE_MATERIAL), Layered,
+/// Hair, Clipping, Shadow Catcher, Null, OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material",
+/// which settles O1's guess), Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are
+/// translated (0.4.0, O2 step 3: materials/octane_layers.cpp), the others named. Their names in the console come from the
+/// plugin (GetTypeName).
 static const maxon::Int32 OCTANE_OTHER_MATERIALS[] = { 1029622, 1029623, 1040075, 1052933, 1054119, 1056989, 1057003, 1061767, 1066802,
 	1069247, 1069248 };
+static const maxon::Int32 OCTANE_MIX_MATERIAL = 1029622, OCTANE_PORTAL_MATERIAL = 1029623, OCTANE_COMPOSITE_MATERIAL = 1040075;
+static const maxon::Int32 OCTANE_LAYERED_MATERIAL = 1052933, OCTANE_CLIPPING_MATERIAL = 1056989, OCTANE_SHADOW_CATCHER = 1057003;
+static const maxon::Int32 OCTANE_NULL_MATERIAL = 1061767;
 
 /// The renderer's video post (ID_OCTANE_VIDEOPOST_RENDERER).
 static const maxon::Int32 OCTANE_RENDERER = 1029525;
@@ -116,8 +120,8 @@ static const maxon::Int32 OCTMAT_TOON_DIFFUSE_RAMP = 2593;
 // --- The Sub Material shader (description/OctaneSubMaterial.h) --------------------------------------------------
 /// SUBMAT_MAT1_TYPE (1 Diffuse, 2 Glossy, 4 Specular, 8 Metallic, 16 Toon, 32 Universal, 64 Standard Surface) and the
 /// channels of its Octane Material part, a value and a link each (SUBMAT_MAT1_<channel>_VALUE, _LINK): no float, no mix.
-/// Its Standard Surface part has the ids of Standard Surface itself (SUBMAT_STD_*). Not reached yet: Composite and
-/// Layered materials, which hold Sub Materials, are the next step of O2.
+/// Its Standard Surface part has the ids of Standard Surface itself (SUBMAT_STD_*). Composite and Layered materials hold
+/// Sub Materials (0.4.0, O2 step 3); the colour channels hold a vector, the others a number.
 static const maxon::Int32 SUBMAT_TYPE = 1400;
 static const maxon::Int32 SUBMAT_DIFFUSE_VALUE = 1437, SUBMAT_DIFFUSE_LINK = 1406, SUBMAT_SPECULAR_VALUE = 1438, SUBMAT_SPECULAR_LINK = 1407;
 static const maxon::Int32 SUBMAT_ROUGHNESS_VALUE = 1439, SUBMAT_ROUGHNESS_LINK = 1408, SUBMAT_METALLIC_VALUE = 1441, SUBMAT_METALLIC_LINK = 1410;
@@ -129,6 +133,46 @@ static const maxon::Int32 SUBMAT_INDEX = 1426, SUBMAT_ANISOTROPY = 1430, SUBMAT_
 static const maxon::Int32 SUBMAT_BUMP_HEIGHT = 1516, SUBMAT_NORMAL_LINK = 1418, SUBMAT_EMISSION_LINK = 1411, SUBMAT_MEDIUM_LINK = 1412;
 static const maxon::Int32 SUBMAT_DISPLACEMENT_LINK = 1425, SUBMAT_ROUNDEDGE_LINK = 1502, SUBMAT_MATERIAL_LAYER = 1504, SUBMAT_TRANSMISSION_TYPE = 1506;
 static const maxon::Int32 SUBMAT_BRDF_MODEL = 1405, SUBMAT_DIFFUSE_BRDF_MODEL = 1374, SUBMAT_METALLIC_MODE = 1457;
+/// The Sub Material's "Material layer" switch (its tab, SUBMAT_USE_MATERIAL_LAYER: off by default, and off the layer counts not,
+/// measured on the Octane Material's own switch).
+static const maxon::Int32 SUBMAT_USE_MATERIAL_LAYER = 1489;
+
+// --- The Mix, Composite and Layered materials and their parts (0.4.0, O2 step 3) ------------------------------------------------
+// Types and defaults dumped (internal/o2/dump, internal/o2/probe_layers_dump.py); what each does measured (docs/reference/c4d-sdk.md,
+// "Octane").
+
+/// Mix material (OctaneMixMaterial.h): MIXMATERIAL_AMOUNT_FLOAT (0.5) and _AMOUNT_LNK, the two materials (MIXMATERIAL_TEXTURE1,
+/// _TEXTURE2: links to materials), OCT_MIXMATERIAL_DISPLACEMENT_LINK.
+static const maxon::Int32 MIXMAT_AMOUNT = 1277, MIXMAT_AMOUNT_LINK = 1270, MIXMAT_MATERIAL1 = 1271, MIXMAT_MATERIAL2 = 1272, MIXMAT_DISPLACEMENT = 1276;
+/// Composite material (OctaneBlendMaterial.h): BLENDMAT_NUM_OF_MATERIALS (1..12), per slot n from 0: BLENDMAT_MAT<n+1>_LINK
+/// (1300 + n), _AMOUNT_LNK (1340 + 2 n) and _AMOUNT_FLOAT (1341 + 2 n: the mask), _ENABLE (1700 + n); BLENDMAT_DISPLACEMENT_LINK.
+static const maxon::Int32 COMPOSITE_COUNT = 1200, COMPOSITE_SLOT = 1300, COMPOSITE_MASK_LINK = 1340, COMPOSITE_MASK = 1341, COMPOSITE_ENABLE = 1700;
+static const maxon::Int32 COMPOSITE_DISPLACEMENT = 1204, COMPOSITE_SLOTS = 12;
+/// Layered material (OctaneLayeredMaterial.h): LAYEREDMAT_NUM_OF_LAYERS (1..12, the base counted), the base LAYEREDMAT_MAT1_LINK and
+/// the layers LAYEREDMAT_MAT2..12_LINK, LAYEREDMAT_DISPLACEMENT_LINK.
+static const maxon::Int32 LAYERED_COUNT = 1200, LAYERED_BASE = 1300, LAYERED_DISPLACEMENT = 1204, LAYERED_SLOTS = 12;
+/// Material Layer shader (ID_OCTANE_MATERIAL_LAYER, MaterialLayer.h; its description is made at run time per type and was dumped):
+/// MATLAYER_LAYER_TYPE (1 diffuse, 2 layer group, 4 metallic, 8 sheen, 16 specular, 32 an unnamed coating), _ENABLED, _BRDF_MODEL
+/// (the diffuse layer's as the diffuse models, the others' as the specular ones), the group's layers MATLAYER_LAYER1..8_LINK (2050...).
+/// Its channels have the Sub Material's ids (a value and a link): diffuse 1437/1406, specular 1438/1407, roughness 1439/1408,
+/// sheen 1445/1419 and its roughness 1458/1423, IOR 1426 (link 1520), anisotropy 1430 (1518) and rotation 1442 (1417), film width
+/// 1449 (1416) and IOR 1429, bump 1414 with its height 1516, normal 1418, opacity 1443/1413, transmission 1415, thin layer 1505,
+/// metallic mode 1457, dispersion 1432; the layer weight 2902 (measured: changes nothing) and the sheen's BRDF 2664 (10 sheen, 19 fuzz).
+static const maxon::Int32 OCTANE_MATERIAL_LAYER = 1052932, LAYER_TYPE = 1191, LAYER_ENABLED = 1194, LAYER_BRDF = 2002, LAYER_GROUP_FIRST = 2050;
+static const maxon::Int32 LAYER_TYPE_DIFFUSE = 1, LAYER_TYPE_GROUP = 2, LAYER_TYPE_METALLIC = 4, LAYER_TYPE_SHEEN = 8, LAYER_TYPE_SPECULAR = 16;
+static const maxon::Int32 LAYER_DIFFUSE = 1437, LAYER_DIFFUSE_LINK = 1406, LAYER_SPECULAR = 1438, LAYER_SPECULAR_LINK = 1407;
+static const maxon::Int32 LAYER_ROUGHNESS = 1439, LAYER_ROUGHNESS_LINK = 1408, LAYER_SHEEN = 1445, LAYER_SHEEN_LINK = 1419;
+static const maxon::Int32 LAYER_SHEEN_ROUGHNESS = 1458, LAYER_SHEEN_ROUGHNESS_LINK = 1423, LAYER_SHEEN_BRDF = 2664, LAYER_IOR = 1426, LAYER_IOR_LINK = 1520;
+static const maxon::Int32 LAYER_ANISOTROPY = 1430, LAYER_ANISOTROPY_LINK = 1518, LAYER_ROTATION_LINK = 1417, LAYER_FILM = 1449, LAYER_FILM_LINK = 1416;
+static const maxon::Int32 LAYER_FILM_IOR = 1429, LAYER_BUMP_LINK = 1414, LAYER_BUMP_HEIGHT = 1516, LAYER_NORMAL_LINK = 1418, LAYER_OPACITY = 1443;
+static const maxon::Int32 LAYER_OPACITY_LINK = 1413, LAYER_TRANSMISSION_LINK = 1415, LAYER_THIN = 1505, LAYER_METALLIC_MODE = 1457, LAYER_DISPERSION = 1432;
+static const maxon::Int32 LAYER_RETRO_REFLECTIVE = 2900;
+/// Material Link (ID_OCTANE_MATERIAL_LINK, MaterialLink.h: MATERIAL_LINK): a shader that stands for the material it links.
+static const maxon::Int32 OCTANE_MATERIAL_LINK = 1068302, MATERIAL_LINK_LINK = 1140;
+/// Null material (octaneNullMaterial.h): enabled, medium, opacity and its link, affect alpha, displacement, round edges, emission.
+static const maxon::Int32 NULLMAT_MEDIUM = 1097, NULLMAT_AFFECT_ALPHA = 1100, NULLMAT_DISPLACEMENT = 1101, NULLMAT_ROUNDEDGE = 1104, NULLMAT_EMISSION = 2001;
+/// Shadow Catcher material (ShadowCatcherMaterial.h): enabled, opacity.
+static const maxon::Int32 SHADOWCATCHER_ENABLED = 1200, SHADOWCATCHER_OPACITY = 1201;
 
 // --- Standard Surface (description/StandardSurface.h) ---------------------------------------------------------
 /// Each input a value (STDMAT_<input>_VAL or _FLOAT) and a link (_LINK) beside it.
