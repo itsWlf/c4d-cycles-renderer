@@ -5,14 +5,16 @@
 // not know is named in the console; a Cinema 4D shader in an Octane channel goes to ShaderTranslator. What each kind
 // becomes, measured against Octane's render, is in docs/reference/c4d-sdk.md, "Octane".
 //
-// The kinds live in four files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
+// The kinds live in five files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
 // reroutes), octane_color.cpp (Color Correction, Gradient), octane_placement.cpp (Image Texture, Transform, UVW Transform,
-// Projection, Triplanar, Checks, Falloff) and octane_emission.cpp (Blackbody and Texture Emission, Round Edges).
+// Projection, Triplanar, Checks, Falloff), octane_emission.cpp (Blackbody and Texture Emission, Round Edges) and
+// octane_medium.cpp (the Volume Medium of Octane's volume object, and its Volume Gradient).
 
 #ifndef CYCLESRENDER_OCTANE_NODES_H__
 #define CYCLESRENDER_OCTANE_NODES_H__
 
 #include "c4d.h"
+#include "customgui_gradient.h"
 
 #include "node_graph.h"
 
@@ -51,6 +53,20 @@ struct OctaneEmission
 	NodeOutput colorOut;           ///< a textured colour, or invalid
 	maxon::Float64 strength = 0.0; ///< the constant strength, or the fallback beside @p strengthOut
 	NodeOutput strengthOut;        ///< a strength computed in nodes (per object, one-sided), or invalid
+};
+
+//----------------------------------------------------------------------------------------
+/// What a Volume Medium is read against (OctaneShaders::Medium, 0.4.0 O6): what multiplies each of its coefficients at a place of
+/// the volume, as Octane's volume object gives it (a grid of a .vdb file times its scale, the fog volume's texture and edge feather),
+/// and where an Octane texture linked into the medium is looked up. An invalid output stands for 1 (a fog volume without a texture).
+//----------------------------------------------------------------------------------------
+struct OctaneMediumInputs
+{
+	NodeOutput absorption;          ///< what multiplies the absorption; its value / the ramp's maximum places the absorption ramp
+	NodeOutput scattering;          ///< the same for the scattering and its ramp
+	NodeOutput emission;            ///< the same for the emission and its ramp
+	maxon::Bool emits = true;       ///< false: the emission is left out (a fog volume's: Octane renders none, measured)
+	NodeOutput lookup;              ///< UV coordinates for Octane textures in the medium's links; invalid: only constants are read
 };
 
 /// The colour of Octane's Blackbody Emission per unit of its power and efficiency, in linear Rec.709 (octane_emission.cpp; measured
@@ -108,6 +124,20 @@ public:
 	/// (invalid: the surface's). Invalid when it rounds nothing (mode off, radius 0) or for another kind (named). Cycles only.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<NodeOutput> RoundEdges(cinema::BaseShader* shader, const NodeOutput& normal);
+
+	//----------------------------------------------------------------------------------------
+	/// A Volume Medium (octane_medium.cpp, 0.4.0 O6) as Blender's Volume Coefficients, measured against Octane's render at a fine
+	/// "Volume step %" (where Octane's own result converges): per metre whatever the document's unit, absorption density x (1 -
+	/// colour) with "Invert absorption" (else the colour), scattering density x colour, both extinguishing; Henyey-Greenstein's phase of
+	/// the medium's phase; emission 6.83 x density x the Texture Emission's power x colour; each times what @p inputs give at the
+	/// place, and times its Volume Gradient ramp at that value over the ramp's maximum (the absorption's inverted with the absorption).
+	/// The colours and the coefficients are taken in linear Rec.709 and brought into the render space. Invalid (named) for another
+	/// medium (Absorption, Scattering, Standard Volume, Random Walk); @p medium nullptr stands for Octane's default Volume Medium, which
+	/// Octane renders a volume object without a medium in (named). What is not translated is named: a texture in the density, a
+	/// Blackbody Emission, the medium's single-scatter amount, padding and step increase. Its step lengths are not: Octane's result
+	/// at its default step is thinner than at a fine one (docs/roadmap.md, "Known faults in translation").
+	//----------------------------------------------------------------------------------------
+	maxon::Result<NodeOutput> Medium(cinema::BaseShader* medium, const OctaneMediumInputs& inputs);
 
 	/// An Octane colour as Blender calculates with it: Octane takes a stored colour as linear Rec.709 whatever the document's
 	/// colour settings (measured), so it is brought into the render space (DocumentColors::FromRec709).
@@ -191,6 +221,16 @@ private:
 	maxon::Result<OctaneValue> ColorCorrection(cinema::BaseShader* shader, const Walk& walk);
 	/// Gradient map: its gradient at the luminance of its input (or along U without one), with Octane's interpolations.
 	maxon::Result<OctaneValue> GradientTexture(cinema::BaseShader* shader, const Walk& walk);
+	/// A Cinema 4D gradient as Octane looks it up at @p t (0 constant, 1 linear, 2 smooth step, 3 Hermite), in linear Rec.709: the Gradient
+	/// map's and the Volume Gradient's. Invalid without knots.
+	maxon::Result<OctaneValue> GradientRamp(const cinema::Gradient* gradient, maxon::Int32 interpolation, const OctaneValue& t);
+
+	// --- octane_medium.cpp
+	/// A Volume Gradient (@p ramp) at @p value over its maximum, in linear Rec.709; @p value invalid stands for 1.
+	maxon::Result<OctaneValue> VolumeRamp(cinema::BaseShader* ramp, const NodeOutput& value);
+	/// A colour of the medium: its link (an Octane texture looked up at @p walk's place; a Cinema 4D shader is named) or its value.
+	maxon::Result<OctaneValue> MediumColor(cinema::BaseShader* medium, maxon::Int32 valueId, maxon::Int32 linkId, const Walk& walk, const maxon::Char* channel,
+		const cinema::Vector& fallback);
 
 	// --- octane_placement.cpp
 	maxon::Result<OctaneValue> ImageTexture(cinema::BaseShader* shader, const Walk& walk);

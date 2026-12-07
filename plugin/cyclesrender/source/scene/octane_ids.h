@@ -364,6 +364,53 @@ static const maxon::Int32 OCTANE_PMC_LIGHT_LINKING = 3804;
 /// The document's container of Octane's own settings (O1: Octane's example script reads its kernel there).
 static const maxon::Int32 OCTANE_DOCUMENT_SETTINGS = 1029499;
 
+// --- The Scatter and the volume object (0.4.0, O5 and O6) ------------------------------------------------------
+// Read from ScatterObject.h, volumeobject.h, VolumeMedium.h and VolumeGradient.res; the media's descriptions are made at run time
+// and were dumped (internal/o2/dump/1036940_Volume_medium.json, 1036942_Volume_gradient.json).
+
+/// The Octane Scatter (ID_SCATTER_OBJECT, ScatterObject.h, an enum from 10000): its surface, the distribution (0 Vertex,
+/// 1 Surface, 3 CSV file in the menu; 2 Poisson, 4 Particle and 5 UV only in the .h), the count, the display (viewport only; with
+/// "Object", 4, its cache holds one render instance per copy), the effector list. Its copies are read from its MoGraph data
+/// (scene/octane_scatter.h).
+static const maxon::Int32 OCTANE_SCATTER_OBJECT = 1035961;
+static const maxon::Int32 INSTANCER_SURFACE = 10000, INSTANCER_DISTR_TYPE = 10002, INSTANCER_COUNT = 10004, INSTANCER_DISP_TYPE = 10005;
+static const maxon::Int32 INSTANCER_EFFECTOR_LINKS = 10050, INSTANCER_CSV_FILE = 10042;
+static const maxon::Int32 INSTANCER_DISTR_VERTEX = 0, INSTANCER_DISTR_SURFACE = 1, INSTANCER_DISTR_POISSON = 2, INSTANCER_DISTR_CSV_FILE = 3;
+static const maxon::Int32 INSTANCER_DISTR_PARTICLE = 4, INSTANCER_DISTR_UV = 5, INSTANCER_DISP_TYPE_OBJECT = 4;
+
+/// Octane's volume object (ID_VOLUMEOBJECT, volumeobject.h, an enum from 10000): its type (VOLOBJ_TYPE: 1 generator, the
+/// "fog volume"; 2 VDB loader; 3 SDF), the generator's size (VOLUMEOBJECT_SIZE, document units, centred on the object), voxel size
+/// (document units) and render multiplier, edge feather (0..1), sampler (0 legacy, 1 0..1 of the box, the default, 2 -1..1) and its
+/// gamma, its texture; the VDB's file and sequence (offset, start, end, digits, loop), import unit (1 mm .. 12 miles, 4 metres by
+/// default), the grids each channel is mapped from (1 density, 2 fuel, 3 heat, 4 burn, 5 temperature, 6 to 8 vel.x, y, z) with a scale
+/// each, velocity motion blur; the medium (a Volume Medium, Absorption, Scattering or Standard Volume shader).
+static const maxon::Int32 OCTANE_VOLUME_OBJECT = 1035792;
+static const maxon::Int32 VOLOBJ_SIZE = 10000, VOLOBJ_VOXEL_SIZE = 10001, VOLOBJ_TEXTURE = 10002, VOLOBJ_VDB_FILE = 10003;
+static const maxon::Int32 VOLOBJ_EDGE_FEATHER = 10010, VOLOBJ_VDB_UNIT = 10011, VOLOBJ_VDB_OFFSET = 10012, VOLOBJ_VDB_START = 10013;
+static const maxon::Int32 VOLOBJ_VDB_END = 10014, VOLOBJ_VDB_DIGITS = 10015, VOLOBJ_ABSORPTION_MAP = 10017, VOLOBJ_SCATTER_MAP = 10018;
+static const maxon::Int32 VOLOBJ_EMISSION_MAP = 10019, VOLOBJ_ABSORPTION_SCALE = 10020, VOLOBJ_SCATTER_SCALE = 10021, VOLOBJ_EMISSION_SCALE = 10022;
+static const maxon::Int32 VOLOBJ_MEDIUM = 10024, VOLOBJ_MOTION_BLUR = 10026, VOLOBJ_TYPE = 10031, VOLOBJ_VDB_LOOP = 10032;
+static const maxon::Int32 VOLOBJ_VOXEL_MULTIPLIER = 10033, VOLOBJ_SAMPLE_COORD = 10044, VOLOBJ_VOXEL_GAMMA = 10045;
+static const maxon::Int32 VOLOBJ_TYPE_GENERATOR = 1, VOLOBJ_TYPE_VDB = 2, VOLOBJ_TYPE_SDF = 3;
+static const maxon::Int32 VOLOBJ_SAMPLE_COORD_LEGACY = 0, VOLOBJ_SAMPLE_COORD_01 = 1, VOLOBJ_SAMPLE_COORD_NEGPOS = 2;
+static const maxon::Int32 VOLOBJ_VDB_UNIT_METER = 4;
+
+/// The media a volume object takes (c4d_symbols.h): Volume Medium (ID_OCTANE_VOLUME_MEDIUM), Volume Gradient (ID_OCTANE_VOLUME_RAMP),
+/// Absorption and Scattering media, Standard Volume. The Volume Medium's parameters (VolumeMedium.h; types and defaults dumped):
+/// density (2322, 100 by default; 2339 its hidden link), "Volume step %" (2329) and the shadow ray's step, the absorption colour
+/// (2337, a vector; 2320 its link), its ramp (2321), "Invert absorption" (2323, on), the scattering colour (2338; 2324 its link), its
+/// ramp (2325), the phase (2326, -1..1), the emission (2327: a Texture or Blackbody Emission) and its ramp (2328), "Single scatter
+/// amount" (2333), "Ray step increase factor" (2336), "Volume padding" (2334). The Volume Gradient: its gradient (1131), interpolation
+/// (1138: 0 constant, 1 linear, 2 smooth step, 3 Hermite), colour space (1141) and maximum value (1139).
+static const maxon::Int32 OCTANE_VOLUME_MEDIUM = 1036940, OCTANE_VOLUME_GRADIENT = 1036942, OCTANE_STANDARD_VOLUME = 1058798;
+static const maxon::Int32 OCTANE_ABSORPTION_MEDIUM = 1029510, OCTANE_SCATTERING_MEDIUM = 1029509, OCTANE_RANDOM_WALK_MEDIUM = 1054109;
+static const maxon::Int32 VOLMED_DENSITY = 2322, VOLMED_DENSITY_LINK = 2339, VOLMED_STEP = 2329, VOLMED_ABSORPTION = 2337;
+static const maxon::Int32 VOLMED_ABSORPTION_LINK = 2320, VOLMED_ABSORPTION_RAMP = 2321, VOLMED_INVERT = 2323, VOLMED_SCATTERING = 2338;
+static const maxon::Int32 VOLMED_SCATTERING_LINK = 2324, VOLMED_SCATTERING_RAMP = 2325, VOLMED_PHASE = 2326, VOLMED_PHASE_LINK = 2347;
+static const maxon::Int32 VOLMED_EMISSION = 2327, VOLMED_EMISSION_RAMP = 2328, VOLMED_SINGLE_SCATTER = 2333, VOLMED_PADDING = 2334;
+static const maxon::Int32 VOLMED_STEP_INCREASE = 2336;
+static const maxon::Int32 VOLGRAD_GRADIENT = 1131, VOLGRAD_INTERPOLATION = 1138, VOLGRAD_MAX = 1139, VOLGRAD_SPACE = 1141;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_OCTANE_IDS_H__

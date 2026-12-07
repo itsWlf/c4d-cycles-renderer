@@ -30,6 +30,10 @@ static const maxon::Int32 FOG_DEFAULT_NOISE_RESOLUTION = 64;
 /// itself only, not for the objects below it.
 maxon::Bool IsFogSwitchedOn(const cinema::BaseObject* fog);
 
+/// Writes the `mesh` @p meshId and its `points` (@p meshId + ".points", sent with it): a closed box of @p size (document units)
+/// around its origin, six quads facing out, so that a volume material fills it (the Cycles Fog's box, Octane's fog volume's).
+maxon::Result<void> WriteBoxMesh(SceneWriter& writer, const Coords& coords, const cinema::Vector& size, const maxon::String& meshId);
+
 //----------------------------------------------------------------------------------------
 /// Writes the box and its material of the Cycles Fog @p fog, in the fog's own axes (the `object`
 /// item that shows them, with the fog's matrix, is the caller's):

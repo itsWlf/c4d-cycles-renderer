@@ -41,19 +41,10 @@ static const maxon::Int32 BOX_FACES[6][4] = {
 	{ 1, 3, 7, 5 }    // +X
 };
 
-maxon::Result<maxon::Bool> ExportFog(SceneWriter& writer, const Coords& coords, const DocumentColors& colors, const cinema::BaseObject* fog,
-	const maxon::String& meshId, const maxon::String& materialId)
+maxon::Result<void> WriteBoxMesh(SceneWriter& writer, const Coords& coords, const cinema::Vector& size, const maxon::String& meshId)
 {
 	iferr_scope;
-
-	const cinema::Vector size = GetVectorParameter(fog, CYCLESFOG_SIZE, cinema::Vector(FOG_DEFAULT_SIZE));
-	if (size.x <= 0.0 || size.y <= 0.0 || size.z <= 0.0)
-	{
-		writer.Warn(FormatString("Fog \"@\": its box has no volume (Size @, @, @) and renders nothing.", fog->GetName(), size.x, size.y, size.z));
-		return false;
-	}
-
-	// --- the mesh: six quads ----------------------------------------------------------------------
+	// The mesh: six quads.
 	maxon::Int cornersBlob = 0;
 	maxon::Int sizesBlob = 0;
 	maxon::Int32* const corners = writer.AllocInts(24, cornersBlob) iferr_return;
@@ -74,7 +65,7 @@ maxon::Result<maxon::Bool> ExportFog(SceneWriter& writer, const Coords& coords, 
 		writer.EndItem();
 	}
 
-	// --- its points, in the fog's own axes ---------------------------------------------------------
+	// Its points, in the box's own axes.
 	const cinema::Vector half = size * 0.5;
 	maxon::Int pointsBlob = 0;
 	maxon::Float32* const points = writer.AllocFloats(8 * 3, pointsBlob) iferr_return;
@@ -92,7 +83,22 @@ maxon::Result<maxon::Bool> ExportFog(SceneWriter& writer, const Coords& coords, 
 		writer.SendWith(meshId);
 		writer.EndItem();
 	}
+	return maxon::OK;
+}
 
+maxon::Result<maxon::Bool> ExportFog(SceneWriter& writer, const Coords& coords, const DocumentColors& colors, const cinema::BaseObject* fog,
+	const maxon::String& meshId, const maxon::String& materialId)
+{
+	iferr_scope;
+
+	const cinema::Vector size = GetVectorParameter(fog, CYCLESFOG_SIZE, cinema::Vector(FOG_DEFAULT_SIZE));
+	if (size.x <= 0.0 || size.y <= 0.0 || size.z <= 0.0)
+	{
+		writer.Warn(FormatString("Fog \"@\": its box has no volume (Size @, @, @) and renders nothing.", fog->GetName(), size.x, size.y, size.z));
+		return false;
+	}
+
+	WriteBoxMesh(writer, coords, size, meshId) iferr_return;
 	return WriteFogMaterial(writer, colors, fog, materialId, maxon::String());
 }
 

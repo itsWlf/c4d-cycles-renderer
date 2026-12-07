@@ -187,6 +187,9 @@ struct MotionSample
 /// - A Cycles Proxy object becomes a `proxy` item: its Blender file's path and date, what to take from
 ///   it, and its place (proxy_export.h); it moves alone in the IPR like a mesh's object. Inside a
 ///   multi-instance or below a Cycles Scatter it is one `proxy` item with a matrix per copy.
+/// - OctaneRender's Scatter becomes one `instancer` per mesh of each child, the copies read from its MoGraph data
+///   (octane_scatter.h); its volume object a box `mesh` and `object` in its Volume Medium, or a sampled grid or its .vdb
+///   file as a `volume` (octane_volume.h). Both are the whole export's in the IPR.
 /// - A Compositing tag's "seen by" and "cast shadows" switches travel with the objects below
 ///   it; a light's include or exclude list becomes light linking.
 /// - What a generator produces is compared: copies of one mesh with the same materials are
@@ -389,7 +392,8 @@ private:
 		HAIR,
 		PARTICLES,
 		FOG,              ///< a Cycles Fog object: a box mesh of its own, its volume material, an `object` (fog_export.h)
-		PROXY             ///< a Cycles Proxy object: a `proxy` item naming its Blender file (proxy_export.h)
+		PROXY,            ///< a Cycles Proxy object: a `proxy` item naming its Blender file (proxy_export.h)
+		OCTANE_VOLUME     ///< OctaneRender's volume object: a box in its medium, or a `volume` (octane_volume.h)
 	} MAXON_ENUM_LIST_CLASS(LEAF);
 
 	using Visibility = ObjectVisibility;
@@ -554,6 +558,15 @@ private:
 	/// (matrices and MoGraph colours). Its children are not walked as objects of their own.
 	maxon::Result<void> WalkScatter(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key,
 		maxon::Bool inCache);
+	/// Instances the children of OctaneRender's Scatter (@p op, an object that renders) on its copies, read from its MoGraph data
+	/// (ReadOctaneScatterCopies, octane_scatter.h; defined in octane_scatter.cpp), as WalkScatter does a Cycles Scatter's: each child
+	/// walked once, its own matrix left out, with one instance set of the copies that show it (global matrices, MoGraph colours, the
+	/// copies' indices for what a material reads). Its children are not walked as objects of their own, nor its cache. Noted fixed.
+	maxon::Result<void> WalkOctaneScatter(cinema::BaseObject* op, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
+	/// The leaf of OctaneRender's volume object (@p op, an object that renders and is switched on), written by ExportOctaneVolume
+	/// (octane_volume.h; defined in octane_volume.cpp); a material tag on it is named as unused.
+	maxon::Result<void> AddOctaneVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+		maxon::UInt64 key, maxon::Bool inCache);
 	/// The leaf of a volume object (`Ovolume`, its grids) or of Redshift's Volume object (its file), with its owner and material.
 	maxon::Result<void> AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
 	maxon::Result<void> AddMeshLeaf(cinema::BaseObject* object, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
@@ -702,6 +715,8 @@ private:
 public:
 	/// Copies of one mesh inside one generator are sent as one instancer from this number on.
 	static const maxon::Int BATCH_MINIMUM = 16;
+	/// Instances refer to instances at most this deep (a chain that refers back to itself stops here).
+	static const maxon::Int INSTANCE_DEPTH_MAXIMUM = 32;
 	/// The copies of an instance set show up to this many meshes as one instancer (its `parts`); an object of
 	/// more meshes is sent as one instancer per mesh, as before 0.3.0. Each part is a few nodes in Blender.
 	static const maxon::Int INSTANCER_PARTS_MAXIMUM = 256;

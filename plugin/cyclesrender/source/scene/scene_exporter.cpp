@@ -49,7 +49,10 @@
 #include "lines_export.h"
 #include "mesh_export.h"
 #include "octane_environment.h"
+#include "octane_ids.h"
 #include "octane_light.h"
+#include "octane_scatter.h"
+#include "octane_volume.h"
 #include "parameters.h"
 #include "redshift_ids.h"
 #include "scene_exporter.h"
@@ -59,7 +62,7 @@ namespace cyclesrender
 {
 
 // Instances may refer to instances; this stops a chain that refers back to itself.
-static const maxon::Int MAX_INSTANCE_DEPTH = 32;
+static const maxon::Int MAX_INSTANCE_DEPTH = SceneExporter::INSTANCE_DEPTH_MAXIMUM;
 
 // A clone is matched to MoGraph's data by its position when the cache does not list the
 // clones one by one; positions closer than this (document units) are the same.
@@ -1182,6 +1185,19 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			}
 		}
 	}
+	else if (type == OCTANE_SCATTER_OBJECT || type == OCTANE_VOLUME_OBJECT)
+	{
+		// OctaneRender's Scatter (0.4.0, O5; with the display "Object" it has a cache and so carries the "used by a generator" mark
+		// itself) and volume object (O6; no cache, its green check counts for it alone, its children are walked below).
+		if (type == OCTANE_SCATTER_OBJECT && inherited.visible && layerVisible)
+		{
+			WalkOctaneScatter(op, inherited, path, key) iferr_return;
+		}
+		else if (type == OCTANE_VOLUME_OBJECT && renders && op->GetDeformMode())
+		{
+			AddOctaneVolumeLeaf(op, mg, inherited, path, key, inCache) iferr_return;
+		}
+	}
 	else if (type == ID_SCATTER_OBJECT && IsScatterSwitchedOn(op))
 	{
 		// The plugin's scatter (objects/scatter_object.h): its children are its sources, shown at its copies. Like
@@ -1329,8 +1345,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 
 	// A Cycles Scatter's children are its sources, shown only at its copies (WalkScatter), in every mode of the
-	// walk: also while it is only passed through.
-	if (type == ID_SCATTER_OBJECT && IsScatterSwitchedOn(op))
+	// walk: also while it is only passed through; an Octane Scatter's (WalkOctaneScatter) switched on or off.
+	if ((type == ID_SCATTER_OBJECT && IsScatterSwitchedOn(op)) || type == OCTANE_SCATTER_OBJECT)
 		return maxon::OK;
 
 	// Children inherit the visibility and material, but not a layer: a layer hides only the
@@ -2714,6 +2730,26 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			itemIds[index] = WriteProxy(writer, leaf) iferr_return;
 			continue;
 		}
+		if (leaf.kind == LEAF::OCTANE_VOLUME)
+		{
+			// Octane's volume object (0.4.0, O6): written by a whole export only, as other volumes; a box it writes is shown here.
+			if (_partial)
+			{
+				_refused = true;
+				return maxon::OK;
+			}
+			const OctaneVolumeWritten written = ExportOctaneVolume(writer, state.materials, _coords, _doc, leaf.object, leaf.mg, KeyId("octanevolume_", leaf.key)) iferr_return;
+			NoteFixed(leaf.ownerObject) iferr_return;
+			if (written.meshId.IsPopulated())
+			{
+				Resolved resolved;
+				resolved.meshId = written.meshId;
+				resolved.materialIds.Append(written.materialId) iferr_return;
+				WriteObject(writer, leaf, resolved) iferr_return;
+				itemIds[index] = KeyId("object_", leaf.key);
+			}
+			continue;
+		}
 		if (leaf.kind == LEAF::VOLUME)
 		{
 			maxon::Int position = NOTOK;
@@ -3009,7 +3045,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 	{
 		const Leaf& leaf = _leaves[index];
 		const maxon::String itemId = index < itemIds.GetCount() ? itemIds[index] : maxon::String();
-		if (itemId.IsPopulated() && (leaf.kind == LEAF::FOG || !leaf.visibility.camera) && !ignore.Contains(itemId))
+		if (itemId.IsPopulated() && (leaf.kind == LEAF::FOG || leaf.kind == LEAF::OCTANE_VOLUME || !leaf.visibility.camera) && !ignore.Contains(itemId))
 		{
 			ignore.Append(itemId) iferr_return;
 		}
@@ -3030,7 +3066,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		}
 		lines->hair = lines->hair || leaf.kind == LEAF::HAIR;
 		lines->particles = lines->particles || leaf.kind == LEAF::PARTICLES;
-		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME;
+		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME || leaf.kind == LEAF::OCTANE_VOLUME;
 		lines->fog = lines->fog || leaf.kind == LEAF::FOG;
 		if (itemId.IsPopulated() && (leaf.kind == LEAF::MESH || leaf.kind == LEAF::PROXY) && leaf.visibility.camera && !lines->objects.Contains(itemId))
 		{
@@ -3244,6 +3280,11 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (leaf.kind == LEAF::VOLUME)
 		{
 			text += FormatString("volume \"@\" pos=@\n", leaf.path, VectorText(leaf.mg.off));
+			continue;
+		}
+		if (leaf.kind == LEAF::OCTANE_VOLUME)
+		{
+			text += FormatString("octane volume \"@\" pos=@ type=@\n", leaf.path, VectorText(leaf.mg.off), GetIntParameter(leaf.object, VOLOBJ_TYPE, VOLOBJ_TYPE_GENERATOR));
 			continue;
 		}
 		if (leaf.kind == LEAF::PROXY)

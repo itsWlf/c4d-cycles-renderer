@@ -192,6 +192,28 @@ maxon::Result<OctaneValue> OctaneShaders::GradientTexture(cinema::BaseShader* sh
 		NotTranslated(FormatString("a Gradient map in @ has no gradient; the channel's own value is used.", maxon::String(walk.channel)));
 		return OctaneValue();
 	}
+	if (GetIntParameter(shader, GRADMAP_SPACE, 0) == 1)
+	{
+		NotTranslated(FormatString("a Gradient map in @ interpolates in a perceptual space, which is translated as the physical one (measured: within 0.02).",
+			maxon::String(walk.channel)));
+	}
+
+	// The position: the Rec.709 luminance of the input (measured: (0.6, 0.2, 0.1) sits at 0.278), held at the ends; without an
+	// input the middle, 0.5 (measured: a black-to-white gradient renders 0.5 all over).
+	OctaneValue t = OctaneValue::Of(0.5);
+	if (GetShaderParameter(shader, GRADMAP_INPUT, _exporter.GetDocument()))
+	{
+		const OctaneValue input = Pin(shader, GRADMAP_INPUT, walk, cinema::Vector(0.5)) iferr_return;
+		t = Dot(input, Luminance()) iferr_return;
+	}
+	return GradientRamp(gradient, GetIntParameter(shader, GRADMAP_INTERPOLATION, 1), t);
+}
+
+maxon::Result<OctaneValue> OctaneShaders::GradientRamp(const cinema::Gradient* gradient, maxon::Int32 interpolation, const OctaneValue& t)
+{
+	iferr_scope;
+	if (!gradient || gradient->GetKnotCount() < 1)
+		return OctaneValue();
 	// The knots are Cinema 4D colours (measured: in an OCIO document Octane takes them in the render space, ACEScg, unlike its own
 	// colour parameters), brought into the walk's Rec.709 here.
 	const cinema::Vector red = Color(cinema::Vector(1.0, 0.0, 0.0));
@@ -211,21 +233,6 @@ maxon::Result<OctaneValue> OctaneShaders::GradientTexture(cinema::BaseShader* sh
 	{
 		for (maxon::Int j = i; j > 0 && knots[j].position < knots[j - 1].position; --j)
 			std::swap(knots[j], knots[j - 1]);
-	}
-	const maxon::Int32 interpolation = GetIntParameter(shader, GRADMAP_INTERPOLATION, 1);
-	if (GetIntParameter(shader, GRADMAP_SPACE, 0) == 1)
-	{
-		NotTranslated(FormatString("a Gradient map in @ interpolates in a perceptual space, which is translated as the physical one (measured: within 0.02).",
-			maxon::String(walk.channel)));
-	}
-
-	// The position: the Rec.709 luminance of the input (measured: (0.6, 0.2, 0.1) sits at 0.278), held at the ends; without an
-	// input the middle, 0.5 (measured: a black-to-white gradient renders 0.5 all over).
-	OctaneValue t = OctaneValue::Of(0.5);
-	if (GetShaderParameter(shader, GRADMAP_INPUT, _exporter.GetDocument()))
-	{
-		const OctaneValue input = Pin(shader, GRADMAP_INPUT, walk, cinema::Vector(0.5)) iferr_return;
-		t = Dot(input, Luminance()) iferr_return;
 	}
 	if (t.IsConstant())
 		return OctaneValue::Of(GradientAt(knots, interpolation, t.value.x));

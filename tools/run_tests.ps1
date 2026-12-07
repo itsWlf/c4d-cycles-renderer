@@ -337,6 +337,20 @@ $c4dTests = @(
   @{ Name = "octane_environment"; Octane = $true
      Covers = @("${P}scene/octane_environment.*", "${P}scene/environment_export.*", "${P}scene/octane_ids.h", "${P}scene/scene_exporter.*",
                 "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${B}scene/world.py", "tests/c4d/lib/octane.py") },
+  # Octane's Scatter (0.4.0, O5), against OctaneRender itself: its copies read from its MoGraph data (their number and places against
+  # the data, the picture against Octane's), one, two and three children, a group, the distributions, effectors, the ranges, moved,
+  # in a Null, switched off, the display type, per-copy data for materials; what the data does not carry named. Field Octane.
+  @{ Name = "octane_scatter"; Octane = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
+     Covers = @("${P}scene/octane_scatter.*", "${P}scene/octane_ids.h", "${P}scene/scene_exporter.*", "${P}scene/element_data.*",
+                "${B}scene/instancers.py", "tests/c4d/lib/octane.py") },
+  # Octane's volume object and its Volume Medium (0.4.0, O6), against OctaneRender itself at a fine "Volume step %": the fog volume's
+  # absorption, scattering and phase, the units, the texture (Octane's, and Cinema 4D's sampled into a grid), gamma and edge feather;
+  # the VDB type's units, grid mappings, scales, emission and its ramp, a file's depth seen from the side; switched off, in a Null,
+  # cloned; what is not translated named. Field Octane.
+  @{ Name = "octane_volume"; Octane = $true
+     Covers = @("${P}scene/octane_volume.*", "${P}materials/octane_medium.cpp", "${P}materials/octane_color.cpp", "${P}scene/octane_ids.h",
+                "${P}scene/volume_export.*", "${P}scene/fog_export.*", "${P}scene/scene_exporter.*", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb",
+                "tests/c4d/lib/octane.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",

@@ -328,9 +328,9 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	const maxon::Bool loaded = file.IsPopulated();
 	if (loaded)
 	{
-		// A file named directly is in document units (Redshift's Volume object reads it so, measured).
-		if (!named)
-			unitScale = LoadedUnitScale(source, doc);
+		// A file named directly is in document units (Redshift's Volume object reads it so, measured), or in the units its object says
+		// (Octane's volume object).
+		unitScale = named ? source.fileScale : LoadedUnitScale(source, doc);
 	}
 	else
 	{
