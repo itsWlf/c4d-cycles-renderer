@@ -316,8 +316,6 @@ static void NameOpenPbr(OctaneShaders& shaders, const Pins& pins)
 	if ((pins.Number(PBR_COAT_WEIGHT, 0.0) > 0.0 || pins.Link(PBR_COAT_WEIGHT)) && pins.Number(PBR_COAT_DARKENING, 1.0) > 0.0)
 		shaders.NotTranslated("the coat's darkening of the base is not translated; the base under the coat may render brighter than in Octane."_s);
 	pins.NameLink(PBR_EMISSION, "an emission shader in its \"Emission\" pin is not translated (Octane renders none from it either); its emission luminance and colour are."_s);
-	pins.NameLink(PBR_MEDIUM, "its medium is not translated yet."_s);
-	pins.NameLink(PBR_DISPLACEMENT, "its displacement is not translated yet."_s);
 	pins.NameLink(PBR_TANGENT, "its tangent is not translated."_s);
 	pins.NameLink(PBR_COAT_TANGENT, "the coat's tangent is not translated."_s);
 	pins.NameLink(PBR_COAT_BUMP, "the coat's own bump is not translated."_s);
@@ -340,6 +338,12 @@ maxon::Result<NodeOutput> BuildOctaneOpenPbr(OctaneShaders& shaders, cinema::Bas
 	const PinInput roughness = pins.Input(PBR_SPECULAR_ROUGHNESS, false, "Specular roughness", cinema::Vector(0.3)) iferr_return;
 	const PinInput transmission = pins.Input(PBR_TRANSMISSION_WEIGHT, false, "Transmission weight", cinema::Vector(0.0)) iferr_return;
 	const PinInput transmissionColor = pins.Input(PBR_TRANSMISSION_COLOR, true, "Transmission color", cinema::Vector(1.0)) iferr_return;
+	// Its medium and displacement as the Octane Material's (0.4.0 O2 step 4): a medium only where it transmits.
+	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, material, pins.Link(PBR_MEDIUM), transmission.IsTextured() || transmission.Largest() > 0.0,
+		false, false) iferr_return;
+	if (medium.subsurface)
+		shaders.NotTranslated("a Random Walk in its medium is not translated; its own subsurface is."_s);
+	OctaneDisplacementOf(shaders, material, pins.Link(PBR_DISPLACEMENT)) iferr_return;
 	const PinInput subsurface = pins.Input(PBR_SUBSURFACE_WEIGHT, false, "Subsurface weight", cinema::Vector(0.0)) iferr_return;
 	const PinInput subsurfaceColor = pins.Input(PBR_SUBSURFACE_COLOR, true, "Subsurface color", cinema::Vector(0.8)) iferr_return;
 	const PinInput coat = pins.Input(PBR_COAT_WEIGHT, false, "Coat weight", cinema::Vector(0.0)) iferr_return;
@@ -517,8 +521,6 @@ static void NamePhysicalOptics(OctaneShaders& shaders, const Pins& pins)
 		shaders.NotTranslated("its dielectric priority is not translated."_s);
 	if (!pins.Switch(PO_SMOOTH, true))
 		shaders.NotTranslated("\"Smooth\" off (flat shading) is not translated; the mesh's own shading is used."_s);
-	pins.NameLink(PO_MEDIUM, "its medium is not translated yet."_s);
-	pins.NameLink(PO_DISPLACEMENT, "its displacement is not translated yet."_s);
 	pins.NameLink(PO_IOR, "a texture in its IOR is not translated; its value is used."_s);
 	pins.NameLink(PO_TRANSMISSION, "a texture in its transmission is not translated; its value is used."_s);
 }
@@ -537,6 +539,11 @@ maxon::Result<NodeOutput> BuildOctanePhysicalOptics(OctaneShaders& shaders, cine
 	const PinInput opacity = pins.Input(PO_OPACITY, false, "Opacity", cinema::Vector(1.0)) iferr_return;
 	const cinema::Vector transmission = pins.VectorValue(PO_TRANSMISSION, cinema::Vector(0.0));
 	const maxon::Float64 ior = maxon::Max(1.0, pins.Number(PO_IOR, 1.5));
+	// Its medium and displacement as the Octane Material's (0.4.0 O2 step 4, untested against Octane): a medium only where it transmits.
+	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, material, pins.Link(PO_MEDIUM), transmission != cinema::Vector(0.0), false, false) iferr_return;
+	if (medium.subsurface)
+		shaders.NotTranslated("a Random Walk in its medium is not translated."_s);
+	OctaneDisplacementOf(shaders, material, pins.Link(PO_DISPLACEMENT)) iferr_return;
 	NodeOutput normal = PinBumpAndNormal(shaders, pins, PO_BUMP, PO_BUMP_HEIGHT, PO_NORMAL) iferr_return;
 	normal = PinRoundEdges(shaders, pins, PO_ROUND_EDGES, normal) iferr_return;
 

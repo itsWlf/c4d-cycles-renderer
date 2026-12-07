@@ -1262,6 +1262,7 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
 	NodeOutput surface;
 	NodeOutput displacement;
+	NodeOutput volume;   // inside the surface (an Octane material's medium, 0.4.0 O2 step 4)
 	CyclesMaterialSettings settings;
 	for (maxon::Int i = 0; i < layers.GetCount(); ++i)
 	{
@@ -1324,8 +1325,13 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 				if (!described)
 				{
 					// An OctaneRender material (0.4.0, O2): its channels and the Octane shaders linked into them, on the texture tag's
-					// placement as Redshift's are.
-					described = BuildOctaneSurface(*this, graph, material, layerSurface) iferr_return;
+					// placement as Redshift's are; its medium as the Material Output's Volume and its displacement (O2 step 4).
+					NodeOutput layerVolume;
+					described = BuildOctaneSurface(*this, graph, material, layerSurface, layerVolume, layerDisplacement) iferr_return;
+					if (described && layerDisplacement.IsValid())
+						displacement = layerDisplacement;
+					if (described && layerVolume.IsValid())
+						volume = layerVolume;
 				}
 			}
 			if (!described && !layers[i].mapping.IsPlain())
@@ -1367,6 +1373,10 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 	if (displacement.IsValid())
 	{
 		graph.Link(displacement, output, "Displacement") iferr_return;
+	}
+	if (volume.IsValid())
+	{
+		graph.Link(volume, output, "Volume") iferr_return;
 	}
 
 	JsonWriter& json = _writer.BeginItem("material", id);

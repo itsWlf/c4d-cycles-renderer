@@ -201,7 +201,8 @@ plugin/cyclesrender/            the Cinema 4D module
                                 black body emission) and the Volume Attribute nodes, as measured
       octane_material           OctaneRender materials (0.4.0, O2): the Octane Material's types and Standard
                                 Surface as Principled BSDFs, a channel set read through a table of ids per
-                                layout (the material's, a Sub Material shader's), as measured against Octane
+                                layout (the material's, a Sub Material shader's), as measured against Octane;
+                                the worn material's medium and displacement for the Material Output (step 4)
       octane_layers             Octane's materials of parts (0.4.0, O2 step 3): Mix, Composite and Layered
                                 materials as Mix Shaders of their parts, the Material Layer laid over a
                                 surface, Null, Shadow Catcher (an object setting asked for by the material),
@@ -218,10 +219,13 @@ plugin/cyclesrender/            the Cinema 4D module
       octane_placement          its textures that read where they are: Image Texture with its Transform and
                                 border modes, UVW Transform, Texture Projection, Triplanar, Checks, Falloff
       octane_emission           Blackbody and Texture Emission (colour from Planck's law, power per area of
-                                the object's own surface) and Round Edges as Blender's Bevel
+                                the object's own surface), Round Edges as Blender's Bevel, and the
+                                Displacement node as Blender's Displacement node (0.4.0, O2 step 4)
       octane_medium             the Volume Medium of Octane's volume object as Blender's Volume Coefficients
                                 (absorption, scattering, Henyey-Greenstein's phase, emission, the Volume
-                                Gradient ramps), per metre, as measured at a fine step
+                                Gradient ramps), per metre, as measured at a fine step; the media inside a
+                                surface (0.4.0, O2 step 4): Absorption, Scattering and the Volume Medium as
+                                a volume, Random Walk and dense scattering as the surface's subsurface
       exchange_material         other node materials through Cinema 4D's material exchange (approximation)
       cycles_node_material      a material of Cycles nodes, written node for node
       cycles_curves             the curves of RGB Curves, Vector Curves and Float Curve: a Cinema 4D spline
@@ -639,7 +643,7 @@ A dockable dialog opened by the command "Cycles Render IPR" (`ipr/ipr_dialog.cpp
 2. **A material of Cycles nodes** is written node for node, value for value and wire for wire. Nothing in Cinema 4D evaluates these nodes.
 3. **A Redshift material** whose output is a Standard Material node (or OpenPBR, Incandescent, Sprite, the old Material, a Material Blender of these) is read port by port, its textures placed as the texture tag it sits on says. The legacy "RS Shader Graph" material, an Xpresso graph of Redshift shader nodes, is copied into a Redshift node graph first and read the same way (`materials/redshift_legacy`).
    The nodes wired into its inputs are translated node by node where Blender has the same thing (`materials/redshift_nodes`); five whose random numbers and noises are Redshift's own become look-alikes (Maxon Noise since 0.3.0, `materials/redshift_noise`) that say so (`materials/redshift_lookalikes`): their per-object numbers vary by keys the exporter sends with each object that wears such a material (an object's `properties`, an instancer's per-copy `floats`), so that Blender varies them with the same objects as Redshift; any other node is named in the console and the input's own value is used.
-4. **An OctaneRender material** (0.4.0, O2): the Octane Material's types Diffuse, Glossy, Specular, Metallic and Universal and Standard Surface, channel by channel, each as a Principled BSDF (a second BSDF for a transmission), as measured against Octane's render (decision 50); the Image Texture, RGB Spectrum and Float in its channels (`materials/octane_nodes`), a Cinema 4D shader there through `ShaderTranslator`, all on the texture tag's placement; any other Octane node, channel or material type is named, Octane's other materials in a plain grey (since O2's third step and O8 only Clipping and MaterialX Surface: `materials/octane_layers`, `materials/octane_surfaces`).
+4. **An OctaneRender material** (0.4.0, O2): the Octane Material's types Diffuse, Glossy, Specular, Metallic and Universal and Standard Surface, channel by channel, each as a Principled BSDF (a second BSDF for a transmission), as measured against Octane's render (decision 50); the Image Texture, RGB Spectrum and Float in its channels (`materials/octane_nodes`), a Cinema 4D shader there through `ShaderTranslator`, all on the texture tag's placement; any other Octane node, channel or material type is named, Octane's other materials in a plain grey (since O2's third step and O8 only Clipping and MaterialX Surface: `materials/octane_layers`, `materials/octane_surfaces`). Since O2's fourth step the material an object wears also gives the Material Output a Volume (its medium inside a surface that transmits) and a Displacement (Octane's Displacement node), as a material of Cycles nodes gives its Displacement.
 5. **Any other node material** is asked to describe itself as a Standard Surface, the route Cinema 4D's own FBX and USD exporters take.
 6. **A Cycles Native Material** is sent as the bytes it holds.
 

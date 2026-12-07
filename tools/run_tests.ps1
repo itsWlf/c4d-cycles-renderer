@@ -336,6 +336,19 @@ $c4dTests = @(
   @{ Name = "octane_hair"; Octane = $true
      Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_layers.*", "${P}scene/octane_ids.h", "${P}scene/curves_export.*",
                 "${B}scene/curves.py", "tests/c4d/lib/octane.py") },
+  # Octane's media inside a surface (0.4.0, O2 step 4), against OctaneRender itself: Absorption and Scattering in glass, Universal,
+  # Diffuse and Null materials as a volume inside (per metre, colours, inversion, units, the step, emission), opaque types unchanged;
+  # Random Walk and a dense Scattering medium as the surface's subsurface (a look-alike on balls); what is not translated named.
+  # Field Octane.
+  @{ Name = "octane_media"; Octane = $true
+     Covers = @("${P}materials/octane_medium.cpp", "${P}materials/octane_material.*", "${P}materials/octane_layers.*", "${P}materials/octane_nodes.h",
+                "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
+  # Octane's Displacement node (0.4.0, O2 step 4), against OctaneRender itself: a plane lifted by height x (red channel - mid level)
+  # in document units, scaled, in the Octane Material, Standard Surface and a Mix material; a step's profile; vertex displacement;
+  # what is not translated named. Field Octane.
+  @{ Name = "octane_displacement"; Octane = $true
+     Covers = @("${P}materials/octane_emission.cpp", "${P}materials/octane_material.*", "${P}materials/octane_layers.*", "${P}materials/octane_nodes.h",
+                "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
   # Octane's lights (0.4.0, O3), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
   # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
   # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,

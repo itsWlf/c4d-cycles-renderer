@@ -470,6 +470,76 @@ static maxon::Result<NodeOutput> WithRoundEdges(OctaneShaders& shaders, const Ch
 	return rounded.IsValid() ? rounded : normal;
 }
 
+maxon::Result<OctaneSurfaceMedium> OctaneMediumOf(OctaneShaders& shaders, cinema::BaseList2D* node, cinema::BaseShader* medium, maxon::Bool transmits,
+	maxon::Bool diffuseTransmission, maxon::Bool subsurface)
+{
+	iferr_scope;
+	if (!medium || !transmits)
+		return OctaneSurfaceMedium();
+	OctaneSurfaceMedium read = shaders.SurfaceMedium(medium, diffuseTransmission, subsurface) iferr_return;
+	if (read.volume.IsValid())
+	{
+		if (node == shaders.GetWorn())
+		{
+			shaders.SetVolume(read.volume);
+			// Measured by hand: Eevee shows no volume through its refraction (a glass cube with an absorbing medium renders clear, against a
+			// far light black); inside a transparent surface (a Null material) it does.
+			if (shaders.GetExporter().IsEevee() && node->GetType() != OCTANE_NULL_MATERIAL)
+				shaders.NotTranslated("its medium is not seen through the surface in Eevee (Eevee's refraction shows no volume behind it); Cycles shows it."_s);
+		}
+		else
+		{
+			// Blender has one volume per material: the one of the material an object wears.
+			shaders.NotTranslated("the medium of a material inside another one (a Mix, Composite or Layered material's part) is not translated; only the worn material's is."_s);
+			read.volume = NodeOutput();
+		}
+	}
+	return read;
+}
+
+maxon::Result<void> OctaneDisplacementOf(OctaneShaders& shaders, cinema::BaseList2D* node, cinema::BaseShader* displacement)
+{
+	iferr_scope;
+	if (!displacement)
+		return maxon::OK;
+	if (node != shaders.GetWorn())
+	{
+		// Octane takes the displacement of the material an object wears (as Blender takes its Material Output's).
+		shaders.NotTranslated("the displacement of a material inside another one (a Mix, Composite or Layered material's part) is not translated; only the worn material's is."_s);
+		return maxon::OK;
+	}
+	const OctaneDisplacement displaced = shaders.Displacement(displacement) iferr_return;
+	if (displaced.displacement.IsValid())
+		shaders.SetDisplacement(displaced.displacement);
+	return maxon::OK;
+}
+
+// A Principled BSDF scattering below its surface as @p medium says, its colour times @p tint (a constant; white for none).
+static maxon::Result<void> SetSubsurface(NodeGraph& graph, maxon::Int bsdf, const OctaneSurfaceMedium& medium, const cinema::Vector& tint)
+{
+	iferr_scope;
+	graph.SetInput(bsdf, "Base Color", cinema::Vector(medium.color.x * tint.x, medium.color.y * tint.y, medium.color.z * tint.z));
+	if (medium.colorOut.IsValid())
+	{
+		const maxon::Int multiply = graph.Add("ShaderNodeVectorMath") iferr_return;
+		graph.SetProperty(multiply, "operation", "MULTIPLY"_s);
+		graph.Link(medium.colorOut, multiply, "Vector") iferr_return;
+		graph.SetInput(multiply, "Vector_001", tint);
+		graph.Link(NodeOutput { multiply, "Vector"_s }, bsdf, "Base Color") iferr_return;
+	}
+	graph.SetInput(bsdf, "Subsurface Weight", 1.0);
+	graph.SetInput(bsdf, "Subsurface Radius", medium.radius);
+	graph.SetInput(bsdf, "Subsurface Scale", 1.0);
+	// A backward anisotropy through a Math node: a value set on the socket itself is held to the range Blender's interface shows.
+	const maxon::Int anisotropy = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(anisotropy, "operation", "ADD"_s);
+	graph.SetInput(anisotropy, "Value", medium.anisotropy);
+	graph.SetInput(anisotropy, "Value_001", 0.0);
+	graph.Link(NodeOutput { anisotropy, "Value"_s }, bsdf, "Subsurface Anisotropy") iferr_return;
+	graph.SetInput(bsdf, "Transmission Weight", 0.0);
+	return maxon::OK;
+}
+
 //----------------------------------------------------------------------------------------
 // The Octane Material's types
 //----------------------------------------------------------------------------------------
@@ -477,8 +547,6 @@ static maxon::Result<NodeOutput> WithRoundEdges(OctaneShaders& shaders, const Ch
 // Names what of the Octane Material's channel set is not translated.
 static void NameUntranslated(OctaneShaders& shaders, const ChannelReader& read, const OctaneLayout& layout, maxon::Int32 type)
 {
-	read.NameLink(layout.medium, layout.useMedium, "its medium (scattering, absorption or random walk) is not translated yet."_s);
-	read.NameLink(layout.displacement, layout.useDisplacement, "its displacement is not translated yet."_s);
 	read.NameLink(layout.reflectionLink, NOTOK, "a texture in its Reflection channel is not translated."_s);
 	read.NameLink(layout.sheenBump, NOTOK, "the sheen layer's own bump is not translated (Blender's sheen has none)."_s);
 	read.NameLink(layout.sheenNormal, NOTOK, "the sheen layer's own normal map is not translated (Blender's sheen has none)."_s);
@@ -542,17 +610,44 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 	normal = WithRoundEdges(shaders, read, layout.roundEdges, layout.useRoundEdges, normal) iferr_return;
 	const OctaneEmission emission = ReadEmission(shaders, read, layout.emission, layout.useEmission) iferr_return;
 	NameUntranslated(shaders, read, layout, type);
+	if (read.Switch(layout.useDisplacement, true))
+	{
+		OctaneDisplacementOf(shaders, node, read.Link(layout.displacement)) iferr_return;
+	}
 
-	// --- the opaque surface (or the glass)
-	const maxon::Int bsdf = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
+	// --- the transmission and the medium inside: Octane renders a medium only inside a surface that lets light in (measured: an
+	// Absorption medium changes nothing in a Diffuse, Glossy, Metallic or untransmitting Universal material, and absorbs in a Specular
+	// one and a Universal or Diffuse one with transmission, specular or diffuse); its switch off, none.
+	Input transmission = Input::Of(0.0);
+	maxon::Bool transmits = glass;
 	if (glass)
 	{
 		// The Specular type is glass: its transmission colour tints what passes at each crossing (measured face on under a uniform white:
 		// 0.5 renders 0.524 = 0.96 x 0.5 + 0.04; GlassColor), and a black one (the default) lets everything through, whatever the float
 		// (measured: 1.0).
-		Input transmission = read.Channel(layout.transmission, true, "Transmission", cinema::Vector(1.0)) iferr_return;
+		transmission = read.Channel(layout.transmission, true, "Transmission", cinema::Vector(1.0)) iferr_return;
 		if (!transmission.IsTextured() && transmission.value == cinema::Vector(0.0))
 			transmission.value = cinema::Vector(1.0);
+	}
+	else if (type == OCTMAT_TYPE_DIFFUSE || type == OCTMAT_TYPE_UNIVERSAL)
+	{
+		transmission = read.Channel(layout.transmission, true, "Transmission", cinema::Vector(0.0)) iferr_return;
+		transmits = transmission.IsTextured() || transmission.Largest() > 0.0;
+	}
+	const maxon::Int32 transmissionKind = read.Integer(layout.transmissionType, 1);
+	cinema::BaseShader* const mediumShader = read.Switch(layout.useMedium, true) ? read.Link(layout.medium) : nullptr;
+	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, node, mediumShader, transmits, !glass && (transmissionKind == 1 || transmissionKind == 3)) iferr_return;
+
+	// --- the opaque surface (or the glass)
+	const maxon::Int bsdf = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
+	if (glass && medium.subsurface)
+	{
+		// Glass over a Random Walk: the surface scatters below itself (a look-alike), its transmission colour tinting it once.
+		SetSubsurface(graph, bsdf, medium, transmission.IsTextured() ? cinema::Vector(1.0) : Normalised(transmission.value)) iferr_return;
+		graph.SetInput(bsdf, "Metallic", 0.0);
+	}
+	else if (glass)
+	{
 		const Input tint = GlassColor(shaders, transmission) iferr_return;
 		SetColor(graph, bsdf, "Base Color", tint) iferr_return;
 		graph.SetInput(bsdf, "Transmission Weight", 1.0);
@@ -625,15 +720,30 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 		return opaqueOut;
 
 	// --- transmission (Diffuse and Universal): a second BSDF mixed in by the transmission's strength
-	const Input transmission = read.Channel(layout.transmission, true, "Transmission", cinema::Vector(0.0)) iferr_return;
-	if (!transmission.IsTextured() && transmission.Largest() <= 0.0)
+	if (!transmits)
 		return opaqueOut;
-	const maxon::Int32 kind = read.Integer(layout.transmissionType, 1);
+	const maxon::Int32 kind = transmissionKind;
 	if (kind == 2 || kind == 3)
 		shaders.NotTranslated("its thin-wall transmission is not translated; it transmits as a solid."_s);
 	maxon::Int transmitting = NOTOK;
 	NodeOutput transmittingOut;
-	if (kind == 1 || kind == 3)
+	if (medium.subsurface)
+	{
+		// A Random Walk (or a Scattering medium under a diffuse transmission) inside: what transmits scatters below the surface, a
+		// look-alike, with the surface's reflection.
+		transmitting = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
+		transmittingOut = NodeOutput { transmitting, "BSDF"_s };
+		SetSubsurface(graph, transmitting, medium, transmission.IsTextured() ? cinema::Vector(1.0) : Normalised(transmission.value)) iferr_return;
+		SetSpecular(shaders, transmitting, specular) iferr_return;
+		SetNumber(shaders, transmitting, "Roughness", diffuseOnly ? Input::Of(0.5) : specularRoughness) iferr_return;
+		graph.SetInput(transmitting, "IOR", ior);
+		if (normal.IsValid())
+		{
+			graph.Link(normal, transmitting, "Normal") iferr_return;
+		}
+		SetEmission(graph, transmitting, emission) iferr_return;
+	}
+	else if (kind == 1 || kind == 3)
 	{
 		// Diffuse transmission: a Translucent BSDF of the transmission's colour (measured: white lets everything through, 0.999).
 		transmitting = graph.Add("ShaderNodeBsdfTranslucent") iferr_return;
@@ -726,7 +836,7 @@ static maxon::Result<NodeOutput> BuildStandardSurface(OctaneShaders& shaders, ci
 	if (read.Number(STDMAT_COATING_ANISOTROPY, 0.0) != 0.0)
 		shaders.NotTranslated("the coating's anisotropy is not translated."_s);
 	read.NameLink(STDMAT_EMISSION_NODE, NOTOK, "its emission node (a Blackbody or Texture Emission) is not translated yet; its emission weight and colour are."_s);
-	read.NameLink(STDMAT_DISPLACEMENT_LINK, NOTOK, "its displacement is not translated yet."_s);
+	OctaneDisplacementOf(shaders, node, read.Link(STDMAT_DISPLACEMENT_LINK)) iferr_return;
 	read.NameLink(STDMAT_COATING_BUMP_LINK, NOTOK, "the coating's own bump is not translated."_s);
 	read.NameLink(STDMAT_COATING_NORMAL_LINK, NOTOK, "the coating's own normal map is not translated."_s);
 	read.NameLink(STDMAT_SPECULAR_IOR_LINK, NOTOK, "a texture in the specular IOR is not translated; its value is used."_s);
@@ -895,13 +1005,16 @@ maxon::Result<NodeOutput> BuildOctaneChannels(OctaneShaders& shaders, cinema::Ba
 	return ApplyOctaneMaterialLayer(shaders, layer, surface);
 }
 
-maxon::Result<maxon::Bool> BuildOctaneSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface)
+maxon::Result<maxon::Bool> BuildOctaneSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
+	NodeOutput& volume, NodeOutput& displacement)
 {
 	iferr_scope;
 	if (!IsOctaneMaterial(material))
 		return false;
 	OctaneShaders shaders(exporter, graph, material);
 	surface = BuildOctaneMaterialSurface(shaders, material, 0) iferr_return;
+	volume = shaders.GetVolume();
+	displacement = shaders.GetDisplacement();
 	return surface.IsValid();
 }
 

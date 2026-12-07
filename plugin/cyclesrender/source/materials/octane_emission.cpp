@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's emissions and round edges for a material (octane_nodes.h): Blackbody and Texture Emission as the colour and strength
-// of Blender's emission, Round Edges as Blender's Bevel node. Measured against Octane's render (0.4.0, O2; docs/reference/c4d-sdk.md,
-// "Octane"; the probes are internal/o2/probe_emission.py and probe_emission2.py).
+// Octane's emissions, round edges and displacement for a material (octane_nodes.h): Blackbody and Texture Emission as the colour and
+// strength of Blender's emission, Round Edges as Blender's Bevel node, the Displacement node as Blender's Displacement node (0.4.0, O2
+// step 4). Measured against Octane's render (docs/reference/c4d-sdk.md, "Octane"; the probes are internal/o2/probe_emission.py,
+// probe_emission2.py and internal/o2m/probe_displace.py).
 
 #include "c4d.h"
 
@@ -206,6 +207,71 @@ maxon::Result<NodeOutput> OctaneShaders::RoundEdges(cinema::BaseShader* shader, 
 		_graph.Link(normal, bevel, "Normal") iferr_return;
 	}
 	return NodeOutput { bevel, "Normal"_s };
+}
+
+maxon::Result<OctaneDisplacement> OctaneShaders::Displacement(cinema::BaseShader* shader)
+{
+	iferr_scope;
+	OctaneDisplacement result;
+	if (!shader)
+		return result;
+	if (shader->GetType() == OCTANE_DISPLACEMENT_MIXER)
+	{
+		NotTranslated("its Vertex Displacement Mixer is not translated; the surface is not displaced."_s);
+		return result;
+	}
+	if (shader->GetType() != OCTANE_DISPLACEMENT)
+	{
+		NotTranslated(FormatString("the \"@\" node in its displacement is not translated; the surface is not displaced.", shader->GetTypeName()));
+		return result;
+	}
+	cinema::BaseShader* const texture = GetShaderParameter(shader, DISPLACEMENT_TEXTURE, _exporter.GetDocument());
+	if (!texture)
+		return result;   // Octane moves nothing without a texture (measured)
+	const maxon::Bool vertex = GetIntParameter(shader, DISPLACEMENT_TYPE, DISPLACEMENT_TYPE_TEXTURE) == DISPLACEMENT_TYPE_VERTEX;
+	// Texture displacement takes an image only (measured: a Float texture moves nothing, and Octane's log counts no displaced triangles).
+	if (!vertex && texture->GetType() != OCTANE_IMAGE_TEXTURE)
+	{
+		NotTranslated(FormatString("its texture displacement is fed by a \"@\", from which Octane displaces nothing (it takes an Image Texture); the surface is "
+			"not displaced.", texture->GetTypeName()));
+		return result;
+	}
+	if (vertex && GetIntParameter(shader, DISPLACEMENT_MAP_TYPE, 1) == 0)
+	{
+		NotTranslated("its vector displacement is not translated; the surface is not displaced."_s);
+		return result;
+	}
+	// The texture's numbers (measured: an sRGB image of (200, 50, 50) moves as far as 0.78 of white, its stored red, not its decoded
+	// 0.58; a grey of 0.5 half as far; a green image of (50, 200, 50) 0.18): its red channel, read as data whatever its colour space.
+	const NodeOutput read = Translate(texture, false, "Displacement", true) iferr_return;
+	if (!read.IsValid())
+		return result;
+	const maxon::Int separate = _graph.Add("ShaderNodeSeparateColor") iferr_return;
+	_graph.Link(read, separate, "Color") iferr_return;
+
+	// Along the normal by height x (value - mid level), the height in document units (measured: 5 in a centimetre document and 0.05 in
+	// a metre document move a plane alike; a mid level of 0.5 keeps grey in place and moves black down as far as white up), times the
+	// object's scale (measured: a plane scaled by 2 moves twice as far): Blender's Displacement node in object space.
+	const maxon::Int node = _graph.Add("ShaderNodeDisplacement") iferr_return;
+	_graph.SetProperty(node, "space", "OBJECT"_s);
+	_graph.Link(NodeOutput { separate, "Red"_s }, node, "Height") iferr_return;
+	_graph.SetInput(node, "Midlevel", GetFloatParameter(shader, DISPLACEMENT_MID, 0.0));
+	_graph.SetInput(node, "Scale", Coords::FromDocument(_exporter.GetDocument()).Length(GetFloatParameter(shader, DISPLACEMENT_AMOUNT, 10.0)));
+	result.displacement = NodeOutput { node, "Displacement"_s };
+
+	// What Blender's displacement does otherwise: it moves the points the mesh has (with a bump between them), where Octane's texture
+	// displacement builds its own fine surface over each polygon (measured: a step across a plane of one polygon renders as sharp as on
+	// one of 50 x 50); its level of detail and filter changed nothing measured on a step.
+	if (!vertex)
+		NotTranslated("its texture displacement moves only the points the mesh has in Blender (with a bump between them), where Octane displaces finely "
+			"over each polygon: subdivide the mesh for the detail."_s);
+	if (GetIntParameter(shader, DISPLACEMENT_DIRECTION, 1) != 1)
+		NotTranslated("the direction of its displacement (geometric or smoothed normal) is not translated; it follows the shading normal."_s);
+	if (GetFloatParameter(shader, DISPLACEMENT_SHIFT, 0.0) != 0.0)
+		NotTranslated("the shift of its displacement is not translated."_s);
+	if (vertex && GetIntParameter(shader, DISPLACEMENT_SUBD_LEVEL, 0) > 0)
+		NotTranslated("the subdivision level of its vertex displacement is not translated; the mesh is displaced as it is."_s);
+	return result;
 }
 
 } // namespace cyclesrender

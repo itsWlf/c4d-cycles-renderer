@@ -352,6 +352,7 @@ static maxon::Result<NodeOutput> PartMaterial(OctaneShaders& shaders, cinema::Ba
 		return OctaneDefaultSurface(shaders);
 	}
 	OctaneShaders own(shaders.GetExporter(), shaders.GetGraph(), part);
+	own.SetWorn(shaders.GetWorn());   // its volume and displacement are not the Material Output's
 	return BuildOctaneMaterialSurface(own, part, depth);
 }
 
@@ -406,8 +407,7 @@ static maxon::Result<NodeOutput> BuildMix(OctaneShaders& shaders, cinema::BaseMa
 	const NodeOutput first = PartMaterial(shaders, linked(MIXMAT_MATERIAL1), depth + 1, "Material1") iferr_return;
 	const NodeOutput second = PartMaterial(shaders, linked(MIXMAT_MATERIAL2), depth + 1, "Material2") iferr_return;
 	const Factor amount = ReadFactor(shaders, material, MIXMAT_AMOUNT, MIXMAT_AMOUNT_LINK, 0.5, "Amount") iferr_return;
-	if (GetShaderParameter(material, MIXMAT_DISPLACEMENT, doc))
-		shaders.NotTranslated("its displacement is not translated yet."_s);
+	OctaneDisplacementOf(shaders, material, GetShaderParameter(material, MIXMAT_DISPLACEMENT, doc)) iferr_return;
 	return Over(shaders.GetGraph(), second, first, amount);
 }
 
@@ -435,8 +435,7 @@ static maxon::Result<NodeOutput> BuildComposite(OctaneShaders& shaders, cinema::
 		const Factor mask = ReadFactor(shaders, material, COMPOSITE_MASK + 2 * i, COMPOSITE_MASK_LINK + 2 * i, 1.0, "Mask") iferr_return;
 		result = Over(shaders.GetGraph(), result, part, mask) iferr_return;
 	}
-	if (GetShaderParameter(material, COMPOSITE_DISPLACEMENT, doc))
-		shaders.NotTranslated("its displacement is not translated yet."_s);
+	OctaneDisplacementOf(shaders, material, GetShaderParameter(material, COMPOSITE_DISPLACEMENT, doc)) iferr_return;
 	if (!result.IsValid())
 		return OctaneDefaultSurface(shaders);
 	return result;
@@ -469,8 +468,7 @@ static maxon::Result<NodeOutput> BuildLayered(OctaneShaders& shaders, cinema::Ba
 		}
 		result = ApplyOctaneMaterialLayer(shaders, layer, result) iferr_return;
 	}
-	if (GetShaderParameter(material, LAYERED_DISPLACEMENT, doc))
-		shaders.NotTranslated("its displacement is not translated yet."_s);
+	OctaneDisplacementOf(shaders, material, GetShaderParameter(material, LAYERED_DISPLACEMENT, doc)) iferr_return;
 	return result;
 }
 
@@ -480,14 +478,17 @@ static maxon::Result<NodeOutput> BuildLayered(OctaneShaders& shaders, cinema::Ba
 
 static maxon::Result<NodeOutput> BuildNull(OctaneShaders& shaders, cinema::BaseMaterial* material)
 {
+	iferr_scope;
 	cinema::BaseDocument* const doc = shaders.GetExporter().GetDocument();
-	// Measured: a Null material shows what lies behind it whatever its opacity (0, 0.5, 1) and its "Enabled".
-	if (GetShaderParameter(material, NULLMAT_MEDIUM, doc))
-		shaders.NotTranslated("the medium of a Null material is not translated yet; the object renders as nothing."_s);
+	// Measured: a Null material shows what lies behind it whatever its opacity (0, 0.5, 1) and its "Enabled". Its medium fills it
+	// (measured: an Absorption medium of 0.5 per metre leaves exp(-0.5) = 0.6065 of the white behind a cube of 1 m, with no surface of
+	// its own): the volume inside the transparent surface (0.4.0 O2 step 4).
+	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, material, GetShaderParameter(material, NULLMAT_MEDIUM, doc), true, false, false) iferr_return;
+	if (medium.subsurface)
+		shaders.NotTranslated("a Random Walk in a Null material is not translated (Blender's subsurface belongs to a surface); the object renders as nothing."_s);
 	if (GetShaderParameter(material, NULLMAT_EMISSION, doc))
 		shaders.NotTranslated("the emission of a Null material is not translated."_s);
-	if (GetShaderParameter(material, NULLMAT_DISPLACEMENT, doc))
-		shaders.NotTranslated("its displacement is not translated yet."_s);
+	OctaneDisplacementOf(shaders, material, GetShaderParameter(material, NULLMAT_DISPLACEMENT, doc)) iferr_return;
 	if (GetBoolParameter(material, NULLMAT_AFFECT_ALPHA, false))
 		shaders.NotTranslated("\"Affect alpha\" is not translated."_s);
 	return Transparent(shaders.GetGraph());

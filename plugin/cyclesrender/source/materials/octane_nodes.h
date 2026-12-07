@@ -7,8 +7,8 @@
 //
 // The kinds live in five files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
 // reroutes), octane_color.cpp (Color Correction, Gradient), octane_placement.cpp (Image Texture, Transform, UVW Transform,
-// Projection, Triplanar, Checks, Falloff), octane_emission.cpp (Blackbody and Texture Emission, Round Edges) and
-// octane_medium.cpp (the Volume Medium of Octane's volume object, and its Volume Gradient).
+// Projection, Triplanar, Checks, Falloff), octane_emission.cpp (Blackbody and Texture Emission, Round Edges, Displacement) and
+// octane_medium.cpp (the Volume Medium of Octane's volume object, its Volume Gradient, and the media inside a surface).
 
 #ifndef CYCLESRENDER_OCTANE_NODES_H__
 #define CYCLESRENDER_OCTANE_NODES_H__
@@ -67,6 +67,30 @@ struct OctaneMediumInputs
 	NodeOutput emission;            ///< the same for the emission and its ramp
 	maxon::Bool emits = true;       ///< false: the emission is left out (a fog volume's: Octane renders none, measured)
 	NodeOutput lookup;              ///< UV coordinates for Octane textures in the medium's links; invalid: only constants are read
+	maxon::Bool surface = false;    ///< true: the medium fills a surface (0.4.0 O2 step 4), whose emission is 7 x power per metre, not x density
+};
+
+//----------------------------------------------------------------------------------------
+/// What a medium in a surface's Medium link gives Blender (OctaneShaders::SurfaceMedium, 0.4.0 O2 step 4): a volume inside the
+/// surface (Absorption, Scattering), or the surface's subsurface scattering (Random Walk, and a Scattering medium under a diffuse
+/// transmission), or nothing (named).
+//----------------------------------------------------------------------------------------
+struct OctaneSurfaceMedium
+{
+	NodeOutput volume;                ///< Volume Coefficients for the Material Output's Volume, or invalid
+	maxon::Bool subsurface = false;   ///< true: the surface scatters below itself (the Principled BSDF's subsurface)
+	cinema::Vector color;             ///< the subsurface's colour (Base Color) in the render space, or the fallback beside @p colorOut
+	NodeOutput colorOut;              ///< the same from a texture, or invalid
+	cinema::Vector radius;            ///< the mean free path per channel in metres (Subsurface Radius at a Scale of 1)
+	maxon::Float64 anisotropy = 0.0;  ///< Subsurface Anisotropy
+};
+
+//----------------------------------------------------------------------------------------
+/// What Octane's Displacement node gives Blender's Material Output (OctaneShaders::Displacement, 0.4.0 O2 step 4).
+//----------------------------------------------------------------------------------------
+struct OctaneDisplacement
+{
+	NodeOutput displacement;          ///< Blender's Displacement (or Vector Displacement) node's output, or invalid
 };
 
 /// The colour of Octane's Blackbody Emission per unit of its power and efficiency, in linear Rec.709 (octane_emission.cpp; measured
@@ -138,6 +162,39 @@ public:
 	/// at its default step is thinner than at a fine one (docs/roadmap.md, "Known faults in translation").
 	//----------------------------------------------------------------------------------------
 	maxon::Result<NodeOutput> Medium(cinema::BaseShader* medium, const OctaneMediumInputs& inputs);
+
+	//----------------------------------------------------------------------------------------
+	/// A medium linked into a surface's Medium (octane_medium.cpp, 0.4.0 O2 step 4), measured against Octane's render inside glass:
+	/// - Absorption and Scattering as Volume Coefficients inside the surface: per metre whatever the document's unit and the medium's
+	///   step (measured: neither changes Octane's result inside a surface), absorption density x (1 - colour) with "Invert absorption"
+	///   (else the colour), scattering density x colour with Henyey-Greenstein's phase, a Texture Emission 7 x its power x colour per
+	///   metre (not times the density); constants only (a texture is named);
+	/// - Random Walk as the Principled BSDF's subsurface (a look-alike): its albedo taken as the single-scatter albedo (Blender's
+	///   colour found by inverting Cycles' van de Hulst mapping, lowered as Octane's walk ending at its default depth darkens it), its
+	///   mean free path min(radius, 1) / density per channel in metres, its bias as a backward anisotropy;
+	/// - a Scattering medium under a diffuse transmission (@p diffuseTransmission) or dense (a scattering of 10 per metre or more) as the
+	///   subsurface too, from its coefficients, where @p subsurface allows (a surface that can scatter below itself);
+	/// - a Volume Medium as in a volume object without a grid (Medium); any other kind named.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<OctaneSurfaceMedium> SurfaceMedium(cinema::BaseShader* medium, maxon::Bool diffuseTransmission, maxon::Bool subsurface = true);
+
+	//----------------------------------------------------------------------------------------
+	/// A Displacement node linked into a material's Displacement (octane_emission.cpp, 0.4.0 O2 step 4) as Blender's Displacement
+	/// node, which moves the points the mesh has (and a bump between them), as the classic material's displacement does. Invalid
+	/// (named) for another kind or when it moves nothing.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<OctaneDisplacement> Displacement(cinema::BaseShader* shader);
+
+	/// The Volume and Displacement of the material an object wears (0.4.0 O2 step 4): set by the reader of that material (not of
+	/// one inside another), read by BuildOctaneSurface for the Material Output.
+	void SetVolume(const NodeOutput& volume) { _volume = volume; }
+	const NodeOutput& GetVolume() const { return _volume; }
+	void SetDisplacement(const NodeOutput& displacement) { _displacement = displacement; }
+	const NodeOutput& GetDisplacement() const { return _displacement; }
+	/// The material an object wears, whose Volume and Displacement count: this material unless the shaders are those of a part inside
+	/// another material (a Mix material's slot, which has shaders of its own for its console lines), which says so through SetWorn.
+	const cinema::BaseList2D* GetWorn() const { return _worn; }
+	void SetWorn(const cinema::BaseList2D* worn) { _worn = worn; }
 
 	/// An Octane colour as Blender calculates with it: Octane takes a stored colour as linear Rec.709 whatever the document's
 	/// colour settings (measured), so it is brought into the render space (DocumentColors::FromRec709).
@@ -277,6 +334,9 @@ private:
 	maxon::String _name;                       ///< the material's (or the owner's) name
 	maxon::String _label;                      ///< what starts the console's lines
 	maxon::BaseArray<maxon::String> _said;     ///< what NotTranslated() named already
+	NodeOutput _volume;                        ///< the worn material's Volume (SetVolume)
+	NodeOutput _displacement;                  ///< the worn material's Displacement (SetDisplacement)
+	const cinema::BaseList2D* _worn = _material; ///< the material an object wears (SetWorn)
 };
 
 } // namespace cyclesrender

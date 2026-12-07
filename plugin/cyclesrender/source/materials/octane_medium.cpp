@@ -18,6 +18,12 @@ namespace cyclesrender
 // powers 1 and 2 and colours 0.1, 0.5 and 1 in proportion; not absorbed by itself; "Surface brightness" changes nothing).
 static const maxon::Float64 EMISSION_PER_METRE = 6.83;
 
+// A Texture Emission in a medium inside a surface (a Scattering or Volume Medium), per metre and per unit of its power and colour
+// (measured inside a glass cube and a Null material alike: power 0.01 renders 0.0700 through 1 m, 0.140 through 2 m, 0.035 through 50 cm,
+// at densities 0.01, 0.05 and 1 alike; a colour in proportion; the document's unit changes nothing). Not times the density, unlike a
+// volume object's.
+static const maxon::Float64 SURFACE_EMISSION_PER_METRE = 7.0;
+
 maxon::Result<OctaneValue> OctaneShaders::VolumeRamp(cinema::BaseShader* ramp, const NodeOutput& value)
 {
 	iferr_scope;
@@ -137,7 +143,9 @@ maxon::Result<NodeOutput> OctaneShaders::Medium(cinema::BaseShader* medium, cons
 			if (GetShaderParameter(emitter, TE_POWER_LINK, doc))
 				NotTranslated("a texture linked into the power of its medium's emission is not translated; the power's value is used."_s);
 			const maxon::Float64 power = GetFloatParameter(emitter, TE_POWER, 100.0);
-			emission = VectorMath("MULTIPLY", color, OctaneValue::Of(power * EMISSION_PER_METRE)) iferr_return;
+			// (Inside a surface not times the density: the coefficients below multiply by it, so it is divided out here.)
+			const maxon::Float64 perMetre = inputs.surface ? SURFACE_EMISSION_PER_METRE / maxon::Max(density, 1e-9) : EMISSION_PER_METRE;
+			emission = VectorMath("MULTIPLY", color, OctaneValue::Of(power * perMetre)) iferr_return;
 			if (cinema::BaseShader* const ramp = GetShaderParameter(medium, VOLMED_EMISSION_RAMP, doc))
 			{
 				const OctaneValue ramped = VolumeRamp(ramp, inputs.emission) iferr_return;
@@ -200,6 +208,219 @@ maxon::Result<NodeOutput> OctaneShaders::Medium(cinema::BaseShader* medium, cons
 	if (GetFloatParameter(medium, VOLMED_STEP_INCREASE, 0.0) != 0.0)
 		NotTranslated("the medium's \"Ray step increase factor\" is not translated."_s);
 	return NodeOutput { node, "Volume"_s };
+}
+
+//----------------------------------------------------------------------------------------
+// Media inside a surface (0.4.0 O2 step 4)
+//----------------------------------------------------------------------------------------
+
+
+// The Random Walk medium's bias as Blender's subsurface anisotropy: -0.5 at its default of 0.5, where the albedo (WalkAlbedo) was fitted,
+// and 1.6 times its change from there the other way, held to -0.95..0.95 (fitted on glass balls of albedo 0.5 under a uniform white:
+// Octane renders bias 0, 0.5 and 1 as 0.108, 0.224 and 0.347; Blender's anisotropy 0 and -1 give 0.166 and 0.291 there; a look-alike).
+static maxon::Float64 WalkAnisotropy(maxon::Float64 bias)
+{
+	return maxon::ClampValue(-0.5 + 1.6 * (0.5 - bias), -0.95, 0.95);
+}
+
+// Blender's subsurface colour (the Principled BSDF's Base Color with the Random Walk method) for a single-scatter albedo @p albedo at
+// the anisotropy @p g: the inverse of Cycles' van de Hulst mapping (kernel/integrator/subsurface_random_walk.h, Blender 5.2), alpha =
+// (1 - s^2) / (1 - g s^2) with s = 4.20863 c - sqrt(9.59217 + 41.6808 c + 17.7126 c^2) + 4.09712. Since 4.20863^2 = 17.7126 the
+// square root squares away: with k = 4.09712 - s, c = (k^2 - 9.59217) / (41.6808 - 8.41726 k).
+static maxon::Float64 SubsurfaceColorOfAlbedo(maxon::Float64 albedo, maxon::Float64 g)
+{
+	const maxon::Float64 alpha = maxon::ClampValue(albedo, 0.0, 0.999999);
+	const maxon::Float64 s = maxon::Sqrt(maxon::Max(0.0, (1.0 - alpha) / maxon::Max(1e-9, 1.0 - g * alpha)));
+	const maxon::Float64 k = 4.09712 - s;
+	return maxon::ClampValue((k * k - 9.59217) / (41.6808 - 8.41726 * k), 0.0, 1.0);
+}
+
+// Octane's walk inside a surface ends after its kernel's "max. scatter depth" (8 by default), which darkens a medium of a high albedo
+// (measured on a glass ball of 80 cm, density 100, bias 0.5, under a uniform white: albedo 0.2, 0.5, 0.8, 0.95 render 0.141, 0.224,
+// 0.309, 0.338; at a depth of 256 the albedo 0.95 renders 0.549). Blender's walk has no such end, so the albedo is lowered to the one
+// whose ball renders as Octane's at its default depth: 0.69 (1 - (1 - a)^1.6) (fitted on those four balls; a look-alike).
+static maxon::Float64 WalkAlbedo(maxon::Float64 albedo)
+{
+	return 0.69 * (1.0 - maxon::Pow(1.0 - maxon::Clamp01(albedo), 1.6));
+}
+
+// A Scattering medium whose scattering coefficient reaches this (per metre: a mean free path of 10 cm or less) is translated as subsurface
+// scattering, since Blender's volume with its default of no volume bounces scatters a dense medium once only (measured: a glass ball of 80
+// cm with a Scattering medium of density 100 and scattering 0.9 renders 0.27 in Octane, 0.06 as a volume).
+static const maxon::Float64 DENSE_SCATTERING = 10.0;
+
+maxon::Result<OctaneSurfaceMedium> OctaneShaders::SurfaceMedium(cinema::BaseShader* medium, maxon::Bool diffuseTransmission, maxon::Bool subsurface)
+{
+	iferr_scope;
+	OctaneSurfaceMedium result;
+	if (!medium)
+		return result;
+	cinema::BaseDocument* const doc = _exporter.GetDocument();
+	const maxon::Int32 type = medium->GetType();
+	Walk walk;
+	walk.colorData = true;
+	walk.channel = "the medium";
+	walk.depth = 1;
+
+	if (type == OCTANE_RANDOM_WALK_MEDIUM)
+	{
+		// Random Walk (measured on a glass ball of 80 cm and a slab of 10 cm against Octane at its default kernel): its density is the
+		// extinction per metre (1: the ball nearly clear, 100: opaque); its radius scales the mean free path per channel but only below 1
+		// (a grey radius of 1, 10 and 100 renders alike, 0.1 as a density ten times higher; a radius of (1, 0.25, 0.05) lets red through a
+		// slab, green hardly, blue not); its bias makes it scatter backwards (0 renders a slab as an isotropic Scattering medium of the
+		// same coefficients does, 0.5 and 1 let less through and reflect more). Its albedo is taken as the single-scatter albedo.
+		const maxon::Float64 density = maxon::Max(GetFloatParameter(medium, RANDOMWALK_DENSITY, 100.0), 1e-4);
+		const maxon::Float64 bias = maxon::Clamp01(GetFloatParameter(medium, RANDOMWALK_BIAS, 0.5));
+		result.subsurface = true;
+		result.anisotropy = WalkAnisotropy(bias);
+		cinema::Vector radius(GetFloatParameter(medium, RANDOMWALK_RADIUS, 1.0));
+		if (cinema::BaseShader* const linked = GetShaderParameter(medium, RANDOMWALK_RADIUS_LINK, doc))
+		{
+			const OctaneValue read = Evaluate(linked, walk) iferr_return;
+			if (read.valid && read.IsConstant())
+				radius = read.value;
+			else if (read.valid)
+				NotTranslated("a texture in its Random Walk medium's Radius is not translated; the Radius's value is used."_s);
+		}
+		// The mean free path in metres: min(radius, 1) / density per channel.
+		const auto path = [density](maxon::Float64 r) { return maxon::Max(maxon::Min(r, 1.0), 1e-6) / density; };
+		result.radius = cinema::Vector(path(radius.x), path(radius.y), path(radius.z));
+
+		// The albedo: its value, or what is linked into it (looked up on the surface's UV map), turned into Blender's colour per channel.
+		const cinema::Vector plain = GetVectorParameter(medium, RANDOMWALK_ALBEDO, cinema::Vector(0.5));
+		OctaneValue albedo = OctaneValue::Of(plain);
+		if (cinema::BaseShader* const linked = GetShaderParameter(medium, RANDOMWALK_ALBEDO_LINK, doc))
+		{
+			Walk surfaceWalk = walk;
+			surfaceWalk.channel = "the Random Walk's albedo";
+			const OctaneValue read = Evaluate(linked, surfaceWalk) iferr_return;
+			if (read.valid)
+				albedo = read;
+		}
+		const maxon::Float64 g = result.anisotropy;
+		if (albedo.IsConstant())
+		{
+			result.color = Color(cinema::Vector(SubsurfaceColorOfAlbedo(WalkAlbedo(albedo.value.x), g), SubsurfaceColorOfAlbedo(WalkAlbedo(albedo.value.y), g),
+				SubsurfaceColorOfAlbedo(WalkAlbedo(albedo.value.z), g)));
+		}
+		else
+		{
+			// The same per channel in nodes: a = WalkAlbedo(albedo), s = sqrt((1 - a) / (1 - g a)), k = 4.09712 - s, c = (k^2 - 9.59217) /
+			// (41.6808 - 8.41726 k).
+			OctaneValue channels[3];
+			for (maxon::Int i = 0; i < 3; ++i)
+			{
+				OctaneValue a = Component(albedo, i) iferr_return;
+				a = ScalarMath("SUBTRACT", OctaneValue::Of(1.0), a) iferr_return;
+				a = ScalarMath("MAXIMUM", a, OctaneValue::Of(0.0)) iferr_return;
+				a = ScalarMath("POWER", a, OctaneValue::Of(1.6)) iferr_return;
+				a = ScalarMath("MULTIPLY_ADD", a, OctaneValue::Of(-0.69), OctaneValue::Of(0.69)) iferr_return;
+				const OctaneValue over = ScalarMath("MULTIPLY_ADD", a, OctaneValue::Of(-g), OctaneValue::Of(1.0)) iferr_return;
+				const OctaneValue under = ScalarMath("SUBTRACT", OctaneValue::Of(1.0), a) iferr_return;
+				const OctaneValue ratio = ScalarMath("DIVIDE", under, over) iferr_return;
+				const OctaneValue s = ScalarMath("SQRT", ratio) iferr_return;
+				const OctaneValue k = ScalarMath("SUBTRACT", OctaneValue::Of(4.09712), s) iferr_return;
+				const OctaneValue top = ScalarMath("MULTIPLY_ADD", k, k, OctaneValue::Of(-9.59217)) iferr_return;
+				const OctaneValue bottom = ScalarMath("MULTIPLY_ADD", k, OctaneValue::Of(-8.41726), OctaneValue::Of(41.6808)) iferr_return;
+				channels[i] = ScalarMath("DIVIDE", top, bottom) iferr_return;
+			}
+			const OctaneValue color = Combine(channels[0], channels[1], channels[2]) iferr_return;
+			result.colorOut = ToRenderSpace(color.out) iferr_return;
+			result.color = Color(cinema::Vector(SubsurfaceColorOfAlbedo(WalkAlbedo(plain.x), g), SubsurfaceColorOfAlbedo(WalkAlbedo(plain.y), g),
+				SubsurfaceColorOfAlbedo(WalkAlbedo(plain.z), g)));
+		}
+		if (GetShaderParameter(medium, RANDOMWALK_DENSITY_LINK, doc))
+			NotTranslated("a texture in its Random Walk medium's Density is not translated; the Density's value is used."_s);
+		if (GetShaderParameter(medium, RANDOMWALK_BIAS_LINK, doc))
+			NotTranslated("a texture in its Random Walk medium's Bias is not translated; the Bias's value is used."_s);
+		NotTranslated("its Random Walk medium is translated as the surface's subsurface scattering, a look-alike."_s);
+		return result;
+	}
+
+	if (type == OCTANE_ABSORPTION_MEDIUM || type == OCTANE_SCATTERING_MEDIUM)
+	{
+		const maxon::Bool scatters = type == OCTANE_SCATTERING_MEDIUM;
+		// Per metre in every document unit (measured: density 1 with an absorption of 0.5 inverted leaves 0.613 of the white behind a
+		// glass cube of 1 m in centimetre, metre and millimetre documents alike, 0.384 through 2 m, and 0.613 at the medium's steps of
+		// 0.01, 0.1, 1 and 3: inside a surface the step does not change Octane's result).
+		const maxon::Float64 density = GetFloatParameter(medium, scatters ? SCATTERING_DENSITY : ABSORPTION_DENSITY, 100.0);
+		const maxon::Bool invert = GetBoolParameter(medium, scatters ? SCATTERING_INVERT : ABSORPTION_INVERT, true);
+		const OctaneValue absorptionColor = MediumColor(medium, scatters ? SCATTERING_ABSORPTION : ABSORPTION_COLOR,
+			scatters ? SCATTERING_ABSORPTION_LINK : ABSORPTION_LINK, walk, "Absorption", cinema::Vector(0.5)) iferr_return;
+		const cinema::Vector absorbed = invert ? cinema::Vector(1.0) - absorptionColor.value : absorptionColor.value;
+		cinema::Vector scattered(0.0);
+		if (scatters)
+		{
+			const OctaneValue scatteringColor = MediumColor(medium, SCATTERING_COLOR, SCATTERING_COLOR_LINK, walk, "Scattering", cinema::Vector(0.0)) iferr_return;
+			scattered = scatteringColor.value;
+		}
+		if (GetShaderParameter(medium, scatters ? SCATTERING_DENSITY_LINK : ABSORPTION_DENSITY_LINK, doc))
+			NotTranslated("a texture in its medium's Density is not translated; the Density's value is used."_s);
+		const maxon::Float64 phase = scatters ? maxon::ClampValue(GetFloatParameter(medium, SCATTERING_PHASE, 0.0), -0.99, 0.99) : 0.0;
+		if (scatters && GetShaderParameter(medium, SCATTERING_PHASE_LINK, doc))
+			NotTranslated("a texture in its medium's Phase is not translated; the Phase's value is used."_s);
+
+		const maxon::Float64 scattering = density * maxon::Max(scattered.x, maxon::Max(scattered.y, scattered.z));
+		if (subsurface && scatters && scattering > 0.0 && (diffuseTransmission || scattering >= DENSE_SCATTERING))
+		{
+			// Under a diffuse transmission, or dense, Octane's walk inside reads as subsurface scattering: the coefficients as Blender's
+			// subsurface (single-scatter albedo s / (s + a) lowered as a Random Walk's, mean free path 1 / (density (s + a)) per channel), a
+			// look-alike.
+			result.subsurface = true;
+			result.anisotropy = phase;
+			cinema::Vector color;
+			for (maxon::Int i = 0; i < 3; ++i)
+			{
+				const maxon::Float64 extinction = density * (scattered[i] + absorbed[i]);
+				result.radius[i] = extinction > 0.0 ? 1.0 / extinction : 1e6;
+				color[i] = SubsurfaceColorOfAlbedo(WalkAlbedo(extinction > 0.0 ? density * scattered[i] / extinction : 0.0), phase);
+			}
+			result.color = Color(color);
+			if (GetShaderParameter(medium, SCATTERING_EMISSION, doc))
+				NotTranslated("the emission of its dense Scattering medium is not translated."_s);
+			NotTranslated("its Scattering medium (dense, or under a diffuse transmission) is translated as the surface's subsurface scattering, a look-alike."_s);
+			return result;
+		}
+
+		const maxon::Int node = _graph.Add("ShaderNodeVolumeCoefficients") iferr_return;
+		_graph.SetProperty(node, "phase", "HENYEY_GREENSTEIN"_s);
+		_graph.SetInput(node, "Anisotropy", phase);
+		_graph.SetInput(node, "Absorption Coefficients", Color(absorbed * density));
+		_graph.SetInput(node, "Scatter Coefficients", Color(scattered * density));
+		cinema::Vector emission(0.0);
+		cinema::BaseShader* const emitter = scatters ? GetShaderParameter(medium, SCATTERING_EMISSION, doc) : nullptr;
+		if (emitter && emitter->GetType() == OCTANE_TEXTURE_EMISSION)
+		{
+			const cinema::Vector plain = GetVectorParameter(emitter, TE_COLOR, cinema::Vector(0.025));
+			const OctaneValue color = MediumColor(emitter, TE_COLOR, TE_TEXTURE_LINK, walk, "emission", plain) iferr_return;
+			if (GetShaderParameter(emitter, TE_POWER_LINK, doc))
+				NotTranslated("a texture linked into the power of its medium's emission is not translated; the power's value is used."_s);
+			emission = color.value * GetFloatParameter(emitter, TE_POWER, 100.0) * SURFACE_EMISSION_PER_METRE;
+		}
+		else if (emitter)
+		{
+			NotTranslated(FormatString("the emission \"@\" of its medium is not translated; the medium emits nothing.", emitter->GetTypeName()));
+		}
+		_graph.SetInput(node, "Emission Coefficients", Color(emission));
+		if (scatters && GetFloatParameter(medium, SCATTERING_SINGLE_SCATTER, 1.0) != 1.0)
+			NotTranslated("the medium's \"Single scatter amount\" is not translated."_s);
+		result.volume = NodeOutput { node, "Volume"_s };
+		return result;
+	}
+
+	if (type == OCTANE_VOLUME_MEDIUM)
+	{
+		// As in a volume object without a grid, its emission as a Scattering medium's inside a surface (measured: density 1 with an absorption
+		// of 0.5 leaves 0.613 of the white behind a glass cube of 1 m, as an Absorption medium does, at the steps 0.01 and 1 alike; in a Null
+		// material 0.6065; a scattering of 0.5 extinguishes as the Scattering medium's; a Texture Emission of power 0.01 renders 0.070
+		// through 1 m at density 0.05).
+		OctaneMediumInputs inputs;
+		inputs.surface = true;
+		result.volume = Medium(medium, inputs) iferr_return;
+		return result;
+	}
+	NotTranslated(FormatString("its medium \"@\" (@) is not translated; Absorption, Scattering and Random Walk are.", medium->GetName(), medium->GetTypeName()));
+	return result;
 }
 
 } // namespace cyclesrender

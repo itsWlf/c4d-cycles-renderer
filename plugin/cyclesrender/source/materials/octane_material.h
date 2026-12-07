@@ -8,12 +8,12 @@
 #include "c4d.h"
 
 #include "node_graph.h"
+#include "octane_nodes.h"
 
 namespace cyclesrender
 {
 
 class MaterialExporter;
-class OctaneShaders;
 
 //----------------------------------------------------------------------------------------
 /// True when @p material is one of OctaneRender's material plugins (scene/octane_ids.h), translated or not.
@@ -27,12 +27,18 @@ maxon::Bool IsOctaneMaterial(const cinema::BaseMaterial* material);
 /// Diffuse. Its textures are placed as the texture tag it sits on says (MaterialExporter::GetCurrentMapping). Every
 /// channel, switch and shader it does not read is named in the console, once per material. Octane's Mix, Composite and
 /// Layered materials, Null and Shadow Catcher are octane_layers.h's (0.4.0, O2 step 3); OpenPBR, Physical Optics and Hair
-/// octane_surfaces.h's (0.4.0, O8); Clipping and MaterialX Surface are named and render in a plain grey.
+/// octane_surfaces.h's (0.4.0, O8); Clipping and MaterialX Surface are named and render in a plain grey. The medium and
+/// displacement of the material itself (0.4.0, O2 step 4) come back for the Material Output: a medium inside a surface
+/// that transmits as a volume (OctaneShaders::SurfaceMedium; a Random Walk becomes the surface's subsurface instead), a
+/// Displacement node as Blender's Displacement node (OctaneShaders::Displacement).
 ///
-/// @param[out] surface  The surface output of the nodes added to @p graph.
-/// @return              False, with nothing added, when @p material is none of Octane's.
+/// @param[out] surface       The surface output of the nodes added to @p graph.
+/// @param[out] volume        What goes into the Material Output's Volume; invalid for none.
+/// @param[out] displacement  What goes into its Displacement; invalid for none.
+/// @return                   False, with nothing added, when @p material is none of Octane's.
 //----------------------------------------------------------------------------------------
-maxon::Result<maxon::Bool> BuildOctaneSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface);
+maxon::Result<maxon::Bool> BuildOctaneSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
+	NodeOutput& volume, NodeOutput& displacement);
 
 //----------------------------------------------------------------------------------------
 /// The surface of one channel set: the Octane Material's own (@p node a material of OCTANE_MATERIAL), Standard Surface's
@@ -53,6 +59,22 @@ maxon::Float64 OctaneOrenNayarDarkening(maxon::Float64 roughness);
 /// the Octane Material's: invalid when neither is linked.
 maxon::Result<NodeOutput> OctaneBumpAndNormal(OctaneShaders& shaders, cinema::BaseList2D* node, maxon::Int32 bumpLink, maxon::Int32 heightId,
 	maxon::Int32 normalLink);
+
+//----------------------------------------------------------------------------------------
+/// The medium @p medium linked into @p node (a material, or a Sub Material shader), as Octane renders it (0.4.0, O2 step 4): nothing
+/// unless the surface @p transmits (measured: a medium changes nothing inside an opaque surface); else OctaneShaders::SurfaceMedium,
+/// whose volume becomes the material's (OctaneShaders::SetVolume) when @p node is the material an object wears, and is named otherwise.
+/// @p diffuseTransmission: the surface transmits diffusely (a Scattering medium then reads as subsurface scattering); @p subsurface false:
+/// the surface cannot scatter below itself (a Null material, OpenPBR, Physical Optics), so a dense Scattering medium stays a volume.
+//----------------------------------------------------------------------------------------
+maxon::Result<OctaneSurfaceMedium> OctaneMediumOf(OctaneShaders& shaders, cinema::BaseList2D* node, cinema::BaseShader* medium, maxon::Bool transmits,
+	maxon::Bool diffuseTransmission, maxon::Bool subsurface = true);
+
+//----------------------------------------------------------------------------------------
+/// The displacement @p displacement linked into @p node, as the material's (OctaneShaders::SetDisplacement) when @p node is the material
+/// an object wears; named otherwise. Nothing for none.
+//----------------------------------------------------------------------------------------
+maxon::Result<void> OctaneDisplacementOf(OctaneShaders& shaders, cinema::BaseList2D* node, cinema::BaseShader* displacement);
 
 } // namespace cyclesrender
 

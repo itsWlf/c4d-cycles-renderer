@@ -481,6 +481,36 @@ static const maxon::Int32 VOLMED_EMISSION = 2327, VOLMED_EMISSION_RAMP = 2328, V
 static const maxon::Int32 VOLMED_STEP_INCREASE = 2336;
 static const maxon::Int32 VOLGRAD_GRADIENT = 1131, VOLGRAD_INTERPOLATION = 1138, VOLGRAD_MAX = 1139, VOLGRAD_SPACE = 1141;
 
+// --- The media of a surface and displacement (0.4.0, O2 step 4) ------------------------------------------------------------------
+// Their descriptions are made at run time (dumped: internal/o2/dump); the ids are the enums of the description files named.
+
+/// Absorption medium (AbsorptionMedium.h): ABSORPTION_ABS (2000, the colour's link), _DENSITY (100), _INVERT (on), _ABS_VALUE (the
+/// colour, 0.5), _DENSITY_LINK. Its step lengths change nothing inside a surface (measured) and are not read.
+static const maxon::Int32 ABSORPTION_LINK = 2000, ABSORPTION_DENSITY = 2001, ABSORPTION_INVERT = 2003, ABSORPTION_COLOR = 2011;
+static const maxon::Int32 ABSORPTION_DENSITY_LINK = 2012;
+/// Scattering medium (ScatteringMedium.h): SCATTERINGMEDIUM_ABSORPTION and _SCATTERING (2020, 2021: the colours' links), _PHASE, _EMISSION
+/// (a link: Texture or Blackbody Emission), _DENSITY (100), _ABS_INVERT (on), _SINGLE_SCATTER_AMOUNT (1), _ABSORPTION_VALUE (0.5),
+/// _SCATTERING_VALUE (black), _DENSITY_LINK, _PHASE_LINK.
+static const maxon::Int32 SCATTERING_ABSORPTION_LINK = 2020, SCATTERING_COLOR_LINK = 2021, SCATTERING_PHASE = 2022, SCATTERING_EMISSION = 2023;
+static const maxon::Int32 SCATTERING_DENSITY = 2024, SCATTERING_INVERT = 2026, SCATTERING_SINGLE_SCATTER = 2031, SCATTERING_ABSORPTION = 2035;
+static const maxon::Int32 SCATTERING_COLOR = 2036, SCATTERING_DENSITY_LINK = 2037, SCATTERING_PHASE_LINK = 2045;
+/// Random Walk medium (RandomWalkMedium.h): RANDWALKMED_DENSITY (100), _ALBEDO_LINK, _ALBEDO_VALUE (0.5), _RADIUS_LINK, _RADIUS_VALUE (a
+/// float, 1), _BIAS (0.5), _DENSITY_LINK, _BIAS_LINK.
+static const maxon::Int32 RANDOMWALK_DENSITY = 2350, RANDOMWALK_ALBEDO_LINK = 2351, RANDOMWALK_ALBEDO = 2352, RANDOMWALK_RADIUS_LINK = 2353;
+static const maxon::Int32 RANDOMWALK_RADIUS = 2354, RANDOMWALK_BIAS = 2355, RANDOMWALK_DENSITY_LINK = 2364, RANDOMWALK_BIAS_LINK = 2371;
+
+/// Displacement (ID_OCTANE_DISPLACEMENT 1031901, OctaneDisplacement.h): DISPLACEMENT_TYPE (0 texture, the default; 1 vertex), _TEXTURE (the
+/// height map's link), _LEVELOFDETAIL (8..14: 256 to 16384 texels; 10 by default), _AMOUNT ("Height", 10 by default), _SHIFT, _MID ("Mid
+/// level", 0), _DIRECTION (1 vertex normal, the default; 2 geometric normal; 3 smoothed normal), _FILTER_TYPE (0 none, 1 box, 2 Gaussian)
+/// and _FILTER_RADIUS, _MAP_TYPE (vertex displacement: 0 vector, 1 height), _VECTOR_SPACE (0 object, 1 tangent), _SUBD_LEVEL (vertex
+/// displacement's subdivision), _INPUT_AXES, _QUALITY, _CLAMP ("Clamp edge displacement").
+static const maxon::Int32 OCTANE_DISPLACEMENT = 1031901, OCTANE_DISPLACEMENT_MIXER = 1053031;
+static const maxon::Int32 DISPLACEMENT_TYPE = 2049, DISPLACEMENT_TEXTURE = 2050, DISPLACEMENT_LOD = 2051, DISPLACEMENT_AMOUNT = 2052;
+static const maxon::Int32 DISPLACEMENT_SHIFT = 2053, DISPLACEMENT_MID = 2054, DISPLACEMENT_DIRECTION = 2055, DISPLACEMENT_FILTER_TYPE = 2057;
+static const maxon::Int32 DISPLACEMENT_FILTER_RADIUS = 2058, DISPLACEMENT_MAP_TYPE = 2059, DISPLACEMENT_VECTOR_SPACE = 2060;
+static const maxon::Int32 DISPLACEMENT_SUBD_LEVEL = 2062, DISPLACEMENT_INPUT_AXES = 2063, DISPLACEMENT_CLAMP = 2067;
+static const maxon::Int32 DISPLACEMENT_TYPE_TEXTURE = 0, DISPLACEMENT_TYPE_VERTEX = 1;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_OCTANE_IDS_H__
