@@ -383,6 +383,9 @@ public:
 	cinema::BaseDocument* GetDocument() const { return _doc; }
 	/// The document's lights as a shader that reads the lighting sees them (ShadingLight), read once per export.
 	maxon::Result<const maxon::BaseArray<ShadingLight>*> GetShadingLights();
+	/// True once a translation of this exporter asked for them (GetShadingLights): a conversion then says that the lights are frozen
+	/// in the converted material (0.4.0, C3; convert_material.cpp).
+	maxon::Bool HasReadShadingLights() const { return _shadingLightsRead; }
 	/// The document's colour settings: every colour parameter goes through Input() on its way out.
 	const DocumentColors& GetColors() const { return _colors; }
 

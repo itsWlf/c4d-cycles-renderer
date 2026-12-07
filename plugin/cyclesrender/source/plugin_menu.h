@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The plugin's submenu of Cinema 4D's Extensions menu: "Cycles Render" with the IPR, a submenu of
-// the material types and a submenu of the objects, in the order of the IPR window's menus.
+// the material types and the convert commands, and a submenu of the objects, in the order of the IPR window's menus.
 //
 // Cinema 4D lists every command and object of a plugin by itself in a submenu named after the
 // plugin's folder ("cyclesrender"), in an order of its own. The plugin's commands and objects are

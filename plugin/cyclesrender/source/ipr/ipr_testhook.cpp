@@ -1464,6 +1464,10 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("proxyread "_s) ? ProxyAnswer(command.GetPart(10, command.GetLength() - 10), true)
 		: command == "roundtrip"_s || command.StartsWith("roundtrip "_s) ? RoundTripAnswer(command.GetPart(9, command.GetLength() - 9))
 		: command.StartsWith("places "_s) ? PlacesAnswer(command.GetPart(7, command.GetLength() - 7))
+		: command.StartsWith("convertfolder "_s) ? ConvertFolderAnswer(command.GetPart(14, command.GetLength() - 14))
+		: command == "convertlast"_s ? ConvertLastAnswer()
+		: command == "convertkinds"_s ? ConvertKindsAnswer()
+		: command.StartsWith("convertoptions "_s) ? ConvertOptionsAnswer(command.GetPart(15, command.GetLength() - 15))
 		: Execute(command));
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, answer, true);
 	return true;

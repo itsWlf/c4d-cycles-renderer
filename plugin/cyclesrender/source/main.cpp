@@ -34,6 +34,7 @@
 #include "session/selftest.h"
 #include "tags/camera_tag.h"
 #include "tags/object_tag.h"
+#include "materials/convert_command.h"
 #include "materials/cycles_material.h"
 #include "materials/material_preview.h"
 #include "materials/native_material.h"
@@ -73,6 +74,8 @@ auto cinema::PluginStart() -> cinema::Bool
 		ApplicationOutput("Cycles Render: could not register the Cycles Material command (id @).", cyclesrender::ID_CYCLES_MATERIAL);
 	if (!cyclesrender::RegisterCyclesWorldMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles World Material command (id @).", cyclesrender::ID_CYCLES_WORLD_MATERIAL);
+	if (!cyclesrender::RegisterConvertCommands())
+		ApplicationOutput("Cycles Render: could not register the command \"Convert to Cycles Material\" (id @).", cyclesrender::ID_CONVERT_TO_CYCLES_MATERIAL);
 	if (!cyclesrender::RegisterNativeMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles Native Material (ids @ and @).", cyclesrender::ID_NATIVE_MATERIAL,
 			cyclesrender::ID_NATIVE_MATERIAL_EDITS);
@@ -104,6 +107,7 @@ auto cinema::PluginStart() -> cinema::Bool
 void cinema::PluginEnd()
 {
 	cyclesrender::FreeIprDialog();
+	cyclesrender::FreeConvertOptionsDialog();
 	cyclesrender::FreeAddedCameraSwitches();
 	cyclesrender::FreeNativeMaterialEditing();
 	cyclesrender::FreeMaterialPreviews();

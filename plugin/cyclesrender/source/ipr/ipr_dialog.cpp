@@ -17,6 +17,7 @@
 #include "vpcyclesrender.h"
 
 #include "../ids.h"
+#include "../materials/convert_command.h"
 #include "../prefs/settings.h"
 #include "../videopost/render_settings_map.h"
 #include "ipr_add.h"
@@ -471,6 +472,18 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuSubBegin("Materials"_s);
 	MenuAddString(ID_MENU_ADD_MATERIAL, WithIcon(ID_CYCLES_MATERIAL, IDS_CYCLES_MATERIAL_NAME));
 	MenuAddString(ID_MENU_ADD_WORLD_MATERIAL, WithIcon(ID_CYCLES_WORLD_MATERIAL, IDS_CYCLES_WORLD_MATERIAL_NAME));
+	// The convert commands (0.4.0, C2) below a line, those registered (materials/convert_command.h), as commands: Cinema 4D
+	// shows each with its name and icon, greys it by its state (no material selected) and runs it on the active document.
+	maxon::Bool line = false;
+	for (const cinema::Int32 command : GetConvertCommandIds())
+	{
+		if (!cinema::FindPlugin(command, cinema::PLUGINTYPE::COMMAND))
+			continue;
+		if (!line)
+			MenuAddSeparator();
+		line = true;
+		MenuAddCommand(command);
+	}
 	MenuSubEnd();
 	MenuSubBegin("Options"_s);
 	MenuSubBegin("IPR Resolution"_s);

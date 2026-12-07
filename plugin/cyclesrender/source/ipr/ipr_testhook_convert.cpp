@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // The test hook's commands for converting a material (0.4.0, C1; ipr_testhook.h): "roundtrip" translates each material of
 // the active document, writes the translation as a material of Cycles nodes (materials/cycles_graph_writer.h) and translates
-// that again, without a Blender; "places" reads where the Node Editor keeps a node's place (nodespace/node_place.h).
+// that again, without a Blender; "places" reads where the Node Editor keeps a node's place (nodespace/node_place.h). And the
+// command "Convert to Cycles Material" (0.4.0, C2; materials/convert_command.h): "convertfolder" answers its folder question
+// without a dialog, "convertlast" tells what its last run did, "convertkinds" the kind of every material, "convertoptions" shows its
+// options dialog for a screenshot.
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
 #include "maxon/graph.h"
 #include "maxon/nodesgraph.h"
 
+#include "../materials/convert_command.h"
+#include "../materials/convert_material.h"
 #include "../materials/cycles_graph_writer.h"
 #include "../materials/material_export.h"
 #include "../nodespace/cycles_nodes.h"
@@ -223,6 +228,70 @@ maxon::String PlacesAnswer(const maxon::String& name)
 	iferr (const maxon::String answer = Places(name))
 		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 	return answer;
+}
+
+maxon::String ConvertFolderAnswer(const maxon::String& argument)
+{
+	if (argument == "ask"_s)
+		SetConvertFolderAnswer(CONVERTFOLDER::ASK, maxon::String());
+	else if (argument == "refuse"_s)
+		SetConvertFolderAnswer(CONVERTFOLDER::REFUSE, maxon::String());
+	else
+		SetConvertFolderAnswer(CONVERTFOLDER::FOLDER, argument);
+	return "{\"problem\":\"\"}"_s;
+}
+
+maxon::String ConvertLastAnswer()
+{
+	const ConvertRun& run = GetLastConvertRun();
+	JsonWriter json;
+	json.BeginObject();
+	WriteNames(json, "made", run.made);
+	json.Int("converted", run.converted);
+	json.Int("with_notes", run.withNotes);
+	json.Int("passed_cycles", run.passedCycles);
+	json.Int("passed_not_loaded", run.passedNotLoaded);
+	json.Int("passed_other", run.passedOther);
+	json.Int("failed", run.failed);
+	json.Int("tags", run.tags);
+	json.Int("files_copied", run.filesCopied);
+	json.Int("files_reused", run.filesReused);
+	json.Int("questions", run.questions);
+	json.String("folder", run.folder);
+	json.Bool("replace", run.replace);
+	json.Bool("replace_option", GetConvertReplaceOnObjects());
+	json.String("status", run.status);
+	WriteNames(json, "console", run.console);
+	json.EndObject();
+	return json.GetText();
+}
+
+maxon::String ConvertKindsAnswer()
+{
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	JsonWriter json;
+	json.BeginObject();
+	json.BeginArray("materials");
+	for (cinema::BaseMaterial* material = doc ? doc->GetFirstMaterial() : nullptr; material; material = material->GetNext())
+	{
+		const CONVERTIBLE kind = GetConvertibleKind(material);
+		json.BeginObject();
+		json.String("name", material->GetName());
+		json.Int("type", material->GetType());
+		json.String("type_name", material->GetTypeName());
+		json.String("kind", DescribeConvertibleKind(kind));
+		json.Bool("convertible", CanConvert(kind));
+		json.EndObject();
+	}
+	json.EndArray();
+	json.EndObject();
+	return json.GetText();
+}
+
+maxon::String ConvertOptionsAnswer(const maxon::String& argument)
+{
+	const maxon::Bool open = ShowConvertOptionsDialog(argument == "show"_s);
+	return FormatString("{\"problem\":\"\",\"open\":@}", open ? "true"_s : "false"_s);
 }
 
 } // namespace cyclesrender

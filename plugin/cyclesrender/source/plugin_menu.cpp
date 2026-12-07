@@ -7,6 +7,7 @@
 #include "c4d_symbols.h"
 
 #include "ids.h"
+#include "materials/convert_command.h"
 #include "plugin_menu.h"
 
 namespace cyclesrender
@@ -43,6 +44,19 @@ cinema::Bool AddPluginMenu()
 	// Only there while it is switched on for development (materials/native_material.h).
 	if (cinema::FindPlugin(ID_NATIVE_MATERIAL, cinema::PLUGINTYPE::COMMAND))
 		AddCommand(materials, ID_NATIVE_MATERIAL);
+
+	// The convert commands (0.4.0, C2), below a line: those registered, in their order (convert_command.h), so that the
+	// commands converting the other way appear here once they are registered.
+	maxon::Bool line = false;
+	for (const cinema::Int32 id : GetConvertCommandIds())
+	{
+		if (!cinema::FindPlugin(id, cinema::PLUGINTYPE::COMMAND))
+			continue;
+		if (!line)
+			materials.InsData(cinema::MENURESOURCE_SEPARATOR, true);
+		line = true;
+		AddCommand(materials, id);
+	}
 
 	// In the order of the IPR window's menu "Objects" (ipr/ipr_dialog.cpp).
 	cinema::BaseContainer objects;

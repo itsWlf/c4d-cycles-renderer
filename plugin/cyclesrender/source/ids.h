@@ -94,6 +94,20 @@ static const cinema::Int32 ID_CAMERA_COMMAND = 1074797;
 /// fcyclesblendexport), so it cannot share an id with another hook that has one. Issued by the maintainer, 2026-12-03.
 static const cinema::Int32 ID_BLEND_SAVER = 1075613;
 
+/// The four convert commands (0.4.0, C2 and C4; materials/convert_command.h), issued by the maintainer on 2026-12-03 as
+/// proposed: each a command of its own, so that each can have a shortcut and a place in a palette (commands are one plugin
+/// type: two cannot share an id). The menus list those that are registered (GetConvertCommandIds).
+/// "Convert to Cycles Material": the materials selected in the Material Manager (Standard, Redshift, Standard node and Octane
+/// materials) each converted to a new material of Cycles nodes beside it (C2, C3).
+static const cinema::Int32 ID_CONVERT_TO_CYCLES_MATERIAL = 1075614;
+/// "Convert to Redshift Material": a material of Cycles nodes converted to a Redshift material (C4; not registered yet).
+static const cinema::Int32 ID_CONVERT_TO_REDSHIFT_MATERIAL = 1075615;
+/// "Convert to Octane Material": a material of Cycles nodes converted to an Octane material (C4; not registered yet).
+static const cinema::Int32 ID_CONVERT_TO_OCTANE_MATERIAL = 1075616;
+/// "Convert to Standard Node Material": a material of Cycles nodes converted to a node material of Cinema 4D's Standard node
+/// space (C4; not registered yet).
+static const cinema::Int32 ID_CONVERT_TO_STANDARD_NODE_MATERIAL = 1075617;
+
 /// The scene hook that tells the IPR the document was evaluated during a modal loop
 /// (ipr/ipr_scenehook.h). Stored in every scene file saved with the plugin, which is why it has a
 /// number of its own and does not share the renderer's.

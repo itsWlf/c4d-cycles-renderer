@@ -429,6 +429,21 @@ $c4dTests = @(
      Covers = @("${P}materials/cycles_graph_writer.*", "${P}nodespace/node_place.*", "${P}session/json_reader.*", "${P}ipr/ipr_testhook_convert.cpp",
                 "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}materials/node_graph.*", "${P}nodespace/cycles_nodes.*",
                 "${P}nodespace/cycles_nodes_table.h", "${R}nodes/*", "tools/make_nodes.py", "tests/c4d/lib/graph_normal.py") },
+  # The command "Convert to Cycles Material" (0.4.0, C2 and C3): greyed without a selection; a mixed selection converted beside the
+  # originals (Standard, Redshift, Standard node material), the others passed over and counted (Cycles nodes, Hair, an Octane material
+  # saved with Octane and opened without it, tests/c4d/data/octane_material.c4d); one undo step and redo; each original and its
+  # conversion rendered alike; "Replace on Objects" and its undo; the pictures kept in "tex" and used again; a document never saved
+  # with its folder question answered through the test hook.
+  @{ Name = "convert_command"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/convert_command.*", "${P}materials/convert_material.*", "${P}materials/cycles_graph_writer.*", "${P}materials/material_export.*",
+                "${P}materials/exchange_material.*", "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h", "tests/c4d/data/octane_material.c4d") },
+  # Octane materials converted by "Convert to Cycles Material" (0.4.0, C3): every material type the exporter translates (the Octane
+  # Material's six types, with an Image Texture, a Noise and Checks, Standard Surface, Mix, Composite, Layered, Null, Shadow Catcher,
+  # Portal, OpenPBR, Physical Optics, Hair; Clipping and MaterialX Surface in their grey) each rendered in Cycles Render next to its
+  # original there. Field Octane: Octane is loaded (nothing is rendered with it).
+  @{ Name = "convert_octane"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/convert_command.*", "${P}materials/convert_material.*", "${P}materials/cycles_graph_writer.*", "${P}materials/octane_*",
+                "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
   @{ Name = "native_material"; OnHold = "the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }

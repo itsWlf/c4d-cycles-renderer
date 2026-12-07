@@ -162,6 +162,18 @@ maxon::String RoundTripAnswer(const maxon::String& argument);
 /// (nodespace/node_place.h, DescribeNodePlace): {"nodes": [{"id", "place"}]}.
 maxon::String PlacesAnswer(const maxon::String& name);
 
+/// "convertfolder ask|refuse|<folder>" (0.4.0, C2): what the folder question of "Convert to Cycles Material" answers for a
+/// document never saved, without a dialog (materials/convert_command.h, SetConvertFolderAnswer); "ask" opens the dialog again.
+maxon::String ConvertFolderAnswer(const maxon::String& argument);
+/// "convertlast": what the command's last run did (ConvertRun): {"made", "converted", "with_notes", "passed_cycles",
+/// "passed_not_loaded", "passed_other", "failed", "tags", "files_copied", "files_reused", "questions", "folder", "replace",
+/// "replace_option" (the remembered option now), "status" (the status line), "console" (its lines)}.
+maxon::String ConvertLastAnswer();
+/// "convertkinds": {"materials": [{"name", "type", "type_name", "kind", "convertible"}]} of the active document (GetConvertibleKind).
+maxon::String ConvertKindsAnswer();
+/// "convertoptions show|close": the command's options dialog as a window that does not wait, for a screenshot: {"open"}.
+maxon::String ConvertOptionsAnswer(const maxon::String& argument);
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_IPR_TESTHOOK_H__

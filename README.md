@@ -18,6 +18,7 @@ A render engine plugin for Cinema 4D 2024, 2025, 2026 and 2027 that renders the 
   - Cinema 4D's classic materials and shaders are translated to Blender nodes, or baked to textures where Blender has no counterpart.
   - Redshift Standard Materials are read option by option, with the textures, math, colour mix and colour correction nodes wired into them.
   - **Cycles nodes**: a node space in Cinema 4D's Node Editor with one node per Blender shader node, carried to Blender one to one.
+  - **Convert to Cycles Material** (0.4.0): the selected Standard, Redshift, Standard node and Octane materials become materials of Cycles nodes beside them, as the renderer translates them, in one undo step; optionally on the objects too.
 - **A Cycles Object tag** for what Cinema 4D has no place for: ray visibility with holdout and shadow catcher, light linking, instances on particles and Matrix objects, and volume shading.
 - **Blender's lights, two ways** (two variants to compare): a **Cycles Light** object with Blender's point, sun, spot and area light and all their settings, and a **Cycles Light tag** that gives Cinema 4D's and Redshift's lights Blender's settings. Cinema 4D's lights cast shadows in Cycles and Eevee whatever their Shadow setting; the tag's Cast Shadow switches them off.
 - **Blender's render devices in the Preferences:** OptiX, CUDA, HIP, oneAPI or Metal, and which devices the GPU setting uses, as in Blender's own Preferences; and the engine, Cycles or Eevee, that new render settings start with.
