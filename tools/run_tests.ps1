@@ -421,6 +421,14 @@ $c4dTests = @(
                 "tools/make_nodes.py", "${B}scene/objects.py", "${B}scene/materials.py", "${B}scene/__init__.py") },
   @{ Name = "cycles_nodes"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}nodespace/*", "${P}materials/cycles_*", "${R}nodes/*", "tools/make_nodes.py", "tools/dump_blender_nodes.py", "${B}scene/materials.py", "${P}ipr/ipr_testhook.*") },
+  # Converting a material (0.4.0, C1): a material of each kind and of each gap of the design translated, written as a material of
+  # Cycles nodes and translated again is the same graph after the normal form of tests/c4d/lib/graph_normal.py (Color Ramps of 20 and
+  # 32 stops, a Float Curve, texel sizes, a baked file kept, a named colour space in a Basic document, a presence flag announced, a
+  # volume inside a mesh); the places written are the Node Editor's own type; each original and its conversion render alike.
+  @{ Name = "convert_roundtrip"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/cycles_graph_writer.*", "${P}nodespace/node_place.*", "${P}session/json_reader.*", "${P}ipr/ipr_testhook_convert.cpp",
+                "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}materials/node_graph.*", "${P}nodespace/cycles_nodes.*",
+                "${P}nodespace/cycles_nodes_table.h", "${R}nodes/*", "tools/make_nodes.py", "tests/c4d/lib/graph_normal.py") },
   @{ Name = "native_material"; OnHold = "the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }

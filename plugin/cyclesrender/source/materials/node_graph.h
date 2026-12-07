@@ -70,16 +70,19 @@ public:
 	/// Writes the members "nodes" and "links" into the object that is open in @p json.
 	void Write(JsonWriter& json) const;
 
-private:
-	struct Node
-	{
-		maxon::String type;
-		maxon::String group;
-		JsonWriter properties;
-		JsonWriter inputs;
-		JsonWriter outputs;
-	};
+	// ---- Reading the graph back (0.4.0, C1: materials/cycles_graph_writer.h writes it as a material of Cycles nodes).
+	// What is read is what Write() sends, one representation; nothing here changes what is sent.
 
+	/// The parts of a node that hold values, each as the JSON object Write() sends.
+	enum class PART
+	{
+		PROPERTIES,
+		INPUTS,
+		OUTPUTS
+	} MAXON_ENUM_LIST_CLASS(PART);
+
+	/// One link as Link() was given it: from an output, into an input by its name or, when @p toSocketIndex is not
+	/// NOTOK, by its position.
 	struct Connection
 	{
 		NodeOutput from;
@@ -88,10 +91,57 @@ private:
 		maxon::Int toSocketIndex = NOTOK;   ///< used instead of the name when set
 	};
 
+	maxon::Int GetNodeCount() const { return _nodes.GetCount(); }
+	/// Blender's node type ("ShaderNodeTexImage").
+	const maxon::String& GetNodeType(maxon::Int node) const { return _nodes[node].type; }
+	/// SetGroup()'s name, or empty.
+	const maxon::String& GetNodeGroup(maxon::Int node) const { return _nodes[node].group; }
+	/// The closed JSON object of @p part, as sent (a name set twice appears twice; the last counts, as for the bridge).
+	maxon::String GetNodeJson(maxon::Int node, PART part) const;
+	maxon::Int GetLinkCount() const { return _links.GetCount(); }
+	const Connection& GetLink(maxon::Int index) const { return _links[index]; }
+
+	// ---- Labels: what a node was made for, in the words of the material it came from ("Color / Fusion"). Never
+	// sent; a conversion names the nodes of the material it writes with them (cycles_graph_writer.h).
+
+	/// Sets the label of @p node.
+	void SetLabel(maxon::Int node, const maxon::String& label) { _nodes[node].label = label; }
+	/// The label of @p node, or empty.
+	const maxon::String& GetNodeLabel(maxon::Int node) const { return _nodes[node].label; }
+
+	//----------------------------------------------------------------------------------------
+	/// While it lives, every node Add() makes is labelled with @p label, after the labels of the scopes around it
+	/// ("Color / Fusion / Noise"). Scopes nest; an empty label adds nothing.
+	///
+	///   NodeGraph::LabelScope scope(graph, "Color"_s);
+	//----------------------------------------------------------------------------------------
+	class LabelScope
+	{
+	public:
+		LabelScope(NodeGraph& graph, const maxon::String& label);
+		~LabelScope();
+
+	private:
+		NodeGraph& _graph;
+		maxon::String _before;
+	};
+
+private:
+	struct Node
+	{
+		maxon::String type;
+		maxon::String group;
+		maxon::String label;    ///< not sent (SetLabel, LabelScope)
+		JsonWriter properties;
+		JsonWriter inputs;
+		JsonWriter outputs;
+	};
+
 	static maxon::String NodeName(maxon::Int index) { return FormatString("n@", index); }
 
 	maxon::BaseArray<Node> _nodes;
 	maxon::BaseArray<Connection> _links;
+	maxon::String _label;   ///< the scopes' label for nodes added now (LabelScope)
 };
 
 } // namespace cyclesrender

@@ -74,7 +74,7 @@ The test suite lives in `tests/` and is **kept locally: it is not part of the re
 .\tools\run_tests.ps1 -SkipBuild -Only fog_object   # the tests of the thing you changed: what a piece of work runs
 .\tools\run_tests.ps1 -Changed -DryRun     # print which tests the map connects to what differs from the last commit, and why
 .\tools\run_tests.ps1 -Changed             # run all of those (often far more than is relevant: see "When to run which")
-.\tools\run_tests.ps1                      # the whole baseline: build, 19 bridge tests, 104 Cinema 4D tests (three more are on hold; counted 2026-12-07, with O8); about 45 minutes, with Blender 5.2 and Cinema 4D 2027
+.\tools\run_tests.ps1                      # the whole baseline: build, 19 bridge tests, 112 Cinema 4D tests (three more are on hold; counted 2026-12-07, with C1's `convert_roundtrip`); about 45 minutes, with Blender 5.2 and Cinema 4D 2027
 .\tools\run_tests.ps1 -SkipBuild -FreshBlender -Only sequence,passes   # a Blender of its own per render job, as a user's Cinema 4D has (see "The new baseline")
 .\tools\run_tests.ps1 -SkipBuild -Only lights,materials
 .\tools\run_tests.ps1 -SkipBuild -Blender 5.3   # the baseline with another supported Blender (a version, or the path of a blender.exe)

@@ -14,6 +14,7 @@ maxon::Result<maxon::Int> NodeGraph::Add(const maxon::Char* type)
 
 	Node node;
 	node.type = maxon::String(type);
+	node.label = _label;
 	node.properties.BeginObject();
 	node.inputs.BeginObject();
 	node.outputs.BeginObject();
@@ -119,6 +120,31 @@ void NodeGraph::Write(JsonWriter& json) const
 		json.EndArray();
 	}
 	json.EndArray();
+}
+
+maxon::String NodeGraph::GetNodeJson(maxon::Int node, PART part) const
+{
+	const Node& entry = _nodes[node];
+	// As Write() closes them.
+	switch (part)
+	{
+		case PART::PROPERTIES: return entry.properties.GetText() + "}"_s;
+		case PART::INPUTS: return entry.inputs.GetText() + "}"_s;
+		case PART::OUTPUTS: return entry.outputs.GetText() + "}"_s;
+	}
+	return "{}"_s;
+}
+
+NodeGraph::LabelScope::LabelScope(NodeGraph& graph, const maxon::String& label) : _graph(graph), _before(graph._label)
+{
+	if (label.IsEmpty())
+		return;
+	_graph._label = _before.IsEmpty() ? label : _before + " / "_s + label;
+}
+
+NodeGraph::LabelScope::~LabelScope()
+{
+	_graph._label = _before;
 }
 
 } // namespace cyclesrender

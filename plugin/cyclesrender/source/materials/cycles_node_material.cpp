@@ -299,9 +299,9 @@ static maxon::Result<maxon::Bool> SocketAtDefault(const maxon::GraphNode& port, 
 
 // The stops of a Color Ramp node as the node's `color_ramp` (protocol.md, "Node graphs").
 // Cinema 4D's node descriptions have no gradient control, so the stops are plain settings of
-// the node: "ramp:stops" says how many count, and each has "ramp:position_<n>",
-// "ramp:color_<n>" and "ramp:alpha_<n>" (n from 1, one digit). Blender wants them in rising
-// order of position.
+// the node: "ramp:stops" says how many count ("s2" to "s32"), and each has "ramp:position_<n>",
+// "ramp:color_<n>" and "ramp:alpha_<n>" (n from 1; up to 8 before 0.4.0, 32 since, Blender's own
+// limit: tools/make_nodes.py, RAMP_MAX_STOPS). Blender wants them in rising order of position.
 static maxon::Result<maxon::String> ColorRampJson(const maxon::GraphNode& inputs, const CyclesNode& definition)
 {
 	iferr_scope;
@@ -312,7 +312,7 @@ static maxon::Result<maxon::String> ColorRampJson(const maxon::GraphNode& inputs
 		maxon::Color color;
 		maxon::Float alpha = 1.0;
 	};
-	static const maxon::Int MAX_STOPS = 9;
+	static const maxon::Int MAX_STOPS = 32;
 	Stop stops[MAX_STOPS];
 	maxon::Int count = 2;
 	maxon::String interpolation = "LINEAR"_s;
@@ -335,11 +335,13 @@ static maxon::Result<maxon::String> ColorRampJson(const maxon::GraphNode& inputs
 			const maxon::String chosen = chosenId.ToString();
 			if (name == "ramp:interpolation"_s)
 				interpolation = chosen;
-			else if (chosen.GetLength() == 2)   // "ramp:stops": "s2" to "s8"
-				count = maxon::ClampValue(maxon::Int(chosen[1]) - maxon::Int('0'), maxon::Int(1), MAX_STOPS);
+			else if (chosen.StartsWith("s"_s))   // "ramp:stops": "s2" to "s32"
+				count = maxon::ClampValue(maxon::Int(ResultOr(chosen.GetPart(1, chosen.GetLength() - 1).ToInt(), maxon::Int64(2))), maxon::Int(1), MAX_STOPS);
 			continue;
 		}
-		const maxon::Int index = maxon::Int(name[name.GetLength() - 1]) - maxon::Int('1');
+		// "ramp:position_12": the stop's number after the last "_".
+		const maxon::Int bar = name.FindLastIndex('_');
+		const maxon::Int index = bar < 0 ? NOTOK : maxon::Int(ResultOr(name.GetPart(bar + 1, name.GetLength() - bar - 1).ToInt(), maxon::Int64(0))) - 1;
 		if (index < 0 || index >= MAX_STOPS)
 			continue;
 		if (property.kind == 'c')
@@ -457,7 +459,7 @@ maxon::Bool IsCyclesWorldMaterial(const cinema::BaseMaterial* material)
 }
 
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material,
-	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world, NodeOutput* volume)
+	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world, NodeOutput* volume, NodeOutput* inside)
 {
 	iferr_scope;
 
@@ -468,7 +470,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
 	if (!model)
 		return false;
-	return BuildCyclesNodeSurface(exporter, graph, model, material->GetName(), surface, displacement, settings, world, material, volume);
+	return BuildCyclesNodeSurface(exporter, graph, model, material->GetName(), surface, displacement, settings, world, material, volume, inside);
 }
 
 maxon::Result<void> WriteCyclesGraphMaterial(MaterialExporter& exporter, const maxon::GraphModelRef& model, const maxon::String& id)
@@ -508,7 +510,7 @@ maxon::Result<void> WriteCyclesGraphMaterial(MaterialExporter& exporter, const m
 
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, const maxon::GraphModelRef& model,
 	const maxon::String& materialName, NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world,
-	const cinema::BaseMaterial* material, NodeOutput* volume)
+	const cinema::BaseMaterial* material, NodeOutput* volume, NodeOutput* inside)
 {
 	iferr_scope;
 
@@ -690,13 +692,16 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				settings.names.Append(property.identifier + 9) iferr_return;   // without "material:"
 				settings.values.Append(value) iferr_return;
 			}
-			// The Volume input: what a volume object renders (0.3.0). On a mesh it is not rendered yet.
+			// The Volume input: what a volume object renders (0.3.0); on a mesh the volume inside it (0.4.0, C1), for the caller
+			// that links it (@p inside, MaterialExporter::Translate); a caller that does not is told.
 			const maxon::GraphNode volumePort = inputs.FindChild(maxon::Id("in.volume")) iferr_return;
 			if (volumePort.IsValid())
 			{
 				const NodeOutput wiredVolume = source(volumePort) iferr_return;
 				if (volume)
 					*volume = wiredVolume;
+				else if (inside)
+					*inside = wiredVolume;
 				else if (wiredVolume.IsValid())
 					exporter.Warn(FormatString("Material \"@\": what is wired into the Volume input of the Material Output is not rendered on a surface yet.", materialName));
 			}
@@ -774,6 +779,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 		// The settings on the node.
 		maxon::Url imageUrl;
 		maxon::Bool imageIsColor = true;
+		maxon::String imageSpace;   // a colour space chosen by name, or empty
 		maxon::Bool hasImage = false;
 		maxon::Bool hasRamp = false;
 		maxon::Bool hasCurves = false;
@@ -865,14 +871,29 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 			{
 				const maxon::GraphNode namePort = inputs.FindChild(id) iferr_return;
 				const maxon::String attributeName = namePort.GetEffectivePortValue<maxon::String>().GetValueOr(maxon::String(property.text)) iferr_return;
-				exporter.UseAttribute(attributeName);
+				// "cr_has_<name>" is whether what wears the material has <name> (scene/element_data.h, PresenceAttribute): it is sent where
+				// the read of <name> is announced (0.4.0, C1: a Redshift user data node converted to Cycles nodes reads it so).
+				const maxon::String presence = "cr_has_"_s;
+				const maxon::Bool isPresence = attributeName.StartsWith(presence) && attributeName.GetLength() > presence.GetLength();
+				exporter.UseAttribute(isPresence ? attributeName.GetPart(presence.GetLength(), attributeName.GetLength() - presence.GetLength()) : attributeName, isPresence);
 			}
 			if (maxon::CString(property.identifier) == "image.colorspace"_cs)
-				imageIsColor = value != "\"DATA\""_s;
+			{
+				// "Color" and "Non-Color", or since 0.4.0 one of Blender's colour spaces by name: the option's label is the name
+				// (tools/make_nodes.py, IMAGE_COLORSPACES).
+				const maxon::String option = value.GetPart(1, value.GetLength() - 2);
+				imageIsColor = option != "DATA"_s;
+				if (option != "DATA"_s && option != "COLOR"_s)
+					imageSpace = GetCyclesOptionLabel(property, option);
+			}
 			else if (name.StartsWith("output:"_s))
+			{
 				graph.SetOutputJson(entry.index, property.identifier + 7, value);   // without "output:"
+			}
 			else
+			{
 				graph.SetPropertyJson(entry.index, property.identifier, value);
+			}
 		}
 		if (hasRamp)
 		{
@@ -911,7 +932,15 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 					exporter.Warn(FormatString("Material \"@\": @ node: @", materialName, maxon::String(definition.label), problem));
 				if (imagePath.IsPopulated())
 				{
-					const maxon::String image = exporter.GetFileImageId(imagePath, imageIsColor) iferr_return;
+					maxon::String image;
+					if (imageSpace.IsPopulated())
+					{
+						image = exporter.GetFileImageIdAs(imagePath, imageSpace) iferr_return;
+					}
+					else
+					{
+						image = exporter.GetFileImageId(imagePath, imageIsColor) iferr_return;
+					}
 					graph.SetProperty(entry.index, "image", image);
 				}
 			}
@@ -935,8 +964,8 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 	}
 	if (!surface.IsValid() && !displacement.IsValid())
 	{
-		// (A surface wired from a node this Blender lacks was named above.)
-		if (!surfaceDropped)
+		// (A surface wired from a node this Blender lacks was named above. Only a volume inside: nothing to say.)
+		if (!surfaceDropped && !(inside && inside->IsValid()))
 			exporter.Warn(FormatString("Material \"@\": nothing is wired into its Material Output.", materialName));
 		// A material that shows nothing, as in Blender.
 		const maxon::Int transparent = graph.Add("ShaderNodeBsdfTransparent") iferr_return;

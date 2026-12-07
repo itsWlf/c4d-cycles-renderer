@@ -159,7 +159,10 @@ OUTPUT_VALUES = {
 # The Color Ramp. Cinema 4D's node descriptions have no gradient control, so the stops are plain
 # settings: how many there are, and a position, colour and alpha for each. They travel as the
 # node's `color_ramp`. At first as in Blender: black at 0, white at 1; further stops are white at 0.5.
-RAMP_MAX_STOPS = 8
+# 32 stops, Blender's own limit (MAXCOLORBAND), since 0.4.0 (C1: the plugin's translators emit up to
+# 32, and a material converted to Cycles nodes keeps them); 0.1.0 to 0.3.0 had 8. Stops 9 to 32 are
+# new ports and options; nothing of the first 8 changed but when they show.
+RAMP_MAX_STOPS = 32
 RAMP_INTERPOLATIONS = "EASE|Ease;CARDINAL|Cardinal;LINEAR|Linear;B_SPLINE|B-Spline;CONSTANT|Constant"
 
 # The curve nodes. Each curve of a node is a setting with Cinema 4D's spline control (a port of
@@ -176,6 +179,14 @@ CURVES = {
                                                   (2, "prop.curve_b", "B")]),
     "ShaderNodeVectorCurve": ([-1.0, -1.0, 1.0, 1.0], [(0, "prop.curve_x", "X"), (1, "prop.curve_y", "Y"), (2, "prop.curve_z", "Z")]),
 }
+# How an Image or Environment Texture's file is read. "Color" (the default) is what the plugin chooses for
+# the file and the document's colour settings; "Non-Color" its numbers as they are. The four named spaces
+# (since 0.4.0, C1: what the translators send for an Octane texture, a bitmap's own profile, a baked
+# file) are Blender's colour spaces, and their LABELS ARE BLENDER'S NAMES: the plugin sends the label
+# (materials/cycles_node_material.cpp reads it, materials/cycles_graph_writer.cpp writes it). The first
+# two options are as in 0.1.0.
+IMAGE_COLORSPACES = "COLOR|Color (sRGB);DATA|Non-Color;SRGB|sRGB;LINEAR_REC709|Linear Rec.709;ACESCG|ACEScg;ACES2065_1|ACES2065-1"
+
 # What the curve does left and right of its first and last point; Blender's default is EXTRAPOLATED.
 CURVE_EXTEND = "HORIZONTAL|Horizontal;EXTRAPOLATED|Extrapolated"
 
@@ -865,9 +876,9 @@ def main():
         if node["type"] in ("ShaderNodeTexImage", "ShaderNodeTexEnvironment"):
             # The image: a file, and how its values are meant. The plugin makes the image from the two.
             properties.insert(0, property_row("image", "prop.image_file", "File", "u", "", "", node_since))
-            properties.insert(1, property_row("image.colorspace", "prop.image_colorspace", "Color Space", "e", "COLOR|Color (sRGB);DATA|Non-Color", "COLOR", node_since))
+            properties.insert(1, property_row("image.colorspace", "prop.image_colorspace", "Color Space", "e", IMAGE_COLORSPACES, "COLOR", node_since))
             prop_ports.insert(0, ("image", "prop.image_file", "File", "u", "", None, None))
-            prop_ports.insert(1, ("image.colorspace", "prop.image_colorspace", "Color Space", "e", "COLOR|Color (sRGB);DATA|Non-Color", "COLOR", None))
+            prop_ports.insert(1, ("image.colorspace", "prop.image_colorspace", "Color Space", "e", IMAGE_COLORSPACES, "COLOR", None))
             # The first and last frame of an image sequence. Cinema 4D's drop of an image file on the
             # Node Editor wants an image node with these two (NODESPACE::IMAGENODEPORTS) and fills
             # them for a sequence; Blender's sequences are not translated, so they never show and

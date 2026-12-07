@@ -305,6 +305,9 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 	}
 	const maxon::String name = ShortName(source.node) iferr_return;
 	const maxon::GraphNode& rs = source.node;
+	// The Redshift node's name labels the nodes made for it (a material converted to Cycles nodes, node_graph.h; never sent).
+	const maxon::String shown = OptOrDefault(rs.GetValue<decltype(maxon::EffectiveName)>()) iferr_return;
+	NodeGraph::LabelScope scope(_graph, shown.IsPopulated() ? shown : name);
 
 	if (name == "texturesampler"_s)
 		return TextureSampler(rs, colorData, what);

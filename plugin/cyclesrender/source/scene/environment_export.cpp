@@ -1058,6 +1058,19 @@ static maxon::Result<maxon::String> HdriOption(const cinema::BaseObject* environ
 	return maxon::String();
 }
 
+// The label of an option of the HDRI's colour space: for the named spaces Blender's name (tools/make_nodes.py, IMAGE_COLORSPACES).
+static maxon::String HdriOptionLabel(const maxon::String& option)
+{
+	for (const EnvironmentNodeSetting& setting : GetEnvironmentNodeSettings())
+	{
+		if (setting.id != CYCLESENV_HDRI_COLORSPACE)
+			continue;
+		const CyclesProperty* const property = FindEnvironmentProperty(setting);
+		return property ? GetCyclesOptionLabel(*property, option) : maxon::String();
+	}
+	return maxon::String();
+}
+
 // A Cycles Environment: its type's world.
 static maxon::Result<NodeOutput> AddEnvironment(MaterialExporter& materials, NodeGraph& graph, const cinema::BaseObject* environment, const cinema::Matrix& mg,
 	const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String& images)
@@ -1098,7 +1111,17 @@ static maxon::Result<NodeOutput> AddEnvironment(MaterialExporter& materials, Nod
 				writer.Warn(FormatString("Environment \"@\": the HDRI file \"@\" was not found.", environment->GetName(), file.GetString()));
 			}
 			const maxon::String colorSpace = HdriOption(environment, CYCLESENV_HDRI_COLORSPACE) iferr_return;
-			const maxon::String image = materials.GetFileImageId(resolved.GetString(), colorSpace != "DATA"_s) iferr_return;
+			// "Color", "Non-Color", or (the table's options since 0.4.0, C1) one of Blender's colour spaces by name: its label.
+			const maxon::String namedSpace = colorSpace != "COLOR"_s && colorSpace != "DATA"_s ? HdriOptionLabel(colorSpace) : maxon::String();
+			maxon::String image;
+			if (namedSpace.IsPopulated())
+			{
+				image = materials.GetFileImageIdAs(resolved.GetString(), namedSpace) iferr_return;
+			}
+			else
+			{
+				image = materials.GetFileImageId(resolved.GetString(), colorSpace != "DATA"_s) iferr_return;
+			}
 			NoteImage(images, image);
 			maxon::String projection = HdriOption(environment, CYCLESENV_HDRI_PROJECTION) iferr_return;
 			if (projection.IsEmpty())

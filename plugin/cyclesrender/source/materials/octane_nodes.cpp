@@ -183,6 +183,8 @@ maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, c
 		return OctaneValue();
 	}
 	const maxon::Int32 type = shader->GetType();
+	// The shader's name labels the nodes made for it (a material converted to Cycles nodes, node_graph.h; never sent).
+	NodeGraph::LabelScope scope(_graph, shader->GetName());
 	if (!IsOctaneShader(type))
 		return CinemaShader(shader, walk);
 	cinema::BaseDocument* const doc = _exporter.GetDocument();

@@ -10,6 +10,7 @@
 
 #include "../scene/document_colors.h"
 #include "../scene/scene_writer.h"
+#include "cycles_node_material.h"
 #include "node_graph.h"
 
 namespace cyclesrender
@@ -135,6 +136,42 @@ struct MaterialIdTable
 };
 
 //----------------------------------------------------------------------------------------
+/// An `image` item the exporter wrote, and where its file came from (MaterialExporter::FindImage; 0.4.0, C1: a
+/// conversion writes the file into an Image Texture node, materials/cycles_graph_writer.h).
+//----------------------------------------------------------------------------------------
+struct ImageInfo
+{
+	enum class ORIGIN
+	{
+		FILE,     ///< a file as a material named it (a bitmap shader's, a node's, a Redshift or Octane texture's)
+		ASSET,    ///< a file of the Asset Browser, copied into this session's folder; @p source is its URL
+		BAKED,    ///< a shader baked into a file of this session's folder (GetBakedImageId)
+		PIXELS    ///< pixels written into a file of this session's folder (GetPixelImageId)
+	} MAXON_ENUM_LIST_CLASS(ORIGIN);
+	maxon::String id;
+	maxon::String path;           ///< the file Blender opens
+	maxon::String colorspace;     ///< Blender's name of the colour space it is read in ("sRGB", "Non-Color", ...)
+	ORIGIN origin = ORIGIN::FILE;
+	maxon::Url source;            ///< ASSET: the file's URL ("asset:///...")
+	maxon::Int32 width = 0;       ///< BAKED and PIXELS: the picture's size; 0 where the file was not opened
+	maxon::Int32 height = 0;
+	maxon::String what;           ///< BAKED: the shader, in words ("the Noise shader \"Dirt\"")
+};
+
+//----------------------------------------------------------------------------------------
+/// One material as its translator made it, before it is written as an item (MaterialExporter::Translate; 0.4.0, C1): what a
+/// render sends, and what a conversion writes as a material of Cycles nodes (materials/cycles_graph_writer.h).
+//----------------------------------------------------------------------------------------
+struct TranslatedMaterial
+{
+	NodeGraph graph;                              ///< with its one ShaderNodeOutputMaterial, wired as the item's
+	CyclesMaterialSettings settings;              ///< the item's `props`: Blender's settings of the material
+	maxon::String name;                           ///< the material's name (a stack's names joined by " + ")
+	maxon::BaseArray<maxon::String> reads;        ///< what it asked of the scene (UseAttribute), each once
+	maxon::BaseArray<maxon::String> announced;    ///< those of them read with announce
+};
+
+//----------------------------------------------------------------------------------------
 /// Hands out the Blender material id for a Cinema 4D material, writing the `material` item
 /// (and the `image` items it needs) the first time a material is asked for. Ask for the id
 /// before opening the item that refers to it: items are built by the bridge in the order
@@ -195,6 +232,23 @@ public:
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetVolumeMaterialId(cinema::BaseMaterial* material);
 
+	//----------------------------------------------------------------------------------------
+	/// What GetMaterialId() writes for @p layers, without writing the material item (0.4.0, C1): the same graph, settings
+	/// and name, and what the material asks of the scene. Image items and warnings are written to the writer as for a render.
+	/// GetMaterialId() is this and WriteTranslated().
+	//----------------------------------------------------------------------------------------
+	maxon::Result<void> Translate(const maxon::BaseArray<MaterialLayer>& layers, TranslatedMaterial& result);
+	/// The same for a volume that wears @p material (GetVolumeMaterialId): false, with what is missing said, when it gives
+	/// no volume.
+	maxon::Result<maxon::Bool> TranslateVolume(cinema::BaseMaterial* material, TranslatedMaterial& result);
+	/// Writes @p translated as the `material` item @p id, as GetMaterialId() writes it.
+	void WriteTranslated(const TranslatedMaterial& translated, const maxon::String& id);
+	/// The image item @p id this exporter wrote, with where its file came from; nullptr for one it did not write.
+	const ImageInfo* FindImage(const maxon::String& id) const { return _imageInfo.FindValue(id); }
+	/// The colour space GetFileImageId() reads the file @p path in as colours, by Blender's name; nullptr where Blender has
+	/// none for it (DocumentColors::ImageColorSpace; GetFileImageId then names it and takes "Linear Rec.709").
+	const maxon::Char* GetFileColorSpace(const maxon::String& path) const;
+
 	/// True when the file of a bitmap shader has an alpha channel. "Image Alpha" reads that
 	/// channel if there is one, and the picture's brightness if not.
 	maxon::Bool ImageHasAlpha(cinema::BaseShader* shader);
@@ -233,7 +287,8 @@ public:
 	maxon::Result<maxon::String> GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile = NOTOK);
 	/// The same in a colour space a translation chooses itself, by Blender's name ("sRGB", "Linear Rec.709", "ACEScg",
 	/// "Non-Color", ...): an Octane Image Texture names its own (octane_nodes.cpp), whatever the document's colour settings.
-	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::Char* colorspace);
+	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::Char* colorspace) { return GetFileImageIdAs(path, maxon::String(colorspace)); }
+	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::String& colorspace);
 
 	//----------------------------------------------------------------------------------------
 	/// The file a node's image port names, as a path Blender can open: a path relative to the
@@ -343,6 +398,8 @@ public:
 
 private:
 	maxon::Result<void> WriteLayers(const maxon::BaseArray<MaterialLayer>& layers, const maxon::String& id);
+	maxon::Result<void> RememberImage(const maxon::String& id, const maxon::String& path, const maxon::String& colorspace, ImageInfo::ORIGIN origin,
+		maxon::Int32 width, maxon::Int32 height, const maxon::String& what);
 	maxon::Result<void> WritePlainMaterial(const maxon::String& id, const cinema::Vector& color, maxon::Float64 specular);
 
 	SceneWriter& _writer;
@@ -356,9 +413,12 @@ private:
 	maxon::Bool _redshiftScene = false;
 	maxon::HashMap<maxon::String, maxon::String> _materials;   ///< what a material item was made from -> its id
 	maxon::HashMap<maxon::String, maxon::String> _images;
+	maxon::HashMap<maxon::String, ImageInfo> _imageInfo;         ///< image id -> FindImage()
+	maxon::HashMap<maxon::String, maxon::Url> _assetCopies;      ///< the session's copy of a file -> the URL it was copied from (ResolveImageUrl)
 	maxon::HashMap<maxon::String, maxon::Bool> _imageAlpha;      ///< image file -> has an alpha channel
 	maxon::String _defaultId;
 	maxon::BaseArray<maxon::String> _currentReads;               ///< UseAttribute() while a material is written
+	maxon::BaseArray<maxon::String> _currentAnnounced;           ///< those of them with announce
 	maxon::BaseArray<maxon::String> _announced;                  ///< IsAnnounced()
 	maxon::HashMap<maxon::String, maxon::BaseArray<maxon::String>> _reads;   ///< ids of materials that read attributes -> their names
 	const MaterialIdTable* _known = nullptr;   ///< SetKnownIds()

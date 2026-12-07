@@ -101,6 +101,10 @@ maxon::Block<const CyclesNodeFolder> GetCyclesNodeFolders();
 /// Whether Blender shows this socket for the settings the node has now.
 maxon::Result<maxon::Bool> IsCyclesSocketShown(const maxon::GraphNode& node, const CyclesNode& definition, const CyclesSocket& socket);
 
+/// The label of the option @p option of a dropdown setting (kind 'e'), or empty for one it does not have. For the Image and
+/// Environment Texture's colour space the labels of the named spaces are Blender's names (tools/make_nodes.py, IMAGE_COLORSPACES).
+maxon::String GetCyclesOptionLabel(const CyclesProperty& property, const maxon::String& option);
+
 /// The default of a colour or vector setting (kind 'c' or 'v').
 maxon::Vector GetCyclesPropertyVector(const CyclesProperty& property);
 
@@ -116,6 +120,10 @@ maxon::Result<maxon::SplineMapper> CreateCyclesCurve();
 
 /// The node with this Cinema 4D id, or nullptr.
 const CyclesNode* FindCyclesNode(const maxon::Id& asset);
+
+/// The node of this Blender node type ("ShaderNodeTexImage"), or nullptr (a node the node space leaves out:
+/// tools/make_nodes.py, SKIP_NODES).
+const CyclesNode* FindCyclesNodeByType(const maxon::String& blenderType);
 
 } // namespace cyclesrender
 

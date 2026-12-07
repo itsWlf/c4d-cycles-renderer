@@ -39,6 +39,22 @@ maxon::Vector GetCyclesPropertyVector(const CyclesProperty& property)
 	return result;
 }
 
+maxon::String GetCyclesOptionLabel(const CyclesProperty& property, const maxon::String& option)
+{
+	maxon::BaseArray<maxon::String> items;
+	iferr (maxon::String(property.items).Split(";"_s, true, items))
+		return maxon::String();
+	for (const maxon::String& item : items)
+	{
+		maxon::BaseArray<maxon::String> parts;
+		iferr (item.Split("|"_s, true, parts))
+			return maxon::String();
+		if (parts.GetCount() >= 2 && parts[0] == option)
+			return parts[1];
+	}
+	return maxon::String();
+}
+
 void GetCyclesCurveArea(const CyclesProperty& property, maxon::Vector2d& min, maxon::Vector2d& max)
 {
 	// "min_x min_y max_x max_y", written by tools/make_nodes.py.
@@ -149,6 +165,16 @@ const CyclesNode* FindCyclesNode(const maxon::Id& asset)
 	for (const CyclesNode& node : CYCLES_NODES)
 	{
 		if (wanted == maxon::CString(node.asset))
+			return &node;
+	}
+	return nullptr;
+}
+
+const CyclesNode* FindCyclesNodeByType(const maxon::String& blenderType)
+{
+	for (const CyclesNode& node : CYCLES_NODES)
+	{
+		if (blenderType == maxon::String(node.type))
 			return &node;
 	}
 	return nullptr;

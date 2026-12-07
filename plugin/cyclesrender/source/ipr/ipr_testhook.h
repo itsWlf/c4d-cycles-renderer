@@ -146,6 +146,22 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 maxon::Bool RunIprTestCommand();
 
+//----------------------------------------------------------------------------------------
+/// "roundtrip [eevee] [insert] [noplaces] [nonames] [keep <folder>]" (0.4.0, C1; ipr_testhook_convert.cpp): every material of
+/// the active document translated (A: MaterialExporter::Translate, Cycles or with "eevee" Eevee, Blender version 0), written as
+/// a material of Cycles nodes (materials/cycles_graph_writer.h; "keep": files of the session copied into that folder; "noplaces",
+/// "nonames": without places or names) and that material translated again (B), without a Blender. Answers {"materials": [{"name",
+/// "type", "a" and "b" (the material items as sent, each a list of one), "images_a", "images_b" (the image items), "warnings_a",
+/// "warnings_b", "reads_a", "reads_b", "announced_a", "announced_b" (TranslatedMaterial), "converted", "report" (ConvertReport:
+/// "nodes", "wires", "files", "empty", "lines", "texels", "kept": the files the keeper copied), or "problem"}]}. With "insert" each converted material is inserted after
+/// its original, named "<name> (Cycles)", without an undo step.
+//----------------------------------------------------------------------------------------
+maxon::String RoundTripAnswer(const maxon::String& argument);
+
+/// "places <material name>": where the Node Editor keeps the place of each node of that node material of the active document
+/// (nodespace/node_place.h, DescribeNodePlace): {"nodes": [{"id", "place"}]}.
+maxon::String PlacesAnswer(const maxon::String& name);
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_IPR_TESTHOOK_H__

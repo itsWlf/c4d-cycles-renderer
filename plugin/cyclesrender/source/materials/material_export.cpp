@@ -514,6 +514,8 @@ maxon::Result<void> ClassicMaterialGraph::Build()
 
 	if (Uses(MATERIAL_USE_COLOR))
 	{
+		// (Labels name the nodes of a material converted to Cycles nodes, node_graph.h; they are never sent.)
+		NodeGraph::LabelScope scope(_graph, "Color"_s);
 		ColorChannel("Base Color", "colour", MATERIAL_COLOR_COLOR, MATERIAL_COLOR_BRIGHTNESS, MATERIAL_COLOR_SHADER,
 			MATERIAL_COLOR_TEXTUREMIXING, MATERIAL_COLOR_TEXTURESTRENGTH, transmissionTint, transmission) iferr_return;
 	}
@@ -525,15 +527,28 @@ maxon::Result<void> ClassicMaterialGraph::Build()
 
 	if (Uses(MATERIAL_USE_LUMINANCE))
 	{
+		NodeGraph::LabelScope scope(_graph, "Luminance"_s);
 		ColorChannel("Emission Color", "luminance", MATERIAL_LUMINANCE_COLOR, MATERIAL_LUMINANCE_BRIGHTNESS, MATERIAL_LUMINANCE_SHADER,
 			MATERIAL_LUMINANCE_TEXTUREMIXING, MATERIAL_LUMINANCE_TEXTURESTRENGTH, cinema::Vector(0.0), 0.0) iferr_return;
 		_graph.SetInput(_bsdf, "Emission Strength", 1.0);
 	}
 
-	Reflectance() iferr_return;
-	Alpha() iferr_return;
-	BumpAndNormal() iferr_return;
-	Displacement() iferr_return;
+	{
+		NodeGraph::LabelScope scope(_graph, "Reflectance"_s);
+		Reflectance() iferr_return;
+	}
+	{
+		NodeGraph::LabelScope scope(_graph, "Alpha"_s);
+		Alpha() iferr_return;
+	}
+	{
+		NodeGraph::LabelScope scope(_graph, "Bump"_s);
+		BumpAndNormal() iferr_return;
+	}
+	{
+		NodeGraph::LabelScope scope(_graph, "Displacement"_s);
+		Displacement() iferr_return;
+	}
 	return maxon::OK;
 }
 
@@ -848,11 +863,38 @@ maxon::Result<maxon::String> MaterialExporter::GetPixelImageId(const maxon::Base
 		path = AddBakedFile(id, file, _doc, _writer) iferr_return;
 	}
 	_images.Insert(id, id) iferr_return;
+	RememberImage(id, path, maxon::String(COLORSPACE_DATA), ImageInfo::ORIGIN::PIXELS, width, height, maxon::String()) iferr_return;
 	JsonWriter& json = _writer.BeginItem("image", id);
 	json.String("path", path);
 	json.String("colorspace", maxon::String(COLORSPACE_DATA));
 	_writer.EndItem();
 	return id;
+}
+
+maxon::Result<void> MaterialExporter::RememberImage(const maxon::String& id, const maxon::String& path, const maxon::String& colorspace, ImageInfo::ORIGIN origin,
+	maxon::Int32 width, maxon::Int32 height, const maxon::String& what)
+{
+	iferr_scope;
+	ImageInfo info;
+	info.id = id;
+	info.path = path;
+	info.colorspace = colorspace;
+	info.origin = origin;
+	info.width = width;
+	info.height = height;
+	info.what = what;
+	if (const maxon::Url* const copied = _assetCopies.FindValue(cinema::Filename(path).GetString()))
+	{
+		info.origin = ImageInfo::ORIGIN::ASSET;
+		info.source = *copied;
+	}
+	_imageInfo.Insert(id, std::move(info)) iferr_return;
+	return maxon::OK;
+}
+
+const maxon::Char* MaterialExporter::GetFileColorSpace(const maxon::String& path) const
+{
+	return _colors.ImageColorSpace(IsLinearFile(cinema::Filename(path)), NOTOK);
 }
 
 maxon::Result<maxon::String> MaterialExporter::GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile)
@@ -871,11 +913,11 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageId(const maxon::Strin
 	return GetFileImageIdAs(path, colorspace);
 }
 
-maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::String& path, const maxon::Char* colorspace)
+maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::String& path, const maxon::String& colorspace)
 {
 	iferr_scope;
 
-	const maxon::String key = path + "|"_s + maxon::String(colorspace);
+	const maxon::String key = path + "|"_s + colorspace;
 	if (const auto* const known = _images.Find(key))
 		return known->GetValue();
 
@@ -883,9 +925,10 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::Str
 	// refers to a different image and is sent again.
 	const maxon::String id = FormatString("image_@", maxon::String::HexToString(maxon::UInt64(key.GetHashCode()), false));
 	_images.Insert(key, id) iferr_return;
+	RememberImage(id, path, colorspace, ImageInfo::ORIGIN::FILE, 0, 0, maxon::String()) iferr_return;
 	JsonWriter& json = _writer.BeginItem("image", id);
 	json.String("path", path);
-	json.String("colorspace", maxon::String(colorspace));
+	json.String("colorspace", colorspace);
 	_writer.EndItem();
 	return id;
 }
@@ -919,7 +962,10 @@ maxon::Result<maxon::String> MaterialExporter::ResolveImageUrl(const maxon::Url&
 		const maxon::String id = FormatString("image_copy_@", maxon::String::HexToString(maxon::UInt64(url.ToString(nullptr).GetHashCode()), false));
 		maxon::String path = FindBakedFile(id, _doc, _writer) iferr_return;
 		if (path.IsPopulated())
+		{
+			_assetCopies.Insert(cinema::Filename(path).GetString(), url) iferr_return;   // (FindImage: a conversion names the URL, not the copy)
 			return path;
+		}
 		maxon::BaseArray<maxon::Char> bytes;
 		iferr (maxon::FileUtilities::ReadFileToMemory(url, bytes))
 		{
@@ -960,6 +1006,7 @@ maxon::Result<maxon::String> MaterialExporter::ResolveImageUrl(const maxon::Url&
 			return maxon::String();
 		}
 		path = AddBakedFile(id, copy, _doc, _writer) iferr_return;
+		_assetCopies.Insert(cinema::Filename(path).GetString(), url) iferr_return;
 		return path;
 	}
 
@@ -1195,6 +1242,8 @@ maxon::Result<maxon::String> MaterialExporter::GetBakedImageId(cinema::BaseShade
 	}
 
 	_images.Insert(id, id) iferr_return;
+	RememberImage(id, path, maxon::String(COLORSPACE_DATA), ImageInfo::ORIGIN::BAKED, _bakeResolution, _bakeResolution,
+		FormatString("the @ shader \"@\"", shader->GetTypeName(), shader->GetName())) iferr_return;
 	// Baked values are already what Cinema 4D calculates with (the render space, or with
 	// "Basic" colour management the space Linear Workflow says): no conversion on loading.
 	JsonWriter& json = _writer.BeginItem("image", id);
@@ -1256,14 +1305,45 @@ maxon::Bool MaterialExporter::HasAlpha(cinema::BaseMaterial* material)
 maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<MaterialLayer>& layers, const maxon::String& id)
 {
 	iferr_scope;
-
 	// The image items the graph needs are written while it is built, before the material item.
-	NodeGraph graph;
+	TranslatedMaterial translated;
+	Translate(layers, translated) iferr_return;
+	WriteTranslated(translated, id);
+	return maxon::OK;
+}
+
+void MaterialExporter::WriteTranslated(const TranslatedMaterial& translated, const maxon::String& id)
+{
+	JsonWriter& json = _writer.BeginItem("material", id);
+	if (_itemNames)
+		json.String("name", translated.name);
+	// The same name for a Blender file saved from the scene (save_blend), which the item does not carry.
+	_writer.NameItem(translated.name);
+	translated.graph.Write(json);
+	// A material of Cycles nodes brings Blender's own material settings; a displacement asks for its method.
+	if (!translated.settings.names.IsEmpty())
+	{
+		json.BeginObject("props");
+		for (maxon::Int i = 0; i < translated.settings.names.GetCount(); ++i)
+			json.Raw(translated.settings.names[i], translated.settings.values[i]);
+		json.EndObject();
+	}
+	_writer.EndItem();
+}
+
+maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialLayer>& layers, TranslatedMaterial& result)
+{
+	iferr_scope;
+
+	// What the material asks of the scene is collected while it is translated (UseAttribute).
+	_currentReads.Reset();
+	_currentAnnounced.Reset();
+	NodeGraph& graph = result.graph;
+	CyclesMaterialSettings& settings = result.settings;
 	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
 	NodeOutput surface;
 	NodeOutput displacement;
 	NodeOutput volume;   // inside the surface (an Octane material's medium, 0.4.0 O2 step 4)
-	CyclesMaterialSettings settings;
 	for (maxon::Int i = 0; i < layers.GetCount(); ++i)
 	{
 		cinema::BaseMaterial* const material = layers[i].material;
@@ -1295,11 +1375,15 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 			// Image Texture and Cinema 4D shaders in its channels too).
 			NodeOutput layerDisplacement;
 			CyclesMaterialSettings layerSettings;
-			maxon::Bool described = BuildCyclesNodeSurface(*this, graph, material, layerSurface, layerDisplacement, layerSettings) iferr_return;
+			NodeOutput layerInside;   // a volume wired into its Material Output: inside the mesh, as in Blender (0.4.0, C1)
+			maxon::Bool described = BuildCyclesNodeSurface(*this, graph, material, layerSurface, layerDisplacement, layerSettings, nullptr, nullptr,
+				&layerInside) iferr_return;
 			if (described)
 				settings = std::move(layerSettings);   // the topmost layer's count
 			if (described && layerDisplacement.IsValid())
 				displacement = layerDisplacement;
+			if (described && layerInside.IsValid())
+				volume = layerInside;
 			if (described && !layerSurface.IsValid())
 			{
 				// Only a displacement is wired in: the surface shows nothing.
@@ -1379,36 +1463,62 @@ maxon::Result<void> MaterialExporter::WriteLayers(const maxon::BaseArray<Materia
 		graph.Link(volume, output, "Volume") iferr_return;
 	}
 
-	JsonWriter& json = _writer.BeginItem("material", id);
-	maxon::String name;
+	result.name = maxon::String();
 	for (const MaterialLayer& layer : layers)
 	{
-		if (name.IsPopulated())
-			name += " + "_s;
-		name += maxon::String(layer.material->GetName());
+		if (result.name.IsPopulated())
+			result.name += " + "_s;
+		result.name += maxon::String(layer.material->GetName());
 	}
-	if (_itemNames)
-		json.String("name", name);
-	// The same name for a Blender file saved from the scene (save_blend), which the item does not carry.
-	_writer.NameItem(name);
-	graph.Write(json);
-	// A material of Cycles nodes brings Blender's own material settings.
-	if (!settings.names.IsEmpty())
+	// A material of Cycles nodes brings Blender's own material settings; otherwise a displacement moves the mesh's points,
+	// and adds a bump for what lies between them.
+	if (settings.names.IsEmpty() && displacement.IsValid())
 	{
-		json.BeginObject("props");
-		for (maxon::Int i = 0; i < settings.names.GetCount(); ++i)
-			json.Raw(settings.names[i], settings.values[i]);
-		json.EndObject();
+		settings.names.Append("displacement_method") iferr_return;
+		settings.values.Append("\"BOTH\""_s) iferr_return;
 	}
-	else if (displacement.IsValid())
-	{
-		// Move the mesh's points, and add a bump for what lies between them.
-		json.BeginObject("props");
-		json.String("displacement_method", "BOTH"_s);
-		json.EndObject();
-	}
-	_writer.EndItem();
+	result.reads.CopyFrom(_currentReads) iferr_return;
+	result.announced.CopyFrom(_currentAnnounced) iferr_return;
 	return maxon::OK;
+}
+
+maxon::Result<maxon::Bool> MaterialExporter::TranslateVolume(cinema::BaseMaterial* material, TranslatedMaterial& result)
+{
+	iferr_scope;
+	const maxon::Bool cycles = IsCyclesNodeMaterial(material);
+	if (!cycles && !IsRedshiftVolumeMaterial(material))
+		return false;
+	// The image items and warnings come while the graph is built, before the material item.
+	NodeGraph& graph = result.graph;
+	NodeOutput volume;
+	maxon::Bool built = false;
+	if (cycles)
+	{
+		// A material of Cycles nodes: what its graph wires into the Material Output's Volume input, with the grids read by name
+		// (Attribute, Volume Info, a Principled Volume's attribute names), as Blender renders a volume object. Its Surface and
+		// Displacement do nothing on a volume and are not linked.
+		NodeOutput surface;
+		NodeOutput displacement;
+		built = BuildCyclesNodeSurface(*this, graph, material, surface, displacement, result.settings, nullptr, &volume) iferr_return;
+		_currentReads.Reset();   // the grids it reads are the volume's own, not data sent with what wears it
+		_currentAnnounced.Reset();
+		if (built && !volume.IsValid())
+		{
+			built = false;
+			Warn(FormatString("Material \"@\": nothing is wired into the Volume input of its Material Output for @; a volume that wears it is shaded with its own "
+				"defaults (or a Cycles Object tag's Volume tab).", material->GetName(), _eevee ? "Eevee"_s : "Cycles"_s));
+		}
+	}
+	else
+	{
+		built = BuildRedshiftVolume(*this, graph, material, volume) iferr_return;
+	}
+	if (!built)
+		return false;
+	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
+	graph.Link(volume, output, "Volume") iferr_return;
+	result.name = maxon::String(material->GetName());
+	return true;
 }
 
 void MaterialExporter::Warn(const maxon::String& message)
@@ -1478,51 +1588,15 @@ maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseM
 	}
 	if (const auto* const known = _materials.Find(key))
 		return known->GetValue();
-	// The image items and warnings come while the graph is built, before the material item.
-	NodeGraph graph;
-	NodeOutput volume;
-	CyclesMaterialSettings settings;
-	maxon::Bool built = false;
-	if (cycles)
-	{
-		// A material of Cycles nodes: what its graph wires into the Material Output's Volume input, with the grids read by name
-		// (Attribute, Volume Info, a Principled Volume's attribute names), as Blender renders a volume object. Its Surface and
-		// Displacement do nothing on a volume and are not linked.
-		NodeOutput surface;
-		NodeOutput displacement;
-		built = BuildCyclesNodeSurface(*this, graph, material, surface, displacement, settings, nullptr, &volume) iferr_return;
-		_currentReads.Reset();   // the grids it reads are the volume's own, not data sent with what wears it
-		if (built && !volume.IsValid())
-		{
-			built = false;
-			Warn(FormatString("Material \"@\": nothing is wired into the Volume input of its Material Output for @; a volume that wears it is shaded with its own "
-				"defaults (or a Cycles Object tag's Volume tab).", material->GetName(), _eevee ? "Eevee"_s : "Cycles"_s));
-		}
-	}
-	else
-	{
-		built = BuildRedshiftVolume(*this, graph, material, volume) iferr_return;
-	}
+	// The image items and warnings come while the graph is built, before the material item. Blender's settings of the material
+	// (Volume Sampling, Interpolation, Step Rate, ...) come from its Material Output.
+	TranslatedMaterial translated;
+	const maxon::Bool built = TranslateVolume(material, translated) iferr_return;
 	maxon::String id;
 	if (built)
 	{
 		id = FormatString("material_volume_@", _materials.GetCount());
-		const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
-		graph.Link(volume, output, "Volume") iferr_return;
-		JsonWriter& json = _writer.BeginItem("material", id);
-		if (_itemNames)
-			json.String("name", maxon::String(material->GetName()));
-		_writer.NameItem(material->GetName());   // for a Blender file saved from the scene (save_blend)
-		graph.Write(json);
-		// Blender's settings of the material (Volume Sampling, Interpolation, Step Rate, ...) from its Material Output.
-		if (!settings.names.IsEmpty())
-		{
-			json.BeginObject("props");
-			for (maxon::Int i = 0; i < settings.names.GetCount(); ++i)
-				json.Raw(settings.names[i], settings.values[i]);
-			json.EndObject();
-		}
-		_writer.EndItem();
+		WriteTranslated(translated, id);
 	}
 	// A material that could not be translated is remembered too (an empty id), so that it is said once.
 	_materials.Insert(key, id) iferr_return;
@@ -1620,6 +1694,10 @@ void MaterialExporter::UseAttribute(const maxon::String& name, maxon::Bool annou
 	if (announce && !_announced.Contains(name))
 	{
 		_announced.Append(name) iferr_ignore("Out of memory: a missing attribute is not named.");
+	}
+	if (announce && !_currentAnnounced.Contains(name))
+	{
+		_currentAnnounced.Append(name) iferr_ignore("Out of memory: a conversion does not keep the announcement (TranslatedMaterial).");
 	}
 	if (_currentReads.Contains(name))
 		return;

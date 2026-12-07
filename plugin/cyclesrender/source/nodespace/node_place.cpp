@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+// Where the Node Editor draws a node (node_place.h: the attribute is not in the SDK).
+
+#include "c4d.h"
+#include "maxon/datadictionary.h"
+#include "maxon/tuple.h"
+#include "maxon/vector2d.h"
+
+#include "../session/json_writer.h"
+#include "../sdk_compat.h"
+#include "node_place.h"
+
+namespace cyclesrender
+{
+
+// The value the editor keeps: ((x, y), width).
+using NodePlaceValue = maxon::Tuple<maxon::Vector2d32, maxon::Float32>;
+
+static maxon::Result<maxon::InternedId> PlaceAttribute()
+{
+	iferr_scope;
+	maxon::InternedId id;
+	id.Init("widgetDataBlackBox"_s) iferr_return;
+	return id;
+}
+
+static maxon::Result<void> WritePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y)
+{
+	iferr_scope;
+	const maxon::InternedId attribute = PlaceAttribute() iferr_return;
+	const maxon::Vector2d32 at = maxon::Vector2d32(maxon::Float32(x), maxon::Float32(y));
+	NodePlaceValue place;
+	place.first = at;
+	place.second = maxon::Float32(NODE_PLACE_WIDTH);
+	maxon::DataDictionary inner;
+	inner.Set(maxon::Id(), place) iferr_return;
+	maxon::DataDictionary outer;
+	outer.Set(maxon::Id(), inner) iferr_return;
+	node.SetValue(attribute, maxon::MoveDataPtr(std::move(outer))) iferr_return;
+	return maxon::OK;
+}
+
+maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y)
+{
+	if (!NODE_PLACES_WRITTEN || !node.IsValid())
+		return false;
+	iferr (WritePlace(node, x, y))
+		return false;
+	return true;
+}
+
+static maxon::Result<maxon::String> ReadPlace(const maxon::GraphNode& node)
+{
+	iferr_scope;
+	const maxon::InternedId attribute = PlaceAttribute() iferr_return;
+	JsonWriter json;
+	json.BeginObject();
+	const maxon::Opt<const maxon::DataDictionary&> outer = node.GetValue<maxon::DataDictionary>(attribute) iferr_return;
+	maxon::Bool found = false;
+	if (outer)
+	{
+		// Each dictionary holds one entry, under the empty Id.
+		maxon::DataDictionary inner;
+		for (maxon::DataDictionary::ConstIterator it = outer->Begin(); it; ++it)
+		{
+			inner = ResultOr<maxon::DataDictionary>(it.Get().Get<maxon::DataDictionary>(), maxon::DataDictionary());
+		}
+		maxon::Data value;
+		for (maxon::DataDictionary::ConstIterator it = inner.Begin(); it; ++it)
+		{
+			value.CopyFrom(it.Get()) iferr_return;
+		}
+		found = true;
+		json.String("type", value.GetType() ? value.GetType().ToString() : maxon::String());
+		const maxon::Bool matches = value.GetType() == maxon::GetDataType<NodePlaceValue>();
+		json.Bool("matches", matches);
+		if (matches)
+		{
+			const NodePlaceValue place = value.Get<NodePlaceValue>() iferr_return;
+			json.Float("x", place.first.x);
+			json.Float("y", place.first.y);
+			json.Float("width", place.second);
+		}
+	}
+	json.Bool("found", found);
+	json.EndObject();
+	return json.GetText();
+}
+
+maxon::String DescribeNodePlace(const maxon::GraphNode& node)
+{
+	iferr (const maxon::String text = ReadPlace(node))
+		return FormatString("{\"found\":false,\"problem\":@}", JsonQuoted(err.GetMessage()));
+	return text;
+}
+
+} // namespace cyclesrender

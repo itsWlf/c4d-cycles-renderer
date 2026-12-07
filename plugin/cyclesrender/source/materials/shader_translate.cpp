@@ -59,6 +59,8 @@ maxon::Result<NodeOutput> ShaderTranslator::Translate(cinema::BaseShader* shader
 	if (!shader)
 		return NodeOutput();
 	_channel = channel;
+	// The shader's name labels the nodes made for it (a material converted to Cycles nodes, node_graph.h; never sent).
+	NodeGraph::LabelScope scope(_graph, shader->GetName());
 	const NodeOutput result = Any(shader, colorData) iferr_return;
 	if (!result.IsValid())
 	{
