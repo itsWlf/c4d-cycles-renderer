@@ -75,7 +75,8 @@ auto cinema::PluginStart() -> cinema::Bool
 	if (!cyclesrender::RegisterCyclesWorldMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles World Material command (id @).", cyclesrender::ID_CYCLES_WORLD_MATERIAL);
 	if (!cyclesrender::RegisterConvertCommands())
-		ApplicationOutput("Cycles Render: could not register the command \"Convert to Cycles Material\" (id @).", cyclesrender::ID_CONVERT_TO_CYCLES_MATERIAL);
+		ApplicationOutput("Cycles Render: could not register the convert commands (ids @ and @).", cyclesrender::ID_CONVERT_TO_CYCLES_MATERIAL,
+			cyclesrender::ID_CONVERT_TO_REDSHIFT_MATERIAL);
 	if (!cyclesrender::RegisterNativeMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles Native Material (ids @ and @).", cyclesrender::ID_NATIVE_MATERIAL,
 			cyclesrender::ID_NATIVE_MATERIAL_EDITS);

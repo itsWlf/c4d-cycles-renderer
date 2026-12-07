@@ -72,6 +72,14 @@ struct ConvertReport
 	maxon::BaseArray<KeptFile> kept;        ///< the files the keeper copied
 };
 
+/// The file of an image as a node of a converted material names it: relative to @p doc's folder where it lies under it (the
+/// readers join the two, MaterialExporter::ResolveImageUrl), else as it is. Shared by every writer (0.4.0, C1 and C4).
+maxon::Result<maxon::Url> MakeImageUrl(const cinema::BaseDocument* doc, const maxon::String& path);
+
+/// The name a keeper is asked to copy a file of the session under (TextureKeeper::Keep): the material's name in plain
+/// characters, the last 8 characters of the image id, the file's suffix ("Gold_3f9a01c2.exr").
+maxon::String KeptFileName(const maxon::String& material, const maxon::String& imageId, const maxon::String& path);
+
 //----------------------------------------------------------------------------------------
 /// A new material (Mmaterial) with a graph of Cycles nodes that holds @p translated: one node per node of its graph (the
 /// table nodespace/cycles_nodes.h has Blender's types, sockets and settings), each setting and value in the type the reader

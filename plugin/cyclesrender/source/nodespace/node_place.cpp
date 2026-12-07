@@ -49,6 +49,95 @@ maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Fl
 	return true;
 }
 
+maxon::Result<void> PlaceNodesInColumns(const maxon::BaseArray<ColumnNode>& nodes, const maxon::BaseArray<ColumnWire>& wires, maxon::Int output)
+{
+	iferr_scope;
+	const maxon::Int count = nodes.GetCount();
+	maxon::BaseArray<maxon::Int> depth;
+	depth.Resize(count) iferr_return;
+	for (maxon::Int& d : depth)
+		d = NOTOK;
+	if (output != NOTOK)
+		depth[output] = 0;
+	// The longest way: a node feeding several takes the leftmost column it needs. A converted graph has no cycle; the rounds
+	// are bounded all the same.
+	for (maxon::Int round = 0; round < count; ++round)
+	{
+		maxon::Bool moved = false;
+		for (const ColumnWire& wire : wires)
+		{
+			if (depth[wire.to] != NOTOK && depth[wire.from] < depth[wire.to] + 1)
+			{
+				depth[wire.from] = depth[wire.to] + 1;
+				moved = true;
+			}
+		}
+		if (!moved)
+			break;
+	}
+	maxon::Int deepest = 0;
+	for (const maxon::Int d : depth)
+		deepest = maxon::Max(deepest, d);
+
+	static const maxon::Float GAP = 24.0;
+	maxon::BaseArray<maxon::Float> top;      // where each node was put
+	top.Resize(count) iferr_return;
+	for (maxon::Float& t : top)
+		t = 0.0;
+	maxon::Float bottom = 0.0;
+	for (maxon::Int column = 0; column <= deepest; ++column)
+	{
+		// The nodes of this column, each with where it would like to be: beside the input it feeds.
+		struct Wish
+		{
+			maxon::Int node = NOTOK;
+			maxon::Float y = 0.0;
+		};
+		maxon::BaseArray<Wish> wishes;
+		for (maxon::Int i = 0; i < count; ++i)
+		{
+			if (depth[i] != column || !nodes[i].node.IsValid())
+				continue;
+			Wish wish;
+			wish.node = i;
+			maxon::Bool any = false;
+			for (const ColumnWire& wire : wires)
+			{
+				if (wire.from != i || depth[wire.to] == NOTOK || depth[wire.to] >= column)
+					continue;
+				const maxon::Float y = top[wire.to] + NODE_PLACE_HEADER + NODE_PLACE_PORT * maxon::Float(maxon::Max(maxon::Int(0), wire.toRow));
+				wish.y = any ? maxon::Min(wish.y, y) : y;
+				any = true;
+			}
+			wishes.Append(wish) iferr_return;
+		}
+		for (maxon::Int i = 1; i < wishes.GetCount(); ++i)
+		{
+			for (maxon::Int k = i; k > 0 && wishes[k].y < wishes[k - 1].y; --k)
+				std::swap(wishes[k], wishes[k - 1]);
+		}
+		maxon::Float next = -1e30;
+		for (const Wish& wish : wishes)
+		{
+			const maxon::Float y = maxon::Max(wish.y, next);
+			top[wish.node] = y;
+			next = y + nodes[wish.node].height + GAP;
+			bottom = maxon::Max(bottom, next);
+			SetNodePlace(nodes[wish.node].node, -maxon::Float(column) * (NODE_PLACE_WIDTH + 2.0 * (NODE_PLACE_COLUMN - NODE_PLACE_WIDTH)), y);
+		}
+	}
+	// What feeds nothing (an Attribute node that only asks the scene): a row below.
+	maxon::Float x = 0.0;
+	for (maxon::Int i = 0; i < count; ++i)
+	{
+		if (depth[i] != NOTOK || !nodes[i].node.IsValid())
+			continue;
+		SetNodePlace(nodes[i].node, x, bottom + GAP);
+		x -= NODE_PLACE_COLUMN;
+	}
+	return maxon::OK;
+}
+
 static maxon::Result<maxon::String> ReadPlace(const maxon::GraphNode& node)
 {
 	iferr_scope;

@@ -100,7 +100,8 @@ static const cinema::Int32 ID_BLEND_SAVER = 1075613;
 /// "Convert to Cycles Material": the materials selected in the Material Manager (Standard, Redshift, Standard node and Octane
 /// materials) each converted to a new material of Cycles nodes beside it (C2, C3).
 static const cinema::Int32 ID_CONVERT_TO_CYCLES_MATERIAL = 1075614;
-/// "Convert to Redshift Material": a material of Cycles nodes converted to a Redshift material (C4; not registered yet).
+/// "Convert to Redshift Material": the selected materials of Cycles nodes each converted to a Redshift node material beside it (C4;
+/// materials/convert_from_cycles.h, redshift_writer.h).
 static const cinema::Int32 ID_CONVERT_TO_REDSHIFT_MATERIAL = 1075615;
 /// "Convert to Octane Material": a material of Cycles nodes converted to an Octane material (C4; not registered yet).
 static const cinema::Int32 ID_CONVERT_TO_OCTANE_MATERIAL = 1075616;

@@ -444,7 +444,16 @@ $c4dTests = @(
   @{ Name = "convert_octane"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/convert_command.*", "${P}materials/convert_material.*", "${P}materials/cycles_graph_writer.*", "${P}materials/octane_*",
                 "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
-  @{ Name = "native_material"; OnHold = "the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
+  # A material of Cycles nodes converted to a Redshift material (0.4.0, C4; "Convert to Redshift Material"): per node kind the
+  # original in Cycles Render (A), the conversion in Redshift (B) and in Cycles Render (C), A-B within 0.05 and A-C within 0.005
+  # (the forward translation's inverse; its known differences with their own limits); the lines of what is left out, the refusals of
+  # an empty surface and of a world material, the names and places; the command with its pass-overs, undo and "Replace on Objects"
+  # remembered apart; a Redshift material converted to Cycles and back.
+  @{ Name = "convert_redshift"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/redshift_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
+                "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/cycles_node_material.*", "${P}nodespace/node_place.*",
+                "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h") },
+  @{ Name = "native_material"; OnHold ="the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",

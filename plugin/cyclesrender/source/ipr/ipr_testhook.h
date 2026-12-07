@@ -165,14 +165,26 @@ maxon::String PlacesAnswer(const maxon::String& name);
 /// "convertfolder ask|refuse|<folder>" (0.4.0, C2): what the folder question of "Convert to Cycles Material" answers for a
 /// document never saved, without a dialog (materials/convert_command.h, SetConvertFolderAnswer); "ask" opens the dialog again.
 maxon::String ConvertFolderAnswer(const maxon::String& argument);
-/// "convertlast": what the command's last run did (ConvertRun): {"made", "converted", "with_notes", "passed_cycles",
-/// "passed_not_loaded", "passed_other", "failed", "tags", "files_copied", "files_reused", "questions", "folder", "replace",
-/// "replace_option" (the remembered option now), "status" (the status line), "console" (its lines)}.
+/// "convertlast": what a convert command's last run did (ConvertRun): {"command", "made", "converted", "with_notes", "passed_cycles",
+/// "passed_not_loaded", "passed_other", "passed_not_cycles", "passed_world", "failed", "tags", "files_copied", "files_reused",
+/// "questions", "folder", "replace", "replace_option" (that command's remembered option now), "replace_option_redshift" ("Convert
+/// to Redshift Material"'s), "status" (the status line), "console" (its lines)}.
 maxon::String ConvertLastAnswer();
 /// "convertkinds": {"materials": [{"name", "type", "type_name", "kind", "convertible"}]} of the active document (GetConvertibleKind).
 maxon::String ConvertKindsAnswer();
-/// "convertoptions show|close": the command's options dialog as a window that does not wait, for a screenshot: {"open"}.
+/// "convertoptions show [<command id>]|close": a convert command's options dialog (by default "Convert to Cycles Material"'s) as
+/// a window that does not wait, for a screenshot: {"open"}.
 maxon::String ConvertOptionsAnswer(const maxon::String& argument);
+/// "convertfrom redshift|octane|standard <material name>" (0.4.0, C4): that material of Cycles nodes of the active document
+/// converted (materials/convert_from_cycles.h, ConvertFromCyclesMaterial, for the engine of the render settings, no keeper) and the
+/// result inserted after it, named "<name> (Redshift)", without an undo step: {"made" (the names), "report" ({"nodes", "wires",
+/// "files", "empty", "lines"}), "problem"}.
+maxon::String ConvertFromAnswer(const maxon::String& argument);
+/// "cyclesview <material name>" (0.4.0, C4): how the shared view reads that material (materials/cycles_graph_view.h): {"surface",
+/// "volume", "displacement" ({"node", "socket"}), "output", "refusal" ("", "world", "not_cycles"), "nodes": [{"type", "label",
+/// "inputs" (a wire as "<node>.<socket>", else the value), "settings", "image", "colorspace", "placement" ({"m_t": M by rows then
+/// t, "known", "problem"}) for an Image Texture}], "problem"}.
+maxon::String CyclesViewAnswer(const maxon::String& name);
 
 } // namespace cyclesrender
 

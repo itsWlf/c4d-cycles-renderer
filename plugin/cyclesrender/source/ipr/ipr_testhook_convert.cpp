@@ -4,7 +4,8 @@
 // that again, without a Blender; "places" reads where the Node Editor keeps a node's place (nodespace/node_place.h). And the
 // command "Convert to Cycles Material" (0.4.0, C2; materials/convert_command.h): "convertfolder" answers its folder question
 // without a dialog, "convertlast" tells what its last run did, "convertkinds" the kind of every material, "convertoptions" shows its
-// options dialog for a screenshot.
+// options dialog for a screenshot. And the conversion from Cycles nodes (0.4.0, C4; materials/convert_from_cycles.h): "convertfrom"
+// converts one material and inserts the result, "cyclesview" tells how the shared view reads a material of Cycles nodes.
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
@@ -12,12 +13,14 @@
 #include "maxon/nodesgraph.h"
 
 #include "../materials/convert_command.h"
+#include "../materials/convert_from_cycles.h"
 #include "../materials/convert_material.h"
 #include "../materials/cycles_graph_writer.h"
 #include "../materials/material_export.h"
 #include "../nodespace/cycles_nodes.h"
 #include "../nodespace/node_place.h"
 #include "../scene/scene_writer.h"
+#include "../sdk_compat.h"
 #include "../session/json_writer.h"
 #include "ipr_testhook.h"
 
@@ -246,12 +249,15 @@ maxon::String ConvertLastAnswer()
 	const ConvertRun& run = GetLastConvertRun();
 	JsonWriter json;
 	json.BeginObject();
+	json.Int("command", run.command);
 	WriteNames(json, "made", run.made);
 	json.Int("converted", run.converted);
 	json.Int("with_notes", run.withNotes);
 	json.Int("passed_cycles", run.passedCycles);
 	json.Int("passed_not_loaded", run.passedNotLoaded);
 	json.Int("passed_other", run.passedOther);
+	json.Int("passed_not_cycles", run.passedNotCycles);
+	json.Int("passed_world", run.passedWorld);
 	json.Int("failed", run.failed);
 	json.Int("tags", run.tags);
 	json.Int("files_copied", run.filesCopied);
@@ -259,7 +265,8 @@ maxon::String ConvertLastAnswer()
 	json.Int("questions", run.questions);
 	json.String("folder", run.folder);
 	json.Bool("replace", run.replace);
-	json.Bool("replace_option", GetConvertReplaceOnObjects());
+	json.Bool("replace_option", GetConvertReplaceOnObjects(run.command ? run.command : ID_CONVERT_TO_CYCLES_MATERIAL));
+	json.Bool("replace_option_redshift", GetConvertReplaceOnObjects(ID_CONVERT_TO_REDSHIFT_MATERIAL));
 	json.String("status", run.status);
 	WriteNames(json, "console", run.console);
 	json.EndObject();
@@ -290,8 +297,183 @@ maxon::String ConvertKindsAnswer()
 
 maxon::String ConvertOptionsAnswer(const maxon::String& argument)
 {
-	const maxon::Bool open = ShowConvertOptionsDialog(argument == "show"_s);
+	// "show" or "show <command id>"
+	cinema::Int32 command = ID_CONVERT_TO_CYCLES_MATERIAL;
+	if (argument.StartsWith("show "_s))
+		command = cinema::Int32(ResultOr(argument.GetPart(5, argument.GetLength() - 5).ToInt32(), cinema::Int32(ID_CONVERT_TO_CYCLES_MATERIAL)));
+	const maxon::Bool open = ShowConvertOptionsDialog(argument.StartsWith("show"_s), command);
 	return FormatString("{\"problem\":\"\",\"open\":@}", open ? "true"_s : "false"_s);
+}
+
+// The material of that name in the active document, or nullptr.
+static cinema::BaseMaterial* MaterialNamed(cinema::BaseDocument* doc, const maxon::String& name)
+{
+	cinema::BaseMaterial* material = doc ? doc->GetFirstMaterial() : nullptr;
+	while (material && material->GetName() != name)
+		material = material->GetNext();
+	return material;
+}
+
+static maxon::Result<maxon::String> ConvertFrom(const maxon::String& argument)
+{
+	iferr_scope;
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	maxon::Int space = NOTOK;
+	if (!argument.Find(" "_s, &space))
+		return "{\"problem\":\"convertfrom <target> <material name>\"}"_s;
+	const maxon::String targetName = argument.GetPart(0, space);
+	const maxon::String name = argument.GetPart(space + 1, argument.GetLength() - space - 1);
+	CONVERT_TARGET target = CONVERT_TARGET::REDSHIFT;
+	if (targetName == "octane"_s)
+		target = CONVERT_TARGET::OCTANE;
+	else if (targetName == "standard"_s)
+		target = CONVERT_TARGET::STANDARD_NODES;
+	else if (targetName != "redshift"_s)
+		return "{\"problem\":\"no such target\"}"_s;
+	cinema::BaseMaterial* const material = MaterialNamed(doc, name);
+	if (!material)
+		return "{\"problem\":\"no material of that name\"}"_s;
+	ConvertFromCyclesOptions options;
+	options.eevee = ConvertOptions::FromDocument(doc).eevee;
+	ConvertReport report;
+	maxon::BaseArray<cinema::BaseMaterial*> made;
+	finally
+	{
+		for (cinema::BaseMaterial* one : made)
+			cinema::BaseMaterial::Free(one);
+	};
+	ConvertFromCyclesMaterial(doc, material, target, options, made, report) iferr_return;
+	JsonWriter json;
+	json.BeginObject();
+	json.BeginArray("made");
+	cinema::BaseMaterial* after = material;
+	for (maxon::Int i = 0; i < made.GetCount(); ++i)
+	{
+		if (i == 0)
+			made[i]->SetName(FormatString("@ (", name) + GetConvertTargetName(target) + ")"_s);
+		json.String(nullptr, made[i]->GetName());
+		doc->InsertMaterial(made[i], after);
+		after = made[i];
+		made[i] = nullptr;
+	}
+	json.EndArray();
+	json.BeginObject("report");
+	json.Int("nodes", report.nodes);
+	json.Int("wires", report.wires);
+	json.Int("files", report.files);
+	json.Bool("empty", report.empty);
+	WriteNames(json, "lines", report.lines);
+	json.EndObject();
+	json.String("problem", maxon::String());
+	json.EndObject();
+	cinema::EventAdd();
+	return json.GetText();
+}
+
+maxon::String ConvertFromAnswer(const maxon::String& argument)
+{
+	iferr (const maxon::String answer = ConvertFrom(argument))
+		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
+	return answer;
+}
+
+static maxon::Result<maxon::String> CyclesView(const maxon::String& name)
+{
+	iferr_scope;
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	cinema::BaseMaterial* const material = MaterialNamed(doc, name);
+	if (!material)
+		return "{\"problem\":\"no material of that name\"}"_s;
+	SceneWriter writer(true);
+	MaterialExporter exporter(writer, doc);
+	maxon::BaseArray<MaterialLayer> layers;
+	MaterialLayer layer;
+	layer.material = material;
+	layers.Append(layer) iferr_return;
+	TranslatedMaterial translated;
+	exporter.Translate(layers, translated) iferr_return;
+	CyclesGraphView view;
+	view.Init(exporter, translated) iferr_return;
+	JsonWriter json;
+	json.BeginObject();
+	auto output = [&json](const maxon::Char* key, const NodeOutput& out)
+	{
+		json.BeginObject(key);
+		json.Int("node", out.node);
+		json.String("socket", out.socket);
+		json.EndObject();
+	};
+	output("surface", view.surface);
+	output("volume", view.volume);
+	output("displacement", view.displacement);
+	json.Int("output", view.output);
+	json.String("refusal", GetConvertFromRefusal(material) == CONVERT_FROM_REFUSAL::NONE ? ""_s
+		: GetConvertFromRefusal(material) == CONVERT_FROM_REFUSAL::WORLD ? "world"_s : "not_cycles"_s);
+	json.BeginArray("nodes");
+	for (maxon::Int i = 0; i < view.GetNodeCount(); ++i)
+	{
+		json.BeginObject();
+		json.String("type", view.GetType(i));
+		json.String("label", view.GetLabel(i));
+		const CyclesNode* const definition = view.GetDefinition(i);
+		json.BeginObject("inputs");
+		for (maxon::Int k = 0; definition && k < definition->inputCount; ++k)
+		{
+			const CyclesSocket& socket = definition->inputs[k];
+			const NodeOutput wire = view.GetWireAt(i, k);
+			if (wire.IsValid())
+			{
+				json.String(socket.identifier, FormatString("@.", wire.node) + wire.socket);
+			}
+			else if (socket.kind == 'c' || socket.kind == 'v')
+			{
+				const cinema::Vector v = view.GetVector(i, socket.identifier);
+				const maxon::Float64 values[3] = { v.x, v.y, v.z };
+				json.Floats(socket.identifier, values, 3);
+			}
+			else if (socket.kind == 'f' || socket.kind == 'i' || socket.kind == 'b')
+			{
+				json.Float(socket.identifier, view.GetFloat(i, socket.identifier));
+			}
+		}
+		json.EndObject();
+		json.BeginObject("settings");
+		for (maxon::Int k = 0; definition && k < definition->propertyCount; ++k)
+		{
+			const maxon::String identifier(definition->properties[k].identifier);
+			if (identifier.Find(":"_s, nullptr) || definition->properties[k].kind == 'u' || definition->properties[k].kind == 'k' || definition->properties[k].kind == 'o')
+				continue;
+			json.String(definition->properties[k].identifier, view.GetOption(i, definition->properties[k].identifier));
+		}
+		json.EndObject();
+		if (const ImageInfo* const image = view.GetImage(i))
+		{
+			json.String("image", image->path);
+			json.String("colorspace", image->colorspace);
+		}
+		if (view.Is(i, "ShaderNodeTexImage"))
+		{
+			const UvPlacement placement = ReadUvPlacement(view, view.GetWire(i, "Vector")) iferr_return;
+			json.BeginObject("placement");
+			const maxon::Float64 m[6] = { placement.m[0][0], placement.m[0][1], placement.m[1][0], placement.m[1][1], placement.t[0], placement.t[1] };
+			json.Floats("m_t", m, 6);
+			json.Bool("known", placement.known);
+			json.String("problem", placement.problem);
+			json.EndObject();
+		}
+		json.EndObject();
+	}
+	json.EndArray();
+	json.String("problem", maxon::String());
+	json.EndObject();
+	return json.GetText();
+}
+
+maxon::String CyclesViewAnswer(const maxon::String& name)
+{
+	iferr (const maxon::String answer = CyclesView(name))
+		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
+	return answer;
 }
 
 } // namespace cyclesrender

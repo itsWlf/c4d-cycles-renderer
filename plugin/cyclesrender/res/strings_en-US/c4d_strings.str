@@ -19,4 +19,5 @@ STRINGTABLE
 	IDS_MENU_OBJECTS "Objects";
 	IDS_BLEND_SAVER_NAME "Blender (*.blend)";
 	IDS_CONVERT_TO_CYCLES_MATERIAL_NAME "Convert to Cycles Material";
+	IDS_CONVERT_TO_REDSHIFT_MATERIAL_NAME "Convert to Redshift Material";
 }

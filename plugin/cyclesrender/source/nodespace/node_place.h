@@ -27,9 +27,37 @@ static const maxon::Float NODE_PLACE_WIDTH = 128.0;
 /// Columns of the editor's own arrangement are this far apart (measured: 158).
 static const maxon::Float NODE_PLACE_COLUMN = 158.0;
 
+/// The height of a node's title in the editor's units, and of each port it shows (estimates for placing; the editor
+/// draws each node at its own height).
+static const maxon::Float NODE_PLACE_HEADER = 48.0;
+static const maxon::Float NODE_PLACE_PORT = 22.0;
+
 /// Sets where the Node Editor draws @p node, in the editor's units (x to the right, y down), inside a transaction of its
 /// graph. False when nothing was written: switched off (NODE_PLACES_WRITTEN), or the attribute could not be set.
 maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y);
+
+/// A node to place with PlaceNodesInColumns(): the node made (invalid: not placed), and how high the editor draws it.
+struct ColumnNode
+{
+	maxon::GraphNode node;
+	maxon::Float height = NODE_PLACE_HEADER;
+};
+
+/// A wire between two ColumnNodes (their indices): @p from feeds the input of @p to that is @p toRow ports below its title.
+struct ColumnWire
+{
+	maxon::Int from = NOTOK;
+	maxon::Int to = NOTOK;
+	maxon::Int toRow = 0;
+};
+
+//----------------------------------------------------------------------------------------
+/// Places a graph's nodes in columns (0.4.0, C1, and C4 for every node space a conversion writes): columns by the longest way to
+/// @p output (its end node, in the last column, at x = 0); in a column the nodes in the order of what they feed (the consumer's
+/// place, then the input's row), so that wires cross little; nodes that feed nothing in a row below. Inside a transaction of the
+/// nodes' graph. Knows nothing of a node space: the caller gives each node's height.
+//----------------------------------------------------------------------------------------
+maxon::Result<void> PlaceNodesInColumns(const maxon::BaseArray<ColumnNode>& nodes, const maxon::BaseArray<ColumnWire>& wires, maxon::Int output);
 
 /// What @p node's place attribute holds, for tests: {"found", "type" (the value's data type), "matches" (it is the type
 /// SetNodePlace writes), "x", "y", "width"} as JSON text.

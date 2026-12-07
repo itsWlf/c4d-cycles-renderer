@@ -4,6 +4,7 @@
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
+#include "maxon/datadescription_nodes.h"
 #include "maxon/derived_nodeattributes.h"
 #include "maxon/graph.h"
 #include "maxon/graph_basics.h"
@@ -557,6 +558,12 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				else
 				{
 					entry.index = graph.Add(entry.definition->type) iferr_return;
+					// The node's own name, where it has one other than its kind's, as its label (never sent): a material converted
+					// from Cycles nodes names its nodes after it (0.4.0, C4; materials/convert_from_cycles.h). A node a script or
+					// a drop made can carry its kind's name ("Image Texture"), which says nothing.
+					const maxon::String own = OptOrDefault(node.GetValue<decltype(maxon::NODE::BASE::NAME)>()) iferr_return;
+					if (own.IsPopulated() && own != maxon::String(entry.definition->label))
+						graph.SetLabel(entry.index, own);
 				}
 			}
 			// (By its path: the ids of nodes in two groups can be the same, measured.)

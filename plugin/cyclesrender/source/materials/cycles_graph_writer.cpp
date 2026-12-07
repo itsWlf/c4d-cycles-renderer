@@ -717,12 +717,9 @@ maxon::Result<void> GraphPlan::Reads()
 
 // ---- Structured values -----------------------------------------------------------------------------------------------
 
-// The file as the node names it: relative to the document's folder when it lies under it (the reader joins the two,
-// MaterialExporter::ResolveImageUrl), else as it is.
-maxon::Result<maxon::Url> GraphPlan::ImageUrl(const maxon::String& path) const
+maxon::Result<maxon::Url> MakeImageUrl(const cinema::BaseDocument* doc, const maxon::String& path)
 {
 	iferr_scope;
-	const cinema::BaseDocument* const doc = _exporter.GetDocument();
 	const cinema::Filename folder = doc ? doc->GetDocumentPath() : cinema::Filename();
 	maxon::String file = path;
 	file.Replace("\\"_s, "/"_s) iferr_return;
@@ -743,6 +740,26 @@ maxon::Result<maxon::Url> GraphPlan::ImageUrl(const maxon::String& path) const
 		}
 	}
 	return cinema::MaxonConvert(cinema::Filename(path), cinema::MAXONCONVERTMODE::NONE);
+}
+
+maxon::String KeptFileName(const maxon::String& material, const maxon::String& imageId, const maxon::String& path)
+{
+	maxon::String plain;
+	for (maxon::Int i = 0; i < material.GetLength(); ++i)
+	{
+		const maxon::Utf32Char c = material[i];
+		const maxon::Bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+		plain += ok ? material.GetPart(i, 1) : "_"_s;
+	}
+	const maxon::String hex = imageId.GetLength() > 8 ? imageId.GetPart(imageId.GetLength() - 8, 8) : imageId;
+	const maxon::String suffix = cinema::Filename(path).GetSuffix();
+	return FormatString("@_@.@", plain, hex, suffix.IsPopulated() ? suffix : "exr"_s);
+}
+
+// The file as the node names it (MakeImageUrl).
+maxon::Result<maxon::Url> GraphPlan::ImageUrl(const maxon::String& path) const
+{
+	return MakeImageUrl(_exporter.GetDocument(), path);
 }
 
 maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
@@ -768,16 +785,7 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 			maxon::String kept;
 			if (_options.keeper)
 			{
-				maxon::String material;
-				for (maxon::Int i = 0; i < _translated.name.GetLength(); ++i)
-				{
-					const maxon::Utf32Char c = _translated.name[i];
-					const maxon::Bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
-					material += plain ? _translated.name.GetPart(i, 1) : "_"_s;
-				}
-				const maxon::String hex = id.GetLength() > 8 ? id.GetPart(id.GetLength() - 8, 8) : id;
-				const maxon::String suffix = cinema::Filename(image->path).GetSuffix();
-				const maxon::String suggested = FormatString("@_@.@", material, hex, suffix.IsPopulated() ? suffix : "exr"_s);
+				const maxon::String suggested = KeptFileName(_translated.name, id, image->path);
 				kept = _options.keeper->Keep(*image, suggested) iferr_return;
 			}
 			if (kept.IsPopulated())
@@ -1023,118 +1031,42 @@ static maxon::Result<maxon::Id> MakeId(const maxon::String& text)
 	return id;
 }
 
-// The places of the nodes (D3 of the design; node_place.h): columns by the longest way to the Material Output, the output in
-// the last column; in a column the nodes in the order of what they feed (the consumer's place, then the input's position), so
-// that wires cross little; nodes that feed nothing in a row below. Heights from the sockets the node shows.
+// The places of the nodes (D3 of the design; node_place.h, PlaceNodesInColumns): the heights from the sockets the node shows.
 static maxon::Result<void> PlaceNodes(maxon::BaseArray<PlannedNode>& nodes, const maxon::BaseArray<PlannedWire>& wires, maxon::Int output)
 {
 	iferr_scope;
-	const maxon::Int count = nodes.GetCount();
-	maxon::BaseArray<maxon::Int> depth;
-	depth.Resize(count) iferr_return;
-	for (maxon::Int& d : depth)
-		d = NOTOK;
-	if (output != NOTOK)
-		depth[output] = 0;
-	// The longest way: a node feeding several takes the leftmost column it needs. A translated graph has no cycle; the
-	// rounds are bounded all the same.
-	for (maxon::Int round = 0; round < count; ++round)
+	maxon::BaseArray<ColumnNode> columns;
+	for (const PlannedNode& node : nodes)
 	{
-		maxon::Bool moved = false;
-		for (const PlannedWire& wire : wires)
+		ColumnNode column;
+		column.node = node.made;
+		if (node.definition && node.made.IsValid())
 		{
-			if (depth[wire.to] != NOTOK && depth[wire.from] < depth[wire.to] + 1)
+			maxon::Int shown = 0;
+			for (maxon::Int s = 0; s < node.definition->inputCount; ++s)
 			{
-				depth[wire.from] = depth[wire.to] + 1;
-				moved = true;
+				const maxon::Bool on = IsCyclesSocketShown(node.made, *node.definition, node.definition->inputs[s]) iferr_return;
+				shown += on ? 1 : 0;
 			}
-		}
-		if (!moved)
-			break;
-	}
-	maxon::Int deepest = 0;
-	for (const maxon::Int d : depth)
-		deepest = maxon::Max(deepest, d);
-
-	static const maxon::Float SOCKET_HEIGHT = 22.0;
-	static const maxon::Float HEADER_HEIGHT = 48.0;
-	static const maxon::Float GAP = 24.0;
-	maxon::BaseArray<maxon::Float> top;      // where each node was put
-	maxon::BaseArray<maxon::Float> height;
-	top.Resize(count) iferr_return;
-	height.Resize(count) iferr_return;
-	for (maxon::Int i = 0; i < count; ++i)
-	{
-		top[i] = 0.0;
-		height[i] = HEADER_HEIGHT;
-		const PlannedNode& node = nodes[i];
-		if (!node.definition || !node.made.IsValid())
-			continue;
-		maxon::Int shown = 0;
-		for (maxon::Int s = 0; s < node.definition->inputCount; ++s)
-		{
-			const maxon::Bool on = IsCyclesSocketShown(node.made, *node.definition, node.definition->inputs[s]) iferr_return;
-			shown += on ? 1 : 0;
-		}
-		for (maxon::Int s = 0; s < node.definition->outputCount; ++s)
-		{
-			const maxon::Bool on = IsCyclesSocketShown(node.made, *node.definition, node.definition->outputs[s]) iferr_return;
-			shown += on ? 1 : 0;
-		}
-		height[i] = HEADER_HEIGHT + SOCKET_HEIGHT * maxon::Float(shown);
-	}
-	maxon::Float bottom = 0.0;
-	for (maxon::Int column = 0; column <= deepest; ++column)
-	{
-		// The nodes of this column, each with where it would like to be: beside the input it feeds.
-		struct Wish
-		{
-			maxon::Int node = NOTOK;
-			maxon::Float y = 0.0;
-		};
-		maxon::BaseArray<Wish> wishes;
-		for (maxon::Int i = 0; i < count; ++i)
-		{
-			if (depth[i] != column || !nodes[i].made.IsValid())
-				continue;
-			Wish wish;
-			wish.node = i;
-			maxon::Bool any = false;
-			for (const PlannedWire& wire : wires)
+			for (maxon::Int s = 0; s < node.definition->outputCount; ++s)
 			{
-				if (wire.from != i || depth[wire.to] == NOTOK || depth[wire.to] >= column)
-					continue;
-				const maxon::Float y = top[wire.to] + HEADER_HEIGHT + SOCKET_HEIGHT * maxon::Float(maxon::Max(maxon::Int(0), wire.toSocket));
-				wish.y = any ? maxon::Min(wish.y, y) : y;
-				any = true;
+				const maxon::Bool on = IsCyclesSocketShown(node.made, *node.definition, node.definition->outputs[s]) iferr_return;
+				shown += on ? 1 : 0;
 			}
-			wishes.Append(wish) iferr_return;
+			column.height = NODE_PLACE_HEADER + NODE_PLACE_PORT * maxon::Float(shown);
 		}
-		for (maxon::Int i = 1; i < wishes.GetCount(); ++i)
-		{
-			for (maxon::Int k = i; k > 0 && wishes[k].y < wishes[k - 1].y; --k)
-				std::swap(wishes[k], wishes[k - 1]);
-		}
-		maxon::Float next = -1e30;
-		for (const Wish& wish : wishes)
-		{
-			const maxon::Float y = maxon::Max(wish.y, next);
-			top[wish.node] = y;
-			next = y + height[wish.node] + GAP;
-			bottom = maxon::Max(bottom, next);
-			SetNodePlace(nodes[wish.node].made, -maxon::Float(column) * (NODE_PLACE_WIDTH + 2.0 * (NODE_PLACE_COLUMN - NODE_PLACE_WIDTH)), y);
-		}
+		columns.Append(std::move(column)) iferr_return;
 	}
-	// What feeds nothing (an Attribute node that only asks the scene): a row below.
-	maxon::Float x = 0.0;
-	for (maxon::Int i = 0; i < count; ++i)
+	maxon::BaseArray<ColumnWire> columnWires;
+	for (const PlannedWire& wire : wires)
 	{
-		if (depth[i] != NOTOK || !nodes[i].made.IsValid())
-			continue;
-		SetNodePlace(nodes[i].made, x, bottom + GAP);
-		x -= NODE_PLACE_COLUMN;
+		ColumnWire column;
+		column.from = wire.from;
+		column.to = wire.to;
+		column.toRow = wire.toSocket;
+		columnWires.Append(column) iferr_return;
 	}
-	return maxon::OK;
+	return PlaceNodesInColumns(columns, columnWires, output);
 }
 
 // Makes the material of @p plan. The caller frees it on an error.
