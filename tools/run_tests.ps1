@@ -74,12 +74,13 @@ reported, the test that was running fails and the ones not yet run are run again
 The last tests, ipr_window_checks, ipr_follow_window, ipr_lights_window, ipr_navigate_window,
 ipr_live_window, ipr_optimized_window, ipr_values_window, ipr_threads_window, ipr_frames_window, new_light_window, baked_files_window,
 scatter_threads_window, export_blend_window,
-blender_missing_window and default_engine_window,
+blender_missing_window, default_engine_window and viewport_ipr_window,
 need windows and start the
 regular Cinema 4D for about half a minute each, with a preferences folder of their own so that the
 user's preferences and layout stay untouched (and, field PrefsFiles, files put into it before the start).
 ipr_navigate_window posts mouse and key messages to that Cinema 4D's IPR window from a process of its
-own (tests\c4d\lib\post_input.ps1); the real mouse pointer is not moved.
+own (tests\c4d\lib\post_input.ps1); the real mouse pointer is not moved. viewport_ipr_window captures that
+Cinema 4D's windows with PrintWindow from a process of its own (tests\c4d\lib\capture_window.ps1), without input.
 
 Details of a failed test: its JSON result is %TEMP%\cyclesrender_c4d_tests\<name>.result.json,
 the output of its start <start>.txt next to it (the start is printed with each group), and it
@@ -214,7 +215,9 @@ $bridgeTests = @(
 # Plugin inside Cinema 4D (c4dpy). Settings: for the start ("<file>" is a file of the start, emptied
 # before each test); ExpectLog: the verdict is a line of the log; GoneAfter: the session's folder
 # of baked textures, named in the result, must be gone once Cinema 4D has quit; Window: runs in the
-# regular Cinema 4D, which opens and closes on screen; CleanPrefs: with a preferences folder of its own.
+# regular Cinema 4D, which opens and closes on screen; CleanPrefs: with a preferences folder of its own; QuitClean: the
+# test fails when the start's log says that Cinema 4D crashed (also at its quit, after the result was written), or when
+# it did not quit by itself.
 $c4dTests = @(
   @{ Name = "session_selftest"; Tier = "smoke"; Settings = @{ g_cyclesRenderSelfTest = "4" }; ExpectLog = "Cycles Render self-test: PASSED all"
      Covers = @("${P}session/*", "${P}platform/socket*", "${P}platform/shared_memory*", "${P}platform/environment*") },
@@ -719,6 +722,15 @@ $c4dTests = @(
      Covers = @("${P}prefs/settings.*", "${P}prefs/prefs_page.*", "${P}session/blender_install.*", "${P}session/blender_process.*", "${P}ipr/ipr_controller.*",
                 "${P}ipr/ipr_worker.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_image_area.*", "${P}materials/material_preview.*", "${P}nodespace/cycles_nodespace.*",
                 "${P}videopost/cycles_videopost.*", "${B}main.py", "tests/c4d/harness/*") },
+  # The viewport IPR (0.4.0, V2): the menus "Cycles" (main menu bar, views' menu bar), the command "Viewport IPR" started and
+  # stopped by CallCommand, the picture in the view (read as presented and captured with PrintWindow, no input) against the
+  # window's picture of the same frame, the camera, a scene change, the view's size and scale, pause, engine and pass, window
+  # and view without a restart, stop leaving the view as it was, the Preferences' switch off drawing nothing, the cost per
+  # frame; it ends rendering in the view, and a crash at the quit fails it (QuitClean).
+  @{ Name = "viewport_ipr_window"; Window = $true; CleanPrefs = $true; QuitClean = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+     Covers = @("${P}ipr/viewport_*", "${P}ipr/ipr_follow.*", "${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*",
+                "${P}session/frame_watcher.*", "${P}plugin_menu.*", "${P}materials/baked_files.*", "${P}prefs/*", "${P}sdk_compat.h", "${P}main.cpp",
+                "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str", "tests/c4d/lib/capture_window.ps1", "tests/c4d/harness/*") },
   # The user's template scene (new.c4d, saved by Cinema 4D 2024 so that every version reads it) is in
   # the preferences folder before the start: Cinema 4D reads it only then.
   @{ Name = "default_engine_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
@@ -1049,6 +1061,19 @@ function Invoke-C4DStart($start, $extra = "") {
     $note = ""
     if ($verdict.Count -eq 1 -and -not $verdict[0].passed) { $note = " - $($verdict[0].reason)" }
     if ($verdict.Count -eq 1 -and $verdict[0].start -ne $start.Name) { $note += " (run alone after its start ended early)" }
+    if ($passed -and $test.QuitClean) {
+      # A crash after the result (at Cinema 4D's quit) leaves the verdict standing: the log tells.
+      $log = Join-Path $out "$($start.Name).c4d.log"
+      $console = Join-Path $out "$($start.Name).txt"
+      if ((Test-Path $log) -and (Select-String -Path $log -Pattern "application crashed" -Quiet)) {
+        $passed = $false
+        $note = " - Cinema 4D crashed (its log: $log)"
+      }
+      elseif ((Test-Path $console) -and (Select-String -Path $console -Pattern "did not quit by itself" -Quiet)) {
+        $passed = $false
+        $note = " - Cinema 4D did not quit by itself after the test and was stopped"
+      }
+    }
     if ($passed -and $test.GoneAfter) {
       $folder = (Get-Content (Join-Path $out "$($test.Name).result.json") -Raw | ConvertFrom-Json).notes.session_folder_to_be_gone_after_exit
       $passed = [bool]$folder -and -not (Test-Path $folder)

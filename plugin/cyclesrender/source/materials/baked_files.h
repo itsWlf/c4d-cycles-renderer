@@ -88,7 +88,8 @@ cinema::Filename GetBakedFilesRoot();
 /// The bookkeeping as JSON, for tests (the IPR test hook's command "bakes").
 maxon::String DescribeBakedFiles();
 
-/// Registers the message hook that calls CheckOpenDocuments().
+/// Registers the message hook that calls CheckOpenDocuments(), follows the added cameras (ipr/ipr_add.h) and, while the IPR
+/// shows in a view, drives it (ipr/viewport_ipr.h): the plugin's one message plugin.
 cinema::Bool RegisterBakedFilesWatch();
 
 } // namespace cyclesrender

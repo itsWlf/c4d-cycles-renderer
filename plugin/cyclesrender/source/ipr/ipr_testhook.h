@@ -140,6 +140,9 @@ namespace cyclesrender
 /// says of it now), export_stale, export_possible (CanExportBlendFile: the entry is not greyed), export_bytes,
 /// export_seconds (Blender's), export_round_trip (from the request to the answer), export_packed, export_files,
 /// export_warnings.
+/// The viewport IPR (0.4.0, V2): viewport start [<view index>]|toggle|stop|window|scale <factor>|status|image <file>|redraw|reset
+/// answers as ipr/viewport_ipr.h, ViewportIprAnswer, says; while the IPR shows in a view the status's frame is the view
+/// driver's newest (no frame is taken here then).
 /// With the window open the status also has image_rect (where the picture is on the screen: left,
 /// top, width, height) and image_center (the image point in its middle), for tests that post mouse
 /// messages to it.

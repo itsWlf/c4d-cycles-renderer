@@ -26,6 +26,7 @@
 #include "ipr_controller.h"
 #include "ipr_scenehook.h"
 #include "ipr_trace.h"
+#include "viewport_picture.h"
 
 namespace cyclesrender
 {
@@ -228,6 +229,7 @@ maxon::Result<void> IprController::EnsureWorker()
 		_watcher = NewObj(FrameWatcher) iferr_return;
 		// In a modal loop, where the core message waits, a frame reaches the window this way.
 		_watcher->SetArrivalCallback(&NoteIprFrameArrived);
+		_watcher->SetFrameSink(&FillViewportPicture);
 		if (!_watcher->Start())
 		{
 			DeleteObj(_watcher);
@@ -510,14 +512,17 @@ cinema::BaseObject* IprController::GetRenderCamera(cinema::BaseDocument* doc, ci
 	editorView = nullptr;
 	if (!doc)
 		return nullptr;
-	if (_cameraMode == IPRCAMERA::OBJECT)
+	// In a view (0.4.0, V2): that view's camera, whatever the camera list says.
+	cinema::BaseDraw* view = GetPlaceBaseDraw(doc);
+	if (_cameraMode == IPRCAMERA::OBJECT && !view)
 	{
 		if (cinema::BaseObject* const camera = GetCameraObject(doc))
 			return camera;
 	}
 	// <Auto>: the active view; the render view otherwise, and when there is no active view
 	// (FindRenderCamera).
-	cinema::BaseDraw* view = _cameraMode == IPRCAMERA::AUTO ? doc->GetActiveBaseDraw() : nullptr;
+	if (!view && _cameraMode == IPRCAMERA::AUTO)
+		view = doc->GetActiveBaseDraw();
 	if (!view)
 		view = doc->GetRenderBaseDraw();
 	if (!view)
@@ -612,6 +617,46 @@ void IprController::SetWindowSize(maxon::Int32 width, maxon::Int32 height)
 	_windowHeight = height;
 	_windowSizeTime = platform::UnixTime();
 	_sizeDirty = true;
+}
+
+void IprController::SetPlace(IPRPLACE place, maxon::Int32 view)
+{
+	const IprLocked held(_lock);
+	_place = place;
+	_placeView = maxon::Max(maxon::Int32(0), view);
+	// The size and the camera of the new place, at the next tick.
+	_sizeDirty = true;
+	_windowSizeTime = 0.0;
+	_notedCameraDocument = nullptr;
+}
+
+cinema::BaseDraw* IprController::GetPlaceBaseDraw(cinema::BaseDocument* doc) const
+{
+	if (_place != IPRPLACE::VIEW || !doc || _placeView >= doc->GetBaseDrawCount())
+		return nullptr;
+	return doc->GetBaseDraw(_placeView);
+}
+
+void IprController::SetViewSize(maxon::Int32 width, maxon::Int32 height)
+{
+	const IprLocked held(_lock);
+	if (width == _viewWidth && height == _viewHeight)
+		return;
+	_viewWidth = width;
+	_viewHeight = height;
+	if (_place == IPRPLACE::VIEW)
+	{
+		_windowSizeTime = platform::UnixTime();
+		_sizeDirty = true;
+	}
+}
+
+void IprController::SetViewScale(maxon::Float64 scale)
+{
+	const IprLocked held(_lock);
+	_viewScale = maxon::ClampValue(scale, 0.1, 2.0);
+	_sizeDirty = true;
+	_windowSizeTime = 0.0;
 }
 
 void IprController::RestartBlender()
@@ -917,8 +962,8 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 	SceneExporter exporter(doc, _exportSettings);
 	// Octane's auto focus (0.4.0, P2) of the camera SyncCamera sends, found among the meshes of this export and kept for the
 	// camera's updates until the next one (a camera that moves alone keeps the distance found here).
-	CameraValues focused = _cameraLocked && _hasLockedCamera ? _lockedCamera : CameraValues();
-	if (!(_cameraLocked && _hasLockedCamera) && _exportSettings.camera)
+	CameraValues focused = UsesLockedCamera() ? _lockedCamera : CameraValues();
+	if (!UsesLockedCamera() && _exportSettings.camera)
 		focused = CameraValues::Read(_exportSettings.camera);
 	// The exporter has its copy; the settings kept for the steps name no object that may be gone by then.
 	_exportSettings.camera = nullptr;
@@ -1003,8 +1048,16 @@ void IprController::SyncSize(cinema::BaseDocument* doc)
 	}
 	_frameAspect = maxon::Float64(width) * pixelAspect / maxon::Float64(height);
 
-	const maxon::Bool fit = _fitWindow && _windowWidth > 0 && _windowHeight > 0;
-	if (fit)
+	// In a view (0.4.0, V2): the view's size times the view's scale, the camera's picture fitted into it as the view
+	// fits it, so that the picture lies on the view's own drawing (measured in V1: the selection outline on the rendered cube).
+	const maxon::Bool inView = _place == IPRPLACE::VIEW && _viewWidth > 0 && _viewHeight > 0;
+	const maxon::Bool fit = inView || (_fitWindow && _windowWidth > 0 && _windowHeight > 0);
+	if (inView)
+	{
+		width = maxon::ClampValue(maxon::Int32(maxon::Float64(_viewWidth) * _viewScale + 0.5), MIN_SIDE, MAX_SIDE);
+		height = maxon::ClampValue(maxon::Int32(maxon::Float64(_viewHeight) * _viewScale + 0.5), MIN_SIDE, MAX_SIDE);
+	}
+	else if (fit)
 	{
 		width = maxon::ClampValue(_windowWidth, MIN_SIDE, MAX_SIDE);
 		height = maxon::ClampValue(_windowHeight, MIN_SIDE, MAX_SIDE);
@@ -1100,7 +1153,7 @@ maxon::Result<void> IprController::SyncCamera(cinema::BaseDocument* doc)
 	// any other, which changes nothing in Blender unless the image changed its shape.
 	CameraValues camera;
 	ImagerChain imager;
-	if (_cameraLocked && _hasLockedCamera)
+	if (UsesLockedCamera())
 	{
 		camera = _lockedCamera;
 		imager.CopyFrom(_lockedImager) iferr_return;

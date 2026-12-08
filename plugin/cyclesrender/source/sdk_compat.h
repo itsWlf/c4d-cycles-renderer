@@ -219,6 +219,30 @@ constexpr maxon::EXECUTEPROGRAMFLAGS KILL_WITH_CINEMA = maxon::EXECUTEPROGRAMFLA
 constexpr maxon::EXECUTEPROGRAMFLAGS KILL_WITH_CINEMA = maxon::EXECUTEPROGRAMFLAGS::NONE;
 #endif
 
+//----------------------------------------------------------------------------------------
+/// Asks Cinema 4D to redraw @p view for a new picture of the viewport IPR (0.4.0, V2; ipr/viewport_ipr.h), without
+/// evaluating the document where the SDK allows: EVENT::NO_PREPARE_SCENE is declared from the 2025 SDK on, and an
+/// EventAdd() with it redraws without an evaluation (measured in V1: 2026, 2027). The 2024 SDK has no such flag, and
+/// every redraw evaluates the document there; it redraws the one view with DrawViews (docs/reference/c4d-sdk.md,
+/// "Drawing into a view"; measured in 2024: 0.07 ms of the main thread a call, no EVMSG_CHANGE, one
+/// EVMSG_DOCUMENTRECALCULATED, which the IPR follows as a redraw that changed nothing). Main thread.
+/// @return  Whether the redraw sends the core message EVMSG_CHANGE (an EventAdd does, one per call: measured 64 messages
+///          for 64 redraws in 2027, 33 for 33 in 2026), which the IPR must not take for an edit (ipr/viewport_ipr.cpp).
+//----------------------------------------------------------------------------------------
+#if API_VERSION >= 2025000
+inline maxon::Bool RedrawViewForPicture(cinema::BaseDraw*)
+{
+	cinema::EventAdd(cinema::EVENT::NO_PREPARE_SCENE);
+	return true;
+}
+#else
+inline maxon::Bool RedrawViewForPicture(cinema::BaseDraw* view)
+{
+	cinema::DrawViews(cinema::DRAWFLAGS::ONLY_BASEDRAW | cinema::DRAWFLAGS::NO_ANIMATION, view);
+	return false;
+}
+#endif
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_SDK_COMPAT_H__

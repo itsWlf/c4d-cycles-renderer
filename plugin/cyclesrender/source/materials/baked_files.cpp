@@ -12,6 +12,7 @@
 
 #include "../ids.h"
 #include "../ipr/ipr_add.h"
+#include "../ipr/viewport_ipr.h"
 #include "../platform/file_lock.h"
 #include "../platform/shared_memory.h"
 #include "../scene/scene_writer.h"
@@ -671,20 +672,32 @@ maxon::String DescribeBakedFiles()
 // Watches the document list on Cinema 4D's main thread: on every change (a document closed
 // sends one), and once a second for whatever no change announced. The one message plugin the
 // renderer's id allows (ids.h) also follows the render view's camera through undo and redo of the
-// IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments.
+// IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments. Since 0.4.0 (V2) it also drives the
+// IPR while it shows in one of Cinema 4D's views (ipr/viewport_ipr.h): its timer then runs every 15 ms (Cinema 4D asks
+// GetTimer() again after each message), and the once-a-second look at the documents keeps its own clock.
 class BakedFilesWatch : public cinema::MessageData
 {
 public:
-	virtual cinema::Int32 GetTimer() override { return 1000; }
+	virtual cinema::Int32 GetTimer() override { return GetViewportIprTimer(1000); }
 	virtual cinema::Bool CoreMessage(cinema::Int32 id, const cinema::BaseContainer& bc) override
 	{
-		if (id == EVMSG_CHANGE || id == MSG_TIMER)
+		if (id == MSG_TIMER)
+			ViewportIprTimer();
+		const maxon::Float64 now = cinema::GeGetMilliSeconds();
+		if (id == EVMSG_CHANGE || (id == MSG_TIMER && now - _lastCheck >= 1000.0))
 		{
+			if (id == MSG_TIMER)
+				_lastCheck = now;
 			FollowAddedCameras();
 			CheckDocuments(id == MSG_TIMER);
 		}
+		if (id != MSG_TIMER)
+			ViewportIprCoreMessage(id, bc);
 		return true;
 	}
+
+private:
+	maxon::Float64 _lastCheck = 0.0;	///< GeGetMilliSeconds() of the last timed look at the documents
 };
 
 cinema::Bool RegisterBakedFilesWatch()

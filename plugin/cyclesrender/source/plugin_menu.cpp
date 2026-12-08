@@ -20,23 +20,32 @@ static void AddCommand(cinema::BaseContainer& menu, cinema::Int32 id)
 	menu.InsData(cinema::MENURESOURCE_COMMAND, FormatString("PLUGIN_CMD_@", id));
 }
 
-cinema::Bool AddPluginMenu()
+// The title of a submenu entry of @p menu at @p index; empty for anything else.
+static maxon::String SubmenuTitle(const cinema::BaseContainer& menu, cinema::Int32 index)
 {
-	// Cinema 4D's own menu, which a plugin extends while the menus are built (the SDK's way: the
-	// GeData it hands out is const, the container in it is Cinema 4D's and meant to be changed).
-	const cinema::GeData* const found = cinema::SearchPluginMenuResource("IDS_EDITOR_PIPELINE"_s);
-	cinema::BaseContainer* const extensions = found ? const_cast<cinema::BaseContainer*>(found->GetContainer()) : nullptr;
-	if (!extensions)
-		return false;
-	const maxon::String title = cinema::GeLoadString(IDS_CYCLESRENDER_NAME);
-	for (cinema::Int32 index = 0; extensions->GetIndexId(index) != NOTOK; ++index)
-	{
-		const cinema::GeData* const value = extensions->GetIndexData(index);
-		if (extensions->GetIndexId(index) == cinema::MENURESOURCE_SUBMENU && value && value->GetContainer()
-			&& value->GetContainer()->GetString(cinema::MENURESOURCE_SUBTITLE) == title)
-			return false;
-	}
+	const cinema::GeData* const value = menu.GetIndexData(index);
+	if (menu.GetIndexId(index) != cinema::MENURESOURCE_SUBMENU || !value || !value->GetContainer())
+		return maxon::String();
+	return value->GetContainer()->GetString(cinema::MENURESOURCE_SUBTITLE);
+}
 
+// Whether @p menu has a submenu titled @p title at its top: a menu built before (C4DPL_BUILDMENU comes more than once), or
+// one the user customised and saved with it.
+static maxon::Bool HasSubmenu(const cinema::BaseContainer& menu, const maxon::String& title)
+{
+	for (cinema::Int32 index = 0; menu.GetIndexId(index) != NOTOK; ++index)
+	{
+		if (SubmenuTitle(menu, index) == title)
+			return true;
+	}
+	return false;
+}
+
+// The one list of the plugin's commands and objects, for the Extensions menu's submenu and the main menu's "Cycles", so that
+// the two cannot drift apart: the IPR window, the viewport IPR (0.4.0, V2), then the material types with the convert
+// commands, and the objects, in the order of the IPR window's menus.
+static cinema::BaseContainer PluginMenu(const maxon::String& title)
+{
 	cinema::BaseContainer materials;
 	materials.InsData(cinema::MENURESOURCE_SUBTITLE, cinema::GeLoadString(IDS_MENU_MATERIALS));
 	AddCommand(materials, ID_CYCLES_MATERIAL);
@@ -71,9 +80,68 @@ cinema::Bool AddPluginMenu()
 	cinema::BaseContainer menu;
 	menu.InsData(cinema::MENURESOURCE_SUBTITLE, title);
 	AddCommand(menu, ID_IPR_COMMAND);
+	AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
+	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
 	menu.InsData(cinema::MENURESOURCE_SUBMENU, materials);
 	menu.InsData(cinema::MENURESOURCE_SUBMENU, objects);
-	extensions->InsData(cinema::MENURESOURCE_SUBMENU, menu);
+	return menu;
+}
+
+cinema::Bool AddPluginMenu()
+{
+	// Cinema 4D's own menu, which a plugin extends while the menus are built (the SDK's way: the
+	// GeData it hands out is const, the container in it is Cinema 4D's and meant to be changed).
+	const cinema::GeData* const found = cinema::SearchPluginMenuResource("IDS_EDITOR_PIPELINE"_s);
+	cinema::BaseContainer* const extensions = found ? const_cast<cinema::BaseContainer*>(found->GetContainer()) : nullptr;
+	if (!extensions)
+		return false;
+	const maxon::String title = cinema::GeLoadString(IDS_CYCLESRENDER_NAME);
+	if (HasSubmenu(*extensions, title))
+		return false;
+	extensions->InsData(cinema::MENURESOURCE_SUBMENU, PluginMenu(title));
+	return true;
+}
+
+cinema::Bool AddMainMenu()
+{
+	cinema::BaseContainer* const bar = cinema::GetMenuResource("M_EDITOR"_s);
+	const maxon::String title = cinema::GeLoadString(IDS_MENU_CYCLES);
+	if (!bar || HasSubmenu(*bar, title))
+		return false;
+	// After "Extensions" and after the menus other plugins put behind it (a renderer's), before Cinema 4D's next own menu
+	// ("Window"): Cinema 4D's own menus are titled by a resource name (IDS_...), a plugin's by its text.
+	const cinema::GeData* after = nullptr;
+	maxon::Bool behindExtensions = false;
+	for (cinema::Int32 index = 0; bar->GetIndexId(index) != NOTOK; ++index)
+	{
+		const maxon::String name = SubmenuTitle(*bar, index);
+		if (name == "IDS_EDITOR_PIPELINE"_s)
+			behindExtensions = true;
+		else if (behindExtensions && (name.IsEmpty() || name.StartsWith("IDS_"_s)))
+			break;
+		if (behindExtensions)
+			after = bar->GetIndexData(index);
+	}
+	// (Without "Extensions" in the bar, a layout's own main menu: at its end.)
+	if (after)
+		bar->InsDataAfter(cinema::MENURESOURCE_SUBMENU, PluginMenu(title), after);
+	else
+		bar->InsData(cinema::MENURESOURCE_SUBMENU, PluginMenu(title));
+	return true;
+}
+
+cinema::Bool AddViewMenu()
+{
+	cinema::BaseContainer* const bar = cinema::GetMenuResource("M_VIEW_WINDOW"_s);
+	const maxon::String title = cinema::GeLoadString(IDS_MENU_CYCLES);
+	if (!bar || HasSubmenu(*bar, title))
+		return false;
+	cinema::BaseContainer menu;
+	menu.InsData(cinema::MENURESOURCE_SUBTITLE, title);
+	AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
+	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
+	AddCommand(menu, ID_IPR_COMMAND);
+	bar->InsData(cinema::MENURESOURCE_SUBMENU, menu);
 	return true;
 }
 

@@ -35,6 +35,13 @@ enum class IPRCAMERA
 	OBJECT				///< one camera object of the scene
 } MAXON_ENUM_LIST(IPRCAMERA);
 
+/// Where the IPR shows its picture (0.4.0, V2): one session, shown in one place at a time (ipr/viewport_ipr.h).
+enum class IPRPLACE
+{
+	WINDOW,	///< the IPR window's picture: the window's camera list, lock and resolution apply
+	VIEW		///< one of Cinema 4D's views: rendered at the view's size through the view's camera
+} MAXON_ENUM_LIST(IPRPLACE);
+
 /// A render pass the IPR can show: the name for the user and Blender's identifier.
 struct IprPass
 {
@@ -268,6 +275,28 @@ public:
 	maxon::Bool GetRegion(maxon::Int32& x0, maxon::Int32& y0, maxon::Int32& x1, maxon::Int32& y1) const;
 	/// Width / height of the camera's picture: that of the Render Settings resolution.
 	maxon::Float64 GetFrameAspect() const { return _frameAspect; }
+
+	// --- the place (0.4.0, V2; ipr/viewport_ipr.h) ---
+	//----------------------------------------------------------------------------------------
+	/// Where the picture is shown. IPRPLACE::VIEW: in the view @p view of the active document (its index,
+	/// BaseDocument::GetBaseDraw): the IPR then renders through that view's camera (its scene camera, else its editor
+	/// camera; the camera list and the lock do not apply) at the size SetViewSize() and SetViewScale() give, with the
+	/// camera's picture fitted into it as the view fits it (CameraFraming::Fit). The session goes on as it is, without
+	/// a restart: the next tick sends the new size and camera. Main thread.
+	//----------------------------------------------------------------------------------------
+	void SetPlace(IPRPLACE place, maxon::Int32 view = 0);
+	IPRPLACE GetPlace() const { return _place; }
+	/// The index of the view the IPR shows in (IPRPLACE::VIEW).
+	maxon::Int32 GetPlaceView() const { return _placeView; }
+	/// That view in @p doc; nullptr in the window, or when @p doc has no such view. Main thread.
+	cinema::BaseDraw* GetPlaceBaseDraw(cinema::BaseDocument* doc) const;
+	/// The view's frame in pixels (BaseDraw::GetFrame), as the place last reported it; followed once it stood still
+	/// for a moment, as a window's size is. Main thread.
+	void SetViewSize(maxon::Int32 width, maxon::Int32 height);
+	/// The part of the view's size the IPR renders at in a view (0.25 to 2; the window's "IPR Resolution" choices,
+	/// of the view instead of the Render Settings): drawn scaled to the view.
+	void SetViewScale(maxon::Float64 scale);
+	maxon::Float64 GetViewScale() const { return _viewScale; }
 
 	/// Stops the render and ends Blender; the next Start() launches a fresh one.
 	void RestartBlender();
@@ -736,6 +765,13 @@ private:
 	maxon::Int32 _height = 0;
 	maxon::Float64 _scale = 1.0;
 	maxon::Bool _fitWindow = true;
+	IPRPLACE _place = IPRPLACE::WINDOW;		///< SetPlace()
+	maxon::Int32 _placeView = 0;
+	maxon::Int32 _viewWidth = 0;					///< the view's frame, as last reported (SetViewSize)
+	maxon::Int32 _viewHeight = 0;
+	maxon::Float64 _viewScale = 1.0;
+	/// The camera lock holds: it is on, has a camera, and the IPR shows in its window (a view renders through its own camera).
+	maxon::Bool UsesLockedCamera() const { return _cameraLocked && _hasLockedCamera && _place == IPRPLACE::WINDOW; }
 	maxon::Int32 _windowWidth = 0;				///< the window's picture area, as last reported
 	maxon::Int32 _windowHeight = 0;
 	maxon::Float64 _windowSizeTime = 0.0;	///< when that size was first reported

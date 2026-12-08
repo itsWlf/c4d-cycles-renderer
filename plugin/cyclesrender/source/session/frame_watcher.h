@@ -46,8 +46,14 @@ public:
 	/// Set it before Start(); it must be safe on any thread and return at once.
 	void SetArrivalCallback(void (*callback)()) { _onArrival = callback; }
 
+	/// A function the watcher thread calls with each frame it fetched (hashed, before it is handed over), on this thread:
+	/// the IPR's picture in a view is filled there (0.4.0, V2; ipr/viewport_picture.h). Set it before Start(); it must be
+	/// safe on this thread, keep nothing of the frame, and do nothing when it is not wanted.
+	void SetFrameSink(void (*sink)(const Frame& frame)) { _sink = sink; }
+
 private:
 	void (*_onArrival)() = nullptr;
+	void (*_sink)(const Frame& frame) = nullptr;
 	maxon::Spinlock _lock;					///< guards the members up to _arrival
 	maxon::String _token;
 	maxon::Bool _tokenChanged = false;

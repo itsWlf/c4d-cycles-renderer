@@ -155,6 +155,9 @@ void FrameWatcher::Main()
 		if (!got)
 			continue;
 		_work.contentHash = HashFrame(_work);
+		// The view's picture, filled here and not on the main thread (0.4.0, V2).
+		if (_sink)
+			_sink(_work);
 
 		maxon::Bool notify = false;
 		maxon::UInt64 frameId = 0;

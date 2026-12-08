@@ -130,6 +130,18 @@ void SetIprOptimizedUpdates(cinema::Bool optimized);
 cinema::Bool GetIprManualRefresh();
 void SetIprManualRefresh(cinema::Bool manual);
 
+//----------------------------------------------------------------------------------------
+/// Preferences > Renderer > Cycles Render > IPR, "Viewport IPR" (0.4.0, V2; on by default): whether the IPR may draw its
+/// picture into one of Cinema 4D's views (ipr/viewport_ipr.h). A fault in a view's drawing can make Cinema 4D unusable, so
+/// off means that the IPR's scene hook draws nothing at all, whatever else is set (ipr/viewport_picture.h), that the
+/// command "Viewport IPR" refuses, and that an IPR in a view stops at the next tick. Main thread; each read and write also
+/// sets what IsIprViewportAllowed() answers.
+//----------------------------------------------------------------------------------------
+cinema::Bool GetIprViewport();
+void SetIprViewport(cinema::Bool allowed);
+/// Any thread (the drawing thread): the switch as the main thread last read or wrote it; false until it has.
+maxon::Bool IsIprViewportAllowed();
+
 /// The development setting g_cyclesRenderIprUnoptimized (docs/development.md): the IPR exports
 /// without the optimizations of its live updates, for measuring what they gain on a given machine
 /// and scene with one build. Every redraw exports the scene (no look at the change counters, no

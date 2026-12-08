@@ -19,6 +19,7 @@
 #include "ipr/ipr_dialog.h"
 #include "ipr/ipr_scenehook.h"
 #include "ipr/ipr_testhook.h"
+#include "ipr/viewport_ipr.h"
 #include "lights/light_object.h"
 #include "lights/light_tag.h"
 #include "objects/environment_object.h"
@@ -82,6 +83,8 @@ auto cinema::PluginStart() -> cinema::Bool
 			cyclesrender::ID_NATIVE_MATERIAL_EDITS);
 	if (!cyclesrender::RegisterIprCommand())
 		ApplicationOutput("Cycles Render: could not register the IPR command.");
+	if (!cyclesrender::RegisterViewportIprCommand())
+		ApplicationOutput("Cycles Render: could not register the Viewport IPR command (id @).", cyclesrender::ID_VIEWPORT_IPR_COMMAND);
 	if (!cyclesrender::RegisterBlendSaver())
 		ApplicationOutput("Cycles Render: could not register the scene saver \"Blender (*.blend)\" of File > Export (id @).", cyclesrender::ID_BLEND_SAVER);
 	if (!cyclesrender::RegisterCameraCommand())
@@ -135,6 +138,16 @@ auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool
 			// The plugin's commands and objects are hidden from the list Cinema 4D makes by itself; they
 			// are listed in a submenu of the plugin's own, in the order the maintainer chose (plugin_menu.h).
 			cyclesrender::AddPluginMenu();
+			// The menu "Cycles" of the main menu bar, as other renderers have one, and of every view's menu bar (0.4.0, V2).
+			cyclesrender::AddMainMenu();
+			cyclesrender::AddViewMenu();
+			return true;
+		}
+		case C4DPL_ENDACTIVITY:
+		{
+			// The viewport IPR's bitmaps, before Cinema 4D's drawing ends: one drawn and still alive when Cinema 4D 2027 quit
+			// crashed it (0.4.0, V1; ipr/viewport_picture.h).
+			cyclesrender::FreeViewportIpr();
 			return true;
 		}
 		case C4DPL_STARTACTIVITY:

@@ -5,6 +5,7 @@
 #include "c4d.h"
 #include "maxon/configuration.h"
 #include "maxon/spinlock.h"
+#include "maxon/atomictypes.h"
 
 #include "vpcyclesrender.h"
 
@@ -26,7 +27,7 @@ namespace cyclesrender
 
 // Keys inside the plugin's container in Cinema 4D's preferences. Never renumber, never reuse.
 // (prefs/devices.cpp uses 1010 to 1012, the IPR's test hook 9000 and 9001. 1006 to 1009 and 1013
-// to 1019 have never been used; 1025 to 1029 are kept for further switches of the IPR, 1031 on for
+// to 1019 have never been used; 1027 to 1029 are kept for further switches of the IPR, 1031 on for
 // further defaults of new render settings.)
 enum
 {
@@ -42,6 +43,7 @@ enum
 	SETTING_IPR_THREADS_FREE = 1023,	///< GetIprThreadsFree()
 	SETTING_IPR_OPTIMIZED_UPDATES = 1024,	///< GetIprOptimizedUpdates()
 	SETTING_IPR_MANUAL_REFRESH = 1025,	///< GetIprManualRefresh()
+	SETTING_IPR_VIEWPORT = 1026,	///< GetIprViewport() (0.4.0, V2)
 	SETTING_DEFAULT_ENGINE = 1030		///< GetDefaultEngine()
 };
 
@@ -304,6 +306,31 @@ void SetIprManualRefresh(cinema::Bool manual)
 	cinema::BaseContainer settings = ReadSettings();
 	settings.SetBool(SETTING_IPR_MANUAL_REFRESH, manual);
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
+}
+
+// The switch "Viewport IPR" for the drawing thread, as the main thread last read or wrote it (IsIprViewportAllowed).
+static maxon::AtomicBool g_viewportAllowed;
+
+cinema::Bool GetIprViewport()
+{
+	const cinema::BaseContainer* const stored = cinema::GetWorldPluginData(ID_CYCLES_VIDEOPOST);
+	const cinema::Bool allowed = stored ? stored->GetBool(SETTING_IPR_VIEWPORT, true) : true;
+	g_viewportAllowed.Set(allowed);
+	return allowed;
+}
+
+void SetIprViewport(cinema::Bool allowed)
+{
+	// The drawing stops at once, before anything else learns of it.
+	g_viewportAllowed.Set(allowed);
+	cinema::BaseContainer settings = ReadSettings();
+	settings.SetBool(SETTING_IPR_VIEWPORT, allowed);
+	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
+}
+
+maxon::Bool IsIprViewportAllowed()
+{
+	return g_viewportAllowed.LoadRelaxed();
 }
 
 maxon::Int32 DefaultIprThreadsFree()

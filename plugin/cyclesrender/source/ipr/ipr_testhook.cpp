@@ -25,6 +25,7 @@
 #include "ipr_navigation.h"
 #include "ipr_testhook.h"
 #include "ipr_trace.h"
+#include "viewport_ipr.h"
 #include "../materials/baked_files.h"
 #include "../platform/process_stats.h"
 #include "../platform/shared_memory.h"
@@ -957,9 +958,9 @@ static maxon::String Execute(const maxon::String& commandLine)
 	iferr (number = argument.ToInt32())
 		number = 0;	// not every command takes a number
 	maxon::String problem;
-	// The newest frame: the one the window shows, or, without a window, fetched here.
+	// The newest frame: the window's, the view driver's (V2: not taken here then), or, without either, fetched here.
 	static Frame fetched;
-	const Frame* const shown = GetIprDialogFrame();
+	const Frame* const shown = IsIprInView() ? GetViewportIprFrame() : GetIprDialogFrame();
 	if (!shown && ipr.ReadFrame(fetched))
 		ipr.NoteFrame(fetched);
 	const Frame& frame = shown ? *shown : fetched;
@@ -1456,7 +1457,8 @@ maxon::Bool RunIprTestCommand()
 	cinema::BaseContainer answer;
 	answer.SetString(KEY_COMMAND, maxon::String());
 	// (Answered here, beside Execute(), which is at the style check's limit of length.)
-	answer.SetString(KEY_ANSWER, command == "fognoise"_s ? FogNoiseAnswer()
+	answer.SetString(KEY_ANSWER, command.StartsWith("viewport "_s) ? ViewportIprAnswer(command.GetPart(9, command.GetLength() - 9))
+		: command == "fognoise"_s ? FogNoiseAnswer()
 		: command == "scatter"_s ? ScatterAnswer(maxon::String())
 		: command.StartsWith("scatter "_s) ? ScatterAnswer(command.GetPart(8, command.GetLength() - 8))
 		: command == "proxy"_s || command == "proxyread"_s ? ProxyAnswer(maxon::String(), command == "proxyread"_s)

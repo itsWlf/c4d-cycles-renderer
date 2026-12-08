@@ -25,6 +25,7 @@ namespace cyclesrender
 static const cinema::Int32 ID_CYCLES_VIDEOPOST = 1073816;
 
 /// The command that opens the IPR window. A command plugin, so it can share the renderer's ID.
+/// (The command that starts the IPR in a view has an id of its own: ID_VIEWPORT_IPR_COMMAND below.)
 static const cinema::Int32 ID_IPR_COMMAND = ID_CYCLES_VIDEOPOST;
 
 /// The core message the frame watcher thread sends to the IPR window when a frame has
@@ -110,9 +111,17 @@ static const cinema::Int32 ID_CONVERT_TO_OCTANE_MATERIAL = 1075616;
 /// space (C4; not registered yet).
 static const cinema::Int32 ID_CONVERT_TO_STANDARD_NODE_MATERIAL = 1075617;
 
+/// The command "Viewport IPR" (0.4.0, V2; ipr/viewport_ipr.h): starts the IPR in the view it is called for (the active
+/// view), or stops it there; its submenu holds pause, the engine, the pass and "Show in Window" as entries of the same id
+/// (CommandData::GetSubContainer), which need none of their own. In the menu "Cycles" of every view's menu bar, the Extensions
+/// menu's "Cycles Render" submenu and the IPR window's menu "Viewport". Issued by the maintainer, 2026-12-08 ("PluginID to
+/// start and stop the render").
+static const cinema::Int32 ID_VIEWPORT_IPR_COMMAND = 1075933;
+
 /// The scene hook that tells the IPR the document was evaluated during a modal loop
-/// (ipr/ipr_scenehook.h). Stored in every scene file saved with the plugin, which is why it has a
-/// number of its own and does not share the renderer's.
+/// (ipr/ipr_scenehook.h), and since 0.4.0 (V2) draws the IPR's picture into a view (ipr/viewport_picture.h).
+/// Stored in every scene file saved with the plugin, which is why it has a number of its own and does not
+/// share the renderer's.
 static const cinema::Int32 ID_IPR_SCENE_HOOK = 1074340;
 
 } // namespace cyclesrender

@@ -24,9 +24,11 @@
 #include "../sdk_compat.h"
 #include "ipr_controller.h"
 #include "ipr_dialog.h"
+#include "ipr_follow.h"
 #include "ipr_image_area.h"
 #include "ipr_navigation.h"
 #include "ipr_trace.h"
+#include "viewport_ipr.h"
 
 namespace cyclesrender
 {
@@ -34,15 +36,8 @@ namespace cyclesrender
 // Cinema 4D's own "Edit Render Settings..." command.
 static const cinema::Int32 COMMAND_EDIT_RENDER_SETTINGS = 12161;
 
-// How often the window looks at the controller: it shows a new frame, follows the camera and
-// refreshes the status line at this pace.
-static const cinema::Int32 TIMER_MILLISECONDS = 15;
-
-// While frames keep coming the window shows at most one per this time, always the newest, and the
-// last one in any case (FrameWatcher::Take holds a frame back and announces it again when
-// its time has come). Every path that shows frames goes through ShowNewFrame(). The bridge publishes at
-// most as often (bridge/c4d_bridge/viewport/__init__.py, PUBLISH_SECONDS).
-static const maxon::Float64 FRAME_SECONDS = 1.0 / 30.0;
+// The window's timer runs every IPR_TIMER_MILLISECONDS, and it shows at most one frame per IPR_FRAME_SECONDS
+// (ipr_follow.h). Every path that shows frames in the window goes through ShowNewFrame().
 
 enum
 {
@@ -89,6 +84,11 @@ enum
 	ID_MENU_ADD_SCATTER,
 	ID_MENU_ADD_PROXY,
 	ID_MENU_EXPORT_BLEND,
+	ID_MENU_IN_WINDOW,			// the menu "Viewport" (0.4.0, V2; viewport_ipr.h), beside the command "Viewport IPR"
+	ID_MENU_VIEW_SCALE_25,
+	ID_MENU_VIEW_SCALE_50,
+	ID_MENU_VIEW_SCALE_100,
+	ID_MENU_VIEW_SCALE_200,
 
 	CAMERA_RENDER_VIEW = 0,
 	CAMERA_AUTO = 1,
@@ -361,6 +361,8 @@ public:
 	void ShowNewFrame();
 	/// The document was evaluated, or a frame arrived (FollowIprEvaluation).
 	void FollowEvaluation(maxon::Bool evaluated);
+	/// ShowNewFrame() of the window there is, for the follower (ipr_follow.h).
+	static void ShowWindowFrame();
 
 private:
 	cinema::BitmapButtonCustomGui* AddIconButton(cinema::Int32 id, ICON icon, const maxon::String& tooltip, maxon::Bool toggle = false);
@@ -398,20 +400,15 @@ private:
 	maxon::String _shownDevice;
 	maxon::Float64 _shownZoom = 0.0;	///< the zoom last written into the zoom field
 	maxon::Int _ticks = 0;
-	maxon::Float64 _lastTimer = 0.0;	///< when Timer() last ran (GeGetMilliSeconds); see CoreMessage()
 };
 
 static IprDialog* g_dialog = nullptr;
 
-// For IsIprInModalLoop(), on any thread: the window is open, the IPR renders and the Preferences'
-// live updates are on (set by the timer, which stops only in a modal loop; so a switch of the
-// preference counts from the next tick), and when the timer last ran (GeGetMilliSeconds, whole ms).
-static maxon::AtomicBool g_following;
-static maxon::AtomicBool g_optimized;	// the Preferences' "Optimized Live Updates" at the last timer tick
-static maxon::AtomicInt64 g_lastTimerMs;
-
-// The window's timer has not run for this long: Cinema 4D is in a modal loop (CoreMessage()).
-static const maxon::Float64 STARVED_MILLISECONDS = 3.0 * TIMER_MILLISECONDS;
+void IprDialog::ShowWindowFrame()
+{
+	if (g_dialog)
+		g_dialog->ShowNewFrame();
+}
 
 cinema::BitmapButtonCustomGui* IprDialog::AddIconButton(cinema::Int32 id, ICON icon, const maxon::String& tooltip, maxon::Bool toggle)
 {
@@ -498,6 +495,17 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuAddString(ID_MENU_SHOW_BLENDER, "Show Blender Window"_s);
 	MenuAddString(ID_MENU_RESTART_BLENDER, "Restart Blender"_s);
 	MenuSubEnd();
+	// The IPR in one of Cinema 4D's views (0.4.0, V2; viewport_ipr.h): the command "Viewport IPR" (the active view), the way
+	// back into this window without a restart, and the resolution in a view, a part of the view's size.
+	MenuSubBegin("Viewport"_s);
+	MenuAddCommand(ID_VIEWPORT_IPR_COMMAND);
+	MenuAddString(ID_MENU_IN_WINDOW, "Show in Window"_s);
+	MenuAddSeparator();
+	MenuAddString(ID_MENU_VIEW_SCALE_25, "25 % of the View"_s);
+	MenuAddString(ID_MENU_VIEW_SCALE_50, "50 % of the View"_s);
+	MenuAddString(ID_MENU_VIEW_SCALE_100, "100 % of the View"_s);
+	MenuAddString(ID_MENU_VIEW_SCALE_200, "200 % of the View"_s);
+	MenuSubEnd();
 	MenuFinished();
 
 	GroupBegin(ID_GROUP_TOOLBAR, cinema::BFH_SCALEFIT, 0, 1, maxon::String(), 0);
@@ -557,7 +565,7 @@ cinema::Bool IprDialog::InitValues()
 	RefreshPasses(true);
 	RefreshControls(true);
 	RefreshMenu();
-	SetTimer(TIMER_MILLISECONDS);
+	SetTimer(IPR_TIMER_MILLISECONDS);
 	return true;
 }
 
@@ -574,6 +582,12 @@ void IprDialog::RefreshMenu()
 	MenuInitString(ID_MENU_SHOW_BLENDER, true, ipr.IsBlenderWindowShown());
 	// Greyed while the IPR holds no scene (stopped, starting, failed).
 	MenuInitString(ID_MENU_EXPORT_BLEND, ipr.CanExportBlendFile(), false);
+	const maxon::Float64 viewScale = ipr.GetViewScale();
+	MenuInitString(ID_MENU_IN_WINDOW, IsIprInView(), false);
+	MenuInitString(ID_MENU_VIEW_SCALE_25, true, maxon::Abs(viewScale - 0.25) < 0.001);
+	MenuInitString(ID_MENU_VIEW_SCALE_50, true, maxon::Abs(viewScale - 0.5) < 0.001);
+	MenuInitString(ID_MENU_VIEW_SCALE_100, true, maxon::Abs(viewScale - 1.0) < 0.001);
+	MenuInitString(ID_MENU_VIEW_SCALE_200, true, maxon::Abs(viewScale - 2.0) < 0.001);
 }
 
 void IprDialog::RefreshCameras(maxon::Bool force)
@@ -659,16 +673,24 @@ void IprDialog::RefreshControls(maxon::Bool force)
 	}
 	// Every time, not only when the state changes: a second failure can have another reason
 	// (SetMessage redraws only when the text differs).
-	switch (state)
+	if (IsIprInView())
 	{
-		case IPRSTATE::STARTING: _image.SetMessage("Starting Blender..."_s); break;
-		case IPRSTATE::FAILED:
-			// No usable Blender: the click opens the page where one is chosen.
-			_image.SetMessage(ipr.GetMessage() + (ipr.IsBlenderMissing() ? "\nClick here to open the Preferences, or press Start to try again."_s
-				: "  Click here or press Start to start again."_s));
-			break;
-		case IPRSTATE::STOPPED: _image.SetMessage(_image.GetFrame().frameId == 0 ? "Press Start to render the scene."_s : maxon::String()); break;
-		default: _image.SetMessage(maxon::String()); break;
+		// The session shows in a view (0.4.0, V2): its frames go there, and this window keeps its controls and menus.
+		_image.SetMessage("The IPR renders in a view of Cinema 4D.\nViewport > Show in Window brings it back here."_s);
+	}
+	else
+	{
+		switch (state)
+		{
+			case IPRSTATE::STARTING: _image.SetMessage("Starting Blender..."_s); break;
+			case IPRSTATE::FAILED:
+				// No usable Blender: the click opens the page where one is chosen.
+				_image.SetMessage(ipr.GetMessage() + (ipr.IsBlenderMissing() ? "\nClick here to open the Preferences, or press Start to try again."_s
+					: "  Click here or press Start to start again."_s));
+				break;
+			case IPRSTATE::STOPPED: _image.SetMessage(_image.GetFrame().frameId == 0 ? "Press Start to render the scene."_s : maxon::String()); break;
+			default: _image.SetMessage(maxon::String()); break;
+		}
 	}
 	if (force || !_controlsShown || ipr.IsCameraLocked() != _shownLock)
 	{
@@ -735,9 +757,12 @@ static maxon::Float64 MillisecondsSince(const maxon::TimeValue& start)
 
 void IprDialog::ShowNewFrame()
 {
+	// While the IPR shows in a view its frames are the view's (viewport_ipr.h).
+	if (IsIprInView())
+		return;
 	const maxon::TimeValue started = maxon::TimeValue::GetTime();
 	IprController& ipr = IprController::Get();
-	if (!ipr.ReadFrame(_incoming, FRAME_SECONDS))
+	if (!ipr.ReadFrame(_incoming, IPR_FRAME_SECONDS))
 		return;
 	finally { TraceIpr("show_ms", MillisecondsSince(started)); };
 	// A frame that was still under way when the render was stopped is not shown.
@@ -765,16 +790,15 @@ void IprDialog::Timer(const cinema::BaseContainer& msg)
 	TraceIpr("timer");
 	const maxon::TimeValue started = maxon::TimeValue::GetTime();
 	finally { TraceIpr("timer_ms", MillisecondsSince(started)); };
-	_lastTimer = cinema::GeGetMilliSeconds();
-	g_lastTimerMs.Set(maxon::Int64(_lastTimer));
 	IprController& ipr = IprController::Get();
-	// The render follows the size of the picture area ("Fit Window").
-	ipr.SetWindowSize(_image.GetWidth(), _image.GetHeight());
-	_image.SetFill(ipr.IsFitWindow());
-	ipr.Tick();
-	g_following.Set(ipr.GetState() == IPRSTATE::RUNNING && GetIprLiveUpdates());
-	g_optimized.Set(GetIprOptimizedUpdates());
-	ShowNewFrame();	// normally the frame thread's message got here first
+	// While the IPR shows in a view the plugin's message plugin drives it (viewport_ipr.h); the window only shows its state.
+	if (!IsIprInView())
+	{
+		// The render follows the size of the picture area ("Fit Window").
+		ipr.SetWindowSize(_image.GetWidth(), _image.GetHeight());
+		_image.SetFill(ipr.IsFitWindow());
+		IprFollowTimer(&ShowWindowFrame);
+	}
 
 	RefreshControls(false);
 	RefreshPasses(false);
@@ -789,25 +813,8 @@ void IprDialog::Timer(const cinema::BaseContainer& msg)
 
 void IprDialog::FollowEvaluation(maxon::Bool evaluated)
 {
-	// Only in a modal loop, as in CoreMessage(): otherwise the change event and the timer do it. And
-	// only with live updates: a call handed over before the preference went off is dropped.
-	if (cinema::GeGetMilliSeconds() - _lastTimer <= STARVED_MILLISECONDS || !GetIprLiveUpdates())
-		return;
-	const maxon::TimeValue started = maxon::TimeValue::GetTime();
-	finally { TraceIpr("follow_ms", MillisecondsSince(started)); };
-	TraceIpr("evaluated");
-	// For measurements: whether Cinema 4D says a view is being drawn (another thread at work on the document).
-	if (IsIprTracing())
-		TraceIpr("view_drawing", (evaluated ? 2.0 : 0.0) + (cinema::CheckIsRunning(cinema::CHECKISRUNNING::VIEWDRAWING) ? 1.0 : 0.0));
-	// With "Optimized Live Updates" whatever can be sent alone follows (the camera's values, the lights,
-	// the place of an object typed or dragged in the Coordinates tab, and at the end of an evaluation the
-	// meshes of generators and deformed objects that changed); without it the lights alone. Never
-	// the whole scene: this is inside an evaluation of the document.
-	if (GetIprOptimizedUpdates())
-		IprController::Get().FollowStep(false, evaluated);
-	else
-		IprController::Get().FollowLights();
-	ShowNewFrame();
+	// (ipr_follow.h: only in a modal loop, and only with live updates.)
+	IprFollowEvaluated(evaluated, &ShowWindowFrame);
 }
 
 // --- navigating from the picture --------------------------------------------------------------
@@ -883,110 +890,27 @@ void IprDialog::EndNavigation(maxon::Bool cancelled)
 
 cinema::Bool IprDialog::CoreMessage(cinema::Int32 id, const cinema::BaseContainer& msg)
 {
-	// EVMSG_CHANGE: something in a document changed. EVMSG_DOCUMENTRECALCULATED: Cinema 4D has
-	// evaluated the scene for its own redraw, so the caches the exporter reads are current.
+	// What the controller does with the message is the follower's (ipr_follow.h), while the window drives: the IPR shows in
+	// the window. In a view the plugin's message plugin drives (viewport_ipr.h).
 	const maxon::TimeValue started = maxon::TimeValue::GetTime();
 	finally { TraceIpr("core_ms", MillisecondsSince(started)); };
 	if (id == ID_CORE_MESSAGE)
 	{
-		// The frame thread has a new frame.
-		TraceIpr("framemsg");
-		ShowNewFrame();
+		if (!IsIprInView())
+			IprFollowCoreMessage(id, msg, &ShowWindowFrame);
 		return true;
 	}
-	if (IsIprTracing())
-	{
-		if (id == EVMSG_CHANGE)
-			TraceIpr("change");
-		else if (id == EVMSG_DOCUMENTRECALCULATED)
-			TraceIpr("recalc");
-		else if (id == EVMSG_ASYNCEDITORMOVE)
-			TraceIpr("editormove", maxon::Float64(reinterpret_cast<maxon::UInt>(msg.GetVoid(cinema::BFM_CORE_PAR1))));
-		else
-			TraceIpr("core", maxon::Float64(id));
-	}
-	// While Cinema 4D is in a modal loop, such as a tool's drag in a view, the window's timer does
-	// not run (measured: not once during an emulated drag, so the IPR followed a drag only at its
-	// end), but a tool tells the managers about every step at once (EVMSG_ASYNCEDITORMOVE, sent with
-	// GeSyncMessage). Then the IPR does here what the timer would: it sends what changed while
-	// Blender is idle and shows the newest frame. Any other message in such a loop sends what can be
-	// sent without a whole export (below). With the Preferences' live updates off none of this: the
-	// loop's change is sent when it has ended, by the change event and the timer.
-	//
-	// With "Optimized Live Updates" a step sends only what moves (IprController::FollowStep),
-	// and a tool's message is taken as it says: its first parameter tells the first, a further and the
-	// last step of a drag, so every step is followed at once whether or not the timer runs (a step that
-	// was followed here costs the timer nothing more: no counter of the document has moved since), and
-	// the last one brings the whole export. Without the switch the whole scene is exported at every step
-	// of a tool's drag while the timer starves, and any other message sends the camera and the lights.
-	const maxon::Bool starved = cinema::GeGetMilliSeconds() - _lastTimer > STARVED_MILLISECONDS;
-	const maxon::Bool live = GetIprLiveUpdates();
-	const maxon::Bool optimized = live && GetIprOptimizedUpdates();
-	IprController& ipr = IprController::Get();
-	if (id == EVMSG_ASYNCEDITORMOVE)
-	{
-		if (!live)
-		{
-			if (starved)
-				TraceIpr("drag_held");
-		}
-		else if (optimized)
-		{
-			TraceIpr("drag_step");
-			if (maxon::Int(reinterpret_cast<maxon::UInt>(msg.GetVoid(cinema::BFM_CORE_PAR1))) == MOVE_END)
-			{
-				TraceIpr("drag_end");
-				ipr.MarkSceneChanged();
-				ipr.Tick();
-			}
-			else
-			{
-				ipr.FollowStep(true);
-			}
-			ShowNewFrame();
-		}
-		else if (starved)
-		{
-			TraceIpr("drag_step");
-			ipr.MarkSceneChanged();
-			ipr.Tick();
-			ShowNewFrame();
-		}
-	}
-	else if (starved && live)
-	{
-		if (optimized)
-		{
-			// (Whatever the message is, another thread may be evaluating the document: no cache is read.)
-			ipr.FollowStep(false, false);
-		}
-		else
-		{
-			ipr.FollowCamera();
-			ipr.FollowLights();
-		}
-		ShowNewFrame();
-	}
-	// A finished edit is exported whole. A redraw (Cinema 4D evaluated the scene for it) only if the
-	// document's change counters moved: every redraw of a view sends this message, also when only the
-	// view was navigated (IprController::NoteRedraw).
+	if (!IsIprInView())
+		IprFollowCoreMessage(id, msg, &ShowWindowFrame);
 	if (id == EVMSG_CHANGE)
-	{
-		ipr.MarkSceneChanged();
 		RefreshCameras(false);
-		if (ipr.GetState() == IPRSTATE::STOPPED)
-			ipr.SetEngineOverride(ipr.GetEngineOverride());
-	}
-	else if (id == EVMSG_DOCUMENTRECALCULATED)
-	{
-		ipr.NoteRedraw();
-	}
 	return cinema::GeDialog::CoreMessage(id, msg);
 }
 
 void IprDialog::SendSnapshot()
 {
-	cinema::BaseBitmap* bitmap = _image.CreateFloatBitmap(cinema::GetActiveDocument());
+	// (In a view, the view's newest frame: viewport_ipr.h.)
+	cinema::BaseBitmap* bitmap = IsIprInView() ? CreateViewportIprBitmap(cinema::GetActiveDocument()) : _image.CreateFloatBitmap(cinema::GetActiveDocument());
 	if (!bitmap)
 		return;
 	ShowInPictureViewer(bitmap, "Cycles Render IPR"_s);
@@ -995,7 +919,7 @@ void IprDialog::SendSnapshot()
 
 maxon::Bool IprDialog::SaveImage(const cinema::Filename& file)
 {
-	cinema::BaseBitmap* bitmap = _image.CreateFloatBitmap(cinema::GetActiveDocument());
+	cinema::BaseBitmap* bitmap = IsIprInView() ? CreateViewportIprBitmap(cinema::GetActiveDocument()) : _image.CreateFloatBitmap(cinema::GetActiveDocument());
 	if (!bitmap)
 		return false;
 	const maxon::Bool saved = bitmap->Save(file, FILTER_EXR, nullptr, cinema::SAVEBIT::USE32BITCHANNELS) == cinema::IMAGERESULT::OK;
@@ -1136,7 +1060,8 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 		case ID_MENU_SAVE:
 		{
 			cinema::Filename file;
-			if (_image.GetFrame().frameId != 0 && file.FileSelect(cinema::FILESELECTTYPE::IMAGES, cinema::FILESELECT::SAVE, "Save IPR Image"_s, "exr"_s))
+			const Frame* const shown = IsIprInView() ? GetViewportIprFrame() : &_image.GetFrame();
+			if (shown && shown->frameId != 0 && file.FileSelect(cinema::FILESELECTTYPE::IMAGES, cinema::FILESELECT::SAVE, "Save IPR Image"_s, "exr"_s))
 			{
 				if (!SaveImage(file))
 					cinema::MessageDialog("The image could not be saved."_s);
@@ -1166,9 +1091,23 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 		}
 		case ID_MENU_CLOSE:
 		{
-			g_following.Set(false);
-			ipr.Stop();
+			// (While the IPR shows in a view, the window goes and the view goes on: AskClose().)
+			if (!IsIprInView())
+			{
+				IprFollowEnd();
+				ipr.Stop();
+			}
 			Close();
+			break;
+		}
+		case ID_MENU_IN_WINDOW: ShowIprInWindow(); break;
+		case ID_MENU_VIEW_SCALE_25:
+		case ID_MENU_VIEW_SCALE_50:
+		case ID_MENU_VIEW_SCALE_100:
+		case ID_MENU_VIEW_SCALE_200:
+		{
+			ipr.SetViewScale(id == ID_MENU_VIEW_SCALE_25 ? 0.25 : id == ID_MENU_VIEW_SCALE_50 ? 0.5 : id == ID_MENU_VIEW_SCALE_100 ? 1.0 : 2.0);
+			RefreshMenu();
 			break;
 		}
 		case ID_MENU_FIT_WINDOW: ipr.SetFitWindow(true); RefreshMenu(); break;
@@ -1220,9 +1159,13 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 
 cinema::Bool IprDialog::AskClose()
 {
-	// Closing the window ends the render; Blender stays for the next time the window opens.
-	g_following.Set(false);
-	IprController::Get().Stop();
+	// Closing the window ends the render; Blender stays for the next time the window opens. While the IPR shows in a view
+	// (0.4.0, V2) the window only goes: the view keeps rendering, driven by the plugin's message plugin.
+	if (!IsIprInView())
+	{
+		IprFollowEnd();
+		IprController::Get().Stop();
+	}
 	return false;
 }
 
@@ -1230,8 +1173,10 @@ void IprDialog::DestroyWindow()
 {
 	// The window goes, whether or not AskClose() was asked first: its timer stops, and a timer that
 	// stands still must not read as a modal loop to the scene hook and the frame thread
-	// (IsIprInModalLoop). If the window is made again, its timer says so at its first tick.
-	g_following.Set(false);
+	// (IsIprInModalLoop). If the window is made again, its timer says so at its first tick. (In a view the view's timer
+	// drives and says it.)
+	if (!IsIprInView())
+		IprFollowEnd();
 }
 
 // --- the command ----------------------------------------------------------------------------
@@ -1268,26 +1213,21 @@ void OpenIprDialog()
 
 void FreeIprDialog()
 {
-	g_following.Set(false);
+	IprFollowEnd();
 	DeleteObj(g_dialog);
 	for (cinema::BaseBitmap*& icon : g_icons)
 		cinema::BaseBitmap::Free(icon);
 }
 
-maxon::Bool IsIprInModalLoop()
-{
-	return g_following.LoadRelaxed() && cinema::GeGetMilliSeconds() - maxon::Float64(g_lastTimerMs.LoadRelaxed()) > STARVED_MILLISECONDS;
-}
-
-maxon::Bool IsIprOptimizedInLoop()
-{
-	return g_optimized.LoadRelaxed();
-}
-
-void FollowIprEvaluation(maxon::Bool evaluated)
+void FollowIprEvaluationInWindow(maxon::Bool evaluated)
 {
 	if (g_dialog && g_dialog->IsOpen())
 		g_dialog->FollowEvaluation(evaluated);
+}
+
+maxon::Bool IsIprDialogOpen()
+{
+	return g_dialog && g_dialog->IsOpen();
 }
 
 maxon::Int GetIprDialogCameraCount()
@@ -1379,7 +1319,9 @@ maxon::Bool RunIprDialogCommand(const maxon::String& command, const maxon::Strin
 			{ "add_camera_tag", ID_MENU_ADD_CAMERA_TAG }, { "add_object_tag", ID_MENU_ADD_OBJECT_TAG }, { "add_light", ID_MENU_ADD_LIGHT },
 			{ "add_light_tag", ID_MENU_ADD_LIGHT_TAG }, { "add_fog", ID_MENU_ADD_FOG },
 			{ "add_environment", ID_MENU_ADD_ENVIRONMENT }, { "add_world_material", ID_MENU_ADD_WORLD_MATERIAL },
-			{ "add_scatter", ID_MENU_ADD_SCATTER }, { "add_proxy", ID_MENU_ADD_PROXY }, { "export_blend", ID_MENU_EXPORT_BLEND } };
+			{ "add_scatter", ID_MENU_ADD_SCATTER }, { "add_proxy", ID_MENU_ADD_PROXY }, { "export_blend", ID_MENU_EXPORT_BLEND },
+			{ "in_window", ID_MENU_IN_WINDOW }, { "view_scale_25", ID_MENU_VIEW_SCALE_25 }, { "view_scale_50", ID_MENU_VIEW_SCALE_50 },
+			{ "view_scale_100", ID_MENU_VIEW_SCALE_100 }, { "view_scale_200", ID_MENU_VIEW_SCALE_200 } };
 		for (const auto& control : CONTROLS)
 		{
 			if (argument == maxon::String(control.name))

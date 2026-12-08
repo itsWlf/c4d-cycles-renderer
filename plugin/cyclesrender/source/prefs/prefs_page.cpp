@@ -149,6 +149,11 @@ public:
 				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 				return true;
 
+			case PREF_CYCLES_IPR_VIEWPORT:
+				data = cinema::GeData(GetIprViewport());
+				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+				return true;
+
 			case PREF_CYCLES_DEFAULT_ENGINE:
 				data = cinema::GeData(GetDefaultEngine());
 				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
@@ -227,6 +232,13 @@ public:
 			case PREF_CYCLES_IPR_THREADS_FREE:
 				// A running IPR sends it with its next export of the settings (ipr/ipr_controller.cpp).
 				SetIprThreadsFree(data.GetInt32());
+				flags |= cinema::DESCFLAGS_SET::PARAM_SET;
+				return true;
+
+			case PREF_CYCLES_IPR_VIEWPORT:
+				// Off, the IPR's scene hook draws nothing from now on, and an IPR in a view stops at its next tick
+				// (ipr/viewport_ipr.h).
+				SetIprViewport(data.GetInt32() != 0);
 				flags |= cinema::DESCFLAGS_SET::PARAM_SET;
 				return true;
 
