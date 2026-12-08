@@ -756,6 +756,10 @@ private:
 	maxon::Bool _hasLockedCamera = false;
 	CameraValues _lockedCamera;						///< while locked: the camera as it was
 	ImagerChain _lockedImager;						///< and its effects (the Imager tab of its Cycles Camera tag)
+	/// Octane's auto focus (0.4.0, P2): the focus distance found among the meshes of the last export of the scene (SyncScene,
+	/// SceneExporter::FocusAutomatically), which SyncCamera gives a camera with auto focus until the next export.
+	maxon::Bool _autoFocusKnown = false;
+	maxon::Float64 _autoFocusDistance = 0.0;
 	maxon::Bool _windowShown = false;
 
 	maxon::BaseArray<maxon::String> _reportedWarnings;

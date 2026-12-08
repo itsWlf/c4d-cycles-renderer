@@ -3,7 +3,8 @@
 // source IMAGERLAYER_SOURCE_BUILT, 0.3.0, F13): what each does and the measurements behind it are in
 // docs/reference/blender.md, "The compositor" (Edges, Tone Mapping, White Balance, Lens Vignetting, Lens Glare). Their settings are in the generated table like every
 // other effect's (tools/make_effects.py, BUILT_EFFECTS); this file turns the values into nodes. The Color tab's
-// corrections after the exposure are made here too, of the same nodes (BuildCameraColor).
+// corrections after the exposure are made here too, of the same nodes (BuildCameraColor), and the Octane Camera tag's
+// Imager's (BuildOctaneImager, 0.4.0).
 
 #ifndef CYCLESRENDER_IMAGER_BUILT_H__
 #define CYCLESRENDER_IMAGER_BUILT_H__
@@ -43,6 +44,14 @@ maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const I
 /// one of the space Blender calculates in (@p colors). Formulas: CameraColor; docs/architecture.md, decision 48.
 /// @return  The output that is the corrected picture.
 maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& color, const DocumentColors& colors, const NodeOutput& picture);
+
+/// Adds the nodes of the Octane Camera tag's Imager after its exposure (0.4.0, P1) to the tree, fed by @p picture: the picture
+/// brought from the space Blender calculates in (@p colors) into linear Rec.709, saturation, clip to white, negative channels held
+/// at 0, then gamma on the sRGB-encoded value, and back; each made whatever its value (the caller leaves them all out while
+/// @p color is neutral), so that another value is never another tree. Formulas and measurements: OctaneImagerColor
+/// (scene/octane_camera.h).
+/// @return  The output that is the corrected picture.
+maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImagerColor& color, const DocumentColors& colors, const NodeOutput& picture);
 
 } // namespace cyclesrender
 

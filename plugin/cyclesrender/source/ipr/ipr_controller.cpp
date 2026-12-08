@@ -491,7 +491,7 @@ void IprController::SetCameraLock(maxon::Bool locked)
 	if (camera)
 	{
 		_lockedCamera = CameraValues::Read(camera);
-		iferr (_lockedImager = ImagerChain::Read(camera, _exportSettings.redshiftEffects))
+		iferr (_lockedImager = ImagerChain::Read(camera, _exportSettings.redshiftEffects, _exportSettings.octaneImager))
 			_lockedImager = ImagerChain();
 		_hasLockedCamera = true;
 	}
@@ -914,10 +914,17 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 
 	const maxon::Float64 exportStart = platform::UnixTime();
 	SceneExporter exporter(doc, _exportSettings);
+	// Octane's auto focus (0.4.0, P2) of the camera SyncCamera sends, found among the meshes of this export and kept for the
+	// camera's updates until the next one (a camera that moves alone keeps the distance found here).
+	CameraValues focused = _cameraLocked && _hasLockedCamera ? _lockedCamera : CameraValues();
+	if (!(_cameraLocked && _hasLockedCamera) && _exportSettings.camera)
+		focused = CameraValues::Read(_exportSettings.camera);
 	// The exporter has its copy; the settings kept for the steps name no object that may be gone by then.
 	_exportSettings.camera = nullptr;
 	exporter.Collect() iferr_return;
 	const maxon::Float64 collected = platform::UnixTime();
+	_autoFocusKnown = exporter.FocusAutomatically(focused);
+	_autoFocusDistance = focused.focusDistance;
 
 	IprTask* task = NewObj(IprTask) iferr_return;
 	finally
@@ -1105,8 +1112,11 @@ maxon::Result<void> IprController::SyncCamera(cinema::BaseDocument* doc)
 		if (!object)
 			return maxon::OK;
 		camera = CameraValues::Read(object);
-		imager = ImagerChain::Read(object, _exportSettings.redshiftEffects) iferr_return;
+		imager = ImagerChain::Read(object, _exportSettings.redshiftEffects, _exportSettings.octaneImager) iferr_return;
 	}
+	// Octane's auto focus: the distance the last export of the scene found (SyncScene); the tag's focal depth before one.
+	if (camera.autoFocus && _autoFocusKnown)
+		camera.focusDistance = _autoFocusDistance;
 
 	// The camera's effects (the Imager tab of its Cycles Camera tag) are an item of their own, sent
 	// alone like the camera, whatever the camera itself is sent as: a changed value or opacity is one

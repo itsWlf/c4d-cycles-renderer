@@ -45,6 +45,7 @@ struct ExportSettings
 	maxon::Float64 shutterCentre = 0.0;                ///< middle of that time relative to the frame, in frames (motion blur "Position")
 	cinema::BaseObject* camera = nullptr;              ///< render through this camera; nullptr: the render view's
 	RedshiftTranslation redshiftEffects;               ///< which of a Redshift camera's and RS Post-Effects' effects are translated (Render Settings, Scene Translation)
+	maxon::Bool octaneImager = true;                   ///< the Octane Camera tag's Imager is translated (Render Settings, Scene Translation, Octane; 0.4.0, P1)
 	maxon::Bool writeCamera = true;                    ///< false: leave the camera item out (the IPR sends it separately)
 	/// The IPR's record of what Blender holds: a mesh made from what Blender's copy was made from is
 	/// not exported again (SceneWriter::KeepMesh; the preference "Skip Unchanged Meshes"). nullptr:
@@ -376,6 +377,15 @@ public:
 	//----------------------------------------------------------------------------------------
 	maxon::Bool FindNearestHit(const cinema::Vector& origin, const cinema::Vector& direction, maxon::Float64 length,
 		const maxon::Delegate<maxon::Bool(const cinema::BaseObject*)>& accept, maxon::Float64& distance) const;
+
+	//----------------------------------------------------------------------------------------
+	/// After Collect(): Octane's auto focus for @p camera (CameraValues::autoFocus, 0.4.0, P2): the focus distance becomes the
+	/// distance along the view axis to the first mesh the camera sees through the picture's middle (FindNearestHit), as Octane
+	/// focuses (measured: on a plane 300 cm ahead whatever the tag's focal depth). Where none is hit, or auto focus is off, the
+	/// camera is left as it is (Octane then focuses at the tag's focal depth, measured).
+	/// @return  True when a surface was found and @p camera's focus distance set.
+	//----------------------------------------------------------------------------------------
+	maxon::Bool FocusAutomatically(CameraValues& camera) const;
 
 	/// For tests and measurements of the IPR's reuse of unchanged meshes: a JSON array with one
 	/// object per mesh leaf: "path", "generated", "deformed", "object" (address), "identity"

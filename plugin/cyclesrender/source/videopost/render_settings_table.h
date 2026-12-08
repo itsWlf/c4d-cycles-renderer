@@ -140,6 +140,7 @@ static const Setting SETTINGS[] =
 	{ CYCLES_REDSHIFT_STREAK, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Streak" },
 	{ CYCLES_REDSHIFT_FLARE, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Flare" },
 	{ CYCLES_REDSHIFT_COLOR_CONTROLS, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Color Controls" },
+	{ CYCLES_OCTANE_IMAGER, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Camera Imager" },
 	{ CYCLES_OUTPUT_RESOLUTION_X, SETTINGTYPE::INT, 1920.0, nullptr, nullptr, 500, "Resolution X" },
 	{ CYCLES_OUTPUT_RESOLUTION_Y, SETTINGTYPE::INT, 1080.0, nullptr, nullptr, 500, "Y" },
 	{ CYCLES_OUTPUT_PERCENTAGE, SETTINGTYPE::INT, 100.0, nullptr, nullptr, 500, "%" },

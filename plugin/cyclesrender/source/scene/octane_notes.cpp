@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // What else an OctaneRender scene has, named (octane_notes.h). Reading order: the helpers, an object's tags and Octane's objects,
-// then the document's camera tag and render settings. Nothing here is translated; every default compared against is a new tag's or
-// object's, read from c4dpy (internal/o7/probe_dump.py).
+// then the document's camera tag and render settings. Nothing named here is translated (what P1 to P3 translate is left out: the
+// Imager's exposure, gamma, saturation and clip to white, the thin lens, the Object tag's camera and shadow visibility); every
+// default compared against is a new tag's or object's, read from c4dpy (internal/o7/probe_dump.py).
 
 #include "c4d.h"
 
+#include "octane_camera.h"
 #include "octane_environment.h"
 #include "octane_ids.h"
 #include "octane_notes.h"
@@ -81,14 +83,6 @@ static maxon::Result<void> ObjectTagItems(const cinema::BaseTag* tag, maxon::Bas
 	if (Differs(GetFloatParameter(tag, OBJTAG_VISIBILITY, 1.0), 1.0))
 	{
 		hidden.Append(FormatString("general visibility @", GetFloatParameter(tag, OBJTAG_VISIBILITY, 1.0))) iferr_return;
-	}
-	if (!GetBoolParameter(tag, OBJTAG_CAMERA_VISIBILITY, true))
-	{
-		hidden.Append("camera visibility"_s) iferr_return;
-	}
-	if (!GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true))
-	{
-		hidden.Append("shadow visibility"_s) iferr_return;
 	}
 	if (!GetBoolParameter(tag, OBJTAG_DIRT_VISIBILITY, true))
 	{
@@ -196,18 +190,12 @@ maxon::Result<void> NoteOctaneObject(const cinema::BaseObject* op, maxon::BaseAr
 
 // --- The document -----------------------------------------------------------------------------------------------------------------
 
-// The Camera tag's Imager values that differ from a new tag's, while its Imager is on (off, none of them counts: measured).
+// The Camera tag's Imager values that differ from a new tag's, while its Imager is on (off, none of them counts: measured). Exposure,
+// gamma, saturation and clip to white are translated (0.4.0, P1: scene/octane_camera.h): never named, as Redshift's effects are not
+// while their switch leaves them out.
 static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
 {
 	iferr_scope;
-	if (Differs(GetFloatParameter(tag, OCTCAM_EXPOSURE, 1.0), 1.0))
-	{
-		items.Append("exposure"_s) iferr_return;
-	}
-	if (Differs(GetFloatParameter(tag, OCTCAM_GAMMA, 1.0), 1.0))
-	{
-		items.Append("gamma"_s) iferr_return;
-	}
 	if (GetIntParameter(tag, OCTCAM_RESPONSE, OCTCAM_RESPONSE_SRGB) != OCTCAM_RESPONSE_SRGB || GetBoolParameter(tag, OCTCAM_NEUTRAL_RESPONSE, false))
 	{
 		items.Append("response curve"_s) iferr_return;
@@ -216,10 +204,6 @@ static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseAr
 	{
 		items.Append("vignetting"_s) iferr_return;
 	}
-	if (Differs(GetFloatParameter(tag, OCTCAM_SATURATION, 1.0), 1.0))
-	{
-		items.Append("saturation"_s) iferr_return;
-	}
 	if (Differs(GetVectorParameter(tag, OCTCAM_WHITE_POINT, cinema::Vector(1.0)), cinema::Vector(1.0)))
 	{
 		items.Append("white point"_s) iferr_return;
@@ -227,10 +211,6 @@ static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseAr
 	if (Differs(GetFloatParameter(tag, OCTCAM_HIGHLIGHT_COMPRESSION, 0.0), 0.0))
 	{
 		items.Append("highlight compression"_s) iferr_return;
-	}
-	if (Differs(GetFloatParameter(tag, OCTCAM_CLIP_TO_WHITE, 0.0), 0.0))
-	{
-		items.Append("clip to white"_s) iferr_return;
 	}
 	if (GetStringParameter(tag, OCTCAM_CUSTOM_LUT).IsPopulated() || GetFilenameParameter(tag, OCTCAM_CUSTOM_LUT).IsPopulated() ||
 		GetIntParameter(tag, OCTCAM_LUT_PRESET, 0) != 0)
@@ -256,8 +236,8 @@ static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseAr
 	return maxon::OK;
 }
 
-// The Camera tag's settings that change the picture and differ from a new tag's.
-static maxon::Result<void> CameraTagItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
+// The Camera tag's settings on @p camera that change the picture, differ from a new tag's and are not translated.
+static maxon::Result<void> CameraTagItems(const cinema::BaseObject* camera, const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
 {
 	iferr_scope;
 	static const maxon::Char* const TYPES[] = { "Thinlens", "Panoramic", "Baking", "OSL", "OSL baking", "Universal", "Realistic lens" };
@@ -279,7 +259,9 @@ static maxon::Result<void> CameraTagItems(const cinema::BaseTag* tag, maxon::Bas
 	{
 		items.Append("lens shift"_s) iferr_return;
 	}
-	if (GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > SAME)
+	// The thin lens's depth of field is translated on a perspective camera (0.4.0, P2); another camera type's, an orthographic one's
+	// or one of a Cinema 4D camera of another projection is not.
+	if (GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > SAME && !IsOctaneThinLensTranslated(camera))
 	{
 		items.Append("depth of field"_s) iferr_return;
 	}
@@ -313,7 +295,7 @@ maxon::Result<void> NoteOctaneScene(const cinema::BaseDocument* doc, const cinem
 	if (const cinema::BaseTag* const tag = FindTag(camera, OCTANE_CAMERA_TAG))
 	{
 		maxon::BaseArray<maxon::String> items;
-		CameraTagItems(tag, items) iferr_return;
+		CameraTagItems(camera, tag, items) iferr_return;
 		if (items.IsPopulated())
 		{
 			notes.Append(FormatString("Camera \"@\": its Octane Camera tag's @ @ not translated.", camera->GetName(), Listed(items), items.GetCount() == 1 ? "is"_s : "are"_s)) iferr_return;

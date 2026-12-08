@@ -569,7 +569,8 @@ static const maxon::Int32 DISPLACEMENT_FILTER_RADIUS = 2058, DISPLACEMENT_MAP_TY
 static const maxon::Int32 DISPLACEMENT_SUBD_LEVEL = 2062, DISPLACEMENT_INPUT_AXES = 2063, DISPLACEMENT_CLAMP = 2067;
 static const maxon::Int32 DISPLACEMENT_TYPE_TEXTURE = 0, DISPLACEMENT_TYPE_VERTEX = 1;
 
-// --- What else an Octane scene has, named, not translated (0.4.0, O7: scene/octane_notes.h) --------------------------------------
+// --- What else an Octane scene has (0.4.0, O7: scene/octane_notes.h; the Camera tag's Imager and thin lens and the Object tag's camera
+// and shadow visibility translated since P1 to P3: scene/octane_camera.h, the walk) ------------------------------------------------
 // What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (c4dpy, internal/o7/probe_dump.py, 2026-12-07): 18 objects, 6 tags, one
 // video post (the renderer) and one scene hook (1030798, Octane's own bookkeeping). Defaults and types are the run-time descriptions
 // of a new tag or object, dumped there; the parameter ids are the enums of the description files named.
@@ -591,7 +592,14 @@ static const maxon::Int32 OCTCAM_IMAGER = 1423, OCTCAM_EXPOSURE = 1424, OCTCAM_G
 static const maxon::Int32 OCTCAM_SATURATION = 1430, OCTCAM_WHITE_POINT = 1436, OCTCAM_HIGHLIGHT_COMPRESSION = 1454, OCTCAM_CLIP_TO_WHITE = 1435;
 static const maxon::Int32 OCTCAM_NEUTRAL_RESPONSE = 1469, OCTCAM_CUSTOM_LUT = 1478, OCTCAM_LUT_PRESET = 1489, OCTCAM_OCIO_OVERRIDE = 1588;
 static const maxon::Int32 OCTCAM_ACES_TONEMAP = 1558, OCTCAM_DENOISER = 1482, OCTCAM_UPSAMPLER = 1586;
-static const maxon::Int32 OCTCAM_RESPONSE_SRGB = 5401;
+static const maxon::Int32 OCTCAM_RESPONSE_SRGB = 5401, OCTCAM_TYPE_THINLENS = 0;
+/// The thin lens's depth of field, translated (0.4.0, P2: scene/octane_camera.h): OCTANECAMERA_FOCALDEPTH (a length, the focus while
+/// auto focus is off or finds nothing), OCTANECAMERA_AUTOFOCUS (on), OCT_CAMERA_APERTUREEDGE (1, 0 to 3), OCT_CAMERA_BOKEH_SIDE_CNT (6),
+/// _ROT (0 to 1: turns), _ROUNDNESS (1: round), OCTANECAMERA_APERTURE_ASPECTRATIO (1), OCTANECAMERA_FSTOP (the f-number, what renders;
+/// Octane keeps the aperture, a radius in centimetres, in step with it: written, the aperture is turned into an f-number with the tag's
+/// hidden OCTANECAMERA_FOCALLENGTH (1542, 35), evaluated, into the camera's focal length over twice the f-number; measured).
+static const maxon::Int32 OCTCAM_FOCAL_DEPTH = 1418, OCTCAM_AUTO_FOCUS = 1419, OCTCAM_APERTURE_EDGE = 1444, OCTCAM_BOKEH_SIDES = 1474;
+static const maxon::Int32 OCTCAM_BOKEH_ROTATION = 1475, OCTCAM_BOKEH_ROUNDNESS = 1476, OCTCAM_APERTURE_ASPECT = 1459, OCTCAM_FSTOP = 1457;
 
 /// The Object tag (ID_OCTANE_OBJECTTAG, OctaneObjectTag.h): OBJECTTAG_VISIBILITY ("General visibility", 1), _CAM_VISIBILITY (on),
 /// _SHADOW_VISIBILITY (on), _DIRT_VIS, _ROUNDEDGE_VIS, _CURVATURE_VIS (on), _LAYERID (1), _BAKEID (1), _OBJECT_MOBLUR ("Enable motion

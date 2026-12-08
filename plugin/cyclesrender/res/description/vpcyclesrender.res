@@ -1126,6 +1126,19 @@ CONTAINER VPcyclesrender
 				}
 			}
 		}
+
+		GROUP CYCLES_GROUP_OCTANE
+		{
+			DEFAULT 1;
+
+			GROUP
+			{
+				COLUMNS 2;
+
+				BOOL CYCLES_OCTANE_IMAGER { ANIM OFF; }
+				STATICTEXT { JOINENDSCALE; }
+			}
+		}
 	}
 
 	GROUP CYCLES_GROUP_PASSES

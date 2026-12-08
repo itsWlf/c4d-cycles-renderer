@@ -29,6 +29,7 @@ maxon::Result<void> ImagerChain::CopyFrom(const ImagerChain& other)
 	values.CopyFrom(other.values) iferr_return;
 	unknown.CopyFrom(other.unknown) iferr_return;
 	exposure = other.exposure;
+	octane = other.octane;
 	color = other.color;
 	notes.CopyFrom(other.notes) iferr_return;
 	redshiftLayers = other.redshiftLayers;
@@ -78,7 +79,7 @@ maxon::Result<void> ImagerChain::AppendLayer(const maxon::Char* effectName, maxo
 	return maxon::OK;
 }
 
-maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift)
+maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift, maxon::Bool octane)
 {
 	iferr_scope;
 	ImagerChain chain;
@@ -90,6 +91,13 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 		RedshiftExposure exposure = ReadRedshiftExposure(camera) iferr_return;
 		chain.exposure = exposure.stops;
 		chain.notes = std::move(exposure.notes);
+	}
+	if (octane)
+	{
+		// The Octane Camera tag's Imager (0.4.0, P1): its exposure multiplies with the others, its corrections come after them.
+		const OctaneImager imager = ReadOctaneImager(camera);
+		chain.exposure += maxon::Log2(imager.exposure);
+		chain.octane = imager.color;
 	}
 	// Then what Redshift does to the picture after it (tone mapping, bloom ...), as layers before the tag's own.
 	ReadRedshiftEffects(camera, chain, redshift) iferr_return;
@@ -261,6 +269,13 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	graph.SetInput(exposure, "Exposure", chain.exposure);
 	graph.Link(picture, exposure, "Image") iferr_return;
 	picture = { exposure, "Image"_s };
+	// The Octane Camera tag's Imager (0.4.0, P1): Octane's own corrections after its exposure, calculated in linear Rec.709 as
+	// Octane does (scene/octane_camera.h), before the Cycles Camera tag's Color tab acts on them. Only while one of them changes
+	// something.
+	if (!chain.octane.IsNeutral())
+	{
+		picture = BuildOctaneImager(graph, chain.octane, colors, picture) iferr_return;
+	}
 	// The Color tab's other corrections, on the exposed scene-linear picture in the space Blender calculates in, before
 	// Redshift's layers and the tag's own (as the exposure: decision 48). Only while one of them changes something, so
 	// that a tag at its defaults gives the tree and the picture it gave before they existed.
@@ -336,7 +351,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	{
 		convert("ACEScg", "Linear Rec.709") iferr_return;
 	}
-	if (count == 0 && chain.exposure == 0.0 && chain.color.IsNeutral())
+	if (count == 0 && chain.exposure == 0.0 && chain.octane.IsNeutral() && chain.color.IsNeutral())
 		return false;
 	// The tree's one output is the picture (the bridge gives the tree that socket).
 	const maxon::Int output = graph.Add("NodeGroupOutput") iferr_return;

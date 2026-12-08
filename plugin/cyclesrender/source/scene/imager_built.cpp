@@ -450,4 +450,156 @@ maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& 
 	return NodeOutput{ mix, "Result_Color"_s };
 }
 
+//----------------------------------------------------------------------------------------
+// The Octane Camera tag's Imager after its exposure (0.4.0, P1; the formulas and their measurements: OctaneImagerColor,
+// scene/octane_camera.h). Every step is made whatever its value, so that another value is another number of the same tree.
+//----------------------------------------------------------------------------------------
+
+namespace
+{
+
+// An input of a Math node: another node's output or a number.
+struct Operand
+{
+	NodeOutput output;
+	maxon::Float64 value = 0.0;
+	MAXON_IMPLICIT Operand(const NodeOutput& from) : output(from) { }
+	MAXON_IMPLICIT Operand(maxon::Float64 number) : value(number) { }
+};
+
+const maxon::Char* const MATH_INPUTS[3] = { "Value", "Value_001", "Value_002" };
+
+// A Math node of @p operation on two or three operands.
+maxon::Result<NodeOutput> Calculate(NodeGraph& graph, const maxon::Char* operation, std::initializer_list<Operand> operands)
+{
+	iferr_scope;
+	const maxon::Int node = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(node, "operation", maxon::String(operation));
+	maxon::Int index = 0;
+	for (const Operand& operand : operands)
+	{
+		if (operand.output.IsValid())
+		{
+			graph.Link(operand.output, node, MATH_INPUTS[index]) iferr_return;
+		}
+		else
+		{
+			graph.SetInput(node, MATH_INPUTS[index], operand.value);
+		}
+		++index;
+	}
+	return NodeOutput{ node, "Value"_s };
+}
+
+// Blender's Convert Colorspace node from @p from to @p to (names of Blender's own colour spaces).
+maxon::Result<NodeOutput> ConvertSpace(NodeGraph& graph, const NodeOutput& picture, const maxon::Char* from, const maxon::Char* to)
+{
+	iferr_scope;
+	const maxon::Int node = graph.Add("CompositorNodeConvertColorSpace") iferr_return;
+	graph.SetProperty(node, "from_color_space", maxon::String(from));
+	graph.SetProperty(node, "to_color_space", maxon::String(to));
+	graph.Link(picture, node, "Image") iferr_return;
+	return NodeOutput{ node, "Image"_s };
+}
+
+// Clip to white's lift of the smallest channel, per unit of the largest channel above 1 (fitted, OctaneImagerColor).
+const maxon::Float64 CLIP_LIFT = 0.425;
+// Guards of the divisions (a grey, a black) and the most white the fit adds (a grey above 1 renders white whatever it is).
+const maxon::Float64 TINY = 1e-9;
+const maxon::Float64 MOST_WHITE = 10.0;
+
+} // namespace
+
+maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImagerColor& color, const DocumentColors& colors, const NodeOutput& picture)
+{
+	iferr_scope;
+	const maxon::Float64 saturation = maxon::ClampValue(color.saturation, 0.0, 4.0);
+	const maxon::Float64 clip = maxon::Clamp01(color.clipToWhite);
+	const maxon::Float64 gamma = maxon::ClampValue(color.gamma, 0.1, 32.0);
+	const maxon::Char* const space = colors.BlenderSpaceName();
+	const maxon::Char* const channelNames[3] = { "Red", "Green", "Blue" };
+
+	// Octane calculates in linear Rec.709 whatever the document says (0.4.0, O2): its luminance and channels are Rec.709's.
+	NodeOutput input = picture;
+	if (!colors.IsRec709())
+	{
+		input = ConvertSpace(graph, input, space, "Linear Rec.709") iferr_return;
+	}
+	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link(input, separate, "Image") iferr_return;
+	const NodeOutput luminance = Luminance(graph, separate) iferr_return;
+
+	// Saturation: L + s (c - L), nothing held at 0 yet (clip to white reads what is below 0). It keeps L.
+	const NodeOutput grey = Math(graph, "MULTIPLY", luminance, 1.0 - saturation) iferr_return;
+	NodeOutput saturated[3];
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		saturated[i] = Calculate(graph, "MULTIPLY_ADD", { NodeOutput{ separate, maxon::String(channelNames[i]) }, saturation, grey }) iferr_return;
+	}
+
+	// Clip to white, below: a colour with a channel under 0 moves towards L by w of the way that brings that channel to 0
+	// (the factor of c - L becomes 1 + w (q - 1), q = L / (L - n) held to 0..1, where n < 0). It keeps L.
+	const NodeOutput lowerTwo = Calculate(graph, "MINIMUM", { saturated[0], saturated[1] }) iferr_return;
+	const NodeOutput lowest = Calculate(graph, "MINIMUM", { lowerTwo, saturated[2] }) iferr_return;
+	const NodeOutput spread = Calculate(graph, "SUBTRACT", { luminance, lowest }) iferr_return;
+	const NodeOutput spreadSafe = Calculate(graph, "MAXIMUM", { spread, TINY }) iferr_return;
+	const NodeOutput ratio = Calculate(graph, "DIVIDE", { luminance, spreadSafe }) iferr_return;
+	const NodeOutput ratioPositive = Calculate(graph, "MAXIMUM", { ratio, 0.0 }) iferr_return;
+	const NodeOutput ratioHeld = Calculate(graph, "MINIMUM", { ratioPositive, 1.0 }) iferr_return;
+	const NodeOutput below = Calculate(graph, "LESS_THAN", { lowest, 0.0 }) iferr_return;
+	const NodeOutput ratioLess = Calculate(graph, "SUBTRACT", { ratioHeld, 1.0 }) iferr_return;
+	const NodeOutput change = Calculate(graph, "MULTIPLY", { below, ratioLess }) iferr_return;
+	const NodeOutput lowerFactor = Calculate(graph, "MULTIPLY_ADD", { change, clip, 1.0 }) iferr_return;
+	NodeOutput lifted[3];
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		const NodeOutput chroma = Calculate(graph, "SUBTRACT", { saturated[i], luminance }) iferr_return;
+		lifted[i] = Calculate(graph, "MULTIPLY_ADD", { chroma, lowerFactor, luminance }) iferr_return;
+	}
+
+	// Clip to white, above: a colour whose largest channel m passes 1 becomes (1 - w) c + w ((1 - t) c / m + t), t the least of
+	// t_L = L (m - 1) / (m - L) (keeps L) and t_n = (n + 0.425 (m - 1) - n / m) / (1 - n / m) (n the smallest channel), at least 0.
+	// With m held at 1 or above a colour inside the range gets t = 0 and stays as it is.
+	const NodeOutput upperTwo = Calculate(graph, "MAXIMUM", { lifted[0], lifted[1] }) iferr_return;
+	const NodeOutput largest = Calculate(graph, "MAXIMUM", { upperTwo, lifted[2] }) iferr_return;
+	const NodeOutput largestHeld = Calculate(graph, "MAXIMUM", { largest, 1.0 }) iferr_return;
+	const NodeOutput over = Calculate(graph, "SUBTRACT", { largestHeld, 1.0 }) iferr_return;
+	const NodeOutput smallTwo = Calculate(graph, "MINIMUM", { lifted[0], lifted[1] }) iferr_return;
+	const NodeOutput smallest = Calculate(graph, "MINIMUM", { smallTwo, lifted[2] }) iferr_return;
+	const NodeOutput keptNumerator = Calculate(graph, "MULTIPLY", { luminance, over }) iferr_return;
+	const NodeOutput keptGap = Calculate(graph, "SUBTRACT", { largestHeld, luminance }) iferr_return;
+	const NodeOutput keptGapSafe = Calculate(graph, "MAXIMUM", { keptGap, TINY }) iferr_return;
+	const NodeOutput kept = Calculate(graph, "DIVIDE", { keptNumerator, keptGapSafe }) iferr_return;
+	const NodeOutput share = Calculate(graph, "DIVIDE", { smallest, largestHeld }) iferr_return;
+	const NodeOutput liftedSmallest = Calculate(graph, "MULTIPLY_ADD", { over, CLIP_LIFT, smallest }) iferr_return;
+	const NodeOutput liftNumerator = Calculate(graph, "SUBTRACT", { liftedSmallest, share }) iferr_return;
+	const NodeOutput liftGap = Calculate(graph, "SUBTRACT", { 1.0, share }) iferr_return;
+	const NodeOutput liftGapSafe = Calculate(graph, "MAXIMUM", { liftGap, TINY }) iferr_return;
+	const NodeOutput lift = Calculate(graph, "DIVIDE", { liftNumerator, liftGapSafe }) iferr_return;
+	const NodeOutput least = Calculate(graph, "MINIMUM", { kept, lift }) iferr_return;
+	const NodeOutput leastPositive = Calculate(graph, "MAXIMUM", { least, 0.0 }) iferr_return;
+	const NodeOutput white = Calculate(graph, "MINIMUM", { leastPositive, MOST_WHITE }) iferr_return;
+	const NodeOutput remaining = Calculate(graph, "SUBTRACT", { 1.0, white }) iferr_return;
+	const NodeOutput scale = Calculate(graph, "DIVIDE", { remaining, largestHeld }) iferr_return;
+	const maxon::Int combine = graph.Add("CompositorNodeCombineColor") iferr_return;
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		const NodeOutput full = Calculate(graph, "MULTIPLY_ADD", { lifted[i], scale, white }) iferr_return;
+		const NodeOutput towards = Calculate(graph, "SUBTRACT", { full, lifted[i] }) iferr_return;
+		const NodeOutput clipped = Calculate(graph, "MULTIPLY_ADD", { towards, clip, lifted[i] }) iferr_return;
+		// What is still below 0 is held at 0 (Octane's saturation alone renders 0 there, measured).
+		const NodeOutput positive = Calculate(graph, "MAXIMUM", { clipped, 0.0 }) iferr_return;
+		graph.Link(positive, combine, channelNames[i]) iferr_return;
+	}
+	graph.Link({ separate, "Alpha"_s }, combine, "Alpha") iferr_return;
+
+	// Gamma on the sRGB-encoded value: decode(encode(x)^(1 / g)), through Blender's own "sRGB" colour space (its piecewise curve,
+	// continued above 1), then back into the space Blender calculates in.
+	const NodeOutput encoded = ConvertSpace(graph, { combine, "Image"_s }, "Linear Rec.709", "sRGB") iferr_return;
+	const maxon::Int power = graph.Add("ShaderNodeGamma") iferr_return;
+	graph.Link(encoded, power, "Color") iferr_return;
+	graph.SetInput(power, "Gamma", 1.0 / gamma);
+	return ConvertSpace(graph, { power, "Color"_s }, "sRGB", space);
+}
+
 } // namespace cyclesrender

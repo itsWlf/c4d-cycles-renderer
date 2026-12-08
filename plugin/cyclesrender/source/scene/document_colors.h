@@ -66,6 +66,12 @@ public:
 	cinema::Vector ToRec709(const cinema::Vector& value) const;
 	/// True when the space Blender calculates in is linear Rec.709 itself (Basic colour management, or an OCIO render space of it).
 	maxon::Bool IsRec709() const { return _space == RENDERSPACE::REC709; }
+	/// The name of the space Blender calculates in among its own colour spaces, as its compositor's Convert Colorspace node takes it:
+	/// "Linear Rec.709", "ACEScg" or "Linear Rec.2020" (BlenderWorkingSpace's names, render_settings_map.cpp).
+	const maxon::Char* BlenderSpaceName() const
+	{
+		return _space == RENDERSPACE::ACESCG ? "ACEScg" : _space == RENDERSPACE::REC2020 ? "Linear Rec.2020" : "Linear Rec.709";
+	}
 
 	/// The weights of the red, green and blue values of the space Blender calculates in for their
 	/// luminance (CIE Y): Rec.709's 0.2126, 0.7152, 0.0722, carried into ACEScg or Rec.2020 through the

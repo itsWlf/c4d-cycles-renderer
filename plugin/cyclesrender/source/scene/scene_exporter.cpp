@@ -872,6 +872,19 @@ maxon::Result<void> SceneExporter::WalkScatter(cinema::BaseObject* op, const cin
 	return maxon::OK;
 }
 
+// What the Octane Object tag of @p op hands to it and everything below it (Walk; 0.4.0, P3): its camera and shadow visibility, until
+// another one, as a Compositing tag's (measured against Octane: a tag at its defaults below one that hides shows its object again).
+// Blender's camera and shadow ray visibility are Octane's: hidden from the camera, the object still casts its shadow and is seen in a
+// mirror and through glass; without its shadow it is still seen (docs/reference/c4d-sdk.md, "Octane").
+static void InheritOctaneObjectTag(const cinema::BaseObject* op, ObjectVisibility& visibility)
+{
+	const cinema::BaseTag* const tag = op->GetTag(OCTANE_OBJECT_TAG);
+	if (!tag)
+		return;
+	visibility.camera = GetBoolParameter(tag, OBJTAG_CAMERA_VISIBILITY, true);
+	visibility.shadow = GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true);
+}
+
 // What the Cycles Object tags of @p op hand to it and everything below it, tab by tab (Walk).
 void SceneExporter::InheritObjectTags(const cinema::BaseObject* op, maxon::UInt64 key, maxon::Bool inCache, Inherited& inherited) const
 {
@@ -991,7 +1004,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		}
 	}
 
-	// A Cycles Object tag overrides, tab by tab, for its object and everything below.
+	// An Octane Object tag (0.4.0, P3) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
+	InheritOctaneObjectTag(op, inherited.visibility);
 	InheritObjectTags(op, key, inCache, inherited);
 	// A Cycles Light tag works only on one of Cinema 4D's lights (lights/light_tag.h).
 	if (FindLightTag(op) && !IsTaggableLight(op))
@@ -3005,7 +3019,9 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 
 	if (_camera && _settings.writeCamera)
 	{
-		const CameraValues camera = CameraValues::Read(_camera);
+		CameraValues camera = CameraValues::Read(_camera);
+		// Octane's auto focus (0.4.0, P2), among the meshes of this export.
+		FocusAutomatically(camera);
 		cinema::Matrix cameraMotion[2];
 		const maxon::Bool moves = _motionOpen && _motionClose && _motionOpen->hasCamera && _motionClose->hasCamera &&
 			(_motionOpen->camera != camera.mg || _motionClose->camera != camera.mg);
@@ -3018,7 +3034,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			moves ? cameraMotion : nullptr) iferr_return;
 		// The camera's effects (the Imager tab of its Cycles Camera tag). Without any there is no item,
 		// and Blender's compositor stays off.
-		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects) iferr_return;
+		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager) iferr_return;
 		ImagerTarget target;
 		target.blenderVersion = _settings.blenderVersion;
 		target.eevee = _settings.eevee;
@@ -3478,6 +3494,24 @@ maxon::Bool SceneExporter::FindNearestHit(const cinema::Vector& origin, const ci
 	}
 	distance = best;
 	return found;
+}
+
+maxon::Bool SceneExporter::FocusAutomatically(CameraValues& camera) const
+{
+	if (!camera.autoFocus || camera.dof != CAMERADOF::ON)
+		return false;
+	// The ray through the middle of the camera's picture (its film offset counted), as the IPR's navigation casts one.
+	cinema::Vector origin;
+	cinema::Vector direction;
+	if (!CameraRay(camera, CameraFraming::Full(2, 2), 1.0, 1.0, origin, direction))
+		return false;
+	static const maxon::Float64 FARTHEST = 1.0e12;
+	maxon::Float64 distance = 0.0;
+	if (!FindNearestHit(origin, direction, FARTHEST, maxon::Delegate<maxon::Bool(const cinema::BaseObject*)>(), distance))
+		return false;
+	// Blender's focus distance is measured along the view axis.
+	camera.focusDistance = distance * maxon::Abs(Dot(direction, camera.mg.sqmat.v3.GetNormalized()));
+	return true;
 }
 
 } // namespace cyclesrender

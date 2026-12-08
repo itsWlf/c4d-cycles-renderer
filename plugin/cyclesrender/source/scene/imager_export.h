@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The effects of a camera's Cycles Camera tag (its Imager tab), with the camera's exposure before them
-// (the tag's Color tab and a Redshift camera's own), as a `compositor` item: a node graph in Blender's
-// own names, as materials are sent (protocol/protocol.md, "The compositor").
+// (the tag's Color tab, a Redshift camera's own, the Octane Camera tag's Imager), as a `compositor` item: a node graph in
+// Blender's own names, as materials are sent (protocol/protocol.md, "The compositor").
 
 #ifndef CYCLESRENDER_IMAGER_EXPORT_H__
 #define CYCLESRENDER_IMAGER_EXPORT_H__
@@ -10,6 +10,7 @@
 
 #include "../tags/imager_effects.h"
 #include "document_colors.h"
+#include "octane_camera.h"
 #include "redshift_camera.h"
 #include "scene_writer.h"
 
@@ -63,9 +64,12 @@ struct ImagerChain
 	/// Layers the plugin cannot send (an effect this version of the plugin does not know): the names, for a warning each.
 	maxon::BaseArray<maxon::String> unknown;
 	/// The camera's exposure in stops, applied to the scene-linear picture before the layers and before
-	/// the view: the Color tab's (CYCLESCAMERA_COLOR_EXPOSURE) plus a Redshift camera's (ReadRedshiftExposure).
-	/// It does not depend on the Imager tab's switch.
+	/// the view: the Color tab's (CYCLESCAMERA_COLOR_EXPOSURE) plus a Redshift camera's (ReadRedshiftExposure) plus the
+	/// Octane Camera tag's Imager's (ReadOctaneImager, log2 of its factor). It does not depend on the Imager tab's switch.
 	maxon::Float64 exposure = 0.0;
+	/// The Octane Camera tag's Imager after the exposure (0.4.0, P1): before the Color tab's corrections, so that the Cycles
+	/// Camera tag acts on Octane's look as Redshift's layers come before the tag's own (docs/architecture.md, decision 39).
+	OctaneImagerColor octane;
 	/// The Color tab's corrections after the exposure, before Redshift's layers and the tag's own; also independent of
 	/// the Imager tab's switch.
 	CameraColor color;
@@ -78,7 +82,10 @@ struct ImagerChain
 	maxon::Int redshiftLayers = 0;
 	maxon::Bool redshiftAcescg = false;
 
-	maxon::Bool IsEmpty() const { return layers.IsEmpty() && unknown.IsEmpty() && exposure == 0.0 && color.IsNeutral() && notes.IsEmpty(); }
+	maxon::Bool IsEmpty() const
+	{
+		return layers.IsEmpty() && unknown.IsEmpty() && exposure == 0.0 && octane.IsNeutral() && color.IsNeutral() && notes.IsEmpty();
+	}
 	maxon::Result<void> CopyFrom(const ImagerChain& other);
 
 	/// One value of a layer the plugin makes itself (a translated effect), by the setting's identifier.
@@ -99,8 +106,10 @@ struct ImagerChain
 	/// without a layer that is switched on (no Cycles Camera tag, or its Imager tab switched off).
 	/// What Redshift does to the picture of this camera is translated first, as far as @p redshift says (the
 	/// Render Settings' "Scene Translation" > "Redshift"; all of it by default): its exposure, and as layers
-	/// before the tag's own (scene/redshift_camera.h, ReadRedshiftEffects).
-	static maxon::Result<ImagerChain> Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift = RedshiftTranslation());
+	/// before the tag's own (scene/redshift_camera.h, ReadRedshiftEffects). So is the Octane Camera tag's Imager while
+	/// @p octane is on (the Render Settings' "Scene Translation" > "Octane", "Camera Imager"; scene/octane_camera.h).
+	static maxon::Result<ImagerChain> Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift = RedshiftTranslation(),
+		maxon::Bool octane = true);
 };
 
 /// What renders the picture the `compositor` item is for.
@@ -114,7 +123,7 @@ struct ImagerTarget
 //----------------------------------------------------------------------------------------
 /// Writes @p chain as the `compositor` item: the rendered picture, then the camera's exposure (an
 /// Exposure node, there at 0 stops too, so that another exposure is another value and never another
-/// graph), then the Color tab's other corrections (all four, when one of them is not neutral, so that
+/// graph), then the Octane Imager's corrections (all of them while one is not neutral), then the Color tab's other corrections (all four, when one of them is not neutral, so that
 /// another value of one of them is never another graph; none while all are neutral), then per layer the effect and a Mix by the layer's opacity, then the output.
 /// A layer for the other engine than @p target's is left out, as if it were switched off.
 /// What the Blender in use (@p target's blenderVersion) does not have is left out and

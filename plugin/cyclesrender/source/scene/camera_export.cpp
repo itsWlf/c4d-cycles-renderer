@@ -11,6 +11,7 @@
 
 #include "../tags/camera_tag.h"
 #include "camera_export.h"
+#include "octane_camera.h"
 #include "parameters.h"
 #include "redshift_camera.h"
 
@@ -211,9 +212,10 @@ static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObj
 	panorama.cylinderRadius = data.GetFloat(CYCLESCAMERA_LENS_CYLINDER_RADIUS, CAMERATAG_DEFAULT::CYLINDER_RADIUS);
 }
 
-// What of Redshift's depth of field is named (ReadRedshiftDepthOfField); none once the Cycles Camera tag's wins.
+// What of Redshift's and Octane's depth of field is named (ReadRedshiftDepthOfField, ReadOctaneDepthOfField); none once the
+// Cycles Camera tag's wins.
 static const CAMERANOTE REDSHIFT_BOKEH_NOTES = CAMERANOTE::BOKEH_IMAGE | CAMERANOTE::BOKEH_ABERRATION | CAMERANOTE::BOKEH_AUTO_FOCUS |
-	CAMERANOTE::BOKEH_BLADES | CAMERANOTE::BOKEH_POWER;
+	CAMERANOTE::BOKEH_BLADES | CAMERANOTE::BOKEH_POWER | CAMERANOTE::OCTANE_ROUNDNESS | CAMERANOTE::OCTANE_EDGE | CAMERANOTE::OCTANE_SIDES;
 
 // The Cycles Camera tag's Depth of Field tab.
 static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseContainer& data, CameraValues& values)
@@ -221,7 +223,8 @@ static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseCo
 	// A tagged camera has depth of field only while the box is checked, as Blender's camera; the
 	// camera's own values and the render setting then no longer count (the maintainer, 2026-11-12).
 	// Redshift's own depth of field of the camera (already in values, ON) still counts with the box unchecked, as
-	// Redshift's exposure counts beside the tag's Color tab (0.3.0, F13 W12; docs/architecture.md, decision 43).
+	// Redshift's exposure counts beside the tag's Color tab (0.3.0, F13 W12; docs/architecture.md, decision 43); so does
+	// the Octane Camera tag's thin lens (0.4.0, P2).
 	if (!data.GetBool(CYCLESCAMERA_DOF_ENABLE, false))
 	{
 		if (values.dof != CAMERADOF::ON)
@@ -230,6 +233,7 @@ static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseCo
 	}
 
 	values.notes &= ~REDSHIFT_BOKEH_NOTES;
+	values.autoFocus = false;
 	values.dof = CAMERADOF::ON;
 	values.focusDistance = data.GetFloat(CYCLESCAMERA_DOF_FOCUS_DISTANCE, CAMERATAG_DEFAULT::FOCUS_DISTANCE);
 	values.fStop = data.GetFloat(CYCLESCAMERA_DOF_FSTOP, CAMERATAG_DEFAULT::FSTOP);
@@ -303,7 +307,12 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera)
 	// Redshift's own depth of field (a Redshift camera's Bokeh, the RS Camera tag's); a perspective view's only, as Cinema
 	// 4D's own (Redshift's orthographic camera is not measured).
 	if (values.kind == CAMERAKIND::PERSPECTIVE)
+	{
 		ReadRedshiftDepthOfField(camera, values);
+		// The Octane Camera tag's thin lens (0.4.0, P2), on a perspective view only (its orthographic and other camera types are
+		// named, scene/octane_notes.cpp).
+		ReadOctaneDepthOfField(camera, values);
+	}
 
 	if (const cinema::BaseTag* const tag = FindCameraTag(camera))
 	{
@@ -497,6 +506,13 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 			writer.Warn(FormatString("Camera \"@\": Blender's aperture has at most 16 blades; the bokeh is round.", camera.name));
 		if ((camera.notes & CAMERANOTE::BOKEH_POWER) != CAMERANOTE::NONE)
 			writer.Warn(FormatString("Camera \"@\": the Power of Redshift's bokeh is approximated: Blender's bokeh is even, as wide on average as Redshift's.", camera.name));
+		if ((camera.notes & CAMERANOTE::OCTANE_ROUNDNESS) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": the Octane Camera tag's bokeh roundedness between 0 and 1 is approximated: Blender's aperture is a polygon "
+				"(roundedness below 0.5) or round.", camera.name));
+		if ((camera.notes & CAMERANOTE::OCTANE_EDGE) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": the Octane Camera tag's aperture edge is not translated; Blender's bokeh is even.", camera.name));
+		if ((camera.notes & CAMERANOTE::OCTANE_SIDES) != CAMERANOTE::NONE)
+			writer.Warn(FormatString("Camera \"@\": Blender's aperture has 3 to 16 blades; the Octane Camera tag's bokeh of another side count is round.", camera.name));
 	}
 
 	JsonWriter& json = writer.BeginItem("camera", "camera"_s);

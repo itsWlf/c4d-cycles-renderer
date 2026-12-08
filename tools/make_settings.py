@@ -489,6 +489,14 @@ PAGE = [
                     B(1527, "CYCLES_REDSHIFT_COLOR_CONTROLS", "Color Controls", True, None, enable=("CYCLES_REDSHIFT_EFFECTS", 1))),
             ], open=False),
         ]),
+        # 0.4.0, P1: OctaneRender's section. Ids from 1530 (1528 and 1529 are left free; 1512 to 1519 stay the Redshift section's).
+        group(2213, "CYCLES_GROUP_OCTANE", "Octane", [
+            # On: the Imager of the Octane Camera tag on the camera the render looks through, while its "Enable Imager" is on:
+            # its exposure, saturation, clip to white and gamma, after the camera's exposure and before the Cycles Camera tag's
+            # Color tab (scene/octane_camera.cpp, scene/imager_built.cpp). Off: none of it, and no console line about it. Depth of
+            # field is how the camera sees and stays translated (as Redshift's, docs/architecture.md, decision 43).
+            B(1530, "CYCLES_OCTANE_IMAGER", "Camera Imager", True, None),
+        ]),
     ]),
 
     group(2006, "CYCLES_GROUP_PASSES", "AOVs", [

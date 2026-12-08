@@ -26,13 +26,14 @@ enum class CAMERAKIND
 
 /// Where depth of field comes from. A camera with a Cycles Camera tag is governed by the tag's
 /// checkbox "Depth of Field", as Blender's camera is by its own (the maintainer, 2026-11-12); since 0.3.0 (F13 W12)
-/// Redshift's own depth of field of the camera (its Bokeh, or the RS Camera tag's) counts too, unless the Cycles
-/// Camera tag's box is checked (scene/redshift_camera.h, ReadRedshiftDepthOfField).
+/// Redshift's own depth of field of the camera (its Bokeh, or the RS Camera tag's) counts too, and since 0.4.0 (P2)
+/// the Octane Camera tag's thin lens, unless the Cycles Camera tag's box is checked (scene/redshift_camera.h,
+/// ReadRedshiftDepthOfField; scene/octane_camera.h, ReadOctaneDepthOfField).
 enum class CAMERADOF
 {
-	RENDER_SETTINGS,	///< no tag, no Redshift bokeh: the camera's own focus distance and f-stop, when the render setting asks for it
-	ON,								///< the tag's box checked (the tag's values), or Redshift's bokeh (its values): on, whatever the render setting says
-	OFF								///< the tag's box unchecked and no Redshift bokeh: sharp, whatever the camera and the render setting say
+	RENDER_SETTINGS,	///< no tag, no Redshift bokeh, no Octane thin lens: the camera's own focus distance and f-stop, when the render setting asks for it
+	ON,								///< the tag's box checked (the tag's values), or Redshift's bokeh or Octane's thin lens (their values): on, whatever the render setting says
+	OFF								///< the tag's box unchecked and neither of the others: sharp, whatever the camera and the render setting say
 } MAXON_ENUM_LIST(CAMERADOF);
 
 /// Things about a camera the exporter can only approximate; each becomes a warning.
@@ -47,7 +48,11 @@ enum class CAMERANOTE
 	BOKEH_ABERRATION = 1 << 5,		///< Redshift's spherical aberration: a uniform bokeh as wide in the mean
 	BOKEH_AUTO_FOCUS = 1 << 6,		///< Redshift's Auto Focus Distance: the distance the camera holds
 	BOKEH_BLADES = 1 << 7,				///< more blades than Blender's 16: rendered round
-	BOKEH_POWER = 1 << 8					///< the RS Camera tag's or RS Post-Effects' bokeh "Power": as the aberration
+	BOKEH_POWER = 1 << 8,					///< the RS Camera tag's or RS Post-Effects' bokeh "Power": as the aberration
+	// Octane's thin lens (0.4.0, P2; scene/octane_camera.h):
+	OCTANE_ROUNDNESS = 1 << 9,		///< a bokeh roundedness between 0 and 1: rendered as the polygon (below 0.5) or round
+	OCTANE_EDGE = 1 << 10,				///< an aperture edge other than 1: the bokeh is even
+	OCTANE_SIDES = 1 << 11				///< more bokeh sides than Blender's 16 blades (or fewer than 3) with a roundedness below 0.5: round
 } MAXON_ENUM_FLAGS(CAMERANOTE);
 
 /// Blender's panorama settings (Lens panel), angles in radians. Defaults are Blender's.
@@ -101,10 +106,14 @@ struct CameraValues
 	maxon::Int32 blades = 0;
 	maxon::Float64 bladeRotation = 0.0;	///< radians
 	maxon::Float64 ratio = 1.0;
+	/// Octane's auto focus (0.4.0, P2): the focus is the distance to the first surface the camera sees at the picture's middle,
+	/// worked out where the scene's meshes are known (SceneExporter::FocusAutomatically); focusDistance is the tag's focal depth
+	/// until then, which counts where nothing is hit (as in Octane, measured).
+	maxon::Bool autoFocus = false;
 	PanoramaValues panorama;
 	CAMERANOTE notes = CAMERANOTE::NONE;
 
-	/// Reads the camera, its projection and its Cycles Camera tag (tags/camera_tag.h).
+	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, and its Cycles Camera tag (tags/camera_tag.h).
 	static CameraValues Read(const cinema::BaseObject* camera);
 
 	/// Whether the frame gets depth of field.

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // What else an OctaneRender scene has that the plugin does not translate, named in the console (0.4.0, O7; AGENTS.md, "Tell the user
-// what is not translated"): the render camera's Octane Camera tag, an object's Octane Object and Rest Position tags, Octane's objects
+// what is not translated"; since P1 to P3 without what is translated: the Camera tag's Imager exposure, gamma, saturation and clip to
+// white, its thin lens's depth of field, the Object tag's camera and shadow visibility): the render camera's Octane Camera tag, an
+// object's Octane Object and Rest Position tags, Octane's objects
 // that Octane alone builds (Vectron and its operators, the ORBX Loader, Gaussian splats, decals, the Unit Volume), and Octane's render
 // settings in a scene set up for Octane. Each only where it is in the scene, switched on and set away from what changes nothing
 // (the defaults read from c4dpy, internal/o7/probe_dump.py; what counts measured against Octane, internal/o7/probe_imager.py;
@@ -18,8 +20,9 @@ namespace cyclesrender
 
 //----------------------------------------------------------------------------------------
 /// What of Octane's the object @p op carries and the plugin does not translate, a line each into @p notes: its Octane Object tag's
-/// settings that differ from a new tag's (visibility, render layer and baking ids, object motion blur, subdivision, render as hair,
-/// particle rendering, meshlet, the light pass mask), its Octane Rest Position tag switched on, and @p op itself when it is one of
+/// settings that differ from a new tag's (general, dirt, curvature and round edges visibility, render layer and baking ids, object
+/// motion blur, subdivision, render as hair, particle rendering, meshlet, the light pass mask; camera and shadow visibility are
+/// translated, the walk), its Octane Rest Position tag switched on, and @p op itself when it is one of
 /// Octane's objects that Octane builds at render time (Vectron and the operators below it, the ORBX Loader, Decal, Gaussian Splat,
 /// Unit Volume), switched on. A Vectron operator below another of the family is left to the line of the one above it.
 /// The caller asks only for objects that render (its own green check and the visibility of what is above it).
@@ -29,8 +32,10 @@ maxon::Result<void> NoteOctaneObject(const cinema::BaseObject* op, maxon::BaseAr
 //----------------------------------------------------------------------------------------
 /// What of Octane's the document @p doc renders with and the plugin does not translate, a line each into @p notes: the Octane
 /// Camera tag on @p camera (the camera the render looks through; nullptr for the editor's view), with the settings that change the
-/// picture and differ from a new tag's (the camera type, orthographic, distortion, lens shift, depth of field, stereo output, the
-/// Imager's values while it is switched on, post processing, motion blur); and, in a document whose render data holds Octane's
+/// picture and differ from a new tag's (the camera type, orthographic, distortion, lens shift, a depth of field that is not
+/// translated (scene/octane_camera.h, IsOctaneThinLensTranslated), stereo output, the Imager's values while it is switched on but
+/// exposure, gamma, saturation and clip to white (translated; with the Scene Translation's switch off neither translated nor named,
+/// as Redshift's effects), post processing, motion blur); and, in a document whose render data holds Octane's
 /// renderer (FindOctaneRenderer), its kernel when it counts ("Override render settings" on) and is the info channel, PMC or photon
 /// tracing, clay rendering, render layers, render passes and AOVs. Nothing for a document without Octane's things.
 //----------------------------------------------------------------------------------------
