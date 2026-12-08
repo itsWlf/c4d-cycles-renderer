@@ -118,6 +118,13 @@ static const cinema::Int32 ID_CONVERT_TO_STANDARD_NODE_MATERIAL = 1075617;
 /// start and stop the render").
 static const cinema::Int32 ID_VIEWPORT_IPR_COMMAND = 1075933;
 
+/// The command "Create Cycles Proxy" (0.4.0, E3; objects/proxy_command.h): the selected objects, with what is below them and the
+/// materials they use, written into a .blend file by a Blender of its own, and a Cycles Proxy linked to that file put where they
+/// were, the originals switched off, in one undo step. In the menus "Cycles" (main menu bar, views' menu bar), the Extensions
+/// menu's "Cycles Render" submenu and the IPR window's File menu. Issued by the maintainer, 2026-12-08 ("Here is a plugin ID for
+/// the create Proxy command: 1075943").
+static const cinema::Int32 ID_CREATE_PROXY_COMMAND = 1075943;
+
 /// The scene hook that tells the IPR the document was evaluated during a modal loop
 /// (ipr/ipr_scenehook.h), and since 0.4.0 (V2) draws the IPR's picture into a view (ipr/viewport_picture.h).
 /// Stored in every scene file saved with the plugin, which is why it has a number of its own and does not

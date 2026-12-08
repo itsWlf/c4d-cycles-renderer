@@ -9,9 +9,38 @@
 
 #include "c4d.h"
 #include "c4d_filterdata.h"
+#include "maxon/hashmap.h"
+
+#include "../session/bridge_client.h"
+#include "blend_export.h"
 
 namespace cyclesrender
 {
+
+/// How ExportBlendDocument exports a document.
+struct BlendDocumentOptions
+{
+	maxon::String path;                  ///< the .blend file to write
+	maxon::Bool pack = false;            ///< also pack the user's own pictures and copy the user's volumes beside the file
+	maxon::Bool status = false;          ///< the status bar says what happens (main thread only)
+	/// The settings: false (the saver's rule) Cycles Render's of the active render data when it is the document's renderer,
+	/// else Blender's defaults with the Preferences' Default Engine, which the warnings then say; true (a proxy's file, whose
+	/// settings no proxy reads) Cycles Render's stored settings whatever the renderer (GetDocumentRenderSettings), without a
+	/// word, and without motion blur and the Vector pass (a proxy shows its file at one moment).
+	maxon::Bool proxyFile = false;
+	maxon::Bool camera = true;           ///< the document's camera in the file; false: no camera at all (`save_blend` with `camera` false)
+	const maxon::HashSet<const cinema::BaseObject*>* only = nullptr;   ///< only what these objects show (ExportSettings::only); nullptr: all
+};
+
+//----------------------------------------------------------------------------------------
+/// Exports @p copy (a copy of a document, evaluated here as a render evaluates its own: the caller frees it) into a .blend
+/// file: opens @p client (a Blender of its own, BRIDGEMODE::FINAL), sends the render settings and the scene as a final
+/// frame exports it, with Cinema 4D's names, then `save_blend`. @p client stays open, so that the caller can ask it more
+/// before its Shutdown(); an error leaves it to the caller too (destroying it ends Blender). Blocks; main thread.
+/// @param[out] warnings  What the export says for the console (what is not translated, the settings used).
+//----------------------------------------------------------------------------------------
+maxon::Result<BlendExportResult> ExportBlendDocument(BridgeClient& client, cinema::BaseDocument* copy, const BlendDocumentOptions& options,
+	maxon::BaseArray<maxon::String>& warnings);
 
 //----------------------------------------------------------------------------------------
 /// The scene saver. Its one option, "Pack External Files" (res/description/fcyclesblendexport), is the saver node's

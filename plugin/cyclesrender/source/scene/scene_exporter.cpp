@@ -1044,7 +1044,9 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		inherited.visible = false;
 	inherited.forceVisible = false;
 	const cinema::LayerData* const layer = op->GetLayerData(_doc);
-	const maxon::Bool layerVisible = inherited.layerVisible && (!layer || layer->render);
+	// ExportSettings::only (a proxy's file): outside the objects asked for and what they show counts as on a hidden layer.
+	inherited.inOnly = inherited.inOnly || (_settings.only && !inCache && _settings.only->Contains(op));
+	const maxon::Bool layerVisible = inherited.layerVisible && (!layer || layer->render) && (!_settings.only || inherited.inOnly);
 
 	inherited.stack = ExtendStack(inherited.stack, op) iferr_return;
 

@@ -43,7 +43,7 @@ static maxon::Bool HasSubmenu(const cinema::BaseContainer& menu, const maxon::St
 
 // The one list of the plugin's commands and objects, for the Extensions menu's submenu and the main menu's "Cycles", so that
 // the two cannot drift apart: the IPR window, the viewport IPR (0.4.0, V2), then the material types with the convert
-// commands, and the objects, in the order of the IPR window's menus.
+// commands, and the objects, in the order of the IPR window's menus, and below a line "Create Cycles Proxy" (0.4.0, E3).
 static cinema::BaseContainer PluginMenu(const maxon::String& title)
 {
 	cinema::BaseContainer materials;
@@ -84,6 +84,8 @@ static cinema::BaseContainer PluginMenu(const maxon::String& title)
 	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
 	menu.InsData(cinema::MENURESOURCE_SUBMENU, materials);
 	menu.InsData(cinema::MENURESOURCE_SUBMENU, objects);
+	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
+	AddCommand(menu, ID_CREATE_PROXY_COMMAND);
 	return menu;
 }
 
@@ -141,6 +143,9 @@ cinema::Bool AddViewMenu()
 	AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
 	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
 	AddCommand(menu, ID_IPR_COMMAND);
+	// The selection as a Cycles Proxy (0.4.0, E3), as in the main menu's "Cycles".
+	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
+	AddCommand(menu, ID_CREATE_PROXY_COMMAND);
 	bar->InsData(cinema::MENURESOURCE_SUBMENU, menu);
 	return true;
 }

@@ -12,6 +12,8 @@
 
 #include "c4d.h"
 
+#include "../session/bridge_client.h"
+
 namespace cyclesrender
 {
 
@@ -92,6 +94,14 @@ maxon::String DescribeProxyContent(const cinema::BaseObject* proxy, const cinema
 /// @return  What was read, in a sentence for the status bar.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::String> ReadProxyFile(cinema::BaseObject* proxy, cinema::BaseDocument* doc);
+
+//----------------------------------------------------------------------------------------
+/// What ReadProxyFile does once it has a Blender: asks @p client (open, the caller's) what the file @p found holds
+/// (`blend_info`) and stores the answer in @p proxy, in one undo step when @p doc is given (the object is in it); nullptr:
+/// no undo (an object not yet inserted: "Create Cycles Proxy" asks the Blender that wrote the file, objects/proxy_command.h).
+/// @return  What was read, in a sentence for the status bar.
+//----------------------------------------------------------------------------------------
+maxon::Result<maxon::String> StoreProxyContent(BridgeClient& client, cinema::BaseObject* proxy, const cinema::Filename& found, cinema::BaseDocument* doc);
 
 //----------------------------------------------------------------------------------------
 /// The box @p proxy is drawn as, in its own axes and the document's units: that of the scene or

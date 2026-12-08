@@ -24,6 +24,7 @@
 #include "lights/light_tag.h"
 #include "objects/environment_object.h"
 #include "objects/fog_object.h"
+#include "objects/proxy_command.h"
 #include "objects/proxy_object.h"
 #include "objects/scatter_object.h"
 #include "plugin_menu.h"
@@ -87,6 +88,8 @@ auto cinema::PluginStart() -> cinema::Bool
 		ApplicationOutput("Cycles Render: could not register the Viewport IPR command (id @).", cyclesrender::ID_VIEWPORT_IPR_COMMAND);
 	if (!cyclesrender::RegisterBlendSaver())
 		ApplicationOutput("Cycles Render: could not register the scene saver \"Blender (*.blend)\" of File > Export (id @).", cyclesrender::ID_BLEND_SAVER);
+	if (!cyclesrender::RegisterCreateProxyCommand())
+		ApplicationOutput("Cycles Render: could not register the command \"Create Cycles Proxy\" (id @).", cyclesrender::ID_CREATE_PROXY_COMMAND);
 	if (!cyclesrender::RegisterCameraCommand())
 		ApplicationOutput("Cycles Render: could not register the Cycles Camera command (id @).", cyclesrender::ID_CAMERA_COMMAND);
 	// Without the hook no evaluation inside a modal loop is followed (ipr/ipr_scenehook.h): the meshes of

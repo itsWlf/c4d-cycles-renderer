@@ -29,6 +29,7 @@
 #include "../materials/baked_files.h"
 #include "../platform/process_stats.h"
 #include "../platform/shared_memory.h"
+#include "../objects/proxy_command.h"
 #include "../objects/scatter_object.h"
 #include "../scene/fog_export.h"
 #include "../scene/proxy_export.h"
@@ -1473,6 +1474,8 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("convertfrom "_s) ? ConvertFromAnswer(command.GetPart(12, command.GetLength() - 12))
 		: command.StartsWith("cyclesview "_s) ? CyclesViewAnswer(command.GetPart(11, command.GetLength() - 11))
 		: command.StartsWith("importsurface "_s) ? ImportSurfaceAnswer(command.GetPart(14, command.GetLength() - 14))
+		: command.StartsWith("proxyfile "_s) ? CreateProxyFileAnswer(command.GetPart(10, command.GetLength() - 10))
+		: command == "proxylast"_s ? CreateProxyLastAnswer()
 		: Execute(command));
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, answer, true);
 	return true;

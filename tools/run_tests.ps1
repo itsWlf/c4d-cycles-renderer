@@ -215,7 +215,8 @@ $bridgeTests = @(
                                      "${B}final/__init__.py") },
   # `save_blend` (0.4.0, E1): the session's scene as a .blend, in both modes; the session unchanged (picture, paths, the live
   # render not started over); the file in a plain Blender: names, camera, resolution, packed and copied files, renders as
-  # the session; Blender writes the file, so this one also runs on the other Blender versions.
+  # the session; a file without a camera (`camera` false, 0.4.0 E3); Blender writes the file, so this one also runs on the
+  # other Blender versions.
   @{ Name = "test_save_blend"; Covers = @("${B}export/*", "${B}server.py", "${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py",
                                           "${B}scene/instancers.py", "${B}scene/volumes.py", "${B}scene/materials.py", "tests/bridge/blend_check.py") }
 )
@@ -675,9 +676,17 @@ $c4dTests = @(
      Covers = @("${P}scene/blend_saver.*", "${P}scene/blend_export.*", "${P}scene/scene_writer.*", "${P}videopost/cycles_videopost.*",
                 "${P}videopost/render_settings_map.*", "${R}description/fcyclesblendexport.*", "${R}strings_en-US/description/fcyclesblendexport.str",
                 "${P}main.cpp", "${B}export/*", "tests/bridge/blend_check.py") },
-  # The same without a Blender it can start (g_cyclesRenderBlender names none): refused in a render's words, nothing written.
-  @{ Name = "export_blend_missing"; Settings = @{ g_cyclesRenderBlender = (Join-Path $out "no_blender_here\blender.exe") }
-     Covers = @("${P}scene/blend_saver.*", "${P}prefs/settings.*") },
+  # The same without a Blender it can start (g_cyclesRenderBlender names none): refused in a render's words, nothing written;
+  # "Create Cycles Proxy" refused the same way before it asks for a file (read through the test hook).
+  @{ Name = "export_blend_missing"; Settings = @{ g_cyclesRenderBlender = (Join-Path $out "no_blender_here\blender.exe"); g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}scene/blend_saver.*", "${P}prefs/settings.*", "${P}objects/proxy_command.*") },
+  # "Create Cycles Proxy" (0.4.0, E3; CallCommand, the file question answered through the test hook): the selection's file (in a
+  # plain Blender: those objects and their materials only, no camera, the baked picture packed), the proxy at the first object's
+  # place, read, selected, the originals switched off; the scene rendered with the proxy as before, a proxy of a proxy too; one
+  # undo per run; "Hide Originals" off; refused, failing, only a camera; the IPR running meanwhile ("verify"); no Blender left.
+  @{ Name = "create_proxy"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}objects/proxy_command.*", "${P}objects/proxy_object.*", "${P}scene/proxy_export.*", "${P}scene/blend_saver.*",
+                "${P}scene/blend_export.*", "${P}scene/scene_exporter.*", "${P}ids.h", "${B}export/*", "${B}scene/proxies.py", "tests/bridge/blend_check.py") },
   @{ Name = "ipr_window_checks"; Tier = "smoke"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/*", "${R}icons/*", "tools/make_icons.py", "${P}materials/material_preview.*", "${P}materials/baked_files.*", "${P}prefs/*", "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str", "tests/c4d/harness/*") },
   @{ Name = "ipr_follow_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }

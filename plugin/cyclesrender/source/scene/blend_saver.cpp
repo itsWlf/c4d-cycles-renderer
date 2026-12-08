@@ -82,24 +82,23 @@ static void Status(maxon::Bool shown, const maxon::String& text)
 	}
 }
 
-// The whole export of @p copy (the saver's copy of the document): a Blender of its own, the scene, the settings, the file; that Blender ended.
-static maxon::Result<BlendExportResult> ExportDocument(cinema::BaseDocument* copy, const maxon::String& path, maxon::Bool pack, maxon::Bool status,
+maxon::Result<BlendExportResult> ExportBlendDocument(BridgeClient& client, cinema::BaseDocument* copy, const BlendDocumentOptions& options,
 	maxon::BaseArray<maxon::String>& warnings)
 {
 	iferr_scope;
-	const maxon::String file = cinema::Filename(path).GetFileString();
+	const maxon::String file = cinema::Filename(options.path).GetFileString();
+	const maxon::Bool status = options.status;
 
-	maxon::Bool documentsOwn = false;
-	const cinema::BaseContainer settings = SaverRenderSettings(copy, documentsOwn);
+	maxon::Bool documentsOwn = true;
+	const cinema::BaseContainer settings = options.proxyFile ? GetDocumentRenderSettings(copy) : SaverRenderSettings(copy, documentsOwn);
 	if (!documentsOwn)
 	{
 		warnings.Append(FormatString("Cycles Render is not the document's renderer: the file gets Blender's default render settings with @ "
 			"(Preferences > Renderer > Cycles Render, Default Engine).", settings.GetInt32(CYCLES_ENGINE) == CYCLES_ENGINE_EEVEE ? "Eevee"_s : "Cycles"_s)) iferr_return;
 	}
 
-	// The Blender: destroyed before the copy, and ended at once if anything below fails.
+	// The caller's Blender: ended at once by the caller's client if anything below fails.
 	Status(status, FormatString("Cycles Render: exporting @, starting Blender...", file));
-	BridgeClient client;
 	client.Open(BRIDGEMODE::FINAL) iferr_return;
 	SendRenderSettings(client, settings, copy, nullptr, warnings) iferr_return;
 
@@ -107,13 +106,14 @@ static maxon::Result<BlendExportResult> ExportDocument(cinema::BaseDocument* cop
 	// its motion, so the request carries only its name.
 	const maxon::Bool eevee = settings.GetInt32(CYCLES_ENGINE, CYCLES_ENGINE_CYCLES) == CYCLES_ENGINE_EEVEE;
 	BlendExport what;
-	what.path = path;
-	what.pack = pack;
+	what.path = options.path;
+	what.pack = options.pack;
 	ExportSettings exportSettings = GetExportSettings(settings, 1, 1);
 	DescribeDocumentForBlendFile(copy, exportSettings.depthOfField, eevee && client.GetBlenderVersion() < EEVEE_PANORAMA_VERSION, what) iferr_return;
-	const maxon::String cameraName = what.cameraItem.IsPopulated() ? what.cameraName : maxon::String();
+	const maxon::String cameraName = what.cameraItem.IsPopulated() && options.camera ? what.cameraName : maxon::String();
 	what.cameraItem = maxon::String();
 	what.cameraName = maxon::String();
+	what.noCamera = !options.camera;
 
 	// The scene as a final frame exports it: the same settings, the same evaluations, the camera written.
 	Status(status, FormatString("Cycles Render: exporting @, the scene...", file));
@@ -121,10 +121,14 @@ static maxon::Result<BlendExportResult> ExportDocument(cinema::BaseDocument* cop
 	exportSettings.pixelAspect = what.pixelAspect;
 	exportSettings.blenderVersion = client.GetBlenderVersion();
 	exportSettings.blenderVersionText = client.GetBlenderVersionText();
+	exportSettings.writeCamera = options.camera;
+	exportSettings.only = options.only;
+	if (options.proxyFile)
+		exportSettings.motionBlur = false;
 	maxon::BaseArray<ItemName> names;
 	{
 		SceneWriter writer(true);
-		WriteFinalScene(copy, exportSettings, settings.GetBool(CYCLES_PASS_VECTOR, false), true, nullptr, writer) iferr_return;
+		WriteFinalScene(copy, exportSettings, !options.proxyFile && settings.GetBool(CYCLES_PASS_VECTOR, false), true, nullptr, writer) iferr_return;
 		for (const maxon::String& warning : writer.GetWarnings())
 		{
 			warnings.Append(warning) iferr_return;
@@ -141,7 +145,20 @@ static maxon::Result<BlendExportResult> ExportDocument(cinema::BaseDocument* cop
 	what.names = &names;
 
 	Status(status, FormatString("Cycles Render: exporting @, Blender writes the file...", file));
-	BlendExportResult result = SaveBlendFile(client, what) iferr_return;
+	return SaveBlendFile(client, what);
+}
+
+// The whole export of @p copy (the saver's copy of the document): a Blender of its own, the scene, the settings, the file; that Blender ended.
+static maxon::Result<BlendExportResult> ExportDocument(cinema::BaseDocument* copy, const maxon::String& path, maxon::Bool pack, maxon::Bool status,
+	maxon::BaseArray<maxon::String>& warnings)
+{
+	iferr_scope;
+	BlendDocumentOptions options;
+	options.path = path;
+	options.pack = pack;
+	options.status = status;
+	BridgeClient client;
+	BlendExportResult result = ExportBlendDocument(client, copy, options, warnings) iferr_return;
 	client.Shutdown() iferr_return;
 	return result;
 }

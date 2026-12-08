@@ -28,6 +28,7 @@ struct BlendExport
 	maxon::BaseArray<maxon::String> folders;       ///< folders whose files do not last (SessionFolders): packed, or copied beside
 	maxon::String cameraItem;                      ///< the JSON object of a `camera` item: the file's camera; empty: Blender's stays
 	maxon::String cameraName;                      ///< what the camera is called in the file
+	maxon::Bool noCamera = false;                  ///< the file has no camera at all (`camera` false: a proxy's file, 0.4.0, E3); cameraItem is then ignored
 	maxon::Int32 width = 0;                        ///< the file's render resolution; 0: as Blender holds it
 	maxon::Int32 height = 0;
 	maxon::Float64 pixelAspect = 1.0;              ///< width of a pixel over its height

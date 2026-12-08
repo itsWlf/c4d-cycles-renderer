@@ -67,7 +67,9 @@ void WriteBlendExportRequest(JsonWriter& request, const BlendExport& what)
 	for (const maxon::String& folder : what.folders)
 		request.String(nullptr, folder);
 	request.EndArray();
-	if (what.cameraItem.IsPopulated())
+	if (what.noCamera)
+		request.Bool("camera", false);
+	else if (what.cameraItem.IsPopulated())
 		request.Raw("camera", what.cameraItem);
 	if (what.width > 0 && what.height > 0)
 	{
@@ -83,7 +85,7 @@ void WriteBlendExportRequest(JsonWriter& request, const BlendExport& what)
 		for (const ItemName& entry : *what.names)
 			names += (names.GetLength() > 1 ? ","_s : ""_s) + JsonQuoted(entry.id) + ":"_s + JsonQuoted(entry.name);
 	}
-	if (what.cameraItem.IsPopulated() && what.cameraName.IsPopulated())
+	if (!what.noCamera && what.cameraItem.IsPopulated() && what.cameraName.IsPopulated())
 		names += (names.GetLength() > 1 ? ","_s : ""_s) + JsonQuoted("camera"_s) + ":"_s + JsonQuoted(what.cameraName);
 	request.Raw("names", names + "}"_s);
 }

@@ -61,8 +61,12 @@ def save(scene, header, window=None):
     if not isinstance(names, dict) or not all(isinstance(key, str) and isinstance(value, str) for key, value in names.items()):
         raise RequestError("bad_request", "save_blend: names must map item ids to names")
     camera = header.get("camera")
-    if camera is not None and (not isinstance(camera, dict) or "matrix" not in camera):
-        raise RequestError("bad_request", "save_blend: camera must be the fields of a camera item, with its matrix")
+    # `camera` false: a file without a camera (a Cycles Proxy's file, which a proxy shows without its camera).
+    no_camera = camera is False
+    if no_camera:
+        camera = None
+    elif camera is not None and (not isinstance(camera, dict) or "matrix" not in camera):
+        raise RequestError("bad_request", "save_blend: camera must be the fields of a camera item, with its matrix, or false")
     width, height = header.get("width"), header.get("height")
     if (width is None) != (height is None) or (width is not None and (int(width) < 1 or int(height) < 1)):
         raise RequestError("bad_request", "save_blend: width and height go together and must be positive")
@@ -93,7 +97,13 @@ def save(scene, header, window=None):
 
     # The camera of the document: built in the copy, and the one the session renders through left out.
     view = None
-    if camera is not None:
+    if no_camera:
+        current = blender_scene.camera
+        if current is not None:
+            plan["remove_objects"].append(current.name)
+            if current.parent is not None and current.parent.get("c4d_camera_shear"):
+                plan["remove_objects"].append(current.parent.name)
+    elif camera is not None:
         fields = {key: camera[key] for key in _CAMERA_FIELDS if key in camera}
         camera_id = str(camera.get("id") or "camera")
         plan["camera"] = {"fields": fields, "id": camera_id, "name": names.get(camera_id) or "Camera"}

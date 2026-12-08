@@ -49,6 +49,11 @@ struct ExportSettings
 	maxon::Bool octaneImager = true;                   ///< the Octane Camera tag's Imager is translated (Render Settings, Scene Translation, Octane; 0.4.0, P1)
 	maxon::Bool octanePost = true;                     ///< the Octane Camera tag's post processing is translated (the same section; 0.4.0, P5)
 	maxon::Bool writeCamera = true;                    ///< false: leave the camera item out (the IPR sends it separately)
+	/// Only what these objects of the document and the objects below them show is written (a Cycles Proxy's file, 0.4.0,
+	/// E3: objects/proxy_command.h); everything else is walked as always, for what it hands down and for what the objects
+	/// shown refer to (an Instance object's reference renders where the instance is), and treated as switched off for the
+	/// render. nullptr: the whole document.
+	const maxon::HashSet<const cinema::BaseObject*>* only = nullptr;
 	/// The IPR's record of what Blender holds: a mesh made from what Blender's copy was made from is
 	/// not exported again (SceneWriter::KeepMesh; the preference "Skip Unchanged Meshes"). nullptr:
 	/// every mesh is exported, as for final frames.
@@ -492,6 +497,7 @@ private:
 	{
 		maxon::Bool visible = true;          ///< render visibility dot, resolved through the parents
 		maxon::Bool layerVisible = true;     ///< false inside the cache of an object on a hidden layer
+		maxon::Bool inOnly = false;          ///< at or below one of ExportSettings::only (or what such an object shows)
 		maxon::Int stack = NOTOK;
 		maxon::Int instanceDepth = 0;        ///< guards against instances that refer to each other
 		maxon::UInt64 owner = 0;

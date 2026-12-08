@@ -195,21 +195,27 @@ maxon::Result<maxon::String> ReadProxyFile(cinema::BaseObject* proxy, cinema::Ba
 	cinema::Filename found;
 	if (!FindProxyFile(proxy, doc, named, found))
 		return maxon::IllegalArgumentError(MAXON_SOURCE_LOCATION, named.IsPopulated() ? FormatString("the Blender file \"@\" was not found.", named.GetString()) : "no Blender file is chosen."_s);
-	const maxon::String path = found.GetString();
-	const maxon::String stamp = ProxyFileStamp(found);
-
 	// A Blender of its own for the question, as for the devices (prefs/devices.cpp, FindDevices).
 	BridgeClient client;
 	client.Open(BRIDGEMODE::FINAL) iferr_return;
+	const maxon::Result<maxon::String> read = StoreProxyContent(client, proxy, found, doc);
+	client.Shutdown() iferr_ignore("Blender is ended with the client either way.");
+	return read;
+}
+
+maxon::Result<maxon::String> StoreProxyContent(BridgeClient& client, cinema::BaseObject* proxy, const cinema::Filename& found, cinema::BaseDocument* doc)
+{
+	iferr_scope;
+	if (!proxy)
+		return maxon::NullptrError(MAXON_SOURCE_LOCATION);
+	const maxon::String path = found.GetString();
+	const maxon::String stamp = ProxyFileStamp(found);
 	JsonWriter request;
 	request.BeginObject();
 	request.String("op", "blend_info"_s);
 	request.String("path", path);
-	const maxon::Result<BridgeMessage> answer = client.Request(request);
-	client.Shutdown() iferr_ignore("Blender is ended with the client either way.");
-	if (answer == maxon::FAILED)
-		return answer.GetError();
-	const maxon::DataDictionary& reply = answer.GetValue().header;
+	const BridgeMessage answer = client.Request(request) iferr_return;
+	const maxon::DataDictionary& reply = answer.header;
 
 	cinema::BaseContainer list;
 	maxon::Int32 count = 0;

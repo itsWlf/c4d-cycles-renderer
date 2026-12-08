@@ -450,6 +450,9 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuAddString(ID_MENU_SAVE, "Save Image As..."_s);
 	// The scene the IPR's Blender holds, as a .blend file (0.4.0, E1; IprController::ExportBlendFile).
 	MenuAddString(ID_MENU_EXPORT_BLEND, "Export Blender File..."_s);
+	// The selection as a Blender file and a Cycles Proxy of it (0.4.0, E3): the command itself, run on the active document,
+	// greyed while nothing is selected, with its cog (objects/proxy_command.h).
+	MenuAddCommand(ID_CREATE_PROXY_COMMAND);
 	MenuAddSeparator();
 	MenuAddString(ID_MENU_CLOSE, "Close"_s);
 	MenuSubEnd();
