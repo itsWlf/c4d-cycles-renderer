@@ -1470,6 +1470,7 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("convertoptions "_s) ? ConvertOptionsAnswer(command.GetPart(15, command.GetLength() - 15))
 		: command.StartsWith("convertfrom "_s) ? ConvertFromAnswer(command.GetPart(12, command.GetLength() - 12))
 		: command.StartsWith("cyclesview "_s) ? CyclesViewAnswer(command.GetPart(11, command.GetLength() - 11))
+		: command.StartsWith("importsurface "_s) ? ImportSurfaceAnswer(command.GetPart(14, command.GetLength() - 14))
 		: Execute(command));
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, answer, true);
 	return true;

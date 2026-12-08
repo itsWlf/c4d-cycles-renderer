@@ -20,6 +20,7 @@
 #include "material_export.h"
 #include "octane_writer.h"
 #include "redshift_writer.h"
+#include "standard_node_writer.h"
 
 namespace cyclesrender
 {
@@ -34,7 +35,7 @@ maxon::Bool IsConvertTargetAvailable(CONVERT_TARGET target)
 			// Octane's material plugin found (a material of Octane's saved without it keeps its type, but no plugin is found).
 			return cinema::FindPlugin(OCTANE_MATERIAL, cinema::PLUGINTYPE::MATERIAL) != nullptr;
 		case CONVERT_TARGET::STANDARD_NODES:
-			break;   // no writer yet (C4's steps 6 and 7)
+			return true;   // Cinema 4D's own node space: there in every version supported, with no plugin
 	}
 	return false;
 }
@@ -45,7 +46,7 @@ maxon::String GetConvertTargetName(CONVERT_TARGET target)
 	{
 		case CONVERT_TARGET::REDSHIFT: return "Redshift"_s;
 		case CONVERT_TARGET::OCTANE: return "Octane"_s;
-		case CONVERT_TARGET::STANDARD_NODES: return "Standard"_s;
+		case CONVERT_TARGET::STANDARD_NODES: return "Standard Node"_s;
 	}
 	return maxon::String();
 }
@@ -206,7 +207,7 @@ maxon::Result<void> ConvertFromCyclesMaterial(cinema::BaseDocument* doc, cinema:
 		case CONVERT_TARGET::OCTANE:
 			return WriteOctaneMaterial(exporter, view, options, made, report);
 		case CONVERT_TARGET::STANDARD_NODES:
-			break;
+			return WriteStandardNodeMaterial(exporter, view, options, made, report);
 	}
 	return maxon::OK;
 }

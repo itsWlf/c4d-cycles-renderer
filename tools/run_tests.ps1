@@ -463,6 +463,15 @@ $c4dTests = @(
      Covers = @("${P}materials/octane_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
                 "${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}scene/document_colors.*", "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h",
                 "tests/c4d/lib/octane.py") },
+  # A material of Cycles nodes converted to a node material of the Standard node space (0.4.0, C4; "Convert to Standard Node Material",
+  # a look-alike of BSDF layers): per node kind the original in Cycles Render (A) and the conversion in the Standard renderer (B),
+  # compared on the ball (the floor differs between the two renderers whatever the ball wears): within 0.2, 0.07 for an exact rule,
+  # the look-alikes' own limits with their reasons; the lines and refusals, the names and places; the command with its pass-overs,
+  # undo and "Replace on Objects" remembered apart; a Standard node material converted to Cycles and back.
+  @{ Name = "convert_to_standard_nodes"; Settings = @{ g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}materials/standard_node_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
+                "${P}materials/cycles_node_material.*", "${P}materials/exchange_material.*", "${P}nodespace/node_place.*", "${P}scene/document_colors.*",
+                "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h") },
   @{ Name = "native_material"; OnHold ="the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }

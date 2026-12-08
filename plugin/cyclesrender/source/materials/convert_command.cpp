@@ -67,6 +67,8 @@ static const ConvertKind CONVERT_KINDS[] = {
 		"Convert the selected materials of Cycles nodes to Redshift materials" },
 	{ ID_CONVERT_TO_OCTANE_MATERIAL, false, CONVERT_TARGET::OCTANE, "Octane", IDS_CONVERT_TO_OCTANE_MATERIAL_NAME,
 		"Convert the selected materials of Cycles nodes to Octane materials" },
+	{ ID_CONVERT_TO_STANDARD_NODE_MATERIAL, false, CONVERT_TARGET::STANDARD_NODES, "Standard Node", IDS_CONVERT_TO_STANDARD_NODE_MATERIAL_NAME,
+		"Convert the selected materials of Cycles nodes to Standard node materials (look-alikes: that node space has no Principled BSDF)" },
 };
 
 static const ConvertKind& KindOf(cinema::Int32 command)

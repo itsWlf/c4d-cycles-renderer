@@ -2,7 +2,7 @@
 // A material of Cycles nodes converted to another renderer's material (0.4.0, C4; the design: internal/c4/design.md). The
 // material is translated as a render translates it (MaterialExporter::Translate: the graph the bridge would be sent), read
 // once into a CyclesGraphView (cycles_graph_view.h), and handed to the writer of the target: Redshift's (redshift_writer.h),
-// Octane's (octane_writer.h); the Standard node space's slots in beside them (CONVERT_TARGET). The writers make new materials that are not in
+// Octane's (octane_writer.h), the Standard node space's (standard_node_writer.h; a look-alike). The writers make new materials that are not in
 // any document; the command (convert_command.h) names and inserts them. What a writer leaves out it names in the render's
 // wording (ConvertReport::lines); a material whose surface would be empty is refused with the reason.
 
@@ -22,15 +22,15 @@ enum class CONVERT_TARGET
 {
 	REDSHIFT,         ///< a Redshift node material (redshift_writer.h)
 	OCTANE,           ///< Octane materials (octane_writer.h): OpenPBR, Mix and Null
-	STANDARD_NODES    ///< a node material of Cinema 4D's Standard node space (not built yet)
+	STANDARD_NODES    ///< a node material of Cinema 4D's Standard node space (standard_node_writer.h): a look-alike of layers
 } MAXON_ENUM_LIST(CONVERT_TARGET);
 
 /// True when the target's renderer is loaded, so that its materials can be made (Redshift: its renderer is registered, as
-/// GetConvertibleKind tells a Redshift material whose plugin is missing; Octane: its material plugin is found). False for a target
-/// without a writer yet.
+/// GetConvertibleKind tells a Redshift material whose plugin is missing; Octane: its material plugin is found; the Standard node space:
+/// always, it is Cinema 4D's own).
 maxon::Bool IsConvertTargetAvailable(CONVERT_TARGET target);
 
-/// The target in words: "Redshift" (for "<name> (Redshift)" and the status line).
+/// The target in words: "Redshift", "Octane", "Standard Node" (for "<name> (Redshift)" and the status line).
 maxon::String GetConvertTargetName(CONVERT_TARGET target);
 /// A renderer's word with its article: "a Redshift", "an Octane" (for "a Redshift material", "an Octane material").
 maxon::String WithArticle(const maxon::String& word);

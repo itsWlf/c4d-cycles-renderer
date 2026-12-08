@@ -10,6 +10,9 @@
 #include "c4d.h"
 #include "c4d_basematerial.h"
 #include "maxon/graph.h"
+#include "maxon/material/datadescription_material_standard_surface.h"
+#include "maxon/material/materialimport.h"
+#include "maxon/material/materialparameter.h"
 #include "maxon/nodesgraph.h"
 
 #include "../materials/convert_command.h"
@@ -269,6 +272,7 @@ maxon::String ConvertLastAnswer()
 	json.Bool("replace_option", GetConvertReplaceOnObjects(run.command ? run.command : ID_CONVERT_TO_CYCLES_MATERIAL));
 	json.Bool("replace_option_redshift", GetConvertReplaceOnObjects(ID_CONVERT_TO_REDSHIFT_MATERIAL));
 	json.Bool("replace_option_octane", GetConvertReplaceOnObjects(ID_CONVERT_TO_OCTANE_MATERIAL));
+	json.Bool("replace_option_standard", GetConvertReplaceOnObjects(ID_CONVERT_TO_STANDARD_NODE_MATERIAL));
 	json.String("status", run.status);
 	WriteNames(json, "console", run.console);
 	json.EndObject();
@@ -478,6 +482,48 @@ static maxon::Result<maxon::String> CyclesView(const maxon::String& name)
 maxon::String CyclesViewAnswer(const maxon::String& name)
 {
 	iferr (const maxon::String answer = CyclesView(name))
+		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
+	return answer;
+}
+
+// "importsurface <name> <r> <g> <b> <metalness> <roughness> <specular>": Cinema 4D's own importer of a Standard Surface description
+// into the Standard node space (maxon::material::NodeMaterialImporter), the mirror of the exchange C3 reads, for C4's decision D3.
+static maxon::Result<maxon::String> ImportSurface(const maxon::String& argument)
+{
+	iferr_scope;
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	if (!doc)
+		return "{\"problem\":\"no document\"}"_s;
+	maxon::BaseArray<maxon::String> parts;
+	argument.Split(" "_s, true, parts) iferr_return;
+	if (parts.GetCount() != 7)
+		return "{\"problem\":\"importsurface <name> <r> <g> <b> <metalness> <roughness> <specular>\"}"_s;
+	maxon::Float64 values[6];
+	for (maxon::Int i = 0; i < 6; ++i)
+		values[i] = ResultOr(parts[i + 1].ToFloat64(), maxon::Float64(0.0));
+	namespace surface = maxon::MATERIAL::PORTBUNDLE::STANDARDSURFACE;
+	maxon::material::MaterialExchangeData data;
+	data._materialTypeId = surface::GetId();
+	data._parameters = maxon::material::ParameterStorageInterface::LoadDefaults(data._materialTypeId) iferr_return;
+	maxon::material::ParameterStorageInterface::Insert(data._parameters, surface::BASE_COLOR, maxon::Color(values[0], values[1], values[2]), true, 0) iferr_return;
+	maxon::material::ParameterStorageInterface::Insert(data._parameters, surface::METALNESS, maxon::Float(values[3]), true, 0) iferr_return;
+	maxon::material::ParameterStorageInterface::Insert(data._parameters, surface::SPECULAR_ROUGHNESS, maxon::Float(values[4]), true, 0) iferr_return;
+	maxon::material::ParameterStorageInterface::Insert(data._parameters, surface::SPECULAR, maxon::Float(values[5]), true, 0) iferr_return;
+	maxon::DataDictionary config;
+	config.Set(maxon::material::IMPORT::CONFIG::NODESPACEID, maxon::Id("net.maxon.nodespace.standard")) iferr_return;
+	cinema::BaseMaterial* const material = maxon::material::NodeMaterialImporter().CreateMaterial(data, *doc, config) iferr_return;
+	if (!material)
+		return "{\"problem\":\"the importer made nothing\"}"_s;
+	if (!material->GetDocument())
+		doc->InsertMaterial(material);
+	material->SetName(parts[0]);
+	cinema::EventAdd();
+	return "{\"problem\":\"\"}"_s;
+}
+
+maxon::String ImportSurfaceAnswer(const maxon::String& argument)
+{
+	iferr (const maxon::String answer = ImportSurface(argument))
 		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 	return answer;
 }

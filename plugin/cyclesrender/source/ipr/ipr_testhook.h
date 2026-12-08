@@ -185,6 +185,10 @@ maxon::String ConvertFromAnswer(const maxon::String& argument);
 /// "inputs" (a wire as "<node>.<socket>", else the value), "settings", "image", "colorspace", "placement" ({"m_t": M by rows then
 /// t, "known", "problem"}) for an Image Texture}], "problem"}.
 maxon::String CyclesViewAnswer(const maxon::String& name);
+/// "importsurface <name> <r> <g> <b> <metalness> <roughness> <specular>" (0.4.0, C4, decision D3): a node material of the Standard
+/// node space made by Cinema 4D's own importer (maxon::material::NodeMaterialImporter) from a Standard Surface description with
+/// those values, inserted into the active document under that name: {"problem"}.
+maxon::String ImportSurfaceAnswer(const maxon::String& argument);
 
 } // namespace cyclesrender
 
