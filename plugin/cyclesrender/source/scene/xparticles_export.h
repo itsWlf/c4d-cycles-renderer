@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// X-Particles (0.4.0, X1 and X2): its trails as `curves` items with a width, what decides that an emitter's particles render
-// (X2: they are read by xparticles_reader.h and written as a `pointcloud`), and the console's names for what of X-Particles is
+// X-Particles (0.4.0, X1, X2, X4): its trails as `curves` items with a width, what decides that an emitter's particles render
+// (X2: they are read by xparticles_reader.h and written as a `pointcloud`; X4: a bare emitter too, and the Cycles Object tag's
+// switch), and the console's names for what of X-Particles is
 // not translated. What X-Particles' generator, sprites and planar mesher make needs nothing of its own: their caches hold
 // ordinary objects, which the scene walk renders (measured, docs/reference/c4d-sdk.md, "X-Particles"). The ids are xparticles_ids.h.
 
@@ -16,11 +17,10 @@ namespace cyclesrender
 {
 
 //----------------------------------------------------------------------------------------
-/// How the X-Particles emitter @p emitter renders its particles: the particle Mode of its Redshift Object tag
-/// (REDSHIFT_OBJECT_PARTICLE_MODE, redshift_ids.h), or REDSHIFT_OBJECT_PARTICLE_MODE_NONE without such a tag. As in Redshift
-/// (measured, X0 and X2), an emitter's particles render only with that tag in a mode other than "Disabled"; Cycles Render
-/// renders each such particle as a sphere of its radius times the tag's Scale Multiplier, whatever the mode (Point and Quad
-/// Instances and Custom Objects are named in the console by the writer). An emitter without it renders nothing of its own.
+/// The particle Mode of the X-Particles emitter @p emitter's Redshift Object tag (REDSHIFT_OBJECT_PARTICLE_MODE,
+/// redshift_ids.h), or REDSHIFT_OBJECT_PARTICLE_MODE_NONE ("Disabled") without such a tag. Redshift renders an emitter's
+/// particles only with that tag in a mode other than "Disabled" (measured, X0 and X2); Cycles Render renders each such
+/// particle as a sphere, whatever the mode (Point and Quad Instances and Custom Objects are named by the writer).
 //----------------------------------------------------------------------------------------
 maxon::Int32 GetEmitterParticleMode(const cinema::BaseObject* emitter);
 
@@ -28,21 +28,40 @@ maxon::Int32 GetEmitterParticleMode(const cinema::BaseObject* emitter);
 /// Cycles 4D renders the emitter's particles (INSYDIUM's example scenes are set up so).
 const cinema::BaseTag* GetCycles4DInstanceTag(const cinema::BaseObject* emitter);
 
+/// What decides whether and how an X-Particles emitter's own particles render (0.4.0, X2 and X4): the first of these that
+/// applies, in this order.
+enum class EMITTER_SPHERES
+{
+	CYCLES_TAG,         ///< a Cycles Object tag on it (tags/object_tag.h, FindParticlesTag), "Render Particles as Spheres" on
+	OFF_CYCLES_TAG,     ///< a Cycles Object tag on it with that switch off: nothing, named
+	REDSHIFT,           ///< its Redshift Object tag in a particle mode, as in Redshift
+	CYCLES4D,           ///< Cycles 4D's Instance tag on it, as in Cycles 4D
+	OFF_REDSHIFT,       ///< a Redshift Object tag on it whose particle mode is "Disabled": nothing, as in Redshift; named
+	BARE                ///< none of these tags: spheres, unless a Generator, Sprite, Trail or Planar Mesher object that renders
+	                    ///< links the emitter (XParticlesNotes::IsLinked), whose copies, sprites, trail or mesh render instead
+} MAXON_ENUM_LIST(EMITTER_SPHERES);
+
 //----------------------------------------------------------------------------------------
-/// True when the emitter @p emitter's particles render themselves, as spheres (0.4.0, X2): with a Redshift Object tag in a
-/// particle mode (GetEmitterParticleMode), as in Redshift, or with a Cycles 4D Instance tag (GetCycles4DInstanceTag), as in
-/// Cycles 4D. A bare emitter renders nothing of its own.
+/// What decides how the particles of the emitter @p emitter render (EMITTER_SPHERES). Every kind but the two OFF_ kinds
+/// renders each particle as a sphere of its radius times GetEmitterParticleScale, in the particle's colour where no
+/// material says otherwise (curves_export.h, ExportParticleTable). The tag of this plugin decides first because it is the
+/// one the artist sets for this renderer; Redshift's tag before Cycles 4D's as built in X2.
 //----------------------------------------------------------------------------------------
+EMITTER_SPHERES GetEmitterSpheres(const cinema::BaseObject* emitter);
+
+/// True when the emitter @p emitter's particles may render themselves (every kind but the two OFF_ kinds of
+/// GetEmitterSpheres). A BARE emitter that something links is dropped after the walk (XParticlesNotes::IsLinked).
 maxon::Bool EmitterParticlesRender(const cinema::BaseObject* emitter);
 
-/// What the particles' radius is multiplied by for their spheres: the Redshift Object tag's Scale Multiplier when that tag
-/// renders them, else the Cycles 4D Instance tag's Size Multiplier, else 1.
+/// What the particles' radius is multiplied by for their spheres: the Cycles Object tag's Size Multiplier where that tag
+/// decides, the Redshift Object tag's Scale Multiplier where it does, the Cycles 4D Instance tag's Size Multiplier where it
+/// does, else 1.
 maxon::Float64 GetEmitterParticleScale(const cinema::BaseObject* emitter);
 
 /// Says in the console what of the emitter @p emitter's Cycles 4D Instance tag is not translated, where that tag decides how
-/// its particles render (no Redshift Object tag in a particle mode, @p redshiftMode): objects in its list (the particles
-/// render as spheres) and a Size Variation (every sphere is the radius times the Size Multiplier).
-void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter, maxon::Int32 redshiftMode);
+/// its particles render (GetEmitterSpheres gives CYCLES4D): objects in its list (the particles render as spheres) and a Size
+/// Variation (every sphere is the radius times the Size Multiplier).
+void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter);
 
 /// True when the trail @p trail is the input of the object above it, a generator that takes its children (a Sweep, an
 /// Extrude, a Cloner; switched on), which then renders what it makes of it instead. X-Particles' objects carry Cinema 4D's
@@ -77,19 +96,24 @@ maxon::Result<maxon::Bool> ExportTrail(SceneWriter& writer, const Coords& coords
 class XParticlesNotes
 {
 public:
-	/// Notes @p op, an object that is seen (its render dot and layer): an emitter (one whose particles render, by
-	/// EmitterParticlesRender, counts as rendered), what links one, a mesher, a fluid, ExplosiaFX, an X-Particles cloth
-	/// tag or a texture tag with an X-Particles material on it. Anything else is passed over.
+	/// Notes @p op, an object that is seen (its render dot and layer): an emitter, a Generator, Sprite, Trail or Planar
+	/// Mesher object that links one (switched on), a mesher, a fluid, ExplosiaFX, an X-Particles cloth tag or a texture tag
+	/// with an X-Particles material on it. Anything else is passed over.
 	maxon::Result<void> Note(const cinema::BaseObject* op, const cinema::BaseDocument* doc);
 
-	/// Appends the lines to @p notes: the emitters whose particles render neither by themselves (no Redshift Object tag in a
-	/// particle mode, no Cycles 4D Instance tag) nor through anything that renders and makes geometry of them, the meshers,
-	/// fluids, ExplosiaFX, cloth tags and X-Particles materials.
+	/// True when a Generator, Sprite, Trail or Planar Mesher object that is seen and switched on links the emitter
+	/// @p emitter (0.4.0, X4): a BARE emitter's own particles then do not render (what is made of them does), as in Redshift,
+	/// Cycles 4D, Octane and the Standard renderer. Known once the walk has noted every object.
+	maxon::Bool IsLinked(const cinema::BaseObject* emitter) const;
+
+	/// Appends the lines to @p notes: the emitters whose own particles a tag switches off (a Cycles Object tag's "Render
+	/// Particles as Spheres" off; a Redshift Object tag in "Disabled" where nothing links the emitter), the meshers, fluids,
+	/// ExplosiaFX, cloth tags and X-Particles materials. A bare emitter is not named: it renders, or what links it does.
 	maxon::Result<void> Append(maxon::BaseArray<maxon::String>& notes) const;
 
 private:
 	maxon::BaseArray<const cinema::BaseObject*> _emitters;     ///< emitters that are seen
-	maxon::BaseArray<const cinema::BaseObject*> _fed;          ///< emitters whose particles render, or that a generator, sprites, a trail or the planar mesher that is seen links
+	maxon::BaseArray<const cinema::BaseObject*> _linked;       ///< emitters that a generator, sprites, a trail or the planar mesher that is seen links
 	maxon::BaseArray<maxon::String> _meshers;
 	maxon::BaseArray<maxon::String> _fluids;
 	maxon::BaseArray<maxon::String> _smoke;

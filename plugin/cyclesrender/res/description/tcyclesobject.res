@@ -101,6 +101,15 @@ CONTAINER Tcyclesobject
 		}
 	}
 
+	// Particles (0.4.0, X4): no "enable" checkbox, the switch is the setting; the multiplier is greyed while it is off.
+	GROUP CYCLESOBJECT_GROUP_PARTICLES
+	{
+		DEFAULT 1;
+
+		BOOL CYCLESOBJECT_PARTICLES_SPHERES { }
+		REAL CYCLESOBJECT_PARTICLES_SIZE { MIN 0.0; STEP 0.1; }
+	}
+
 	GROUP CYCLESOBJECT_GROUP_VOLUME
 	{
 		DEFAULT 1;

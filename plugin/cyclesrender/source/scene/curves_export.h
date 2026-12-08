@@ -65,14 +65,16 @@ maxon::Result<maxon::Bool> ExportCurves(SceneWriter& writer, const Coords& coord
 /// `particle_id` and `particle_age`) is sent as the item's `attributes`; a group whose material
 /// reads nothing is sent as before.
 ///
-/// @param[in] mg          Global matrix of the group.
-/// @param[in] materialId  The material of the group's texture tag, or empty.
-/// @param[in] reads       The attributes that material reads (MaterialExporter::GetReads), or nullptr.
-/// @param[in] elements    Reads the particles' data.
-/// @return                False when the group holds no particles and nothing was written.
+/// @param[in] mg           Global matrix of the group.
+/// @param[in] radiusScale  What every particle's radius is multiplied by (0.4.0, X4: the Size Multiplier of the Cycles
+///                         Object tag on the group; 1 without one).
+/// @param[in] materialId   The material of the group's texture tag, or empty.
+/// @param[in] reads        The attributes that material reads (MaterialExporter::GetReads), or nullptr.
+/// @param[in] elements     Reads the particles' data.
+/// @return                 False when the group holds no particles and nothing was written.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, const cinema::Matrix& mg,
-	const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements);
+	maxon::Float64 radiusScale, const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements);
 
 //----------------------------------------------------------------------------------------
 /// Exports the particles of @p table (0.4.0, X2: an X-Particles emitter @p op, read by xparticles_reader.h) as

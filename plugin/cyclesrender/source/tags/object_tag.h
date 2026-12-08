@@ -19,6 +19,18 @@ cinema::Bool RegisterObjectTag();
 /// @param[in] enableId  The tab's "enable" checkbox, e.g. CYCLESOBJECT_VOLUME_ENABLE.
 const cinema::BaseTag* FindObjectTag(const cinema::BaseObject* op, maxon::Int32 enableId);
 
+/// The Cycles Object tag that decides how the particles of @p op render (0.4.0, X4: its Particles tab), or nullptr: the
+/// first one on @p op itself. That tab has no "enable" checkbox and is not inherited from a parent, so a tag put on a Null
+/// for its other tabs does not change the particles below it.
+const cinema::BaseTag* FindParticlesTag(const cinema::BaseObject* op);
+
+/// The tag @p tag's "Render Particles as Spheres": true without a tag, and for a tag saved before the setting existed.
+maxon::Bool ParticlesAsSpheres(const cinema::BaseTag* tag);
+
+/// The tag @p tag's "Size Multiplier" of the particles' radii (not below 0): 1 without a tag, and for a tag saved before
+/// the setting existed.
+maxon::Float64 ParticleSizeMultiplier(const cinema::BaseTag* tag);
+
 /// The Line Art tab's default crease angle, Blender's (140 degrees): a cube's edges are creases, a sphere's are not.
 static constexpr maxon::Float64 LINEART_CREASE_ANGLE_DEFAULT = 140.0 * maxon::PI / 180.0;
 

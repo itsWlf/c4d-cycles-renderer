@@ -32,6 +32,10 @@ STRINGTABLE Tcyclesobject
 	CYCLESOBJECT_INSTANCES_SCALE          "Scale";
 	CYCLESOBJECT_INSTANCES_USE_RADIUS     "Scale by Particle Radius";
 
+	CYCLESOBJECT_GROUP_PARTICLES          "Particles";
+	CYCLESOBJECT_PARTICLES_SPHERES        "Render Particles as Spheres";
+	CYCLESOBJECT_PARTICLES_SIZE           "Size Multiplier";
+
 	CYCLESOBJECT_GROUP_VOLUME             "Volume";
 	CYCLESOBJECT_VOLUME_ENABLE            "Override Volume Shading";
 	CYCLESOBJECT_VOLUME_DENSITY           "Density";

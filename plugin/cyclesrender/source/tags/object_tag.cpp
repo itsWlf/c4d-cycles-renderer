@@ -56,6 +56,9 @@ public:
 		data.SetFloat(CYCLESOBJECT_INSTANCES_SCALE, 1.0);
 		data.SetBool(CYCLESOBJECT_INSTANCES_USE_RADIUS, false);
 		InitLineArt(data);
+		// The Particles tab (0.4.0, X4) has no switch of its own: its values are what a tag without them means.
+		data.SetBool(CYCLESOBJECT_PARTICLES_SPHERES, true);
+		data.SetFloat(CYCLESOBJECT_PARTICLES_SIZE, 1.0);
 		return true;
 	}
 
@@ -78,10 +81,13 @@ public:
 			enable = CYCLESOBJECT_SHADOW_LINKING_ENABLE;
 		else if (parameter > CYCLESOBJECT_INSTANCES_ENABLE && parameter < CYCLESOBJECT_LINEART_ENABLE)
 			enable = CYCLESOBJECT_INSTANCES_ENABLE;
-		else if (parameter > CYCLESOBJECT_LINEART_ENABLE && parameter < CYCLESOBJECT_GROUP_VOLUME)
+		else if (parameter > CYCLESOBJECT_LINEART_ENABLE && parameter < CYCLESOBJECT_PARTICLES_SPHERES)
 			enable = CYCLESOBJECT_LINEART_ENABLE;
 		if (item && enable && !item->GetDataInstanceRef().GetBool(enable))
 			return false;
+		// The Particles tab: the multiplier counts while the particles render as spheres.
+		if (item && parameter == CYCLESOBJECT_PARTICLES_SIZE)
+			return ParticlesAsSpheres(static_cast<const cinema::BaseTag*>(node));
 		// Within the Line Art tab: the one width that counts, the angle of creases, the custom camera.
 		if (item && enable == CYCLESOBJECT_LINEART_ENABLE)
 		{
@@ -130,6 +136,21 @@ const cinema::BaseTag* FindObjectTag(const cinema::BaseObject* op, maxon::Int32 
 		}
 	}
 	return nullptr;
+}
+
+const cinema::BaseTag* FindParticlesTag(const cinema::BaseObject* op)
+{
+	return op ? op->GetTag(ID_OBJECT_TAG) : nullptr;
+}
+
+maxon::Bool ParticlesAsSpheres(const cinema::BaseTag* tag)
+{
+	return !tag || tag->GetDataInstanceRef().GetBool(CYCLESOBJECT_PARTICLES_SPHERES, true);
+}
+
+maxon::Float64 ParticleSizeMultiplier(const cinema::BaseTag* tag)
+{
+	return tag ? maxon::Max(0.0, tag->GetDataInstanceRef().GetFloat(CYCLESOBJECT_PARTICLES_SIZE, 1.0)) : 1.0;
 }
 
 cinema::Bool RegisterObjectTag()

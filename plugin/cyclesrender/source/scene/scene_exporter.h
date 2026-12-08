@@ -593,8 +593,8 @@ private:
 		maxon::UInt64 key, maxon::Bool inCache);
 	/// The leaf of a volume object (`Ovolume`, its grids) or of Redshift's Volume object (its file), with its owner and material.
 	maxon::Result<void> AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
-	/// The leaf of an X-Particles emitter whose particles render (LEAF::XPARTICLES, 0.4.0 X2; GetEmitterParticleMode), written by
-	/// WriteXParticles; inside a multi-instance it is named as not exported instead.
+	/// The leaf of an X-Particles emitter whose particles render (LEAF::XPARTICLES, 0.4.0 X2 and X4; GetEmitterSpheres), written
+	/// by WriteXParticles; inside a multi-instance it is named as not exported instead.
 	maxon::Result<void> AddXParticlesLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool inCache);
 	maxon::Result<void> AddMeshLeaf(cinema::BaseObject* object, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
@@ -622,9 +622,13 @@ private:
 	/// Writes the leaf of an X-Particles trail (LEAF::TRAIL, 0.4.0 X1): its material and its `curves` item (ExportTrail).
 	maxon::Result<void> WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// Writes the leaf of an X-Particles emitter (LEAF::XPARTICLES, 0.4.0 X2): its particles read through Python (ReadXParticles,
-	/// xparticles_reader.h) with what its material reads, as a `pointcloud` item (ExportParticleTable) sized by its Redshift
-	/// Object tag; where they cannot be read, a line in the console. The table stays in _tables for _elements.
+	/// xparticles_reader.h) with what its material reads, as a `pointcloud` item (ExportParticleTable) sized by the tag that
+	/// decides (GetEmitterParticleScale); where they cannot be read, a line in the console. The table stays in _tables for _elements.
 	maxon::Result<void> WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
+	/// Writes the leaf of a particle group (LEAF::PARTICLES): its material and its `pointcloud` item (ExportParticles), each
+	/// particle's radius times the Size Multiplier of the Cycles Object tag on the group (0.4.0, X4); with that tag's "Render
+	/// Particles as Spheres" off nothing, and a line in the console.
+	maxon::Result<void> WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// What a whole Write() does last, once every material and the world are written: the `empty` items of the
 	/// objects their nodes name (GetNamedObjects), and with ExportSettings::noteFollowed the material ids.
 	maxon::Result<void> FinishWrite(SceneWriter& writer, WriteState& state);

@@ -17,6 +17,7 @@ enum
 	CYCLESOBJECT_GROUP_INSTANCES = 2003,
 	CYCLESOBJECT_GROUP_LINEART = 2004,             // 0.3.0, F14
 	CYCLESOBJECT_GROUP_LINEART_EDGES = 2005,
+	CYCLESOBJECT_GROUP_PARTICLES = 2006,           // 0.4.0, X4
 
 	// Volume shading (objects that produce volume grids)
 	CYCLESOBJECT_VOLUME_DENSITY = 1000,
@@ -85,7 +86,14 @@ enum
 	CYCLESOBJECT_LINEART_CAMERA_MODE = 1420,
 		CYCLESOBJECT_LINEART_CAMERA_ACTIVE = 0,       // the camera the render looks through, the IPR's view included
 		CYCLESOBJECT_LINEART_CAMERA_CUSTOM = 1,       // the camera linked below, whatever the render looks through
-	CYCLESOBJECT_LINEART_CAMERA = 1421
+	CYCLESOBJECT_LINEART_CAMERA = 1421,
+
+	// Particles (0.4.0, X4): how the particles of the object the tag is on render, an X-Particles emitter's or a particle
+	// group's (scene/xparticles_export.h). Unlike the other tabs it has no "enable" checkbox and is not inherited: only the
+	// tag on the emitter or the group itself counts, and on an X-Particles emitter it decides before a Redshift Object tag or
+	// Cycles 4D's Instance tag.
+	CYCLESOBJECT_PARTICLES_SPHERES = 1500,          // on: each particle a sphere of its radius times the multiplier; off: none
+	CYCLESOBJECT_PARTICLES_SIZE = 1501              // multiplies every particle's radius
 };
 
 #endif // TCYCLESOBJECT_H__

@@ -271,6 +271,16 @@ maxon::Result<void> SceneExporter::Collect()
 	_camera = _settings.camera ? _settings.camera : FindRenderCamera(_doc);
 	// What of Octane's the camera and the render settings hold and is not translated (0.4.0, O7).
 	NoteOctaneScene(_doc, _camera, _notes) iferr_return;
+	// A bare X-Particles emitter that a Generator, Sprite, Trail or Planar Mesher object links renders what is made of its
+	// particles, not them (0.4.0, X4): known only now that every object is noted.
+	for (maxon::Int index = _leaves.GetCount() - 1; index >= 0; --index)
+	{
+		const Leaf& leaf = _leaves[index];
+		if (leaf.kind == LEAF::XPARTICLES && GetEmitterSpheres(leaf.object) == EMITTER_SPHERES::BARE && _xparticles.IsLinked(leaf.object))
+		{
+			_leaves.Erase(index) iferr_return;
+		}
+	}
 	// What of X-Particles is not translated, once per kind (0.4.0, X1).
 	_xparticles.Append(_notes) iferr_return;
 	return maxon::OK;
@@ -1337,8 +1347,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == XP_EMITTER && renders && EmitterParticlesRender(op))
 	{
-		// An X-Particles emitter whose Redshift Object tag or Cycles 4D Instance tag renders its particles (0.4.0, X2). Its
-		// children are walked below as any.
+		// An X-Particles emitter whose particles render as spheres (0.4.0, X2, X4: GetEmitterSpheres; a bare one that something
+		// links is dropped in Collect()). Its children are walked below as any.
 		AddXParticlesLeaf(op, mg, inherited, path, key, inCache) iferr_return;
 	}
 	else if (type == Osky || type == Obackground)
@@ -2690,13 +2700,14 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 		}
 	}
 	const maxon::String name = leaf.object->GetName();
-	const maxon::Int32 mode = GetEmitterParticleMode(leaf.object);
+	// (Where the Cycles Object tag decides, the other renderers' tags are not read: 0.4.0, X4.)
+	const maxon::Int32 mode = GetEmitterSpheres(leaf.object) == EMITTER_SPHERES::REDSHIFT ? GetEmitterParticleMode(leaf.object) : REDSHIFT_OBJECT_PARTICLE_MODE_NONE;
 	if (mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS || mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS || mode == REDSHIFT_OBJECT_PARTICLE_MODE_CUSTOM)
 	{
 		writer.Warn(FormatString("Emitter \"@\": its Redshift Object tag renders the particles as @; they render as spheres of their radius.", name,
 			mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS ? "points"_s : mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS ? "quads"_s : "custom objects"_s));
 	}
-	NoteCycles4DInstance(writer, leaf.object, mode);
+	NoteCycles4DInstance(writer, leaf.object);
 
 	ParticleTable* const table = NewObj(ParticleTable) iferr_return;
 	_tables.Append(table) iferr_return;
@@ -2728,6 +2739,36 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 		writer.NameItem(name);   // the point cloud item is the last one written
 		_stats.xparticles += table->count;
 	}
+	NoteFixed(leaf.ownerObject) iferr_return;
+	return maxon::OK;
+}
+
+// A particle group of Cinema 4D's: its particles as a point cloud, with what its material reads.
+maxon::Result<void> SceneExporter::WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+{
+	iferr_scope;
+	// The Cycles Object tag on the group (0.4.0, X4): its switch and its multiplier, as on an X-Particles emitter. Without a
+	// tag, or with its defaults, the group renders as before the setting existed.
+	const cinema::BaseTag* const tag = FindParticlesTag(leaf.object);
+	if (!ParticlesAsSpheres(tag))
+	{
+		writer.Warn(FormatString("Particle group \"@\": its particles are not rendered: \"Render Particles as Spheres\" is off on its Cycles Object tag.",
+			leaf.object->GetName()));
+		NoteFixed(leaf.ownerObject) iferr_return;
+		return maxon::OK;
+	}
+	maxon::String materialId;
+	if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
+	{
+		materialId = state.materials.GetMaterialId(material) iferr_return;
+	}
+	// What the material reads per particle goes with the points; a name particles do not have is said.
+	const maxon::BaseArray<maxon::String>* const reads = materialId.IsPopulated() ? state.materials.GetReads(materialId) : nullptr;
+	NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
+	const maxon::Bool written = ExportParticles(writer, _coords, leaf.object, leaf.mg, ParticleSizeMultiplier(tag), KeyId("particles_", leaf.key), materialId,
+		reads, _elements) iferr_return;
+	if (written)
+		writer.NameItem(leaf.object->GetName());   // the point cloud item is the last one written
 	NoteFixed(leaf.ownerObject) iferr_return;
 	return maxon::OK;
 }
@@ -2865,18 +2906,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		}
 		if (leaf.kind == LEAF::PARTICLES)
 		{
-			maxon::String materialId;
-			if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
-			{
-				materialId = state.materials.GetMaterialId(material) iferr_return;
-			}
-			// What the material reads per particle goes with the points; a name particles do not have is said.
-			const maxon::BaseArray<maxon::String>* const reads = materialId.IsPopulated() ? state.materials.GetReads(materialId) : nullptr;
-			NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
-			const maxon::Bool written = ExportParticles(writer, _coords, leaf.object, leaf.mg, KeyId("particles_", leaf.key), materialId, reads, _elements) iferr_return;
-			if (written)
-				writer.NameItem(leaf.object->GetName());   // the point cloud item is the last one written
-			NoteFixed(leaf.ownerObject) iferr_return;
+			WriteParticles(writer, state, leaf) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::TRAIL)
@@ -3495,7 +3525,8 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (leaf.kind == LEAF::XPARTICLES)
 		{
 			// (Its particles are read when it is written: their number is not known here.)
-			text += FormatString("xparticles \"@\" pos=@ mode=@\n", leaf.path, VectorText(leaf.mg.off), GetEmitterParticleMode(leaf.object));
+			text += FormatString("xparticles \"@\" pos=@ mode=@ spheres=@ scale=@\n", leaf.path, VectorText(leaf.mg.off), GetEmitterParticleMode(leaf.object),
+				maxon::Int(GetEmitterSpheres(leaf.object)), NumberText(GetEmitterParticleScale(leaf.object)));
 			continue;
 		}
 		if (leaf.kind == LEAF::OCTANE_VOLUME)

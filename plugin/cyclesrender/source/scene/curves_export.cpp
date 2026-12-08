@@ -398,7 +398,7 @@ maxon::Result<void> WritePointCloud(SceneWriter& writer, const Coords& coords, c
 } // namespace
 
 maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, const cinema::Matrix& mg,
-	const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements)
+	maxon::Float64 radiusScale, const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements)
 {
 	iferr_scope;
 
@@ -425,7 +425,7 @@ maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& co
 	for (maxon::Int i = 0; i < count; ++i)
 	{
 		coords.Point(mg * positions[i], outPoints + i * 3);
-		outRadii[i] = maxon::Float32(coords.Length(hasRadii ? maxon::Float64(radii[i]) : DEFAULT_PARTICLE_RADIUS));
+		outRadii[i] = maxon::Float32(coords.Length((hasRadii ? maxon::Float64(radii[i]) : DEFAULT_PARTICLE_RADIUS) * radiusScale));
 	}
 	maxon::Int colorsBlob = NOTOK;
 	if (hasColors)

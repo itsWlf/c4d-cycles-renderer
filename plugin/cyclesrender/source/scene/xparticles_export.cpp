@@ -8,6 +8,7 @@
 #include "customgui_splinecontrol.h"
 #include "ttexture.h"
 
+#include "../tags/object_tag.h"
 #include "curves_export.h"
 #include "parameters.h"
 #include "redshift_ids.h"
@@ -190,23 +191,44 @@ const cinema::BaseTag* GetCycles4DInstanceTag(const cinema::BaseObject* emitter)
 	return emitter ? emitter->GetTag(XP_CYCLES4D_INSTANCE_TAG) : nullptr;
 }
 
+EMITTER_SPHERES GetEmitterSpheres(const cinema::BaseObject* emitter)
+{
+	if (const cinema::BaseTag* const cycles = FindParticlesTag(emitter))
+		return ParticlesAsSpheres(cycles) ? EMITTER_SPHERES::CYCLES_TAG : EMITTER_SPHERES::OFF_CYCLES_TAG;
+	if (GetEmitterParticleMode(emitter) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
+		return EMITTER_SPHERES::REDSHIFT;
+	if (GetCycles4DInstanceTag(emitter))
+		return EMITTER_SPHERES::CYCLES4D;
+	if (emitter && emitter->GetTag(REDSHIFT_OBJECT_TAG))
+		return EMITTER_SPHERES::OFF_REDSHIFT;
+	return EMITTER_SPHERES::BARE;
+}
+
 maxon::Bool EmitterParticlesRender(const cinema::BaseObject* emitter)
 {
-	return GetEmitterParticleMode(emitter) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE || GetCycles4DInstanceTag(emitter) != nullptr;
+	const EMITTER_SPHERES spheres = GetEmitterSpheres(emitter);
+	return spheres != EMITTER_SPHERES::OFF_CYCLES_TAG && spheres != EMITTER_SPHERES::OFF_REDSHIFT;
 }
 
 maxon::Float64 GetEmitterParticleScale(const cinema::BaseObject* emitter)
 {
-	if (GetEmitterParticleMode(emitter) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
-		return maxon::Max(0.0, GetFloatParameter(emitter->GetTag(REDSHIFT_OBJECT_TAG), REDSHIFT_OBJECT_PARTICLE_SCALE, 1.0));
-	const cinema::BaseTag* const cycles4d = GetCycles4DInstanceTag(emitter);
-	return cycles4d ? maxon::Max(0.0, GetFloatParameter(cycles4d, XP_CYCLES4D_INSTANCE_SIZE, 1.0)) : 1.0;
+	switch (GetEmitterSpheres(emitter))
+	{
+		case EMITTER_SPHERES::CYCLES_TAG:
+			return ParticleSizeMultiplier(FindParticlesTag(emitter));
+		case EMITTER_SPHERES::REDSHIFT:
+			return maxon::Max(0.0, GetFloatParameter(emitter->GetTag(REDSHIFT_OBJECT_TAG), REDSHIFT_OBJECT_PARTICLE_SCALE, 1.0));
+		case EMITTER_SPHERES::CYCLES4D:
+			return maxon::Max(0.0, GetFloatParameter(GetCycles4DInstanceTag(emitter), XP_CYCLES4D_INSTANCE_SIZE, 1.0));
+		default:
+			return 1.0;
+	}
 }
 
-void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter, maxon::Int32 redshiftMode)
+void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter)
 {
 	const cinema::BaseTag* const tag = GetCycles4DInstanceTag(emitter);
-	if (!tag || redshiftMode != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
+	if (!tag || GetEmitterSpheres(emitter) != EMITTER_SPHERES::CYCLES4D)
 		return;
 	const maxon::String name = emitter->GetName();
 	const cinema::GeData objects = GetParameterData(tag, XP_CYCLES4D_INSTANCE_OBJECTS);
@@ -340,11 +362,6 @@ maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const ci
 		{
 			_emitters.Append(op) iferr_return;
 		}
-		// Its particles render themselves (0.4.0, X2).
-		if (EmitterParticlesRender(op) && !_fed.Contains(op))
-		{
-			_fed.Append(op) iferr_return;
-		}
 	}
 	else if (IsAmong(type, XP_MESHERS, SIZEOF(XP_MESHERS) / SIZEOF(XP_MESHERS[0])))
 	{
@@ -361,9 +378,9 @@ maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const ci
 	if (link != NOTOK)
 	{
 		const cinema::BaseList2D* const emitter = GetParameterData(op, link).GetLink(doc);
-		if (emitter && emitter->IsInstanceOf(Obase) && !_fed.Contains(static_cast<const cinema::BaseObject*>(emitter)))
+		if (emitter && emitter->IsInstanceOf(Obase) && !_linked.Contains(static_cast<const cinema::BaseObject*>(emitter)))
 		{
-			_fed.Append(static_cast<const cinema::BaseObject*>(emitter)) iferr_return;
+			_linked.Append(static_cast<const cinema::BaseObject*>(emitter)) iferr_return;
 		}
 	}
 	for (const cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
@@ -381,27 +398,44 @@ maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const ci
 	return maxon::OK;
 }
 
+maxon::Bool XParticlesNotes::IsLinked(const cinema::BaseObject* emitter) const
+{
+	return _linked.Contains(emitter);
+}
+
 maxon::Result<void> XParticlesNotes::Append(maxon::BaseArray<maxon::String>& notes) const
 {
 	iferr_scope;
-	maxon::BaseArray<maxon::String> bare;
+	// Emitters whose own particles a tag switches off (0.4.0, X4). A Redshift Object tag in "Disabled" on an emitter that
+	// something links is not named: what is made of its particles renders, as before.
+	maxon::BaseArray<maxon::String> offByCycles;
+	maxon::BaseArray<maxon::String> offByRedshift;
 	for (const cinema::BaseObject* const emitter : _emitters)
 	{
-		if (!_fed.Contains(emitter))
+		const EMITTER_SPHERES spheres = GetEmitterSpheres(emitter);
+		if (spheres == EMITTER_SPHERES::OFF_CYCLES_TAG)
 		{
-			AddName(bare, emitter->GetName()) iferr_return;
+			AddName(offByCycles, emitter->GetName()) iferr_return;
+		}
+		else if (spheres == EMITTER_SPHERES::OFF_REDSHIFT && !_linked.Contains(emitter))
+		{
+			AddName(offByRedshift, emitter->GetName()) iferr_return;
 		}
 	}
 	const auto one = [](const maxon::BaseArray<maxon::String>& names, const maxon::Char* single, const maxon::Char* plural) -> maxon::String
 	{
 		return maxon::String(names.GetCount() == 1 ? single : plural);
 	};
-	if (bare.IsPopulated())
+	if (offByCycles.IsPopulated())
 	{
-		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: as in Redshift and Cycles 4D, an emitter's particles render "
-			"with a Redshift Object tag on it in a particle mode or a Cycles 4D Instance tag (spheres), and what a Generator, Sprite, Trail or Planar "
-			"Mesher object makes of them renders.",
-			one(bare, "emitter", "emitters"), Quoted(bare))) iferr_return;
+		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: \"Render Particles as Spheres\" is off on @ Cycles Object "
+			"@.", one(offByCycles, "emitter", "emitters"), Quoted(offByCycles), one(offByCycles, "its", "their"), one(offByCycles, "tag", "tags"))) iferr_return;
+	}
+	if (offByRedshift.IsPopulated())
+	{
+		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: @ Redshift Object @ particle mode \"Disabled\", "
+			"as in Redshift (a Cycles Object tag on the emitter with \"Render Particles as Spheres\" renders them).", one(offByRedshift, "emitter", "emitters"),
+			Quoted(offByRedshift), one(offByRedshift, "its", "their"), one(offByRedshift, "tag is in", "tags are in"))) iferr_return;
 	}
 	if (_meshers.IsPopulated())
 	{
