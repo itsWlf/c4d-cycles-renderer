@@ -1333,9 +1333,10 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			_notes.Append(FormatString("Trail \"@\": an X-Particles trail inside a multi-instance is not exported.", op->GetName())) iferr_return;
 		}
 	}
-	else if (type == XP_EMITTER && renders && GetEmitterParticleMode(op) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
+	else if (type == XP_EMITTER && renders && EmitterParticlesRender(op))
 	{
-		// An X-Particles emitter whose Redshift Object tag renders its particles (0.4.0, X2). Its children are walked below as any.
+		// An X-Particles emitter whose Redshift Object tag or Cycles 4D Instance tag renders its particles (0.4.0, X2). Its
+		// children are walked below as any.
 		AddXParticlesLeaf(op, mg, inherited, path, key, inCache) iferr_return;
 	}
 	else if (type == Osky || type == Obackground)
@@ -2693,6 +2694,7 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 		writer.Warn(FormatString("Emitter \"@\": its Redshift Object tag renders the particles as @; they render as spheres of their radius.", name,
 			mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS ? "points"_s : mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS ? "quads"_s : "custom objects"_s));
 	}
+	NoteCycles4DInstance(writer, leaf.object, mode);
 
 	ParticleTable* const table = NewObj(ParticleTable) iferr_return;
 	_tables.Append(table) iferr_return;
@@ -2716,8 +2718,7 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 	}
 	_elements.AddTable(leaf.object, table) iferr_return;
 	NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
-	const cinema::BaseTag* const rsTag = leaf.object->GetTag(REDSHIFT_OBJECT_TAG);
-	const maxon::Float64 scale = maxon::Max(0.0, GetFloatParameter(rsTag, REDSHIFT_OBJECT_PARTICLE_SCALE, 1.0));
+	const maxon::Float64 scale = GetEmitterParticleScale(leaf.object);
 	const maxon::Bool written = ExportParticleTable(writer, _coords, leaf.object, *table, scale, KeyId("xparticles_", leaf.key), materialId, reads,
 		_elements) iferr_return;
 	if (written)

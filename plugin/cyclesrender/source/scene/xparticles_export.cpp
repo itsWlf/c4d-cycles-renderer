@@ -4,6 +4,7 @@
 // the notes.
 
 #include "c4d.h"
+#include "customgui_inexclude.h"
 #include "customgui_splinecontrol.h"
 #include "ttexture.h"
 
@@ -184,6 +185,44 @@ maxon::Int32 GetEmitterParticleMode(const cinema::BaseObject* emitter)
 	return tag ? GetIntParameter(tag, REDSHIFT_OBJECT_PARTICLE_MODE, REDSHIFT_OBJECT_PARTICLE_MODE_NONE) : REDSHIFT_OBJECT_PARTICLE_MODE_NONE;
 }
 
+const cinema::BaseTag* GetCycles4DInstanceTag(const cinema::BaseObject* emitter)
+{
+	return emitter ? emitter->GetTag(XP_CYCLES4D_INSTANCE_TAG) : nullptr;
+}
+
+maxon::Bool EmitterParticlesRender(const cinema::BaseObject* emitter)
+{
+	return GetEmitterParticleMode(emitter) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE || GetCycles4DInstanceTag(emitter) != nullptr;
+}
+
+maxon::Float64 GetEmitterParticleScale(const cinema::BaseObject* emitter)
+{
+	if (GetEmitterParticleMode(emitter) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
+		return maxon::Max(0.0, GetFloatParameter(emitter->GetTag(REDSHIFT_OBJECT_TAG), REDSHIFT_OBJECT_PARTICLE_SCALE, 1.0));
+	const cinema::BaseTag* const cycles4d = GetCycles4DInstanceTag(emitter);
+	return cycles4d ? maxon::Max(0.0, GetFloatParameter(cycles4d, XP_CYCLES4D_INSTANCE_SIZE, 1.0)) : 1.0;
+}
+
+void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter, maxon::Int32 redshiftMode)
+{
+	const cinema::BaseTag* const tag = GetCycles4DInstanceTag(emitter);
+	if (!tag || redshiftMode != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
+		return;
+	const maxon::String name = emitter->GetName();
+	const cinema::GeData objects = GetParameterData(tag, XP_CYCLES4D_INSTANCE_OBJECTS);
+	const cinema::InExcludeData* const list = objects.GetCustomDataType<cinema::InExcludeData>();
+	if (list && list->GetObjectCount() > 0)
+	{
+		writer.Warn(FormatString("Emitter \"@\": its Cycles 4D Instance tag places objects on the particles; they render as spheres of their radius "
+			"times its Size Multiplier.", name));
+	}
+	if (GetFloatParameter(tag, XP_CYCLES4D_INSTANCE_SIZE_VAR, 0.0) > 0.0)
+	{
+		writer.Warn(FormatString("Emitter \"@\": its Cycles 4D Instance tag's Size Variation is not translated; every sphere is the particle's radius "
+			"times the Size Multiplier.", name));
+	}
+}
+
 maxon::Bool IsTrailInputOfParent(const cinema::BaseObject* trail)
 {
 	const cinema::BaseObject* const up = trail ? trail->GetUp() : nullptr;
@@ -287,6 +326,10 @@ maxon::String Quoted(const maxon::BaseArray<maxon::String>& names)
 maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const cinema::BaseDocument* doc)
 {
 	iferr_scope;
+	// Switched off (its green check): it makes nothing and moves nothing, so nothing of it is missing (a mesher switched off
+	// in one of the maintainer's scenes was named).
+	if (!op->GetDeformMode())
+		return maxon::OK;
 	const maxon::Int32 type = op->GetType();
 	// The parameter that links the emitter whose particles the object makes geometry of.
 	const maxon::Int32 link = type == XP_GENERATOR ? XP_GENERATOR_EMITTER_LINK : type == XP_SPRITE ? XP_SPRITE_EMITTER_LINK
@@ -298,7 +341,7 @@ maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const ci
 			_emitters.Append(op) iferr_return;
 		}
 		// Its particles render themselves (0.4.0, X2).
-		if (GetEmitterParticleMode(op) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE && !_fed.Contains(op))
+		if (EmitterParticlesRender(op) && !_fed.Contains(op))
 		{
 			_fed.Append(op) iferr_return;
 		}
@@ -355,8 +398,9 @@ maxon::Result<void> XParticlesNotes::Append(maxon::BaseArray<maxon::String>& not
 	};
 	if (bare.IsPopulated())
 	{
-		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: as in Redshift, an emitter's particles render with a "
-			"Redshift Object tag on it in a particle mode (spheres), and what a Generator, Sprite, Trail or Planar Mesher object makes of them renders.",
+		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: as in Redshift and Cycles 4D, an emitter's particles render "
+			"with a Redshift Object tag on it in a particle mode or a Cycles 4D Instance tag (spheres), and what a Generator, Sprite, Trail or Planar "
+			"Mesher object makes of them renders.",
 			one(bare, "emitter", "emitters"), Quoted(bare))) iferr_return;
 	}
 	if (_meshers.IsPopulated())
@@ -366,8 +410,9 @@ maxon::Result<void> XParticlesNotes::Append(maxon::BaseArray<maxon::String>& not
 	}
 	if (_fluids.IsPopulated())
 	{
-		notes.Append(FormatString("X-Particles: the @ @ @ not translated; @ particles and surfaces are not rendered.", one(_fluids, "fluid", "fluids"),
-			Quoted(_fluids), one(_fluids, "is", "are"), one(_fluids, "its", "their"))) iferr_return;
+		notes.Append(FormatString("X-Particles: the @ @ @ not translated as such; the particles @ @ or @ belong to emitters and render as theirs do, "
+			"a surface or volume of @ own is not rendered.", one(_fluids, "fluid", "fluids"), Quoted(_fluids), one(_fluids, "is", "are"),
+			one(_fluids, "it", "they"), one(_fluids, "moves", "move"), one(_fluids, "makes", "make"), one(_fluids, "its", "their"))) iferr_return;
 	}
 	if (_smoke.IsPopulated())
 	{

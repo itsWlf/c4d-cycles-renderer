@@ -24,6 +24,26 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 maxon::Int32 GetEmitterParticleMode(const cinema::BaseObject* emitter);
 
+/// The Cycles 4D Instance tag (XP_CYCLES4D_INSTANCE_TAG, xparticles_ids.h) on the emitter @p emitter, or nullptr. With it,
+/// Cycles 4D renders the emitter's particles (INSYDIUM's example scenes are set up so).
+const cinema::BaseTag* GetCycles4DInstanceTag(const cinema::BaseObject* emitter);
+
+//----------------------------------------------------------------------------------------
+/// True when the emitter @p emitter's particles render themselves, as spheres (0.4.0, X2): with a Redshift Object tag in a
+/// particle mode (GetEmitterParticleMode), as in Redshift, or with a Cycles 4D Instance tag (GetCycles4DInstanceTag), as in
+/// Cycles 4D. A bare emitter renders nothing of its own.
+//----------------------------------------------------------------------------------------
+maxon::Bool EmitterParticlesRender(const cinema::BaseObject* emitter);
+
+/// What the particles' radius is multiplied by for their spheres: the Redshift Object tag's Scale Multiplier when that tag
+/// renders them, else the Cycles 4D Instance tag's Size Multiplier, else 1.
+maxon::Float64 GetEmitterParticleScale(const cinema::BaseObject* emitter);
+
+/// Says in the console what of the emitter @p emitter's Cycles 4D Instance tag is not translated, where that tag decides how
+/// its particles render (no Redshift Object tag in a particle mode, @p redshiftMode): objects in its list (the particles
+/// render as spheres) and a Size Variation (every sphere is the radius times the Size Multiplier).
+void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter, maxon::Int32 redshiftMode);
+
 /// True when the trail @p trail is the input of the object above it, a generator that takes its children (a Sweep, an
 /// Extrude, a Cloner; switched on), which then renders what it makes of it instead. X-Particles' objects carry Cinema 4D's
 /// "used by a generator" mark themselves, a trail alone too (measured, X1), so that mark cannot tell.
@@ -58,13 +78,13 @@ class XParticlesNotes
 {
 public:
 	/// Notes @p op, an object that is seen (its render dot and layer): an emitter (one whose particles render, by
-	/// GetEmitterParticleMode, counts as rendered), what links one, a mesher, a fluid, ExplosiaFX, an X-Particles cloth
+	/// EmitterParticlesRender, counts as rendered), what links one, a mesher, a fluid, ExplosiaFX, an X-Particles cloth
 	/// tag or a texture tag with an X-Particles material on it. Anything else is passed over.
 	maxon::Result<void> Note(const cinema::BaseObject* op, const cinema::BaseDocument* doc);
 
 	/// Appends the lines to @p notes: the emitters whose particles render neither by themselves (no Redshift Object tag in a
-	/// particle mode) nor through anything that renders and makes geometry of them, the meshers, fluids, ExplosiaFX, cloth
-	/// tags and X-Particles materials.
+	/// particle mode, no Cycles 4D Instance tag) nor through anything that renders and makes geometry of them, the meshers,
+	/// fluids, ExplosiaFX, cloth tags and X-Particles materials.
 	maxon::Result<void> Append(maxon::BaseArray<maxon::String>& notes) const;
 
 private:

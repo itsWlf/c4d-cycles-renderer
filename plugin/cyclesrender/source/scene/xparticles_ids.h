@@ -17,8 +17,8 @@ namespace cyclesrender
 // --- Objects that make geometry (translated through their caches) ----------------------------------------------------
 
 /// The emitter (xpEmitter). It holds its particles itself, with no cache and no particle group (X0): they are read through
-/// X-Particles' Python module (0.4.0, X2: xparticles_reader.h) where its Redshift Object tag renders them; what the four
-/// objects below make of them renders through their caches.
+/// X-Particles' Python module (0.4.0, X2: xparticles_reader.h) where its Redshift Object tag or Cycles 4D Instance tag
+/// renders them; what the four objects below make of them renders through their caches.
 static const maxon::Int32 XP_EMITTER = 1027133;
 /// The emitter's particle radius and its variation (oxparticle.h, PARTICLES_EMITTER_RADIUS, _RADIUS_VAR; document units).
 static const maxon::Int32 XP_EMITTER_RADIUS = 22000;
@@ -58,6 +58,17 @@ static const maxon::Int32 XP_TRAIL_THICKNESS_SPLINE = 11460;          ///< XTR_T
 static const maxon::Int32 XP_TRAIL_THICKNESS_NONE = 11490;            ///< XTR_TRAIL_THICKNESS_NONE (a switch; off for a new trail)
 static const maxon::Int32 XP_TRAIL_COLOUR_MODE = 11485;               ///< XTR_TRAIL_COLOUR_MODE
 static const maxon::Int32 XP_TRAIL_COLOUR_MODE_MONO = 0;              ///< XTR_TRAIL_COLOUR_MODE_MONO: a new trail's
+
+// --- Cycles 4D, INSYDIUM's own renderer (part of Fused) ------------------------------------------------------------------
+
+/// Cycles 4D's Instance tag (cyInstance, as c4dpy lists the registered tag): on an emitter, Cycles 4D renders its particles,
+/// as spheres or as the objects of its list (0.4.0, the maintainer's scenes: INSYDIUM's example scenes are set up so, for
+/// Cycles 4D, with no Redshift Object tag). No res/description file lists its parameters: the ids are its description as
+/// c4dpy 2027 reads it (internal/x_scenes, probe_inventory.py).
+static const maxon::Int32 XP_CYCLES4D_INSTANCE_TAG = 1036452;
+static const maxon::Int32 XP_CYCLES4D_INSTANCE_OBJECTS = 5001;        ///< "Objects" (an in/exclude list; empty: spheres)
+static const maxon::Int32 XP_CYCLES4D_INSTANCE_SIZE = 5002;           ///< "Size Multiplier" (1 for a new tag)
+static const maxon::Int32 XP_CYCLES4D_INSTANCE_SIZE_VAR = 5004;       ///< "Size Variation" (0 for a new tag)
 
 // --- What is named and not translated (scene/xparticles_export.h) ------------------------------------------------------
 
