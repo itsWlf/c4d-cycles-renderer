@@ -34,8 +34,10 @@ maxon::Result<void> NoteOctaneObject(const cinema::BaseObject* op, maxon::BaseAr
 /// Camera tag on @p camera (the camera the render looks through; nullptr for the editor's view), with the settings that change the
 /// picture and differ from a new tag's (the camera type, orthographic, distortion, lens shift, a depth of field that is not
 /// translated (scene/octane_camera.h, IsOctaneThinLensTranslated), stereo output, the Imager's values while it is switched on but
-/// exposure, gamma, saturation and clip to white (translated; with the Scene Translation's switch off neither translated nor named,
-/// as Redshift's effects), post processing, motion blur); and, in a document whose render data holds Octane's
+/// exposure, gamma, saturation, clip to white, vignetting, white point and highlight compression (translated; with the Scene
+/// Translation's switch off neither translated nor named, as Redshift's effects), the post processing's lens flare, light beams and
+/// fog while it is switched on (its bloom, glare and chromatic aberration are translated: ReadOctanePost), motion blur); and, in a
+/// document whose render data holds Octane's
 /// renderer (FindOctaneRenderer), its kernel when it counts ("Override render settings" on) and is the info channel, PMC or photon
 /// tracing, clay rendering, render layers, render passes and AOVs. Nothing for a document without Octane's things.
 //----------------------------------------------------------------------------------------

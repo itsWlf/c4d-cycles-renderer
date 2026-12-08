@@ -491,7 +491,8 @@ void IprController::SetCameraLock(maxon::Bool locked)
 	if (camera)
 	{
 		_lockedCamera = CameraValues::Read(camera);
-		iferr (_lockedImager = ImagerChain::Read(camera, _exportSettings.redshiftEffects, _exportSettings.octaneImager))
+		iferr (_lockedImager = ImagerChain::Read(camera, _exportSettings.redshiftEffects, _exportSettings.octaneImager,
+			_exportSettings.octanePost))
 			_lockedImager = ImagerChain();
 		_hasLockedCamera = true;
 	}
@@ -1112,7 +1113,7 @@ maxon::Result<void> IprController::SyncCamera(cinema::BaseDocument* doc)
 		if (!object)
 			return maxon::OK;
 		camera = CameraValues::Read(object);
-		imager = ImagerChain::Read(object, _exportSettings.redshiftEffects, _exportSettings.octaneImager) iferr_return;
+		imager = ImagerChain::Read(object, _exportSettings.redshiftEffects, _exportSettings.octaneImager, _exportSettings.octanePost) iferr_return;
 	}
 	// Octane's auto focus: the distance the last export of the scene found (SyncScene); the tag's focal depth before one.
 	if (camera.autoFocus && _autoFocusKnown)

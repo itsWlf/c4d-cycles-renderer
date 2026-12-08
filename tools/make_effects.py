@@ -186,6 +186,34 @@ BUILT_EFFECTS = {
              "description": "The saturation of the glare"},
             {"identifier": "Tint", "name": "Tint", "kind": "NodeSocketColor", "default": [1.0, 1.0, 1.0, 1.0],
              "description": "The glare's colour"},
+            # 0.4.0, P5: Blender's bloom weights every pixel of its first step down by 1 / (1 + its brightness) (Karis's average
+            # against fireflies), so a small very bright light blooms far less than its light would make it: OctaneRender's bloom
+            # grows with the light (measured). On, the Glare node works on the picture divided by 10000 and its result is
+            # multiplied back: the weights are then within 1 % of equal up to a brightness of 100.
+            {"identifier": "Linear", "name": "Linear", "kind": "NodeSocketBool", "default": False,
+             "description": "The glare grows with the light of what glares, however small and bright (Blender's bloom otherwise holds back "
+                            "small very bright lights)"},
+        ],
+    },
+    # A lens's lateral chromatic aberration (0.4.0, P5): Blender's Lens Distortion node (Radial) with its Dispersion d and a
+    # Distortion of -d / 4, so that the middle does not move and the picture is not zoomed, and the channels are magnified
+    # towards the edges by about d r^3 / 12, d r^3 / 4 and 5 d r^3 / 12 of half the picture at r (half sides from the middle;
+    # each channel a spread between its neighbours'). With "Red Outside" the red and blue channels are swapped around the node
+    # (red magnified most, as OctaneRender's chromatic aberration, measured: docs/reference/c4d-sdk.md); off, Blender's own
+    # order (blue outside).
+    # Named "Lens Chromatic Aberration": Blender ships a node group "Chromatic Aberration" of its own (Offset, Scale, Directional
+    # Blur, Lens Dispersion), which keeps its name in the menu.
+    "Lens Chromatic Aberration": {
+        "label": "Lens Chromatic Aberration", "catalog": "Compositing-Camera & Lens Effects",
+        "description": "Colour fringes growing towards the picture's edges, as a lens's lateral chromatic aberration (Blender's Lens Distortion dispersion)",
+        "nodes": ["CompositorNodeLensdist", "CompositorNodeSeparateColor", "CompositorNodeCombineColor", "ShaderNodeMix"],
+        "settings": [
+            {"identifier": "Dispersion", "name": "Dispersion", "kind": "NodeSocketFloatFactor", "default": 0.1, "min": 0.0, "max": 1.0,
+             "description": "How far the colours part towards the edges: Blender's Lens Distortion dispersion (0.5 is OctaneRender's chromatic "
+                            "aberration at an intensity of 1)"},
+            {"identifier": "Red Outside", "name": "Red Outside", "kind": "NodeSocketBool", "default": True,
+             "description": "The red fringe on the outer side of bright things, the blue on the inner (as OctaneRender's); off, the other way "
+                            "round (as Blender's Lens Distortion)"},
         ],
     },
 }

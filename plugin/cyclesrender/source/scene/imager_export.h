@@ -75,7 +75,10 @@ struct ImagerChain
 	CameraColor color;
 	/// What of the camera's picture settings is not translated (a Redshift camera's tone mapping): a warning each.
 	maxon::BaseArray<maxon::String> notes;
-	/// How many of the first layers were made from Redshift's settings (ReadRedshiftEffects), and whether Redshift's
+	/// How many of the first layers were made from the Octane Camera tag's post processing (ReadOctanePost, 0.4.0, P5): they are
+	/// built after the exposure and before the Octane Imager's corrections (Octane's order, measured), in linear Rec.709.
+	maxon::Int octaneLayers = 0;
+	/// How many of the layers after those were made from Redshift's settings (ReadRedshiftEffects), and whether Redshift's
 	/// rendering space (its setting 1502) is ACEScg. In a document with Basic colour management, where Blender works in
 	/// linear Rec.709, those layers then calculate in ACEScg as Redshift does there (measured: 0.3.0, F13 W1; the
 	/// tone mapping per channel, by luminance and its saturation, and the white point, ExportImager).
@@ -107,9 +110,10 @@ struct ImagerChain
 	/// What Redshift does to the picture of this camera is translated first, as far as @p redshift says (the
 	/// Render Settings' "Scene Translation" > "Redshift"; all of it by default): its exposure, and as layers
 	/// before the tag's own (scene/redshift_camera.h, ReadRedshiftEffects). So is the Octane Camera tag's Imager while
-	/// @p octane is on (the Render Settings' "Scene Translation" > "Octane", "Camera Imager"; scene/octane_camera.h).
+	/// @p octane is on (the Render Settings' "Scene Translation" > "Octane", "Camera Imager"; scene/octane_camera.h) and its post
+	/// processing while @p octanePost is on ("Camera Post Processing"; ReadOctanePost), as the first layers.
 	static maxon::Result<ImagerChain> Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift = RedshiftTranslation(),
-		maxon::Bool octane = true);
+		maxon::Bool octane = true, maxon::Bool octanePost = true);
 };
 
 /// What renders the picture the `compositor` item is for.
@@ -123,7 +127,8 @@ struct ImagerTarget
 //----------------------------------------------------------------------------------------
 /// Writes @p chain as the `compositor` item: the rendered picture, then the camera's exposure (an
 /// Exposure node, there at 0 stops too, so that another exposure is another value and never another
-/// graph), then the Octane Imager's corrections (all of them while one is not neutral), then the Color tab's other corrections (all four, when one of them is not neutral, so that
+/// graph), then the layers of Octane's post processing (in linear Rec.709), then the Octane Imager's corrections (all of them
+/// while one is not neutral), then the Color tab's other corrections (all four, when one of them is not neutral, so that
 /// another value of one of them is never another graph; none while all are neutral), then per layer the effect and a Mix by the layer's opacity, then the output.
 /// A layer for the other engine than @p target's is left out, as if it were switched off.
 /// What the Blender in use (@p target's blenderVersion) does not have is left out and

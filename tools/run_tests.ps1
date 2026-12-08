@@ -391,14 +391,21 @@ $c4dTests = @(
   @{ Name = "octane_notes"; Octane = $true
      Covers = @("${P}scene/octane_notes.*", "${P}scene/octane_ids.h", "${P}scene/octane_environment.*", "${P}scene/scene_exporter.*",
                 "${P}scene/scene_writer.*", "tests/c4d/lib/octane.py") },
-  # Octane's camera and object settings (0.4.0, P1 to P3), against OctaneRender itself: the Camera tag's Imager (exposure, gamma,
-  # saturation, clip to white; off), its thin lens's blur (two apertures, two focal depths, auto focus, a hexagon, the aspect), the
-  # Object tag's camera and shadow visibility (gone, in the mirror, the shadow, through glass, a Null above, a tag below); the Cycles
-  # tags winning, the Render Settings' switch; what is not translated named. Field Octane.
+  # Octane's camera and object settings (0.4.0, P1 to P4), against OctaneRender itself: the Camera tag's Imager (exposure, gamma,
+  # saturation, clip to white, highlight compression, white point, vignetting; off), its thin lens's blur (two apertures, two focal
+  # depths, auto focus, a hexagon, the aspect), the Object tag's camera and shadow visibility (gone, in the mirror, the shadow, through
+  # glass, a Null above, a tag below); the Cycles tags winning, the Render Settings' switch; what is not translated named. Field Octane.
   @{ Name = "octane_camera"; Octane = $true
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/camera_export.*", "${P}scene/scene_exporter.*", "${P}scene/octane_notes.*", "${P}scene/document_colors.h",
                 "${P}videopost/render_settings_*", "tools/make_settings.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
+  # The Octane Camera tag's post processing (0.4.0, P5), against OctaneRender itself: bloom (power, film switch, spread's end, cutoff,
+  # exposure) and glare (rays, angle) as "Lens Glare", chromatic aberration as "Lens Chromatic Aberration" (each channel across an
+  # edge), the Render Settings' switch; lens flare, light beams, fog and the parts not translated named. Field Octane.
+  @{ Name = "octane_post"; Octane = $true
+     Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
+                "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*", "${P}tags/imager_effects*", "${P}videopost/render_settings_*",
+                "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",

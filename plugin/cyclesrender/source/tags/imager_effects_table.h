@@ -93,6 +93,12 @@ static const ImagerSetting COMPOSITORNODEGLARE_SETTINGS[] =
 	{ "Jitter", 58515, "Jitter", 'f', 'F', { 0.0, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "", "", "", 0, "", 500 },
 };
 
+static const ImagerSetting LENSCHROMATICABERRATION_SETTINGS[] =
+{
+	{ "Dispersion", 47627, "Dispersion", 'f', 'F', { 0.1, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "", "", "", 0, "How far the colours part towards the edges: Blender's Lens Distortion dispersion (0.5 is OctaneRender's chromatic aberration at an intensity of 1)", 500 },
+	{ "Red Outside", 53443, "Red Outside", 'b', 'N', { 1.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "", "", 0, "The red fringe on the outer side of bright things, the blue on the inner (as OctaneRender's); off, the other way round (as Blender's Lens Distortion)", 500 },
+};
+
 static const ImagerSetting LENSGLARE_SETTINGS[] =
 {
 	{ "Type", 22061, "Type", 'm', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "Bloom\nGhosts\nStreaks\nFog Glow\nSimple Star", "500,500,500,500,500", 0, "The kind of glare, Blender's Glare node's", 500 },
@@ -106,6 +112,7 @@ static const ImagerSetting LENSGLARE_SETTINGS[] =
 	{ "Fade", 45587, "Fade", 'f', 'F', { 0.9, 0.0, 0.0, 0.0 }, 0, 0.75, 1.0, 0.01, 0.75, 1.0, "", "", "", 0, "How slowly streaks fade out", 500 },
 	{ "Saturation", 48841, "Saturation", 'f', 'F', { 1.0, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "", "", "", 0, "The saturation of the glare", 500 },
 	{ "Tint", 57676, "Tint", 'c', 'N', { 1.0, 1.0, 1.0, 1.0 }, 4, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "", "", 0, "The glare's colour", 500 },
+	{ "Linear", 10784, "Linear", 'b', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "", "", 0, "The glare grows with the light of what glares, however small and bright (Blender's bloom otherwise holds back small very bright lights)", 500 },
 };
 
 static const ImagerSetting LENSVIGNETTING_SETTINGS[] =
@@ -185,6 +192,7 @@ static const ImagerEffect IMAGER_EFFECTS[] =
 	{ "CompositorNodeExposure", "Exposure", IMAGERLAYER_SOURCE_NODE, "Adjust brightness using a camera exposure parameter", "Compositing-Color", "Image", "Image", COMPOSITORNODEEXPOSURE_SETTINGS, maxon::Int32(SIZEOF(COMPOSITORNODEEXPOSURE_SETTINGS) / SIZEOF(COMPOSITORNODEEXPOSURE_SETTINGS[0])), 500 },
 	{ "Film Grain", "Film Grain", IMAGERLAYER_SOURCE_BLENDER, "Simulates the noise and behavior of analog film", "Compositing-Camera & Lens Effects", "Socket_1", "Socket_0", FILMGRAIN_SETTINGS, maxon::Int32(SIZEOF(FILMGRAIN_SETTINGS) / SIZEOF(FILMGRAIN_SETTINGS[0])), 502 },
 	{ "CompositorNodeGlare", "Glare", IMAGERLAYER_SOURCE_NODE, "Add lens flares, fog and glows around bright parts of the image", "Compositing-Filter", "Image", "Image", COMPOSITORNODEGLARE_SETTINGS, maxon::Int32(SIZEOF(COMPOSITORNODEGLARE_SETTINGS) / SIZEOF(COMPOSITORNODEGLARE_SETTINGS[0])), 500 },
+	{ "Lens Chromatic Aberration", "Lens Chromatic Aberration", IMAGERLAYER_SOURCE_BUILT, "Colour fringes growing towards the picture's edges, as a lens's lateral chromatic aberration (Blender's Lens Distortion dispersion)", "Compositing-Camera & Lens Effects", "Image", "Image", LENSCHROMATICABERRATION_SETTINGS, maxon::Int32(SIZEOF(LENSCHROMATICABERRATION_SETTINGS) / SIZEOF(LENSCHROMATICABERRATION_SETTINGS[0])), 500 },
 	{ "Lens Glare", "Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Blender's Glare node (bloom, ghosts, streaks and the rest) with an intensity that may exceed 1", "Compositing-Filter", "Image", "Image", LENSGLARE_SETTINGS, maxon::Int32(SIZEOF(LENSGLARE_SETTINGS) / SIZEOF(LENSGLARE_SETTINGS[0])), 500 },
 	{ "Lens Vignetting", "Lens Vignetting", IMAGERLAYER_SOURCE_BUILT, "Darkens the picture as a lens does, by the cosine of each pixel's angle to the camera's axis to a power, as Redshift's camera Vignetting", "Compositing-Camera & Lens Effects", "Image", "Image", LENSVIGNETTING_SETTINGS, maxon::Int32(SIZEOF(LENSVIGNETTING_SETTINGS) / SIZEOF(LENSVIGNETTING_SETTINGS[0])), 500 },
 	{ "Sensor Noise", "Sensor Noise", IMAGERLAYER_SOURCE_BLENDER, "Simulates the random pixel noise produced by a camera sensor.", "Compositing-Camera & Lens Effects", "Socket_1", "Socket_0", SENSORNOISE_SETTINGS, maxon::Int32(SIZEOF(SENSORNOISE_SETTINGS) / SIZEOF(SENSORNOISE_SETTINGS[0])), 500 },

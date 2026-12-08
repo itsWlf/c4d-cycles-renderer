@@ -3034,7 +3034,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			moves ? cameraMotion : nullptr) iferr_return;
 		// The camera's effects (the Imager tab of its Cycles Camera tag). Without any there is no item,
 		// and Blender's compositor stays off.
-		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager) iferr_return;
+		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager, _settings.octanePost) iferr_return;
 		ImagerTarget target;
 		target.blenderVersion = _settings.blenderVersion;
 		target.eevee = _settings.eevee;

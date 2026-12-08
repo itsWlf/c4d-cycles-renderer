@@ -46,6 +46,7 @@ struct ExportSettings
 	cinema::BaseObject* camera = nullptr;              ///< render through this camera; nullptr: the render view's
 	RedshiftTranslation redshiftEffects;               ///< which of a Redshift camera's and RS Post-Effects' effects are translated (Render Settings, Scene Translation)
 	maxon::Bool octaneImager = true;                   ///< the Octane Camera tag's Imager is translated (Render Settings, Scene Translation, Octane; 0.4.0, P1)
+	maxon::Bool octanePost = true;                     ///< the Octane Camera tag's post processing is translated (the same section; 0.4.0, P5)
 	maxon::Bool writeCamera = true;                    ///< false: leave the camera item out (the IPR sends it separately)
 	/// The IPR's record of what Blender holds: a mesh made from what Blender's copy was made from is
 	/// not exported again (SceneWriter::KeepMesh; the preference "Skip Unchanged Meshes"). nullptr:

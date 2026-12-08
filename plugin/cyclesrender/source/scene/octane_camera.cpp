@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Octane Camera tag's Imager and thin lens (octane_camera.h). The measurements behind every number here are in
-// docs/reference/c4d-sdk.md, "Octane", "The Camera tag's Imager and thin lens" (internal/p/probe_imager.py, probe_clip.py,
-// probe_dof.py).
+// The Octane Camera tag's Imager, post processing and thin lens (octane_camera.h). The measurements behind every number here are
+// in docs/reference/c4d-sdk.md, "Octane", "The Camera tag's Imager and thin lens" and "The Camera tag's post processing"
+// (internal/p/probe_imager.py, probe_clip.py, probe_dof.py, probe_p4.py, probe_p5.py, probe_p5_fit.py).
 
 #include "c4d.h"
+#include "drendersettings.h"
 #include "ocamera.h"
 
 #include "camera_export.h"
+#include "imager_export.h"
 #include "octane_camera.h"
 #include "octane_ids.h"
 #include "parameters.h"
+#include "tcyclescamera.h"
 
 namespace cyclesrender
 {
@@ -71,6 +74,57 @@ maxon::Bool HasThinLens(const cinema::BaseTag* tag)
 		GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > 0.0;
 }
 
+// The post processing's fit (0.4.0, P5; docs/reference/c4d-sdk.md, "The Camera tag's post processing"; internal/p/probe_p5.py and
+// probe_p5_fit.py). Octane's bloom and glare powers start at 0.001, which is taken as off.
+const maxon::Float64 LEAST_POWER = 0.001 + 1e-9;
+// Bloom: the halo falls as 1 / r^2 in pixels to about 320 pixels times the spread's end (0.1: to 48 pixels, 0.03: to 16; the
+// picture's size changes nothing in pixels) and grows with the light (cutoff subtracted), Blender's linear bloom ("Linear") as far
+// as its Size over the shorter side lets it; 0.006 of it per unit of power (the halo between 8 and 64 pixels from the light 0.96
+// to 1.06 times Octane's on pictures of 256 and 512 pixels, 0.99 to 1.12 for a disc of 8 pixels' radius at 20 and 50 with and
+// without a cutoff of 10, 1.1 to 1.6 on a picture of 128 pixels).
+const maxon::Float64 BLOOM_REACH = 320.0;
+const maxon::Float64 BLOOM_GAIN = 0.006;
+// Glare: Blender's streaks of a fade of 0.96 at 5 iterations, 0.0031 per unit of power for 3 rays, (3 / n)^0.25 for n (6 and 8 rays
+// measured 0.79 and 0.80 times 3 rays' light per arm).
+const maxon::Float64 GLARE_FADE = 0.96;
+const maxon::Float64 GLARE_GAIN = 0.0031;
+const maxon::Float64 GLARE_RAYS_EXPONENT = 0.25;
+const maxon::Int32 GLARE_ITERATIONS = 5;
+const maxon::Int32 MOST_RAYS = 8;				// Blender's 16 streaks at most, two per ray
+// Without "Scale with film" both are 1.31 (bloom) and 1.32 (glare) times as bright, in pixels the same.
+const maxon::Float64 BLOOM_NO_FILM = 1.31;
+const maxon::Float64 GLARE_NO_FILM = 1.32;
+// Chromatic aberration: Blender's dispersion 0.5 i^2 for Octane's intensity i (0.5 at 1 and 0.12 at 0.5 fitted).
+const maxon::Float64 DISPERSION_PER_INTENSITY = 0.5;
+// The tag's defaults (a new tag, dumped).
+const maxon::Float64 DEFAULT_GLARE_BLUR = 0.001;
+const maxon::Float64 DEFAULT_SPREAD_START = 0.0001;
+
+// "a", "a and b", "a, b and c".
+maxon::String Listed(const maxon::BaseArray<maxon::String>& items)
+{
+	maxon::String text;
+	for (maxon::Int i = 0; i < items.GetCount(); ++i)
+	{
+		if (i > 0)
+			text += (i == items.GetCount() - 1) ? " and "_s : ", "_s;
+		text += items[i];
+	}
+	return text;
+}
+
+// The shorter side of the picture the document renders (its render data; 1080 without one).
+maxon::Float64 ShorterSide(const cinema::BaseObject* camera)
+{
+	const cinema::BaseDocument* const doc = camera ? camera->GetDocument() : nullptr;
+	const cinema::RenderData* const renderData = doc ? doc->GetActiveRenderData() : nullptr;
+	// (From the container: the parameter is a number with a fraction in 2027 and a whole one before; the container gives either.)
+	const maxon::Float64 width = renderData ? renderData->GetDataInstanceRef().GetFloat(RDATA_XRES) : 0.0;
+	const maxon::Float64 height = renderData ? renderData->GetDataInstanceRef().GetFloat(RDATA_YRES) : 0.0;
+	const maxon::Float64 shorter = maxon::Min(width, height);
+	return shorter >= 1.0 ? shorter : 1080.0;
+}
+
 } // namespace
 
 OctaneImager ReadOctaneImager(const cinema::BaseObject* camera)
@@ -81,10 +135,90 @@ OctaneImager ReadOctaneImager(const cinema::BaseObject* camera)
 		return imager;
 	// Held to the ranges of the tag's description (a value set by script beyond them is taken at the end).
 	imager.exposure = maxon::ClampValue(GetFloatParameter(tag, OCTCAM_EXPOSURE, 1.0), 0.001, 4096.0);
+	imager.color.vignetting = maxon::Clamp01(GetFloatParameter(tag, OCTCAM_VIGNETTING, 0.0));
+	imager.color.whitePoint = GetVectorParameter(tag, OCTCAM_WHITE_POINT, cinema::Vector(1.0));
 	imager.color.saturation = maxon::ClampValue(GetFloatParameter(tag, OCTCAM_SATURATION, 1.0), 0.0, 4.0);
+	imager.color.highlightCompression = maxon::Clamp01(GetFloatParameter(tag, OCTCAM_HIGHLIGHT_COMPRESSION, 0.0));
 	imager.color.clipToWhite = maxon::Clamp01(GetFloatParameter(tag, OCTCAM_CLIP_TO_WHITE, 0.0));
 	imager.color.gamma = maxon::ClampValue(GetFloatParameter(tag, OCTCAM_GAMMA, 1.0), 0.1, 32.0);
 	return imager;
+}
+
+maxon::Result<void> ReadOctanePost(const cinema::BaseObject* camera, ImagerChain& chain)
+{
+	iferr_scope;
+	const cinema::BaseTag* const tag = FindOctaneCameraTag(camera);
+	if (!tag || !GetBoolParameter(tag, OCTCAM_POST, false))
+		return maxon::OK;
+	// Octane's cutoff takes away that much of every pixel's brightness before it blooms or glares (a disc of 20 at a cutoff of 10
+	// adds 0.46 of its light without one, of 50 0.77; measured on the luminance: a colour of 20 x (1, 0.25, 0.25) adds nothing),
+	// Blender's threshold that much of its largest channel.
+	const maxon::Float64 cutoff = maxon::Max(GetFloatParameter(tag, OCTCAM_POST_CUTOFF, 0.0), 0.0);
+	const maxon::Bool film = GetBoolParameter(tag, OCTCAM_SCALE_WITH_FILM, true);
+	const maxon::Float64 spreadEnd = maxon::ClampValue(GetFloatParameter(tag, OCTCAM_SPREAD_END, 1.0), 0.001, 1.0);
+	maxon::BaseArray<maxon::String> missing;
+
+	const maxon::Float64 bloom = GetFloatParameter(tag, OCTCAM_BLOOM, 1.0);
+	if (bloom > LEAST_POWER)
+	{
+		const maxon::Float64 size = maxon::ClampValue(BLOOM_REACH * spreadEnd / ShorterSide(camera), 0.0, 1.0);
+		chain.AppendLayer("Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Octane Bloom"_s, { { "Type", { 0, 0, 0 }, "Bloom" },
+			{ "Threshold", { cutoff, 0, 0 }, nullptr }, { "Smoothness", { 0.0, 0, 0 }, nullptr }, { "Size", { size, 0, 0 }, nullptr },
+			{ "Intensity", { bloom * BLOOM_GAIN * (film ? 1.0 : BLOOM_NO_FILM), 0, 0 }, nullptr }, { "Linear", { 1.0, 0, 0 }, nullptr } }) iferr_return;
+	}
+	const maxon::Float64 glare = GetFloatParameter(tag, OCTCAM_GLARE, 0.1);
+	if (glare > LEAST_POWER)
+	{
+		// Octane's n rays are n lines through the light (2 n arms) at its angle + 90 degrees + k 180 / n (measured with 3, 6 and 8
+		// rays at 15, 20 and 30 degrees); Blender's streaks are arms, at its angle + k 360 / (2 n).
+		const maxon::Int32 rays = maxon::ClampValue(GetIntParameter(tag, OCTCAM_GLARE_RAYS, 3), maxon::Int32(1), MOST_RAYS);
+		if (GetIntParameter(tag, OCTCAM_GLARE_RAYS, 3) > MOST_RAYS)
+		{
+			missing.Append(FormatString("glare of @ rays (rendered with @)", GetIntParameter(tag, OCTCAM_GLARE_RAYS, 3), MOST_RAYS)) iferr_return;
+		}
+		const maxon::Float64 angle = maxon::DegToRad(GetFloatParameter(tag, OCTCAM_GLARE_ANGLE, 15.0) + 90.0);
+		const maxon::Float64 gain = GLARE_GAIN * maxon::Pow(3.0 / maxon::Float64(rays), GLARE_RAYS_EXPONENT) * (film ? 1.0 : GLARE_NO_FILM);
+		chain.AppendLayer("Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Octane Glare"_s, { { "Type", { 0, 0, 0 }, "Streaks" },
+			{ "Threshold", { cutoff, 0, 0 }, nullptr }, { "Smoothness", { 0.0, 0, 0 }, nullptr },
+			{ "Streaks", { maxon::Float64(2 * rays), 0, 0 }, nullptr }, { "Streaks Angle", { angle, 0, 0 }, nullptr },
+			{ "Iterations", { maxon::Float64(GLARE_ITERATIONS), 0, 0 }, nullptr }, { "Fade", { GLARE_FADE, 0, 0 }, nullptr },
+			{ "Intensity", { glare * gain, 0, 0 }, nullptr } }) iferr_return;
+		// The blur widens Octane's rays (0.1: 9 pixels across at half height where the default's are 3.5) and dims them.
+		if (maxon::Abs(GetFloatParameter(tag, OCTCAM_GLARE_BLUR, DEFAULT_GLARE_BLUR) - DEFAULT_GLARE_BLUR) > 1e-5)
+		{
+			missing.Append("glare blur"_s) iferr_return;
+		}
+		// The spread's end shortens Octane's rays too (0.1: gone beyond 80 pixels); Blender's streaks keep their length.
+		if (spreadEnd < 1.0 - 1e-6)
+		{
+			missing.Append("spread end on the glare"_s) iferr_return;
+		}
+	}
+	// The spectral colours: rings of the rainbow along the halo and the rays, their phase the shift (period 4: 2 and 6 the same).
+	// Blender's Color Modulation tints streaks otherwise (at 0.5 half the colour spread of Octane's spectral 0.5; at 1 it gives
+	// negative channels): not used.
+	if ((bloom > LEAST_POWER || glare > LEAST_POWER) && GetFloatParameter(tag, OCTCAM_SPECTRAL_INTENSITY, 0.0) > 0.0)
+	{
+		missing.Append("spectral colours"_s) iferr_return;
+	}
+	// The spread's start brightens the halo where it is larger (0.001: 1.31 times), as "Scale with film" off does.
+	if ((bloom > LEAST_POWER || glare > LEAST_POWER) && maxon::Abs(GetFloatParameter(tag, OCTCAM_SPREAD_START, DEFAULT_SPREAD_START) - DEFAULT_SPREAD_START) > 1e-7)
+	{
+		missing.Append("spread start"_s) iferr_return;
+	}
+
+	const maxon::Float64 intensity = maxon::Clamp01(GetFloatParameter(tag, OCTCAM_CHROMATIC_ABERRATION, 0.0));
+	if (intensity > 0.0)
+	{
+		chain.AppendLayer("Lens Chromatic Aberration", IMAGERLAYER_SOURCE_BUILT, "Octane Chromatic Aberration"_s, {
+			{ "Dispersion", { DISPERSION_PER_INTENSITY * intensity * intensity, 0, 0 }, nullptr }, { "Red Outside", { 1.0, 0, 0 }, nullptr } }) iferr_return;
+	}
+	if (missing.IsPopulated())
+	{
+		chain.notes.Append(FormatString("Camera \"@\": its Octane Camera tag's post processing's @ @ not translated.", camera->GetName(), Listed(missing),
+			missing.GetCount() == 1 ? "is"_s : "are"_s)) iferr_return;
+	}
+	return maxon::OK;
 }
 
 void ReadOctaneDepthOfField(const cinema::BaseObject* camera, CameraValues& values)

@@ -600,6 +600,17 @@ static const maxon::Int32 OCTCAM_RESPONSE_SRGB = 5401, OCTCAM_TYPE_THINLENS = 0;
 /// hidden OCTANECAMERA_FOCALLENGTH (1542, 35), evaluated, into the camera's focal length over twice the f-number; measured).
 static const maxon::Int32 OCTCAM_FOCAL_DEPTH = 1418, OCTCAM_AUTO_FOCUS = 1419, OCTCAM_APERTURE_EDGE = 1444, OCTCAM_BOKEH_SIDES = 1474;
 static const maxon::Int32 OCTCAM_BOKEH_ROTATION = 1475, OCTCAM_BOKEH_ROUNDNESS = 1476, OCTCAM_APERTURE_ASPECT = 1459, OCTCAM_FSTOP = 1457;
+/// The post processing, under CAM_POSTENABLED (OCTCAM_POST; 0.4.0, P5: scene/octane_camera.h, ReadOctanePost), the enum of
+/// OctaneCameraexp.h from 1520, defaults of a new tag dumped (internal/p/probe_p5.py, "describe"): CAM_BOOMPOWER ("Bloom power", 1,
+/// 0.001 to 100000), CAM_GLAREPOWER (0.1), CAM_GLARE_RAY_AMOUNT (3), CAM_GLARE_ANGLE (15, degrees, -90 to 90), CAM_GLARE_BLUR (0.001,
+/// 0.001 to 0.2), CAM_SPECTRAL_INT (0, 0 to 1), CAM_SPECTRAL_SHIFT (2, 0 to 6), CAM_POST_CUTOFF (0), CAM_POST_SPREAD_START (0.0001,
+/// 0.00005 to 0.001) and _END (1, 0.001 to 1), CAM_POST_SCALE_WITH_FILM (on), the group "Lens effects": CAM_POST_CHROMA_AB_INTENS
+/// ("Chromatic aberration intensity", 0, 0 to 1), CAM_POST_LENSFLARE_INTENS (0) and _EXTENT (2); the group "Volume effects":
+/// CAM_POST_LIGHT_BEAMS (off), CAM_POST_FOG (off). OCT_CAM_REALISTIC_CHROMATIC_ABERRATION is the Realistic lens camera type's own.
+static const maxon::Int32 OCTCAM_BLOOM = 1521, OCTCAM_GLARE = 1522, OCTCAM_GLARE_RAYS = 1523, OCTCAM_GLARE_ANGLE = 1524, OCTCAM_GLARE_BLUR = 1525;
+static const maxon::Int32 OCTCAM_SPECTRAL_INTENSITY = 1526, OCTCAM_SPECTRAL_SHIFT = 1527, OCTCAM_POST_CUTOFF = 1539, OCTCAM_SPREAD_START = 1564;
+static const maxon::Int32 OCTCAM_SPREAD_END = 1565, OCTCAM_CHROMATIC_ABERRATION = 1566, OCTCAM_LENS_FLARE = 1567, OCTCAM_LENS_FLARE_EXTENT = 1568;
+static const maxon::Int32 OCTCAM_LIGHT_BEAMS = 1569, OCTCAM_POST_FOG = 1570, OCTCAM_SCALE_WITH_FILM = 1581, OCTCAM_REALISTIC_CHROMATIC_ABERRATION = 1584;
 
 /// The Object tag (ID_OCTANE_OBJECTTAG, OctaneObjectTag.h): OBJECTTAG_VISIBILITY ("General visibility", 1), _CAM_VISIBILITY (on),
 /// _SHADOW_VISIBILITY (on), _DIRT_VIS, _ROUNDEDGE_VIS, _CURVATURE_VIS (on), _LAYERID (1), _BAKEID (1), _OBJECT_MOBLUR ("Enable motion

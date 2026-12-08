@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // What else an OctaneRender scene has, named (octane_notes.h). Reading order: the helpers, an object's tags and Octane's objects,
-// then the document's camera tag and render settings. Nothing named here is translated (what P1 to P3 translate is left out: the
-// Imager's exposure, gamma, saturation and clip to white, the thin lens, the Object tag's camera and shadow visibility); every
+// then the document's camera tag and render settings. Nothing named here is translated (what P1 to P5 translate is left out: the
+// Imager's exposure, gamma, saturation, clip to white, vignetting, white point and highlight compression, the post processing's
+// bloom, glare and chromatic aberration, the thin lens, the Object tag's camera and shadow visibility); every
 // default compared against is a new tag's or object's, read from c4dpy (internal/o7/probe_dump.py).
 
 #include "c4d.h"
@@ -191,26 +192,14 @@ maxon::Result<void> NoteOctaneObject(const cinema::BaseObject* op, maxon::BaseAr
 // --- The document -----------------------------------------------------------------------------------------------------------------
 
 // The Camera tag's Imager values that differ from a new tag's, while its Imager is on (off, none of them counts: measured). Exposure,
-// gamma, saturation and clip to white are translated (0.4.0, P1: scene/octane_camera.h): never named, as Redshift's effects are not
-// while their switch leaves them out.
+// gamma, saturation, clip to white (0.4.0, P1), vignetting, white point and highlight compression (P4) are translated
+// (scene/octane_camera.h): never named, as Redshift's effects are not while their switch leaves them out.
 static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
 {
 	iferr_scope;
 	if (GetIntParameter(tag, OCTCAM_RESPONSE, OCTCAM_RESPONSE_SRGB) != OCTCAM_RESPONSE_SRGB || GetBoolParameter(tag, OCTCAM_NEUTRAL_RESPONSE, false))
 	{
 		items.Append("response curve"_s) iferr_return;
-	}
-	if (Differs(GetFloatParameter(tag, OCTCAM_VIGNETTING, 0.0), 0.0))
-	{
-		items.Append("vignetting"_s) iferr_return;
-	}
-	if (Differs(GetVectorParameter(tag, OCTCAM_WHITE_POINT, cinema::Vector(1.0)), cinema::Vector(1.0)))
-	{
-		items.Append("white point"_s) iferr_return;
-	}
-	if (Differs(GetFloatParameter(tag, OCTCAM_HIGHLIGHT_COMPRESSION, 0.0), 0.0))
-	{
-		items.Append("highlight compression"_s) iferr_return;
 	}
 	if (GetStringParameter(tag, OCTCAM_CUSTOM_LUT).IsPopulated() || GetFilenameParameter(tag, OCTCAM_CUSTOM_LUT).IsPopulated() ||
 		GetIntParameter(tag, OCTCAM_LUT_PRESET, 0) != 0)
@@ -278,9 +267,27 @@ static maxon::Result<void> CameraTagItems(const cinema::BaseObject* camera, cons
 			items.Append(FormatString("Imager (@)", Listed(imager))) iferr_return;
 		}
 	}
+	// Post processing: bloom, glare and chromatic aberration are translated (0.4.0, P5: ReadOctanePost, which names what of them is
+	// not); the lens flare and the volume effects have no counterpart.
 	if (GetBoolParameter(tag, OCTCAM_POST, false))
 	{
-		items.Append("post processing"_s) iferr_return;
+		maxon::BaseArray<maxon::String> post;
+		if (GetFloatParameter(tag, OCTCAM_LENS_FLARE, 0.0) > SAME)
+		{
+			post.Append("lens flare"_s) iferr_return;
+		}
+		if (GetBoolParameter(tag, OCTCAM_LIGHT_BEAMS, false))
+		{
+			post.Append("light beams"_s) iferr_return;
+		}
+		if (GetBoolParameter(tag, OCTCAM_POST_FOG, false))
+		{
+			post.Append("fog"_s) iferr_return;
+		}
+		if (post.IsPopulated())
+		{
+			items.Append(FormatString("post processing (@)", Listed(post))) iferr_return;
+		}
 	}
 	if (GetBoolParameter(tag, OCTCAM_MOTION_BLUR, false))
 	{

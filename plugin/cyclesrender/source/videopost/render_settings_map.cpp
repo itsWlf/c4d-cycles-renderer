@@ -541,6 +541,8 @@ ExportSettings GetExportSettings(const cinema::BaseContainer& data, maxon::Int32
 	}
 	// The Octane Camera tag's Imager (0.4.0, P1); a scene saved before the switch reads its default, on.
 	settings.octaneImager = GetValue(data, CYCLES_OCTANE_IMAGER) != 0.0;
+	// Its post processing (0.4.0, P5); a scene saved before the switch reads its default, on.
+	settings.octanePost = GetValue(data, CYCLES_OCTANE_POST) != 0.0;
 	settings.lightMultiplier = GetValue(data, CYCLES_LIGHT_MULTIPLIER);
 	settings.worldColor = data.FindIndex(CYCLES_WORLD_COLOR) == NOTOK ? RENDER_SETTINGS_WORLD_COLOR : data.GetVector(CYCLES_WORLD_COLOR);
 	settings.worldStrength = GetValue(data, CYCLES_WORLD_STRENGTH);

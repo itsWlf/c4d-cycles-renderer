@@ -496,6 +496,10 @@ PAGE = [
             # Color tab (scene/octane_camera.cpp, scene/imager_built.cpp). Off: none of it, and no console line about it. Depth of
             # field is how the camera sees and stays translated (as Redshift's, docs/architecture.md, decision 43).
             B(1530, "CYCLES_OCTANE_IMAGER", "Camera Imager", True, None),
+            # 0.4.0, P5. On: the Octane Camera tag's post processing, while its "Enable" is on: bloom and glare as layers "Lens Glare",
+            # chromatic aberration as a layer "Lens Chromatic Aberration", before the Imager's vignetting and colour corrections
+            # (scene/octane_camera.cpp, ReadOctanePost). Off: none of it, and no console line about what of it is translated.
+            B(1531, "CYCLES_OCTANE_POST", "Camera Post Processing", True, None),
         ]),
     ]),
 

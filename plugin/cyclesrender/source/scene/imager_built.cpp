@@ -334,17 +334,25 @@ static maxon::Result<NodeOutput> BuildLensVignetting(ImagerBuildContext& context
 
 //----------------------------------------------------------------------------------------
 // "Lens Glare": Blender's Glare node at its full Strength, and of what it adds Intensity times (a Mix whose factor
-// may pass 1: the picture plus Intensity times the glare's difference to it).
+// may pass 1: the picture plus Intensity times the glare's difference to it). With "Linear" (0.4.0, P5) the node works on the
+// picture times LINEAR_SCALE (its threshold too) and its result is divided by it again: Blender's bloom weights each pixel of
+// its first step down by 1 / (1 + its brightness), which then stays within 1 % of 1 up to a brightness of 100 (measured: a disc
+// of 20 at a radius of 8 pixels bloomed 2.1 times as much against a spot of 50 at 2 pixels as Octane's does, without it).
+// The two factors are there off too (1), so that the switch is a value and never another tree.
 //----------------------------------------------------------------------------------------
+static const maxon::Float64 LINEAR_SCALE = 1e-4;
+
 static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
 	const NodeOutput& picture)
 {
 	iferr_scope;
 	NodeGraph& graph = context.graph;
+	const maxon::Float64 scale = Number(effect, values, "Linear", 0.0) != 0.0 ? LINEAR_SCALE : 1.0;
+	const maxon::Int down = MixColours(graph, "MULTIPLY", picture, NodeOutput(), cinema::Vector(scale), 1.0) iferr_return;
 	const maxon::Int glare = graph.Add("CompositorNodeGlare") iferr_return;
 	graph.SetInputJson(glare, "Type", JsonQuoted(Option(effect, values, "Type", "Bloom"_s)));
 	graph.SetInputJson(glare, "Quality", "\"High\""_s);
-	graph.SetInput(glare, "Highlights Threshold", maxon::Max(Number(effect, values, "Threshold", 1.0), 0.0));
+	graph.SetInput(glare, "Highlights Threshold", maxon::Max(Number(effect, values, "Threshold", 1.0), 0.0) * scale);
 	graph.SetInput(glare, "Highlights Smoothness", maxon::Clamp01(Number(effect, values, "Smoothness", 0.1)));
 	graph.SetInput(glare, "Strength", 1.0);
 	graph.SetInput(glare, "Size", maxon::Clamp01(Number(effect, values, "Size", 0.5)));
@@ -354,10 +362,53 @@ static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, con
 	graph.SetInput(glare, "Streaks Angle", Number(effect, values, "Streaks Angle", 0.0));
 	graph.SetInputJson(glare, "Iterations", maxon::String::IntToString(maxon::Int64(Number(effect, values, "Iterations", 3.0))));
 	graph.SetInput(glare, "Fade", maxon::ClampValue(Number(effect, values, "Fade", 0.9), 0.75, 1.0));
-	graph.Link(picture, glare, "Image") iferr_return;
-	const maxon::Int mix = MixColours(graph, "MIX", picture, { glare, "Image"_s }, cinema::Vector(), maxon::Max(Number(effect, values, "Intensity", 1.0), 0.0)) iferr_return;
+	graph.Link({ down, "Result_Color"_s }, glare, "Image") iferr_return;
+	const maxon::Int up = MixColours(graph, "MULTIPLY", { glare, "Image"_s }, NodeOutput(), cinema::Vector(1.0 / scale), 1.0) iferr_return;
+	const maxon::Int mix = MixColours(graph, "MIX", picture, { up, "Result_Color"_s }, cinema::Vector(), maxon::Max(Number(effect, values, "Intensity", 1.0), 0.0)) iferr_return;
 	graph.SetProperty(mix, "clamp_factor", false);
 	return NodeOutput{ mix, "Result_Color"_s };
+}
+
+//----------------------------------------------------------------------------------------
+// "Lens Chromatic Aberration" (0.4.0, P5): Blender's Lens Distortion (Radial) with the Dispersion d and a Distortion of -d / 4.
+// The node distorts its red, green and blue by 4 x Distortion + d, 4 x Distortion, 4 x Distortion - d (each channel a spread
+// between its neighbours' distortions), and zooms by 1 / (1 + the largest over 4): so the picture is not zoomed, its middle
+// stays, and the channels are magnified towards the edges, red a third of green's way, blue about five thirds of it (measured
+// on an edge 112 pixels from the middle at a dispersion of 0.3: 1.31, 4.03 and 7.44 pixels). With "Red Outside" red and blue
+// are swapped around the node, so that red parts outward as in OctaneRender's chromatic aberration (measured:
+// docs/reference/c4d-sdk.md). The swap is a Mix by 0 or 1, so that the switch is a value and never another tree. Measured:
+// docs/reference/blender.md.
+//----------------------------------------------------------------------------------------
+static maxon::Result<NodeOutput> SwapRedBlue(NodeGraph& graph, const NodeOutput& picture, maxon::Float64 swap)
+{
+	iferr_scope;
+	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link(picture, separate, "Image") iferr_return;
+	const maxon::Int combine = graph.Add("CompositorNodeCombineColor") iferr_return;
+	graph.Link({ separate, "Blue"_s }, combine, "Red") iferr_return;
+	graph.Link({ separate, "Green"_s }, combine, "Green") iferr_return;
+	graph.Link({ separate, "Red"_s }, combine, "Blue") iferr_return;
+	graph.Link({ separate, "Alpha"_s }, combine, "Alpha") iferr_return;
+	const maxon::Int mix = MixColours(graph, "MIX", picture, { combine, "Image"_s }, cinema::Vector(), swap) iferr_return;
+	return NodeOutput{ mix, "Result_Color"_s };
+}
+
+static maxon::Result<NodeOutput> BuildLensChromaticAberration(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
+	const NodeOutput& picture)
+{
+	iferr_scope;
+	NodeGraph& graph = context.graph;
+	const maxon::Float64 dispersion = maxon::Clamp01(Number(effect, values, "Dispersion", 0.1));
+	const maxon::Float64 swap = Number(effect, values, "Red Outside", 1.0) != 0.0 ? 1.0 : 0.0;
+	const NodeOutput swapped = SwapRedBlue(graph, picture, swap) iferr_return;
+	const maxon::Int lens = graph.Add("CompositorNodeLensdist") iferr_return;
+	graph.SetInputJson(lens, "Type", "\"Radial\""_s);
+	graph.SetInput(lens, "Distortion", -0.25 * dispersion);
+	graph.SetInput(lens, "Dispersion", dispersion);
+	graph.SetInputJson(lens, "Jitter", "false"_s);
+	graph.SetInputJson(lens, "Fit", "false"_s);
+	graph.Link(swapped, lens, "Image") iferr_return;
+	return SwapRedBlue(graph, { lens, "Image"_s }, swap);
 }
 
 maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
@@ -375,6 +426,8 @@ maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const I
 		return BuildLensGlare(context, effect, values, picture);
 	if (name == "Lens Vignetting"_s)
 		return BuildLensVignetting(context, effect, values, picture);
+	if (name == "Lens Chromatic Aberration"_s)
+		return BuildLensChromaticAberration(context, effect, values, picture);
 	// A built effect this file does not know is a fault of the table's generator.
 	context.writer.Warn(FormatString("Imager: the effect \"@\" (layer \"@\") is not built by this version of the plugin; it is left out.", name, layerName));
 	return picture;
@@ -451,7 +504,7 @@ maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& 
 }
 
 //----------------------------------------------------------------------------------------
-// The Octane Camera tag's Imager after its exposure (0.4.0, P1; the formulas and their measurements: OctaneImagerColor,
+// The Octane Camera tag's Imager after its exposure (0.4.0, P1 and P4; the formulas and their measurements: OctaneImagerColor,
 // scene/octane_camera.h). Every step is made whatever its value, so that another value is another number of the same tree.
 //----------------------------------------------------------------------------------------
 
@@ -507,13 +560,79 @@ const maxon::Float64 CLIP_LIFT = 0.425;
 // Guards of the divisions (a grey, a black) and the most white the fit adds (a grey above 1 renders white whatever it is).
 const maxon::Float64 TINY = 1e-9;
 const maxon::Float64 MOST_WHITE = 10.0;
+// Highlight compression's k = 1 - HC_SLOPE h (fitted, OctaneImagerColor).
+const maxon::Float64 HC_SLOPE = 0.9;
+
+// A 3 x 3 matrix, rows first.
+using Matrix3 = maxon::Float64[3][3];
+
+// Linear Rec.709 to CIE XYZ (D65), and Bradford's cone response from XYZ.
+const Matrix3 REC709_TO_XYZ = { { 0.4124, 0.3576, 0.1805 }, { 0.2126, 0.7152, 0.0722 }, { 0.0193, 0.1192, 0.9505 } };
+const Matrix3 BRADFORD = { { 0.8951, 0.2664, -0.1614 }, { -0.7502, 1.7135, 0.0367 }, { 0.0389, -0.0685, 1.0296 } };
+
+void Multiply(const Matrix3& a, const Matrix3& b, Matrix3& result)
+{
+	for (maxon::Int r = 0; r < 3; ++r)
+		for (maxon::Int c = 0; c < 3; ++c)
+			result[r][c] = a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c];
+}
+
+void Invert(const Matrix3& m, Matrix3& result)
+{
+	const maxon::Float64 determinant = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+		m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+	const maxon::Float64 inverse = 1.0 / determinant;
+	result[0][0] = (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inverse;
+	result[0][1] = (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * inverse;
+	result[0][2] = (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inverse;
+	result[1][0] = (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * inverse;
+	result[1][1] = (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inverse;
+	result[1][2] = (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * inverse;
+	result[2][0] = (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inverse;
+	result[2][1] = (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * inverse;
+	result[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inverse;
+}
+
+// Octane's white point W as a matrix on linear Rec.709 (measured, OctaneImagerColor): Bradford's adaptation of W to white
+// (T^-1 diag(T 1 / T W) T, T = Bradford's cone response of Rec.709), times the luminance of W. A grey W gives the identity.
+void WhitePointMatrix(const cinema::Vector& white, Matrix3& result)
+{
+	const maxon::Float64 w[3] = { maxon::Max(white.x, 1e-4), maxon::Max(white.y, 1e-4), maxon::Max(white.z, 1e-4) };
+	Matrix3 cone;
+	Multiply(BRADFORD, REC709_TO_XYZ, cone);
+	Matrix3 back;
+	Invert(cone, back);
+	maxon::Float64 scale[3];
+	for (maxon::Int r = 0; r < 3; ++r)
+		scale[r] = (cone[r][0] + cone[r][1] + cone[r][2]) / (cone[r][0] * w[0] + cone[r][1] * w[1] + cone[r][2] * w[2]);
+	const maxon::Float64 luminance = LUMINANCE[0] * w[0] + LUMINANCE[1] * w[1] + LUMINANCE[2] * w[2];
+	Matrix3 scaled;
+	for (maxon::Int r = 0; r < 3; ++r)
+		for (maxon::Int c = 0; c < 3; ++c)
+			scaled[r][c] = scale[r] * cone[r][c];
+	Multiply(back, scaled, result);
+	for (maxon::Int r = 0; r < 3; ++r)
+		for (maxon::Int c = 0; c < 3; ++c)
+			result[r][c] *= luminance;
+}
+
+// The Rec.709 luminance of three channels.
+maxon::Result<NodeOutput> ChannelLuminance(NodeGraph& graph, const NodeOutput (&channels)[3])
+{
+	iferr_scope;
+	const NodeOutput red = Calculate(graph, "MULTIPLY", { channels[0], LUMINANCE[0] }) iferr_return;
+	const NodeOutput green = Calculate(graph, "MULTIPLY_ADD", { channels[1], LUMINANCE[1], red }) iferr_return;
+	return Calculate(graph, "MULTIPLY_ADD", { channels[2], LUMINANCE[2], green });
+}
 
 } // namespace
 
 maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImagerColor& color, const DocumentColors& colors, const NodeOutput& picture)
 {
 	iferr_scope;
+	const maxon::Float64 vignetting = maxon::Clamp01(color.vignetting);
 	const maxon::Float64 saturation = maxon::ClampValue(color.saturation, 0.0, 4.0);
+	const maxon::Float64 highlightCompression = maxon::Clamp01(color.highlightCompression);
 	const maxon::Float64 clip = maxon::Clamp01(color.clipToWhite);
 	const maxon::Float64 gamma = maxon::ClampValue(color.gamma, 0.1, 32.0);
 	const maxon::Char* const space = colors.BlenderSpaceName();
@@ -527,20 +646,67 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 	}
 	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
 	graph.Link(input, separate, "Image") iferr_return;
-	const NodeOutput luminance = Luminance(graph, separate) iferr_return;
+
+	// Vignetting (0.4.0, P4): every pixel times 1 - v |(u, v)| / sqrt 2, u and v from the middle in half the picture's width and
+	// height: with Blender's normalized coordinates N (0 to 1 across each side, pixel centres) 1 - v sqrt 2 |N - 0.5|.
+	const maxon::Int coordinates = graph.Add("CompositorNodeImageCoordinates") iferr_return;
+	graph.Link(input, coordinates, "Image") iferr_return;
+	const maxon::Int centred = graph.Add("ShaderNodeVectorMath") iferr_return;
+	graph.SetProperty(centred, "operation", "SUBTRACT"_s);
+	graph.Link({ coordinates, "Normalized"_s }, centred, "Vector") iferr_return;
+	graph.SetInput(centred, "Vector_001", cinema::Vector(0.5, 0.5, 0.0));
+	const maxon::Int distance = graph.Add("ShaderNodeVectorMath") iferr_return;
+	graph.SetProperty(distance, "operation", "LENGTH"_s);
+	graph.Link({ centred, "Vector"_s }, distance, "Vector") iferr_return;
+	const NodeOutput darkening = Calculate(graph, "MULTIPLY_ADD", { NodeOutput{ distance, "Value"_s }, -vignetting * maxon::Sqrt(2.0), 1.0 }) iferr_return;
+	const NodeOutput vignette = Calculate(graph, "MAXIMUM", { darkening, 0.0 }) iferr_return;
+	NodeOutput vignetted[3];
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		vignetted[i] = Calculate(graph, "MULTIPLY", { NodeOutput{ separate, maxon::String(channelNames[i]) }, vignette }) iferr_return;
+	}
+
+	// White point (0.4.0, P4): a 3 x 3 matrix (WhitePointMatrix; the identity for a grey).
+	Matrix3 whiteMatrix;
+	WhitePointMatrix(color.whitePoint, whiteMatrix);
+	NodeOutput balanced[3];
+	for (maxon::Int r = 0; r < 3; ++r)
+	{
+		const NodeOutput first = Calculate(graph, "MULTIPLY", { vignetted[0], whiteMatrix[r][0] }) iferr_return;
+		const NodeOutput second = Calculate(graph, "MULTIPLY_ADD", { vignetted[1], whiteMatrix[r][1], first }) iferr_return;
+		balanced[r] = Calculate(graph, "MULTIPLY_ADD", { vignetted[2], whiteMatrix[r][2], second }) iferr_return;
+	}
 
 	// Saturation: L + s (c - L), nothing held at 0 yet (clip to white reads what is below 0). It keeps L.
-	const NodeOutput grey = Math(graph, "MULTIPLY", luminance, 1.0 - saturation) iferr_return;
+	const NodeOutput balancedLuminance = ChannelLuminance(graph, balanced) iferr_return;
+	const NodeOutput grey = Math(graph, "MULTIPLY", balancedLuminance, 1.0 - saturation) iferr_return;
 	NodeOutput saturated[3];
 	for (maxon::Int i = 0; i < 3; ++i)
 	{
-		saturated[i] = Calculate(graph, "MULTIPLY_ADD", { NodeOutput{ separate, maxon::String(channelNames[i]) }, saturation, grey }) iferr_return;
+		saturated[i] = Calculate(graph, "MULTIPLY_ADD", { balanced[i], saturation, grey }) iferr_return;
 	}
+
+	// Highlight compression (0.4.0, P4): every channel 1 - max(0, 1 - k c)^(1 / k), k = 1 - 0.9 h; at h = 0 the channel as it is
+	// (a Mix by 0 or 1, so that another value is never another tree: the curve at k = 1 would hold the channel at 1).
+	const maxon::Float64 k = 1.0 - HC_SLOPE * highlightCompression;
+	const maxon::Float64 compressing = highlightCompression > 0.0 ? 1.0 : 0.0;
+	NodeOutput compressed[3];
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		const NodeOutput rest = Calculate(graph, "MULTIPLY_ADD", { saturated[i], -k, 1.0 }) iferr_return;
+		const NodeOutput restPositive = Calculate(graph, "MAXIMUM", { rest, 0.0 }) iferr_return;
+		const NodeOutput power = Calculate(graph, "POWER", { restPositive, 1.0 / k }) iferr_return;
+		const NodeOutput curve = Calculate(graph, "SUBTRACT", { 1.0, power }) iferr_return;
+		const NodeOutput change = Calculate(graph, "SUBTRACT", { curve, saturated[i] }) iferr_return;
+		compressed[i] = Calculate(graph, "MULTIPLY_ADD", { change, compressing, saturated[i] }) iferr_return;
+	}
+	const NodeOutput luminance = ChannelLuminance(graph, compressed) iferr_return;
+	const NodeOutput (&saturatedChannels)[3] = compressed;
 
 	// Clip to white, below: a colour with a channel under 0 moves towards L by w of the way that brings that channel to 0
 	// (the factor of c - L becomes 1 + w (q - 1), q = L / (L - n) held to 0..1, where n < 0). It keeps L.
-	const NodeOutput lowerTwo = Calculate(graph, "MINIMUM", { saturated[0], saturated[1] }) iferr_return;
-	const NodeOutput lowest = Calculate(graph, "MINIMUM", { lowerTwo, saturated[2] }) iferr_return;
+	const NodeOutput lowerTwo = Calculate(graph, "MINIMUM", { saturatedChannels[0], saturatedChannels[1] }) iferr_return;
+	const NodeOutput lowest = Calculate(graph, "MINIMUM", { lowerTwo, saturatedChannels[2] }) iferr_return;
 	const NodeOutput spread = Calculate(graph, "SUBTRACT", { luminance, lowest }) iferr_return;
 	const NodeOutput spreadSafe = Calculate(graph, "MAXIMUM", { spread, TINY }) iferr_return;
 	const NodeOutput ratio = Calculate(graph, "DIVIDE", { luminance, spreadSafe }) iferr_return;
@@ -553,7 +719,7 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 	NodeOutput lifted[3];
 	for (maxon::Int i = 0; i < 3; ++i)
 	{
-		const NodeOutput chroma = Calculate(graph, "SUBTRACT", { saturated[i], luminance }) iferr_return;
+		const NodeOutput chroma = Calculate(graph, "SUBTRACT", { saturatedChannels[i], luminance }) iferr_return;
 		lifted[i] = Calculate(graph, "MULTIPLY_ADD", { chroma, lowerFactor, luminance }) iferr_return;
 	}
 

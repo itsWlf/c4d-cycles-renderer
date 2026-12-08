@@ -32,6 +32,7 @@ maxon::Result<void> ImagerChain::CopyFrom(const ImagerChain& other)
 	octane = other.octane;
 	color = other.color;
 	notes.CopyFrom(other.notes) iferr_return;
+	octaneLayers = other.octaneLayers;
 	redshiftLayers = other.redshiftLayers;
 	redshiftAcescg = other.redshiftAcescg;
 	return maxon::OK;
@@ -79,7 +80,8 @@ maxon::Result<void> ImagerChain::AppendLayer(const maxon::Char* effectName, maxo
 	return maxon::OK;
 }
 
-maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift, maxon::Bool octane)
+maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift, maxon::Bool octane,
+	maxon::Bool octanePost)
 {
 	iferr_scope;
 	ImagerChain chain;
@@ -99,9 +101,15 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 		chain.exposure += maxon::Log2(imager.exposure);
 		chain.octane = imager.color;
 	}
+	// The Octane Camera tag's post processing (0.4.0, P5): the first layers, built before the Octane Imager's corrections.
+	if (octanePost)
+	{
+		ReadOctanePost(camera, chain) iferr_return;
+	}
+	chain.octaneLayers = chain.layers.GetCount();
 	// Then what Redshift does to the picture after it (tone mapping, bloom ...), as layers before the tag's own.
 	ReadRedshiftEffects(camera, chain, redshift) iferr_return;
-	chain.redshiftLayers = chain.layers.GetCount();
+	chain.redshiftLayers = chain.layers.GetCount() - chain.octaneLayers;
 	if (chain.redshiftLayers > 0)
 	{
 		// Redshift's rendering space (1502): "ACEScg" by default and in every parity scene.
@@ -269,65 +277,28 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	graph.SetInput(exposure, "Exposure", chain.exposure);
 	graph.Link(picture, exposure, "Image") iferr_return;
 	picture = { exposure, "Image"_s };
-	// The Octane Camera tag's Imager (0.4.0, P1): Octane's own corrections after its exposure, calculated in linear Rec.709 as
-	// Octane does (scene/octane_camera.h), before the Cycles Camera tag's Color tab acts on them. Only while one of them changes
-	// something.
-	if (!chain.octane.IsNeutral())
-	{
-		picture = BuildOctaneImager(graph, chain.octane, colors, picture) iferr_return;
-	}
-	// The Color tab's other corrections, on the exposed scene-linear picture in the space Blender calculates in, before
-	// Redshift's layers and the tag's own (as the exposure: decision 48). Only while one of them changes something, so
-	// that a tag at its defaults gives the tree and the picture it gave before they existed.
-	if (!chain.color.IsNeutral())
-	{
-		picture = BuildCameraColor(graph, chain.color, colors, picture) iferr_return;
-	}
-	// Redshift's own layers in a Basic document: Redshift calculates them in its rendering space, ACEScg, where Blender
-	// works in linear Rec.709 (measured: the white point, the tone mapping per channel and by luminance and its
-	// saturation follow ACEScg exactly; docs/reference/c4d-sdk.md, "Redshift's view in a document with Basic colour
-	// management"). So they get the picture converted into ACEScg and give it back (Blender's Convert Colorspace node,
-	// whose two spaces are the ones the bridge's working spaces are). The exposure before them is a factor either way.
-	const maxon::Bool inAcescg = !colors.IsOcio() && chain.redshiftAcescg && chain.redshiftLayers > 0;
-	auto convert = [&graph, &picture](const maxon::Char* from, const maxon::Char* to) -> maxon::Result<void>
+	maxon::Int count = 0;
+	// One layer of the chain: its effect, then a Mix by its opacity over what came before. @p acescg: the picture is in ACEScg
+	// for Redshift's layers (below).
+	auto addLayer = [&](maxon::Int index, maxon::Bool acescg) -> maxon::Result<void>
 	{
 		iferr_scope;
-		const maxon::Int node = graph.Add("CompositorNodeConvertColorSpace") iferr_return;
-		graph.SetProperty(node, "from_color_space", maxon::String(from));
-		graph.SetProperty(node, "to_color_space", maxon::String(to));
-		graph.Link(picture, node, "Image") iferr_return;
-		picture = { node, "Image"_s };
-		return maxon::OK;
-	};
-	if (inAcescg)
-	{
-		convert("Linear Rec.709", "ACEScg") iferr_return;
-	}
-	maxon::Bool converted = inAcescg;
-	maxon::Int count = 0;
-	for (maxon::Int index = 0; index < chain.layers.GetCount(); ++index)
-	{
 		const ImagerChain::Layer& layer = chain.layers[index];
-		if (converted && index == chain.redshiftLayers)
-		{
-			convert("ACEScg", "Linear Rec.709") iferr_return;
-			converted = false;
-		}
 		const ImagerEffect& effect = *layer.effect;
 		// A layer meant for the other engine is no part of this picture (and no warning: it is as asked).
 		if ((layer.engine == IMAGERLAYER_ENGINE_CYCLES && target.eevee) || (layer.engine == IMAGERLAYER_ENGINE_EEVEE && !target.eevee))
-			continue;
+			return maxon::OK;
 		if (effect.since > blenderVersion)
 		{
 			writer.Warn(FormatString("Imager: the effect \"@\" (layer \"@\") needs Blender @ or newer; Blender @ renders without it.", maxon::String(effect.label),
 				layer.name, VersionText(effect.since), VersionText(blenderVersion)));
-			continue;
+			return maxon::OK;
 		}
 		NodeOutput result;
 		if (effect.source == IMAGERLAYER_SOURCE_BUILT)
 		{
 			// Several of Blender's nodes, made by the plugin (imager_built.cpp).
-			ImagerBuildContext context{ graph, render, colors, target, writer, passes, converted };
+			ImagerBuildContext context{ graph, render, colors, target, writer, passes, acescg };
 			result = BuildImagerEffect(context, effect, &chain.values[layer.firstValue], layer.name, picture) iferr_return;
 		}
 		else
@@ -346,6 +317,72 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 		graph.Link(result, mix, "B_Color") iferr_return;
 		picture = { mix, "Result_Color"_s };
 		++count;
+		return maxon::OK;
+	};
+	auto convert = [&graph, &picture](const maxon::Char* from, const maxon::Char* to) -> maxon::Result<void>
+	{
+		iferr_scope;
+		const maxon::Int node = graph.Add("CompositorNodeConvertColorSpace") iferr_return;
+		graph.SetProperty(node, "from_color_space", maxon::String(from));
+		graph.SetProperty(node, "to_color_space", maxon::String(to));
+		graph.Link(picture, node, "Image") iferr_return;
+		picture = { node, "Image"_s };
+		return maxon::OK;
+	};
+
+	// The Octane Camera tag's post processing (0.4.0, P5): after the exposure, before the Imager's vignetting and corrections
+	// (measured: a bloom's cutoff counts the exposed picture, the vignetting darkens the bloom's halo, the highlight compression
+	// and the gamma act on it), in linear Rec.709 as Octane calculates.
+	if (chain.octaneLayers > 0)
+	{
+		const maxon::Bool toRec709 = !colors.IsRec709();
+		if (toRec709)
+		{
+			convert(colors.BlenderSpaceName(), "Linear Rec.709") iferr_return;
+		}
+		for (maxon::Int index = 0; index < chain.octaneLayers; ++index)
+		{
+			addLayer(index, false) iferr_return;
+		}
+		if (toRec709)
+		{
+			convert("Linear Rec.709", colors.BlenderSpaceName()) iferr_return;
+		}
+	}
+	// The Octane Camera tag's Imager (0.4.0, P1 and P4): Octane's own corrections after its exposure, calculated in linear Rec.709
+	// as Octane does (scene/octane_camera.h), before the Cycles Camera tag's Color tab acts on them. Only while one of them
+	// changes something.
+	if (!chain.octane.IsNeutral())
+	{
+		picture = BuildOctaneImager(graph, chain.octane, colors, picture) iferr_return;
+	}
+	// The Color tab's other corrections, on the exposed scene-linear picture in the space Blender calculates in, before
+	// Redshift's layers and the tag's own (as the exposure: decision 48). Only while one of them changes something, so
+	// that a tag at its defaults gives the tree and the picture it gave before they existed.
+	if (!chain.color.IsNeutral())
+	{
+		picture = BuildCameraColor(graph, chain.color, colors, picture) iferr_return;
+	}
+	// Redshift's own layers in a Basic document: Redshift calculates them in its rendering space, ACEScg, where Blender
+	// works in linear Rec.709 (measured: the white point, the tone mapping per channel and by luminance and its
+	// saturation follow ACEScg exactly; docs/reference/c4d-sdk.md, "Redshift's view in a document with Basic colour
+	// management"). So they get the picture converted into ACEScg and give it back (Blender's Convert Colorspace node,
+	// whose two spaces are the ones the bridge's working spaces are). The exposure before them is a factor either way.
+	const maxon::Bool inAcescg = !colors.IsOcio() && chain.redshiftAcescg && chain.redshiftLayers > 0;
+	if (inAcescg)
+	{
+		convert("Linear Rec.709", "ACEScg") iferr_return;
+	}
+	maxon::Bool converted = inAcescg;
+	const maxon::Int redshiftEnd = chain.octaneLayers + chain.redshiftLayers;
+	for (maxon::Int index = chain.octaneLayers; index < chain.layers.GetCount(); ++index)
+	{
+		if (converted && index == redshiftEnd)
+		{
+			convert("ACEScg", "Linear Rec.709") iferr_return;
+			converted = false;
+		}
+		addLayer(index, converted) iferr_return;
 	}
 	if (converted)
 	{
