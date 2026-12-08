@@ -105,6 +105,7 @@ plugin/cyclesrender/            the Cinema 4D module
                                 each with the file of Octane's res it was read from
       xparticles_ids.h          X-Particles' plugin and parameter ids that the exporter reads (0.4.0, X1), each
                                 with the file of its res/description or the registration it was read from
+      cycles4d_ids.h            Cycles 4D's plugin ids (0.4.0, Y0), each with the registration it was read from
       mesh_export, light_export, environment_export
                                 one kind of item each; environment_export also the Cycles Environment
                                 object's world and which of its settings come from the node table, the
@@ -163,6 +164,10 @@ plugin/cyclesrender/            the Cinema 4D module
       xparticles_reader         an X-Particles emitter's particles (0.4.0, X2), read through X-Particles' Python
                                 module `xparticles` by a small script of the plugin's own run in Cinema 4D's
                                 Python (the SDK's GePython), copied in one block into memory the plugin owns
+      cycles4d_notes            what of Cycles 4D (INSYDIUM's renderer inside Fused) a scene holds, named in the
+                                console once per kind (0.4.0, Y0): its light objects, sky, environment, volume,
+                                tags, materials, the render camera's camera tag and its render settings; called
+                                from the walk and from Collect; nothing of it is translated yet
       lines_export              the Line Art tab of the Cycles Object tag as a `lines` item: its values, the
                                 objects\' items, a custom camera\'s fields
       element_data              what a material can read per particle and per MoGraph clone: the plain names

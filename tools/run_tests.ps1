@@ -425,6 +425,11 @@ $c4dTests = @(
   @{ Name = "xparticles_geometry"; XParticles = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
      Covers = @("${P}scene/xparticles_*", "${P}scene/curves_export.*", "${P}scene/redshift_ids.h", "${P}scene/scene_dump.*",
                 "${B}scene/curves.py", "${P}scene/blend_saver.*", "tests/bridge/curves_check.py") },
+  # What of Cycles 4D (INSYDIUM's Cycles renderer, inside X-Particles' Fused) a scene holds, named in the console once per kind
+  # (0.4.0, Y0): its light objects, sky, environment, volume, its object, light, curve and attribute tags, its materials, the
+  # camera tag on the render camera, its render settings; none where they are switched off or absent. Field XParticles.
+  @{ Name = "cycles4d_notes"; XParticles = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
+     Covers = @("${P}scene/cycles4d_*", "${P}scene/scene_exporter.*", "${P}scene/scene_dump.*") },
   # The particles of an X-Particles emitter (0.4.0, X2), read through X-Particles' Python module from the plugin, next to Redshift
   # with its Object tag (geometry, the Scale Multiplier, Redshift's user data nodes and a Cycles graph's Attribute node reading
   # colour, age, id, size, life, velocity, distance, group, mass, temperature; the default material); as sent (a .blend read in

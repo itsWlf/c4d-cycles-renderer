@@ -11,6 +11,7 @@
 #include "../materials/material_export.h"
 #include "camera_export.h"
 #include "coords.h"
+#include "cycles4d_notes.h"
 #include "document_colors.h"
 #include "element_data.h"
 #include "environment_export.h"
@@ -716,6 +717,7 @@ private:
 	maxon::BaseArray<maxon::String> _unserved; ///< attribute names already noted as read where there is no data (NoteUnserved)
 	maxon::BaseArray<maxon::String> _notes;   ///< things skipped on purpose, reported as warnings
 	XParticlesNotes _xparticles;               ///< what of X-Particles is not translated, named once per kind at the end of Collect()
+	Cycles4DNotes _cycles4d;                   ///< what of Cycles 4D is not translated, named once per kind at the end of Collect() (0.4.0, Y0)
 	cinema::BaseObject* _camera = nullptr;
 	/// What can be the world, in the order of the walk: the highest in the Object Manager first. Per role
 	/// the first that asks for it is used (Write()); the others are named.

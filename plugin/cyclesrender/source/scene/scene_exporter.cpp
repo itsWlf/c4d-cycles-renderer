@@ -271,6 +271,8 @@ maxon::Result<void> SceneExporter::Collect()
 	_camera = _settings.camera ? _settings.camera : FindRenderCamera(_doc);
 	// What of Octane's the camera and the render settings hold and is not translated (0.4.0, O7).
 	NoteOctaneScene(_doc, _camera, _notes) iferr_return;
+	// What of Cycles 4D the walk met, its camera tag on the render camera and its render settings (0.4.0, Y0).
+	_cycles4d.Append(_doc, _camera, _notes) iferr_return;
 	// A bare X-Particles emitter that a Generator, Sprite, Trail or Planar Mesher object links renders what is made of its
 	// particles, not them (0.4.0, X4): known only now that every object is noted.
 	for (maxon::Int index = _leaves.GetCount() - 1; index >= 0; --index)
@@ -540,6 +542,8 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 	NoteOctaneObject(op, _notes) iferr_return;
 	// X-Particles' emitters, meshers, fluids, ExplosiaFX, cloth and materials: noted here, named once per kind by Collect() (0.4.0, X1).
 	_xparticles.Note(op, _doc) iferr_return;
+	// Cycles 4D's objects, tags and materials: noted here, named once per kind by Collect() (0.4.0, Y0).
+	_cycles4d.Note(op) iferr_return;
 	return maxon::OK;
 }
 
