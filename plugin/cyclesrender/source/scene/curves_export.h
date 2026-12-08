@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Writes a Hair object as a `curves` item, and a particle group as a `pointcloud` item.
+// Writes a Hair object as a `curves` item, curves made elsewhere (an X-Particles trail) too, and a particle group as a
+// `pointcloud` item.
 
 #ifndef CYCLESRENDER_CURVES_EXPORT_H__
 #define CYCLESRENDER_CURVES_EXPORT_H__
@@ -43,6 +44,18 @@ namespace cyclesrender
 maxon::Result<maxon::Bool> ExportHair(SceneWriter& writer, const Coords& coords, cinema::BaseDocument* doc, cinema::BaseObject* op,
 	const maxon::String& id, const maxon::String& ownMaterialId = maxon::String(), const SyncState* reuse = nullptr, maxon::Bool note = false,
 	maxon::Bool* kept = nullptr);
+
+//----------------------------------------------------------------------------------------
+/// Writes a `curves` item from curves that are already made (0.4.0, X1: an X-Particles trail, xparticles_export.h):
+/// @p points holds every curve's points one curve after the other, @p perCurve each (the item's `points_per_curve`),
+/// its first point the root; @p widths the whole width at each point. Both in the document's units and world axes.
+/// Nothing is written for fewer than one curve of two points.
+///
+/// @param[in] materialId  The material of the curves, written before (blobs belong to the item ended next).
+/// @return                False when nothing was written.
+//----------------------------------------------------------------------------------------
+maxon::Result<maxon::Bool> ExportCurves(SceneWriter& writer, const Coords& coords, const maxon::String& id, maxon::Int perCurve,
+	const maxon::BaseArray<cinema::Vector>& points, const maxon::BaseArray<maxon::Float64>& widths, const maxon::String& materialId);
 
 //----------------------------------------------------------------------------------------
 /// Exports a particle group (Ofpgroup) as points with a radius and, when the group has

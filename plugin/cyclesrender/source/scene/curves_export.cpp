@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Hair as a `curves` item and particles as a `pointcloud` item (curves_export.h).
+// Hair and other curves as `curves` items, particles as a `pointcloud` item (curves_export.h).
 
 #include "c4d.h"
 #include "customgui_gradient.h"
@@ -242,6 +242,34 @@ maxon::Result<maxon::Bool> ExportHair(SceneWriter& writer, const Coords& coords,
 	writer.EndItem();
 	if (note)
 		writer.NoteItemSource(id, signature);
+	return true;
+}
+
+maxon::Result<maxon::Bool> ExportCurves(SceneWriter& writer, const Coords& coords, const maxon::String& id, maxon::Int perCurve,
+	const maxon::BaseArray<cinema::Vector>& points, const maxon::BaseArray<maxon::Float64>& widths, const maxon::String& materialId)
+{
+	iferr_scope;
+	const maxon::Int total = points.GetCount();
+	if (perCurve < 2 || total < perCurve || total % perCurve != 0 || widths.GetCount() != total)
+		return false;
+
+	maxon::Int pointsBlob = 0;
+	maxon::Float32* const outPoints = writer.AllocFloats(total * 3, pointsBlob) iferr_return;
+	maxon::Int radiiBlob = 0;
+	maxon::Float32* const outRadii = writer.AllocFloats(total, radiiBlob) iferr_return;
+	for (maxon::Int i = 0; i < total; ++i)
+	{
+		coords.Point(points[i], outPoints + i * 3);
+		outRadii[i] = maxon::Float32(coords.Length(maxon::Max(0.0, widths[i]) * 0.5));
+	}
+
+	JsonWriter& json = writer.BeginItem("curves", id);
+	WriteWorldMatrix(json, coords);
+	json.Int("points_per_curve", perCurve);
+	json.Int("points", pointsBlob);
+	json.Int("radii", radiiBlob);
+	WriteMaterialList(json, materialId);
+	writer.EndItem();
 	return true;
 }
 

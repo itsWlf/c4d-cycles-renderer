@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+// X-Particles (0.4.0, X1): its trails as `curves` items with a width, and the console's names for what of X-Particles is not
+// translated. What X-Particles' generator, sprites and planar mesher make needs nothing of its own: their caches hold ordinary
+// objects, which the scene walk renders (measured, docs/reference/c4d-sdk.md, "X-Particles"). The ids are xparticles_ids.h.
+
+#ifndef CYCLESRENDER_XPARTICLES_EXPORT_H__
+#define CYCLESRENDER_XPARTICLES_EXPORT_H__
+
+#include "c4d.h"
+
+#include "coords.h"
+#include "scene_writer.h"
+
+namespace cyclesrender
+{
+
+/// True when the trail @p trail is the input of the object above it, a generator that takes its children (a Sweep, an
+/// Extrude, a Cloner; switched on), which then renders what it makes of it instead. X-Particles' objects carry Cinema 4D's
+/// "used by a generator" mark themselves, a trail alone too (measured, X1), so that mark cannot tell.
+maxon::Bool IsTrailInputOfParent(const cinema::BaseObject* trail);
+
+//----------------------------------------------------------------------------------------
+/// Writes what the cache of the X-Particles trail @p trail holds as one `curves` item: each segment of its line object a
+/// curve, the oldest point first (the root) and the particle's place last; segments of one point are left out. A `curves`
+/// item has one number of points per curve, so a shorter segment gets points added on its own straight pieces, spread
+/// evenly by count: every point of the trail is kept where it is.
+///
+/// The width at a point, as Redshift draws it (measured with Redshift 2027.0 against the trail's settings, 0.4.0 X1):
+/// the Redshift Object tag's curve Thickness (1 without the tag) times its Scale spline at the point's place along the
+/// trail (0 at the root, by length) times, in its mode Cone, one less that place, times X-Particles' thickness: in the
+/// trail's Thickness mode "Set" its value (each trail its own within the Variation, as X-Particles varies it; not the
+/// same values), "Spline" the spline at the place, "Radius" and "Radius Variable" the linked emitter's particle radius (each
+/// particle's own is not read yet: said in the console when it varies), "Shader" its value (the shader is not evaluated:
+/// said), "None" 0.5; with the trail's switch "None" on, 1. All in document units.
+///
+/// @param[in] mg          The trail object's global matrix (the points are in its axes).
+/// @param[in] materialId  The material of the curves, written before.
+/// @return                False when the cache holds no curve and nothing was written.
+//----------------------------------------------------------------------------------------
+maxon::Result<maxon::Bool> ExportTrail(SceneWriter& writer, const Coords& coords, cinema::BaseDocument* doc, cinema::BaseObject* trail,
+	const cinema::Matrix& mg, const maxon::String& id, const maxon::String& materialId);
+
+//----------------------------------------------------------------------------------------
+/// What of X-Particles the scene walk met that renders, for the console's lines (XParticlesNotes::Append): one line per kind
+/// of thing not translated, whatever the number of objects.
+//----------------------------------------------------------------------------------------
+class XParticlesNotes
+{
+public:
+	/// Notes @p op, an object that is seen (its render dot and layer): an emitter, what links one, a mesher, a fluid,
+	/// ExplosiaFX, an X-Particles cloth tag or a texture tag with an X-Particles material on it. Anything else is passed over.
+	maxon::Result<void> Note(const cinema::BaseObject* op, const cinema::BaseDocument* doc);
+
+	/// Appends the lines to @p notes: the emitters whose particles nothing that renders makes into geometry (their particles
+	/// are not rendered yet), the meshers, fluids, ExplosiaFX, cloth tags and X-Particles materials.
+	maxon::Result<void> Append(maxon::BaseArray<maxon::String>& notes) const;
+
+private:
+	maxon::BaseArray<const cinema::BaseObject*> _emitters;     ///< emitters that are seen
+	maxon::BaseArray<const cinema::BaseObject*> _fed;          ///< emitters a generator, sprites, a trail or the planar mesher that is seen links
+	maxon::BaseArray<maxon::String> _meshers;
+	maxon::BaseArray<maxon::String> _fluids;
+	maxon::BaseArray<maxon::String> _smoke;
+	maxon::BaseArray<maxon::String> _cloth;                    ///< the objects with a cloth tag
+	maxon::BaseArray<maxon::String> _materials;
+};
+
+} // namespace cyclesrender
+
+#endif // CYCLESRENDER_XPARTICLES_EXPORT_H__

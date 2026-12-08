@@ -19,6 +19,7 @@
 #include "redshift_camera.h"
 #include "scene_writer.h"
 #include "volume_export.h"
+#include "xparticles_export.h"
 
 namespace cyclesrender
 {
@@ -404,7 +405,8 @@ private:
 		PARTICLES,
 		FOG,              ///< a Cycles Fog object: a box mesh of its own, its volume material, an `object` (fog_export.h)
 		PROXY,            ///< a Cycles Proxy object: a `proxy` item naming its Blender file (proxy_export.h)
-		OCTANE_VOLUME     ///< OctaneRender's volume object: a box in its medium, or a `volume` (octane_volume.h)
+		OCTANE_VOLUME,    ///< OctaneRender's volume object: a box in its medium, or a `volume` (octane_volume.h)
+		TRAIL             ///< an X-Particles trail: `object` is the trail, its cache's line a `curves` item (xparticles_export.h)
 	} MAXON_ENUM_LIST_CLASS(LEAF);
 
 	using Visibility = ObjectVisibility;
@@ -561,6 +563,8 @@ private:
 	/// What the Cycles Object tags of @p op (walked under @p key; @p inCache: inside a generator's cache) hand down: the
 	/// visibility, the light and shadow lists, Line Art.
 	void InheritObjectTags(const cinema::BaseObject* op, maxon::UInt64 key, maxon::Bool inCache, Inherited& inherited) const;
+	/// What a Compositing tag on @p op hands to it and everything below it: visibility and the pass index (Walk).
+	maxon::Result<void> InheritCompositingTag(const cinema::BaseObject* op, Inherited& inherited);
 	/// Instances the objects listed in a Cycles Object tag on the particles of a particle group
 	/// or the matrices of a Matrix object. Returns false when @p op has no such tag.
 	maxon::Result<maxon::Bool> WalkTagInstances(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
@@ -590,7 +594,8 @@ private:
 	/// a generator" mark itself, so what it makes is what @p renders), holds that Cinema 4D's or Redshift's renderers would
 	/// render and the export does not translate (0.3.0, F13 W0): a Redshift light's material (a light graph) and a dome
 	/// light's list, the displacement of a Redshift Object tag, Redshift's Volume object, the fog of Cinema 4D's
-	/// Environment object (in Eevee), a material on a volume that renders (@p inherited: its texture tags).
+	/// Environment object (in Eevee), a material on a volume that renders (@p inherited: its texture tags); and what of
+	/// X-Particles is not translated (0.4.0, X1: _xparticles, named once per kind at the end of Collect()).
 	maxon::Result<void> NoteUntranslated(const cinema::BaseObject* op, const Inherited& inherited, maxon::Bool renders);
 	/// A Sky object (camera and light), a Background object (camera only), an Environment object with fog (the fog
 	/// only, since 0.3.0), or a Redshift dome light or Sun & Sky (kind DOME: the roles of GetDomeRoles, since 0.3.0) as a
@@ -601,6 +606,8 @@ private:
 	maxon::Bool GetDisplayColor(const cinema::BaseObject* op, const cinema::BaseObject* owner, cinema::Vector& color) const;
 
 	class WriteState;
+	/// Writes the leaf of an X-Particles trail (LEAF::TRAIL, 0.4.0 X1): its material and its `curves` item (ExportTrail).
+	maxon::Result<void> WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// What a whole Write() does last, once every material and the world are written: the `empty` items of the
 	/// objects their nodes name (GetNamedObjects), and with ExportSettings::noteFollowed the material ids.
 	maxon::Result<void> FinishWrite(SceneWriter& writer, WriteState& state);
@@ -686,6 +693,7 @@ private:
 	ElementReader _elements;                   ///< what a material reads per particle and per clone
 	maxon::BaseArray<maxon::String> _unserved; ///< attribute names already noted as read where there is no data (NoteUnserved)
 	maxon::BaseArray<maxon::String> _notes;   ///< things skipped on purpose, reported as warnings
+	XParticlesNotes _xparticles;               ///< what of X-Particles is not translated, named once per kind at the end of Collect()
 	cinema::BaseObject* _camera = nullptr;
 	/// What can be the world, in the order of the walk: the highest in the Object Manager first. Per role
 	/// the first that asks for it is used (Write()); the others are named.

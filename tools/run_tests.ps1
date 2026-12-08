@@ -62,7 +62,10 @@ the file to the test here in the same piece of work.
 OctaneRender (0.4.0, O2): a test whose entry has the field Octane renders references with Octane, which the
 runner loads from $octaneFolder beside the build, in starts of their own; on a machine without that folder, or
 without Octane's module for the Cinema 4D version, such a test is "skipped: Octane not found", neither passed nor
-failed (docs\development.md, "Tests").
+failed (docs\development.md, "Tests"). X-Particles (0.4.0, X1) the same way, field XParticles: from the folder
+XParticles of the Cinema 4D installation under test ($xpFolder, where its installer puts it), in starts of their
+own, one at a time (X-Particles checks its licence online at every start); "skipped: X-Particles not found" where
+that folder is not.
 
 Bridge tests need only Blender. Cinema 4D tests run in c4dpy (no window) with the plugin from
 build\plugin and the bridge from the repository. Tests that need the same start settings
@@ -143,6 +146,11 @@ $plugins = if ($c4dYear -eq "2027") { "build\plugin\bin\Release\plugins" } else 
 # machine without the folder, or without Octane's module for this Cinema 4D version, they are skipped: neither passed nor failed.
 $octaneFolder = "C:\Program Files\Maxon Cinema 4D 2026\Oct_2027"
 $octaneThere = @(Get-ChildItem $octaneFolder -Recurse -Filter "c4doctane-$c4dYear.xdl64" -ErrorAction SilentlyContinue).Count -gt 0
+# X-Particles (0.4.0, X1): its folder in the installation under test (installed for Cinema 4D 2027 only on the maintainer's machine).
+# The tests that need it (field XParticles of the map) load it beside the build through g_additionalModulePath, in starts of their
+# own; elsewhere they are skipped. It is read and loaded, never written.
+$xpFolder = Join-Path $C4D "XParticles"
+$xpThere = Test-Path (Join-Path $xpFolder "INSYDIUM")
 # The licence method "Maxon App", as Cinema 4D writes it into licensetype.prf of a preferences folder
 # when it is chosen; without it c4dpy asks on its console. It holds no account data.
 $licenceMethod = [byte[]](("ff 4d 41 58 4f 4e 1f 6e 65 74 2e 6d 61 78 6f 6e 2e 66 69 6c 65 69 64 2e 6c 69 63 65 6e 73 65 74 79 70 65 2e 76 32 76 01 02 ff 00 06 " +
@@ -409,6 +417,13 @@ $c4dTests = @(
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*", "${P}tags/imager_effects*", "${P}videopost/render_settings_*",
                 "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
+  # What X-Particles makes as geometry (0.4.0, X1): its generator in the four modes, sprites and the planar mesher next to the
+  # Standard renderer (copies against the particles, per colour); trails as curves as sent (saved as a .blend and read in Blender:
+  # count, points, radius by each thickness mode and the Redshift Object tag) and next to Redshift; what is not translated named
+  # once per kind. Field XParticles: loads X-Particles (skipped where it is not installed).
+  @{ Name = "xparticles_geometry"; XParticles = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
+     Covers = @("${P}scene/xparticles_*", "${P}scene/curves_export.*", "${P}scene/redshift_ids.h", "${P}scene/scene_dump.*",
+                "${B}scene/curves.py", "${P}scene/blend_saver.*", "tests/bridge/curves_check.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
@@ -898,10 +913,10 @@ foreach ($test in $c4dTests) {
   # Window tests start alone; with -ShareWindowStart they share a start of the regular Cinema 4D as c4dpy tests
   # share theirs, unless they need one of their own (field OwnStart, the reason; files in the preferences folder
   # before the start, PrefsFiles).
-  # Octane's tests (field Octane) share starts only with each other: only they pay for loading Octane.
+  # Octane's tests (field Octane) share starts only with each other: only they pay for loading Octane. X-Particles' the same.
   $key = if ($Alone -or $test.OwnStart -or $test.PrefsFiles -or ($test.Window -and -not $ShareWindowStart)) { "alone:" + $test.Name }
-         elseif ($test.Window) { "window:" + $label + "|" + [bool]$test.CleanPrefs + "|" + [bool]$test.Octane }
-         else { "start:" + $label + "|" + $test.ExpectLog + "|" + [bool]$test.CleanPrefs + "|" + [bool]$test.Octane }
+         elseif ($test.Window) { "window:" + $label + "|" + [bool]$test.CleanPrefs + "|" + [bool]$test.Octane + "|" + [bool]$test.XParticles }
+         else { "start:" + $label + "|" + $test.ExpectLog + "|" + [bool]$test.CleanPrefs + "|" + [bool]$test.Octane + "|" + [bool]$test.XParticles }
   if (-not $groups.Contains($key)) { $groups[$key] = @() }
   $groups[$key] += $test
 }
@@ -916,6 +931,7 @@ foreach ($key in $groups.Keys) {
     if ($settings.ContainsKey($pair[0])) { $words += $pair[1] }
   }
   if ($first.Octane) { $words += "octane" }
+  if ($first.XParticles) { $words += "xparticles" }
   $name = if ($members.Count -eq 1) { $first.Name } else { $(if ($first.Window) { "window_" } else { "start_" }) + $(if ($words.Count) { $words -join "_" } else { "plain" }) }
   $starts += [pscustomobject]@{ Name = $name; Tests = $members; Settings = $settings }
 }
@@ -957,7 +973,8 @@ function Read-Phases($name) {
   return $phases
 }
 
-# A test that cannot run on this machine (an Octane test without Octane): skipped, neither passed nor failed.
+# A test that cannot run on this machine (an Octane test without Octane, an X-Particles test without X-Particles): skipped,
+# neither passed nor failed.
 function Add-Skipped($name, $why) {
   $script:results += [pscustomobject]@{ Test = $name; Result = "skipped"; Seconds = 0; Exact = 0.0; Phases = $null; Kind = "skipped"; Note = $why }
   Write-Output ("{0,-22} skipped: {1}" -f $name, $why)
@@ -1014,6 +1031,9 @@ function Invoke-C4DStart($start, $extra = "") {
   # The stored reference pictures (tests\c4d\lib\refstore.py): replaced, or not used at all.
   if ($RefreshReferences) { $settings.CYCLESRENDER_REFRESH_REFERENCES = "1" }
   elseif (-not $StoredReferences) { $settings.CYCLESRENDER_NO_STORED_REFERENCES = "1" }
+  # Never handed to a Cinema 4D of the same version that is already open (the user's): c4dpy too (0.4.0, X1; the window tests
+  # had it from tests\c4d\run_c4d_test.ps1 before).
+  if (-not $settings.ContainsKey("g_allowParallelInstance")) { $settings.g_allowParallelInstance = "true" }
   foreach ($key in @($settings.Keys)) {
     if ($settings[$key] -ne "<file>") { continue }
     # A file of this start: gone before it begins (the runner also empties it before every test).
@@ -1030,8 +1050,8 @@ function Invoke-C4DStart($start, $extra = "") {
   }
   elseif (-not $first.Window) {
     # c4dpy: one preferences folder per version, kept between runs like c4dpy's own; one of its own with Octane, which writes
-    # its log (c4doctanelog.txt) into it.
-    $prefs = Join-Path $out ("prefs_c4dpy_$c4dYear" + $(if ($first.Octane) { "_octane" } else { "" }))
+    # its log (c4doctanelog.txt) into it, and one with X-Particles.
+    $prefs = Join-Path $out ("prefs_c4dpy_$c4dYear" + $(if ($first.Octane) { "_octane" } else { "" }) + $(if ($first.XParticles) { "_xparticles" } else { "" }))
     New-PrefsFolder $prefs
     $settings.g_prefsPath = $prefs
   }
@@ -1041,7 +1061,7 @@ function Invoke-C4DStart($start, $extra = "") {
   }
   $summary = Join-Path $out "$($start.Name).summary.json"
   Remove-Item $summary -ErrorAction SilentlyContinue
-  $modules = @($plugins) + @(if ($first.Octane) { $octaneFolder })
+  $modules = @($plugins) + @(if ($first.Octane) { $octaneFolder }) + @(if ($first.XParticles) { $xpFolder })
   $arguments = @{ Headless = (-not $first.Window); Script = @($start.Tests | ForEach-Object { "tests\c4d\$($_.Name).py" }); ModulePath = $modules
                   TimeoutSec = 600; Settings = $settings; Name = $start.Name; SummaryFile = $summary; Blender = $Blender; C4D = $c4dExe; C4DPy = $c4dPy }
   if ($first.ExpectLog) { $arguments.ExpectLog = $first.ExpectLog; $arguments.LogPattern = "Cycles Render self-test" }
@@ -1095,6 +1115,10 @@ function Invoke-C4DStart($start, $extra = "") {
 foreach ($start in $starts) {
   if ($start.Tests[0].Octane -and -not $octaneThere) {
     foreach ($test in $start.Tests) { Add-Skipped $test.Name "Octane not found (no c4doctane-$c4dYear.xdl64 in $octaneFolder)" }
+    continue
+  }
+  if ($start.Tests[0].XParticles -and -not $xpThere) {
+    foreach ($test in $start.Tests) { Add-Skipped $test.Name "X-Particles not found (no $xpFolder\INSYDIUM in this Cinema 4D's installation)" }
     continue
   }
   Invoke-C4DStart $start

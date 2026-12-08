@@ -59,6 +59,20 @@ static const maxon::Int32 REDSHIFT_OBJECT_OBJECTID_OVERRIDE = 1999;
 /// Redshift's res/description/trsobject.h, 2027).
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE = 5014;
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_ON = 2;
+/// The tag's Curves group, which makes Redshift render a spline (an X-Particles trail's line) as curves: its Mode
+/// (REDSHIFT_OBJECT_CURVE_MODE: None 0, Hair 1, the meshes Box 32, Cylinder 33, Capsule 34, Cone 35, Strip 36), Thickness
+/// (a whole width in document units, 1 in a new tag) and Scale (a SplineData along the curve, 0 at its first point). Read
+/// from c4dpy 2027 with Redshift 2027.0 (the module's REDSHIFT_OBJECT_CURVE_* constants; internal/x1/probe_trail.py).
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE = 9000;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_NONE = 0;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_HAIR = 1;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_BOX = 32;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CYLINDER = 33;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CAPSULE = 34;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CONE = 35;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_STRIP = 36;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_THICKNESS = 9001;
+static const maxon::Int32 REDSHIFT_OBJECT_CURVE_SCALE = 9002;
 
 /// The three switches of each object in a Redshift light's list (REDSHIFT_LIGHT_EXCLUSION_LIST, read with
 /// InExcludeData::GetFlags): what the light lights, the shadows it throws, and the objects below the listed

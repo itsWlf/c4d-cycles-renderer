@@ -58,6 +58,7 @@
 #include "redshift_ids.h"
 #include "scene_exporter.h"
 #include "volume_export.h"
+#include "xparticles_ids.h"
 
 namespace cyclesrender
 {
@@ -263,6 +264,8 @@ maxon::Result<void> SceneExporter::Collect()
 	_camera = _settings.camera ? _settings.camera : FindRenderCamera(_doc);
 	// What of Octane's the camera and the render settings hold and is not translated (0.4.0, O7).
 	NoteOctaneScene(_doc, _camera, _notes) iferr_return;
+	// What of X-Particles is not translated, once per kind (0.4.0, X1).
+	_xparticles.Append(_notes) iferr_return;
 	return maxon::OK;
 }
 
@@ -518,6 +521,8 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 	}
 	// Octane's Object and Rest Position tags, and the objects Octane alone builds (0.4.0, O7).
 	NoteOctaneObject(op, _notes) iferr_return;
+	// X-Particles' emitters, meshers, fluids, ExplosiaFX, cloth and materials: noted here, named once per kind by Collect() (0.4.0, X1).
+	_xparticles.Note(op, _doc) iferr_return;
 	return maxon::OK;
 }
 
@@ -885,6 +890,52 @@ static void InheritOctaneObjectTag(const cinema::BaseObject* op, ObjectVisibilit
 	visibility.shadow = GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true);
 }
 
+// What a Compositing tag on @p op hands to it and everything below it, until another one (Walk): its visibility switches
+// and the first enabled Object Buffer as the pass index; the rest is named.
+maxon::Result<void> SceneExporter::InheritCompositingTag(const cinema::BaseObject* op, Inherited& inherited)
+{
+	iferr_scope;
+	if (const cinema::BaseTag* const compositing = op->GetTag(Tcompositing))
+	{
+		const maxon::Bool rays = GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYRAYS, true);
+		Visibility& visibility = inherited.visibility;
+		visibility.camera = GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYCAMERA, true);
+		visibility.shadow = GetBoolParameter(compositing, COMPOSITINGTAG_CASTSHADOW, true);
+		visibility.diffuse = GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYGI, true);
+		visibility.glossy = rays && GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYREFLECTION, true);
+		visibility.transmission = rays && GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYREFRACTION, true) &&
+			GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYTRANSPARENCY, true);
+		if (!GetBoolParameter(compositing, COMPOSITINGTAG_RECEIVESHADOW, true))
+		{
+			_notes.Append(FormatString("Object \"@\": \"Receive Shadows\" off has no counterpart in Cycles and is ignored.", op->GetName())) iferr_return;
+		}
+		// The Object Buffers: Blender has one pass index per object, shown by the Object Index pass.
+		// The first enabled buffer's id becomes it; further ones are named (one mask per buffer, as
+		// the Standard renderer makes, is no pass Blender has).
+		static const cinema::Int32 BUFFER_ENABLE[12] = { COMPOSITINGTAG_ENABLECHN0, COMPOSITINGTAG_ENABLECHN1, COMPOSITINGTAG_ENABLECHN2,
+			COMPOSITINGTAG_ENABLECHN3, COMPOSITINGTAG_ENABLECHN4, COMPOSITINGTAG_ENABLECHN5, COMPOSITINGTAG_ENABLECHN6, COMPOSITINGTAG_ENABLECHN7,
+			COMPOSITINGTAG_ENABLECHN8, COMPOSITINGTAG_ENABLECHN9, COMPOSITINGTAG_ENABLECHN10, COMPOSITINGTAG_ENABLECHN11 };
+		static const cinema::Int32 BUFFER_ID[12] = { COMPOSITINGTAG_IDCHN0, COMPOSITINGTAG_IDCHN1, COMPOSITINGTAG_IDCHN2, COMPOSITINGTAG_IDCHN3,
+			COMPOSITINGTAG_IDCHN4, COMPOSITINGTAG_IDCHN5, COMPOSITINGTAG_IDCHN6, COMPOSITINGTAG_IDCHN7, COMPOSITINGTAG_IDCHN8, COMPOSITINGTAG_IDCHN9,
+			COMPOSITINGTAG_IDCHN10, COMPOSITINGTAG_IDCHN11 };
+		maxon::Int enabled = 0;
+		inherited.visibility.passIndex = 0;
+		for (maxon::Int i = 0; i < 12; ++i)
+		{
+			if (!GetBoolParameter(compositing, BUFFER_ENABLE[i], false))
+				continue;
+			if (enabled++ == 0)
+				inherited.visibility.passIndex = maxon::Max(maxon::Int32(0), GetIntParameter(compositing, BUFFER_ID[i], 0));
+		}
+		if (enabled > 1)
+		{
+			_notes.Append(FormatString("Object \"@\": only the first of its @ Object Buffers becomes Blender's pass index (Object Index pass, @).",
+				op->GetName(), enabled, inherited.visibility.passIndex)) iferr_return;
+		}
+	}
+	return maxon::OK;
+}
+
 // What the Cycles Object tags of @p op hand to it and everything below it, tab by tab (Walk).
 void SceneExporter::InheritObjectTags(const cinema::BaseObject* op, maxon::UInt64 key, maxon::Bool inCache, Inherited& inherited) const
 {
@@ -965,44 +1016,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	inherited.stack = ExtendStack(inherited.stack, op) iferr_return;
 
 	// A Compositing tag counts for its object and everything below, until another one.
-	if (const cinema::BaseTag* const compositing = op->GetTag(Tcompositing))
-	{
-		const maxon::Bool rays = GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYRAYS, true);
-		Visibility& visibility = inherited.visibility;
-		visibility.camera = GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYCAMERA, true);
-		visibility.shadow = GetBoolParameter(compositing, COMPOSITINGTAG_CASTSHADOW, true);
-		visibility.diffuse = GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYGI, true);
-		visibility.glossy = rays && GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYREFLECTION, true);
-		visibility.transmission = rays && GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYREFRACTION, true) &&
-			GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYTRANSPARENCY, true);
-		if (!GetBoolParameter(compositing, COMPOSITINGTAG_RECEIVESHADOW, true))
-		{
-			_notes.Append(FormatString("Object \"@\": \"Receive Shadows\" off has no counterpart in Cycles and is ignored.", op->GetName())) iferr_return;
-		}
-		// The Object Buffers: Blender has one pass index per object, shown by the Object Index pass.
-		// The first enabled buffer's id becomes it; further ones are named (one mask per buffer, as
-		// the Standard renderer makes, is no pass Blender has).
-		static const cinema::Int32 BUFFER_ENABLE[12] = { COMPOSITINGTAG_ENABLECHN0, COMPOSITINGTAG_ENABLECHN1, COMPOSITINGTAG_ENABLECHN2,
-			COMPOSITINGTAG_ENABLECHN3, COMPOSITINGTAG_ENABLECHN4, COMPOSITINGTAG_ENABLECHN5, COMPOSITINGTAG_ENABLECHN6, COMPOSITINGTAG_ENABLECHN7,
-			COMPOSITINGTAG_ENABLECHN8, COMPOSITINGTAG_ENABLECHN9, COMPOSITINGTAG_ENABLECHN10, COMPOSITINGTAG_ENABLECHN11 };
-		static const cinema::Int32 BUFFER_ID[12] = { COMPOSITINGTAG_IDCHN0, COMPOSITINGTAG_IDCHN1, COMPOSITINGTAG_IDCHN2, COMPOSITINGTAG_IDCHN3,
-			COMPOSITINGTAG_IDCHN4, COMPOSITINGTAG_IDCHN5, COMPOSITINGTAG_IDCHN6, COMPOSITINGTAG_IDCHN7, COMPOSITINGTAG_IDCHN8, COMPOSITINGTAG_IDCHN9,
-			COMPOSITINGTAG_IDCHN10, COMPOSITINGTAG_IDCHN11 };
-		maxon::Int enabled = 0;
-		inherited.visibility.passIndex = 0;
-		for (maxon::Int i = 0; i < 12; ++i)
-		{
-			if (!GetBoolParameter(compositing, BUFFER_ENABLE[i], false))
-				continue;
-			if (enabled++ == 0)
-				inherited.visibility.passIndex = maxon::Max(maxon::Int32(0), GetIntParameter(compositing, BUFFER_ID[i], 0));
-		}
-		if (enabled > 1)
-		{
-			_notes.Append(FormatString("Object \"@\": only the first of its @ Object Buffers becomes Blender's pass index (Object Index pass, @).",
-				op->GetName(), enabled, inherited.visibility.passIndex)) iferr_return;
-		}
-	}
+	InheritCompositingTag(op, inherited) iferr_return;
 
 	// An Octane Object tag (0.4.0, P3) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
 	InheritOctaneObjectTag(op, inherited.visibility);
@@ -1256,6 +1270,34 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.lineTag = inherited.lineTag;
 			leaf.lineKey = inherited.lineKey;
 			_leaves.Append(std::move(leaf)) iferr_return;
+		}
+	}
+	else if (type == XP_TRAIL)
+	{
+		// An X-Particles trail (0.4.0, X1): the line object in its cache as curves with a width (ExportTrail). Its children are
+		// walked below as any. Like a Hair object it carries the "used by a generator" mark itself; what counts is whether the
+		// object above it makes something of it (a Sweep).
+		const maxon::Bool shown = inherited.visible && layerVisible && !IsTrailInputOfParent(op);
+		if (shown && inherited.instanceSet == NOTOK)
+		{
+			Leaf leaf;
+			leaf.kind = LEAF::TRAIL;
+			leaf.object = op;
+			leaf.mg = mg;
+			leaf.stack = inherited.stack;
+			leaf.path = path;
+			leaf.key = key;
+			leaf.owner = inherited.owner;
+			leaf.generated = inCache;
+			leaf.ownerObject = inherited.ownerObject;
+			leaf.lineTag = inherited.lineTag;
+			leaf.lineKey = inherited.lineKey;
+			leaf.visibility = inherited.visibility;
+			_leaves.Append(std::move(leaf)) iferr_return;
+		}
+		else if (shown)
+		{
+			_notes.Append(FormatString("Trail \"@\": an X-Particles trail inside a multi-instance is not exported.", op->GetName())) iferr_return;
 		}
 	}
 	else if (type == Osky || type == Obackground)
@@ -2561,6 +2603,32 @@ maxon::Result<void> SceneExporter::WriteInstancer(SceneWriter& writer, const max
 	return maxon::OK;
 }
 
+// An X-Particles trail (0.4.0, X1): its material, else its display colour, else the default material, as a mesh without one;
+// the curves of its cache's line object (ExportTrail).
+maxon::Result<void> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+{
+	iferr_scope;
+	maxon::String materialId;
+	cinema::Vector displayColor;
+	if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
+	{
+		materialId = state.materials.GetMaterialId(material) iferr_return;
+	}
+	else if (GetDisplayColor(leaf.object, leaf.ownerObject, displayColor))
+	{
+		materialId = state.materials.GetDisplayColorMaterialId(displayColor) iferr_return;
+	}
+	else
+	{
+		materialId = state.materials.GetMaterialId(static_cast<cinema::BaseMaterial*>(nullptr)) iferr_return;
+	}
+	const maxon::Bool written = ExportTrail(writer, _coords, _doc, leaf.object, leaf.mg, KeyId("trail_", leaf.key), materialId) iferr_return;
+	if (written)
+		writer.NameItem(leaf.object->GetName());   // the curves item is the last one written
+	NoteFixed(leaf.ownerObject) iferr_return;
+	return maxon::OK;
+}
+
 maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 {
 	iferr_scope;
@@ -2706,6 +2774,11 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			if (written)
 				writer.NameItem(leaf.object->GetName());   // the point cloud item is the last one written
 			NoteFixed(leaf.ownerObject) iferr_return;
+			continue;
+		}
+		if (leaf.kind == LEAF::TRAIL)
+		{
+			WriteTrail(writer, state, leaf) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::FOG)
@@ -3055,6 +3128,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		maxon::BaseArray<maxon::String> objects;
 		maxon::Bool hair = false;
 		maxon::Bool particles = false;
+		maxon::Bool trails = false;
 		maxon::Bool volumes = false;
 		maxon::Bool fog = false;
 	};
@@ -3087,6 +3161,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		}
 		lines->hair = lines->hair || leaf.kind == LEAF::HAIR;
 		lines->particles = lines->particles || leaf.kind == LEAF::PARTICLES;
+		lines->trails = lines->trails || leaf.kind == LEAF::TRAIL;
 		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME || leaf.kind == LEAF::OCTANE_VOLUME;
 		lines->fog = lines->fog || leaf.kind == LEAF::FOG;
 		if (itemId.IsPopulated() && (leaf.kind == LEAF::MESH || leaf.kind == LEAF::PROXY) && leaf.visibility.camera && !lines->objects.Contains(itemId))
@@ -3100,9 +3175,10 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		const cinema::BaseObject* const owner = lines.tag->GetObject();
 		const maxon::String name = owner ? owner->GetName() : maxon::String();
 		const LineArtValues values = LineArtValues::Read(lines.tag, _doc);
-		if (lines.hair || lines.particles || lines.volumes || lines.fog)
+		if (lines.hair || lines.particles || lines.trails || lines.volumes || lines.fog)
 		{
-			const maxon::String what = lines.hair ? "Hair"_s : lines.particles ? "Particles"_s : lines.volumes ? "Volumes"_s : "Cycles Fog objects"_s;
+			const maxon::String what = lines.hair ? "Hair"_s : lines.particles ? "Particles"_s : lines.trails ? "X-Particles trails"_s : lines.volumes ? "Volumes"_s
+				: "Cycles Fog objects"_s;
 			writer.Warn(FormatString("Line Art of \"@\": @ below the tag draw no lines; only surfaces do.", name, what));
 		}
 		if (lines.objects.IsEmpty())
@@ -3301,6 +3377,11 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (leaf.kind == LEAF::VOLUME)
 		{
 			text += FormatString("volume \"@\" pos=@\n", leaf.path, VectorText(leaf.mg.off));
+			continue;
+		}
+		if (leaf.kind == LEAF::TRAIL)
+		{
+			text += FormatString("trail \"@\" pos=@\n", leaf.path, VectorText(leaf.mg.off));
 			continue;
 		}
 		if (leaf.kind == LEAF::OCTANE_VOLUME)
