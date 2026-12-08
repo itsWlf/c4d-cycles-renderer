@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// X-Particles' trails as curves, and the names of what of X-Particles is not translated (xparticles_export.h). Reading order:
-// the trail's width, the curves made from its line objects, then the notes.
+// X-Particles' trails as curves, whether an emitter's particles render, and the names of what of X-Particles is not
+// translated (xparticles_export.h). Reading order: the trail's width, the curves made from its line objects, the emitter, then
+// the notes.
 
 #include "c4d.h"
 #include "customgui_splinecontrol.h"
@@ -177,6 +178,12 @@ maxon::Result<void> CollectSegments(cinema::BaseObject* op, const cinema::Matrix
 
 } // namespace
 
+maxon::Int32 GetEmitterParticleMode(const cinema::BaseObject* emitter)
+{
+	const cinema::BaseTag* const tag = emitter ? emitter->GetTag(REDSHIFT_OBJECT_TAG) : nullptr;
+	return tag ? GetIntParameter(tag, REDSHIFT_OBJECT_PARTICLE_MODE, REDSHIFT_OBJECT_PARTICLE_MODE_NONE) : REDSHIFT_OBJECT_PARTICLE_MODE_NONE;
+}
+
 maxon::Bool IsTrailInputOfParent(const cinema::BaseObject* trail)
 {
 	const cinema::BaseObject* const up = trail ? trail->GetUp() : nullptr;
@@ -290,6 +297,11 @@ maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const ci
 		{
 			_emitters.Append(op) iferr_return;
 		}
+		// Its particles render themselves (0.4.0, X2).
+		if (GetEmitterParticleMode(op) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE && !_fed.Contains(op))
+		{
+			_fed.Append(op) iferr_return;
+		}
 	}
 	else if (IsAmong(type, XP_MESHERS, SIZEOF(XP_MESHERS) / SIZEOF(XP_MESHERS[0])))
 	{
@@ -343,8 +355,9 @@ maxon::Result<void> XParticlesNotes::Append(maxon::BaseArray<maxon::String>& not
 	};
 	if (bare.IsPopulated())
 	{
-		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered yet; what a Generator, Sprite, Trail or Planar Mesher object "
-			"makes of an emitter's particles is.", one(bare, "emitter", "emitters"), Quoted(bare))) iferr_return;
+		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: as in Redshift, an emitter's particles render with a "
+			"Redshift Object tag on it in a particle mode (spheres), and what a Generator, Sprite, Trail or Planar Mesher object makes of them renders.",
+			one(bare, "emitter", "emitters"), Quoted(bare))) iferr_return;
 	}
 	if (_meshers.IsPopulated())
 	{

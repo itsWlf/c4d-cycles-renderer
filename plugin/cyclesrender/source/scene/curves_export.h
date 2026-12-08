@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Writes a Hair object as a `curves` item, curves made elsewhere (an X-Particles trail) too, and a particle group as a
-// `pointcloud` item.
+// Writes a Hair object as a `curves` item, curves made elsewhere (an X-Particles trail) too, and a particle group, or
+// particles read elsewhere (an X-Particles emitter's), as a `pointcloud` item.
 
 #ifndef CYCLESRENDER_CURVES_EXPORT_H__
 #define CYCLESRENDER_CURVES_EXPORT_H__
@@ -73,6 +73,18 @@ maxon::Result<maxon::Bool> ExportCurves(SceneWriter& writer, const Coords& coord
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, const cinema::Matrix& mg,
 	const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements);
+
+//----------------------------------------------------------------------------------------
+/// Exports the particles of @p table (0.4.0, X2: an X-Particles emitter @p op, read by xparticles_reader.h) as
+/// ExportParticles does a particle group's: the same `pointcloud` item, the same default material, the same attributes
+/// under the same names (and those of X-Particles' kinds a material reads), so every material that reads particle data
+/// works on both. The places are world places; each radius is the table's times @p radiusScale (document units).
+///
+/// @param[in] elements  Reads the particles' data: the table must have been given to it (ElementReader::AddTable).
+/// @return              False when the table holds no particles and nothing was written.
+//----------------------------------------------------------------------------------------
+maxon::Result<maxon::Bool> ExportParticleTable(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, const ParticleTable& table,
+	maxon::Float64 radiusScale, const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements);
 
 } // namespace cyclesrender
 

@@ -73,6 +73,18 @@ static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CONE = 35;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_STRIP = 36;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_THICKNESS = 9001;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_SCALE = 9002;
+/// The tag's Particles group (Redshift's res/description/trsobject.h and .res, 2027): its Mode (REDSHIFT_OBJECT_PARTICLE_MODE:
+/// Disabled 0, a new tag's; Point Instances 1, Sphere Instances 2, Quad Instances 3, Custom Objects 4, Optimized Spheres 5)
+/// and its "Scale Multiplier" of the particles' radius (1 in a new tag). Read for an X-Particles emitter (0.4.0, X2), whose
+/// particles Redshift renders only through this tag; a particle group (Ofpgroup) renders whatever it says.
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE = 3000;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_NONE = 0;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_POINTS = 1;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_SPHERE_INSTANCES = 2;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_QUADS = 3;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_CUSTOM = 4;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_SPHERES = 5;
+static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_SCALE = 3001;
 
 /// The three switches of each object in a Redshift light's list (REDSHIFT_LIGHT_EXCLUSION_LIST, read with
 /// InExcludeData::GetFlags): what the light lights, the shadows it throws, and the objects below the listed

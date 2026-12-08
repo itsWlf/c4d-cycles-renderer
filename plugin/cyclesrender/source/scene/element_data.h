@@ -31,7 +31,16 @@ enum class ELEMENT
 	PARTICLE_RADIUS,          ///< metres
 	PARTICLE_DISTANCE,        ///< the way it has gone, metres
 	PARTICLE_VELOCITY,        ///< Blender's axes, metres per second
-	MOGRAPH_INDEX,            ///< the clone's index in its generator
+	// What X-Particles' particles have beyond Cinema 4D's (0.4.0, X2; a particle group has none of them):
+	PARTICLE_SPEED,           ///< metres per second
+	PARTICLE_MASS,            ///< as X-Particles holds it
+	PARTICLE_TEMPERATURE,     ///< as X-Particles holds it
+	PARTICLE_DENSITY,         ///< as X-Particles holds it
+	PARTICLE_FIRE,            ///< as X-Particles holds it
+	PARTICLE_FUEL,            ///< as X-Particles holds it
+	PARTICLE_SMOKE,           ///< as X-Particles holds it
+	PARTICLE_GROUP,           ///< the number of the particle's group (an xpGroup's "Number"; 0 without a group)
+	MOGRAPH_INDEX,           ///< the clone's index in its generator
 	MOGRAPH_INDEX_RATIO,      ///< index / (count - 1): 0 for the first clone, 1 for the last
 	MOGRAPH_INDEX_NORMALIZED, ///< index / count
 	MOGRAPH_COLOR_RAW,        ///< MoGraph's colour as it is stored, r, g, b and an alpha of 1 (the instancer's `colors`, read as
@@ -59,11 +68,48 @@ extern const ElementAttribute ELEMENT_ATTRIBUTES[maxon::Int(ELEMENT::COUNT)];
 /// The kind of element data that goes by @p name on the wire, or ELEMENT::COUNT for any other name.
 ELEMENT FindElementAttribute(const maxon::String& name);
 
-/// One particle of a particle group, or one clone of a MoGraph generator (the index of its MoData).
+/// One particle of a particle group or of a ParticleTable, or one clone of a MoGraph generator (the index of its MoData).
 struct ElementRef
 {
-	const cinema::BaseObject* source = nullptr;    ///< an Ofpgroup, or an object with a MoGraph data tag; nullptr: nothing known
+	const cinema::BaseObject* source = nullptr;    ///< an Ofpgroup, an object with a table (ElementReader::AddTable), or an object with a MoGraph data tag; nullptr: nothing known
 	maxon::Int32 index = 0;
+};
+
+//----------------------------------------------------------------------------------------
+/// Particles read elsewhere and held here (0.4.0, X2: an X-Particles emitter, xparticles_reader.h), in one block of
+/// numbers: per particle its place, and for each kind of particle data it has a column. The units are those of
+/// Cinema 4D's particle groups: lengths in document units, velocities in Cinema 4D's axes, times in seconds; the
+/// reader (ElementReader) converts them as it does a group's.
+//----------------------------------------------------------------------------------------
+struct ParticleTable
+{
+	ParticleTable()
+	{
+		for (maxon::Int& column : columns)
+			column = NOTOK;
+	}
+
+	/// Empties the table.
+	void Reset()
+	{
+		count = 0;
+		values.Reset();
+		positions = NOTOK;
+		for (maxon::Int& column : columns)
+			column = NOTOK;
+	}
+
+	/// The first of the numbers of @p which (ELEMENT_ATTRIBUTES[which].size per particle, particle after particle), or nullptr.
+	const maxon::Float32* Column(ELEMENT which) const
+	{
+		const maxon::Int at = columns[maxon::Int(which)];
+		return at == NOTOK ? nullptr : values.GetFirst() + at;
+	}
+
+	maxon::Int count = 0;                              ///< particles
+	maxon::BaseArray<maxon::Float32> values;          ///< every number, column after column
+	maxon::Int positions = NOTOK;                      ///< where in `values` the places start: x, y, z per particle (world, document units)
+	maxon::Int columns[maxon::Int(ELEMENT::COUNT)];    ///< where each kind starts, or NOTOK; only the particles' kinds are used
 };
 
 //----------------------------------------------------------------------------------------
@@ -83,12 +129,17 @@ public:
 	/// Number of elements of @p source (particles, or MoData entries); 0 when it has none.
 	maxon::Int GetCount(const cinema::BaseObject* source);
 
+	/// From now on the particles of @p object are those of @p table (0.4.0, X2: an X-Particles emitter's, read through
+	/// Python), which must stay as it is while this reader is used. Replaces what was known of @p object.
+	maxon::Result<void> AddTable(const cinema::BaseObject* object, const ParticleTable* table);
+
 private:
 	struct Source
 	{
 		const cinema::BaseObject* object = nullptr;
 		maxon::Bool particles = false;
 		maxon::Int count = 0;
+		const ParticleTable* table = nullptr;     ///< AddTable's; then the arrays below are empty
 		// A particle group's arrays (empty where the group has none).
 		maxon::Block<const maxon::ColorA32> colors;
 		maxon::Block<const maxon::UInt32> ids;

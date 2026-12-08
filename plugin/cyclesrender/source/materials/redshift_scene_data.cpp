@@ -55,6 +55,15 @@ static const RedshiftAttribute REDSHIFT_ATTRIBUTES[] =
 	{ "RSPSize", "particle_radius", 1, false, true, CONVERT::LENGTH, nullptr, NOTOK },
 	{ "RSPTransparency", "particle_alpha", 1, false, true, CONVERT::ONE_MINUS, nullptr, NOTOK },
 	{ "RSPVelocity", "particle_velocity", 3, true, true, CONVERT::VELOCITY, nullptr, NOTOK },
+	// X-Particles' own (0.4.0, X2; measured on an X-Particles emitter rendered as spheres: what Redshift gives is what the
+	// module gives; a particle group has none of them, where both give the node's default).
+	{ "RSPGroupID", "particle_group", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
+	{ "RSPMass", "particle_mass", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
+	{ "RSPTemperature", "particle_temperature", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
+	{ "RSPDensity", "particle_density", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
+	{ "RSPFuel", "particle_fuel", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
+	{ "RSPFire", "particle_fire", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
+	{ "RSPSmoke", "particle_smoke", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
 	// MoGraph (measured on a Cloner's clones in its three instance modes): the colour as it is stored, the
 	// index, index / count, 1 - UVW.x (what Redshift calls the index ratio: 1 for the first clone of a
 	// linear Cloner, 0 for the last), the weight, the UVW and the time offset.

@@ -59,6 +59,11 @@
 #include "scene_exporter.h"
 #include "volume_export.h"
 #include "xparticles_ids.h"
+#include "xparticles_reader.h"
+
+// The renderer's development setting (videopost/cycles_videopost.cpp): with it the time an X-Particles emitter's particles took
+// to read is said in the console, with the thread (WriteXParticles), for tests and measurements.
+extern maxon::Bool g_cyclesRenderLogCalls;
 
 namespace cyclesrender
 {
@@ -248,6 +253,8 @@ SceneExporter::~SceneExporter()
 		DeleteObj(colors);
 	for (maxon::BaseArray<maxon::Int32>*& indices : _ownedIndices)
 		DeleteObj(indices);
+	for (ParticleTable*& table : _tables)
+		DeleteObj(table);
 }
 
 maxon::Result<void> SceneExporter::Collect()
@@ -549,6 +556,32 @@ maxon::Bool SceneExporter::GetDisplayColor(const cinema::BaseObject* op, const c
 		at = up ? up : at->GetCacheParent();
 	}
 	return false;
+}
+
+maxon::Result<void> SceneExporter::AddXParticlesLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+	maxon::UInt64 key, maxon::Bool inCache)
+{
+	iferr_scope;
+	if (inherited.instanceSet != NOTOK)
+	{
+		_notes.Append(FormatString("Emitter \"@\": an X-Particles emitter inside a multi-instance is not exported.", op->GetName())) iferr_return;
+		return maxon::OK;
+	}
+	Leaf leaf;
+	leaf.kind = LEAF::XPARTICLES;
+	leaf.object = op;
+	leaf.mg = mg;
+	leaf.stack = inherited.stack;
+	leaf.path = path;
+	leaf.key = key;
+	leaf.owner = inherited.owner;
+	leaf.generated = inCache;
+	leaf.ownerObject = inherited.ownerObject;
+	leaf.lineTag = inherited.lineTag;
+	leaf.lineKey = inherited.lineKey;
+	leaf.visibility = inherited.visibility;
+	_leaves.Append(std::move(leaf)) iferr_return;
+	return maxon::OK;
 }
 
 maxon::Result<void> SceneExporter::AddMeshLeaf(cinema::BaseObject* object, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
@@ -1299,6 +1332,11 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		{
 			_notes.Append(FormatString("Trail \"@\": an X-Particles trail inside a multi-instance is not exported.", op->GetName())) iferr_return;
 		}
+	}
+	else if (type == XP_EMITTER && renders && GetEmitterParticleMode(op) != REDSHIFT_OBJECT_PARTICLE_MODE_NONE)
+	{
+		// An X-Particles emitter whose Redshift Object tag renders its particles (0.4.0, X2). Its children are walked below as any.
+		AddXParticlesLeaf(op, mg, inherited, path, key, inCache) iferr_return;
 	}
 	else if (type == Osky || type == Obackground)
 	{
@@ -2629,6 +2667,68 @@ maxon::Result<void> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& s
 	return maxon::OK;
 }
 
+// An X-Particles emitter (0.4.0, X2): its particles through Python, with what its material reads, as a point cloud.
+maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+{
+	iferr_scope;
+	maxon::String materialId;
+	if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
+	{
+		materialId = state.materials.GetMaterialId(material) iferr_return;
+	}
+	const maxon::BaseArray<maxon::String>* const reads = materialId.IsPopulated() ? state.materials.GetReads(materialId) : nullptr;
+	maxon::BaseArray<ELEMENT> wanted;
+	for (maxon::Int i = 0; reads && i < reads->GetCount(); ++i)
+	{
+		const ELEMENT which = FindElementAttribute((*reads)[i]);
+		if (which != ELEMENT::COUNT && ELEMENT_ATTRIBUTES[maxon::Int(which)].particle)
+		{
+			wanted.Append(which) iferr_return;
+		}
+	}
+	const maxon::String name = leaf.object->GetName();
+	const maxon::Int32 mode = GetEmitterParticleMode(leaf.object);
+	if (mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS || mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS || mode == REDSHIFT_OBJECT_PARTICLE_MODE_CUSTOM)
+	{
+		writer.Warn(FormatString("Emitter \"@\": its Redshift Object tag renders the particles as @; they render as spheres of their radius.", name,
+			mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS ? "points"_s : mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS ? "quads"_s : "custom objects"_s));
+	}
+
+	ParticleTable* const table = NewObj(ParticleTable) iferr_return;
+	_tables.Append(table) iferr_return;
+	maxon::Float64 seconds = 0.0;
+	const XPREAD read = ReadXParticles(leaf.object, wanted, *table, &seconds) iferr_return;
+	_stats.xparticlesSeconds += seconds;
+	if (g_cyclesRenderLogCalls)
+	{
+		ApplicationOutput("Cycles Render: X-Particles emitter \"@\": @ particles read through Python in @ ms on @ thread (@)", name, table->count,
+			maxon::Int(seconds * 1000.0 + 0.5), cinema::GeIsMainThread() ? "the main"_s : "another"_s, maxon::Int(read));
+	}
+	if (read != XPREAD::OK)
+	{
+		writer.Warn(FormatString("Emitter \"@\": its particles are not rendered: @.", name,
+			read == XPREAD::NO_MODULE ? "X-Particles' Python module \"xparticles\" is not there (X-Particles not installed, or a version without it)"_s
+			: read == XPREAD::NO_PYTHON ? "Cinema 4D's Python could not be run"_s
+			: read == XPREAD::NOT_EMITTER ? "X-Particles' Python module does not take it as an emitter"_s
+			: "reading them through X-Particles' Python module failed"_s));
+		NoteFixed(leaf.ownerObject) iferr_return;
+		return maxon::OK;
+	}
+	_elements.AddTable(leaf.object, table) iferr_return;
+	NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
+	const cinema::BaseTag* const rsTag = leaf.object->GetTag(REDSHIFT_OBJECT_TAG);
+	const maxon::Float64 scale = maxon::Max(0.0, GetFloatParameter(rsTag, REDSHIFT_OBJECT_PARTICLE_SCALE, 1.0));
+	const maxon::Bool written = ExportParticleTable(writer, _coords, leaf.object, *table, scale, KeyId("xparticles_", leaf.key), materialId, reads,
+		_elements) iferr_return;
+	if (written)
+	{
+		writer.NameItem(name);   // the point cloud item is the last one written
+		_stats.xparticles += table->count;
+	}
+	NoteFixed(leaf.ownerObject) iferr_return;
+	return maxon::OK;
+}
+
 maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 {
 	iferr_scope;
@@ -2779,6 +2879,11 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		if (leaf.kind == LEAF::TRAIL)
 		{
 			WriteTrail(writer, state, leaf) iferr_return;
+			continue;
+		}
+		if (leaf.kind == LEAF::XPARTICLES)
+		{
+			WriteXParticles(writer, state, leaf) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::FOG)
@@ -3160,7 +3265,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 			lines = &added;
 		}
 		lines->hair = lines->hair || leaf.kind == LEAF::HAIR;
-		lines->particles = lines->particles || leaf.kind == LEAF::PARTICLES;
+		lines->particles = lines->particles || leaf.kind == LEAF::PARTICLES || leaf.kind == LEAF::XPARTICLES;
 		lines->trails = lines->trails || leaf.kind == LEAF::TRAIL;
 		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME || leaf.kind == LEAF::OCTANE_VOLUME;
 		lines->fog = lines->fog || leaf.kind == LEAF::FOG;
@@ -3382,6 +3487,12 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (leaf.kind == LEAF::TRAIL)
 		{
 			text += FormatString("trail \"@\" pos=@\n", leaf.path, VectorText(leaf.mg.off));
+			continue;
+		}
+		if (leaf.kind == LEAF::XPARTICLES)
+		{
+			// (Its particles are read when it is written: their number is not known here.)
+			text += FormatString("xparticles \"@\" pos=@ mode=@\n", leaf.path, VectorText(leaf.mg.off), GetEmitterParticleMode(leaf.object));
 			continue;
 		}
 		if (leaf.kind == LEAF::OCTANE_VOLUME)

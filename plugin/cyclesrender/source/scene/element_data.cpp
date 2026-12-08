@@ -25,6 +25,14 @@ const ElementAttribute ELEMENT_ATTRIBUTES[maxon::Int(ELEMENT::COUNT)] =
 	{ "particle_radius", "float", 1, true },
 	{ "particle_distance", "float", 1, true },
 	{ "particle_velocity", "vector", 3, true },
+	{ "particle_speed", "float", 1, true },
+	{ "particle_mass", "float", 1, true },
+	{ "particle_temperature", "float", 1, true },
+	{ "particle_density", "float", 1, true },
+	{ "particle_fire", "float", 1, true },
+	{ "particle_fuel", "float", 1, true },
+	{ "particle_smoke", "float", 1, true },
+	{ "particle_group", "float", 1, true },
 	{ "mograph_index", "float", 1, false },
 	{ "mograph_index_ratio", "float", 1, false },
 	{ "mograph_index_normalized", "float", 1, false },
@@ -102,6 +110,75 @@ maxon::Int ElementReader::GetCount(const cinema::BaseObject* source)
 	return found ? found->count : 0;
 }
 
+maxon::Result<void> ElementReader::AddTable(const cinema::BaseObject* object, const ParticleTable* table)
+{
+	iferr_scope;
+	Source source;
+	source.object = object;
+	source.particles = true;
+	source.count = table ? table->count : 0;
+	source.table = table;
+	for (maxon::Int i = 0; i < _sources.GetCount(); ++i)
+	{
+		if (_sources[i].object == object)
+		{
+			_sources[i] = std::move(source);
+			_last = i;
+			return maxon::OK;
+		}
+	}
+	_sources.Append(std::move(source)) iferr_return;
+	_last = _sources.GetCount() - 1;
+	return maxon::OK;
+}
+
+// One particle's numbers of @p which from a table (AddTable), converted as a particle group's are (ElementReader::Read).
+static maxon::Bool ReadTable(const ParticleTable& table, const Coords& coords, maxon::Int index, ELEMENT which, maxon::Float32* out)
+{
+	const maxon::Int size = ELEMENT_ATTRIBUTES[maxon::Int(which)].size;
+	switch (which)
+	{
+		case ELEMENT::PARTICLE_ALPHA:
+		{
+			const maxon::Float32* const colors = table.Column(ELEMENT::PARTICLE_COLOR);
+			if (!colors)
+				return false;
+			out[0] = colors[index * 4 + 3];
+			return true;
+		}
+		case ELEMENT::PARTICLE_AGE_NORMALIZED:
+		{
+			const maxon::Float32* const ages = table.Column(ELEMENT::PARTICLE_AGE);
+			const maxon::Float32* const lifetimes = table.Column(ELEMENT::PARTICLE_LIFETIME);
+			if (!ages || !lifetimes)
+				return false;
+			out[0] = lifetimes[index] > 0.0f ? ages[index] / lifetimes[index] : 0.0f;
+			return true;
+		}
+		default:
+			break;
+	}
+	const maxon::Float32* const column = table.Column(which);
+	if (!column)
+		return false;
+	const maxon::Float32* const value = column + index * size;
+	switch (which)
+	{
+		case ELEMENT::PARTICLE_RADIUS:
+		case ELEMENT::PARTICLE_DISTANCE:
+		case ELEMENT::PARTICLE_SPEED:
+			out[0] = maxon::Float32(coords.Length(maxon::Float64(value[0])));
+			return true;
+		case ELEMENT::PARTICLE_VELOCITY:
+			coords.Point(cinema::Vector(value[0], value[1], value[2]), out);
+			return true;
+		default:
+			for (maxon::Int i = 0; i < size; ++i)
+				out[i] = value[i];
+			return true;
+	}
+}
+
 maxon::Bool ElementReader::Read(const ElementRef& element, ELEMENT which, maxon::Float32* out)
 {
 	const ElementAttribute& attribute = ELEMENT_ATTRIBUTES[maxon::Int(which)];
@@ -111,6 +188,8 @@ maxon::Bool ElementReader::Read(const ElementRef& element, ELEMENT which, maxon:
 	const maxon::Int index = element.index;
 	if (!source || source->particles != attribute.particle || index < 0 || index >= source->count)
 		return false;
+	if (source->table)
+		return ReadTable(*source->table, _coords, index, which, out);
 
 	switch (which)
 	{
@@ -166,6 +245,15 @@ maxon::Bool ElementReader::Read(const ElementRef& element, ELEMENT which, maxon:
 			_coords.Point(cinema::Vector(velocity.x, velocity.y, velocity.z), out);
 			return true;
 		}
+		case ELEMENT::PARTICLE_SPEED:
+		case ELEMENT::PARTICLE_MASS:
+		case ELEMENT::PARTICLE_TEMPERATURE:
+		case ELEMENT::PARTICLE_DENSITY:
+		case ELEMENT::PARTICLE_FIRE:
+		case ELEMENT::PARTICLE_FUEL:
+		case ELEMENT::PARTICLE_SMOKE:
+		case ELEMENT::PARTICLE_GROUP:
+			return false;   // X-Particles' alone (a table's); a particle group has none
 		case ELEMENT::MOGRAPH_INDEX:
 			out[0] = maxon::Float32(index);
 			return true;

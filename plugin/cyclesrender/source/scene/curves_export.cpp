@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Hair and other curves as `curves` items, particles as a `pointcloud` item (curves_export.h).
+// Hair and other curves as `curves` items, particles (a group's, a table's) as a `pointcloud` item (curves_export.h).
 
 #include "c4d.h"
 #include "customgui_gradient.h"
@@ -273,6 +273,130 @@ maxon::Result<maxon::Bool> ExportCurves(SceneWriter& writer, const Coords& coord
 	return true;
 }
 
+namespace
+{
+
+// Without a material of its own a point cloud shows its particles' colours (@p hasColors), else a grey; returns the
+// material's id (@p materialId when given).
+maxon::Result<maxon::String> ParticleMaterial(SceneWriter& writer, const maxon::String& id, const maxon::String& materialId, maxon::Bool hasColors)
+{
+	iferr_scope;
+	if (materialId.IsPopulated())
+		return materialId;
+	NodeGraph graph;
+	const maxon::Int shader = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
+	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
+	if (hasColors)
+	{
+		const maxon::Int attribute = graph.Add("ShaderNodeAttribute") iferr_return;
+		graph.SetProperty(attribute, "attribute_name", "particle_color"_s);
+		graph.Link(NodeOutput { attribute, "Color"_s }, shader, "Base Color") iferr_return;
+	}
+	else
+	{
+		graph.SetInput(shader, "Base Color", cinema::Vector(0.8));
+	}
+	graph.Link(NodeOutput { shader, "BSDF"_s }, output, "Surface") iferr_return;
+	const maxon::String usedMaterial = id + ".material"_s;
+	JsonWriter& json = writer.BeginItem("material", usedMaterial);
+	graph.Write(json);
+	writer.EndItem();
+	return usedMaterial;
+}
+
+// What the material reads per particle besides the colour (which is `colors`): one blob each.
+struct SentAttribute
+{
+	ELEMENT which = ELEMENT::COUNT;
+	maxon::Int blob = NOTOK;
+};
+
+// That a particle has what the material reads (PresenceAttribute, for a Redshift user data node's default), one
+// number per point: its colour when the particles have colours, and each attribute sent.
+struct PresenceAttributeBlob
+{
+	maxon::String name;
+	maxon::Int blob = NOTOK;
+};
+
+// The point cloud item of the @p count particles of @p op, whose places, radii and colours (NOTOK: none) are written as
+// blobs already, with the attributes the material reads (@p reads) that @p elements has for @p op. Blobs belong to the
+// item that is ended next: the material item is written before any of them (see ExportHair).
+maxon::Result<void> WritePointCloud(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, maxon::Int count, maxon::Int pointsBlob,
+	maxon::Int radiiBlob, maxon::Int colorsBlob, const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads,
+	ElementReader& elements)
+{
+	iferr_scope;
+	maxon::BaseArray<SentAttribute> sent;
+	maxon::BaseArray<PresenceAttributeBlob> presences;
+	const auto addPresence = [&writer, &presences, count](const maxon::String& name) -> maxon::Result<void>
+	{
+		iferr_scope;
+		PresenceAttributeBlob presence;
+		presence.name = PresenceAttribute(name);
+		maxon::Float32* const ones = writer.AllocFloats(count, presence.blob) iferr_return;
+		for (maxon::Int i = 0; i < count; ++i)
+			ones[i] = 1.0f;
+		presences.Append(std::move(presence)) iferr_return;
+		return maxon::OK;
+	};
+	for (maxon::Int n = 0; reads && n < reads->GetCount(); ++n)
+	{
+		const ELEMENT which = FindElementAttribute((*reads)[n]);
+		if (which == ELEMENT::PARTICLE_COLOR && colorsBlob != NOTOK)
+		{
+			addPresence((*reads)[n]) iferr_return;
+		}
+		if (which == ELEMENT::COUNT || which == ELEMENT::PARTICLE_COLOR)
+			continue;
+		const maxon::Int size = ELEMENT_ATTRIBUTES[maxon::Int(which)].size;
+		maxon::Float32 first[4];
+		if (!elements.Read(ElementRef { op, 0 }, which, first))
+			continue;   // the particles have no such data (or it is a clone's): the attribute reads as 0
+		SentAttribute entry;
+		entry.which = which;
+		maxon::Float32* const values = writer.AllocFloats(count * size, entry.blob) iferr_return;
+		for (maxon::Int i = 0; i < count; ++i)
+			elements.Read(ElementRef { op, maxon::Int32(i) }, which, values + i * size);
+		sent.Append(entry) iferr_return;
+		addPresence((*reads)[n]) iferr_return;
+	}
+
+	JsonWriter& json = writer.BeginItem("pointcloud", id);
+	WriteWorldMatrix(json, coords);
+	json.Int("points", pointsBlob);
+	json.Int("radii", radiiBlob);
+	if (colorsBlob != NOTOK)
+		json.Int("colors", colorsBlob);
+	if (!sent.IsEmpty() || !presences.IsEmpty())
+	{
+		json.BeginArray("attributes");
+		for (const SentAttribute& entry : sent)
+		{
+			const ElementAttribute& attribute = ELEMENT_ATTRIBUTES[maxon::Int(entry.which)];
+			json.BeginObject();
+			json.String("name", maxon::String(attribute.name));
+			json.String("type", maxon::String(attribute.type));
+			json.Int("data", entry.blob);
+			json.EndObject();
+		}
+		for (const PresenceAttributeBlob& presence : presences)
+		{
+			json.BeginObject();
+			json.String("name", presence.name);
+			json.String("type", "float"_s);
+			json.Int("data", presence.blob);
+			json.EndObject();
+		}
+		json.EndArray();
+	}
+	WriteMaterialList(json, materialId);
+	writer.EndItem();
+	return maxon::OK;
+}
+
+} // namespace
+
 maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, const cinema::Matrix& mg,
 	const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements)
 {
@@ -290,30 +414,7 @@ maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& co
 	const maxon::Block<const maxon::ColorA32> colors = group->GetParticleColorsR();
 
 	const maxon::Bool hasColors = colors.GetCount() == count;
-
-	maxon::String usedMaterial = materialId;
-	if (usedMaterial.IsEmpty())
-	{
-		// Without a material of its own a group shows its particles' colours.
-		NodeGraph graph;
-		const maxon::Int shader = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
-		const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
-		if (hasColors)
-		{
-			const maxon::Int attribute = graph.Add("ShaderNodeAttribute") iferr_return;
-			graph.SetProperty(attribute, "attribute_name", "particle_color"_s);
-			graph.Link(NodeOutput { attribute, "Color"_s }, shader, "Base Color") iferr_return;
-		}
-		else
-		{
-			graph.SetInput(shader, "Base Color", cinema::Vector(0.8));
-		}
-		graph.Link(NodeOutput { shader, "BSDF"_s }, output, "Surface") iferr_return;
-		usedMaterial = id + ".material"_s;
-		JsonWriter& json = writer.BeginItem("material", usedMaterial);
-		graph.Write(json);
-		writer.EndItem();
-	}
+	const maxon::String usedMaterial = ParticleMaterial(writer, id, materialId, hasColors) iferr_return;
 
 	// The data of the point cloud item, made after the material item (see ExportHair).
 	maxon::Int pointsBlob = 0;
@@ -338,85 +439,39 @@ maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& co
 			outColors[i * 4 + 3] = colors[i].a;
 		}
 	}
+	WritePointCloud(writer, coords, op, count, pointsBlob, radiiBlob, colorsBlob, id, usedMaterial, reads, elements) iferr_return;
+	return true;
+}
 
-	// What the material reads per particle besides the colour (which is `colors`).
-	struct Sent
-	{
-		ELEMENT which = ELEMENT::COUNT;
-		maxon::Int blob = NOTOK;
-	};
-	maxon::BaseArray<Sent> sent;
-	// That a particle has what the material reads (PresenceAttribute, for a Redshift user data node's default), one
-	// number per point: its colour when the group has colours, and each attribute sent.
-	struct Presence
-	{
-		maxon::String name;
-		maxon::Int blob = NOTOK;
-	};
-	maxon::BaseArray<Presence> presences;
-	const auto addPresence = [&writer, &presences, count](const maxon::String& name) -> maxon::Result<void>
-	{
-		iferr_scope;
-		Presence presence;
-		presence.name = PresenceAttribute(name);
-		maxon::Float32* const ones = writer.AllocFloats(count, presence.blob) iferr_return;
-		for (maxon::Int i = 0; i < count; ++i)
-			ones[i] = 1.0f;
-		presences.Append(std::move(presence)) iferr_return;
-		return maxon::OK;
-	};
-	for (maxon::Int n = 0; reads && n < reads->GetCount(); ++n)
-	{
-		const ELEMENT which = FindElementAttribute((*reads)[n]);
-		if (which == ELEMENT::PARTICLE_COLOR && hasColors)
-		{
-			addPresence((*reads)[n]) iferr_return;
-		}
-		if (which == ELEMENT::COUNT || which == ELEMENT::PARTICLE_COLOR)
-			continue;
-		const maxon::Int size = ELEMENT_ATTRIBUTES[maxon::Int(which)].size;
-		maxon::Float32 first[4];
-		if (!elements.Read(ElementRef { op, 0 }, which, first))
-			continue;   // the group has no such data (or it is a clone's): the attribute reads as 0
-		Sent entry;
-		entry.which = which;
-		maxon::Float32* const values = writer.AllocFloats(count * size, entry.blob) iferr_return;
-		for (maxon::Int i = 0; i < count; ++i)
-			elements.Read(ElementRef { op, maxon::Int32(i) }, which, values + i * size);
-		sent.Append(entry) iferr_return;
-		addPresence((*reads)[n]) iferr_return;
-	}
+maxon::Result<maxon::Bool> ExportParticleTable(SceneWriter& writer, const Coords& coords, const cinema::BaseObject* op, const ParticleTable& table,
+	maxon::Float64 radiusScale, const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements)
+{
+	iferr_scope;
+	const maxon::Int count = table.count;
+	const maxon::Float32* const radii = table.Column(ELEMENT::PARTICLE_RADIUS);
+	const maxon::Float32* const colors = table.Column(ELEMENT::PARTICLE_COLOR);
+	if (count < 1 || table.positions == NOTOK || !radii)
+		return false;
+	const maxon::String usedMaterial = ParticleMaterial(writer, id, materialId, colors != nullptr) iferr_return;
 
-	JsonWriter& json = writer.BeginItem("pointcloud", id);
-	WriteWorldMatrix(json, coords);
-	json.Int("points", pointsBlob);
-	json.Int("radii", radiiBlob);
-	if (colorsBlob != NOTOK)
-		json.Int("colors", colorsBlob);
-	if (!sent.IsEmpty() || !presences.IsEmpty())
+	const maxon::Float32* const positions = table.values.GetFirst() + table.positions;
+	maxon::Int pointsBlob = 0;
+	maxon::Float32* const outPoints = writer.AllocFloats(count * 3, pointsBlob) iferr_return;
+	maxon::Int radiiBlob = 0;
+	maxon::Float32* const outRadii = writer.AllocFloats(count, radiiBlob) iferr_return;
+	for (maxon::Int i = 0; i < count; ++i)
 	{
-		json.BeginArray("attributes");
-		for (const Sent& entry : sent)
-		{
-			const ElementAttribute& attribute = ELEMENT_ATTRIBUTES[maxon::Int(entry.which)];
-			json.BeginObject();
-			json.String("name", maxon::String(attribute.name));
-			json.String("type", maxon::String(attribute.type));
-			json.Int("data", entry.blob);
-			json.EndObject();
-		}
-		for (const Presence& presence : presences)
-		{
-			json.BeginObject();
-			json.String("name", presence.name);
-			json.String("type", "float"_s);
-			json.Int("data", presence.blob);
-			json.EndObject();
-		}
-		json.EndArray();
+		coords.Point(cinema::Vector(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]), outPoints + i * 3);
+		outRadii[i] = maxon::Float32(coords.Length(maxon::Float64(radii[i]) * radiusScale));
 	}
-	WriteMaterialList(json, usedMaterial);
-	writer.EndItem();
+	maxon::Int colorsBlob = NOTOK;
+	if (colors)
+	{
+		maxon::Float32* const outColors = writer.AllocFloats(count * 4, colorsBlob) iferr_return;
+		for (maxon::Int i = 0; i < count * 4; ++i)
+			outColors[i] = colors[i];
+	}
+	WritePointCloud(writer, coords, op, count, pointsBlob, radiiBlob, colorsBlob, id, usedMaterial, reads, elements) iferr_return;
 	return true;
 }
 

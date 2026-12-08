@@ -424,6 +424,15 @@ $c4dTests = @(
   @{ Name = "xparticles_geometry"; XParticles = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
      Covers = @("${P}scene/xparticles_*", "${P}scene/curves_export.*", "${P}scene/redshift_ids.h", "${P}scene/scene_dump.*",
                 "${B}scene/curves.py", "${P}scene/blend_saver.*", "tests/bridge/curves_check.py") },
+  # The particles of an X-Particles emitter (0.4.0, X2), read through X-Particles' Python module from the plugin, next to Redshift
+  # with its Object tag (geometry, the Scale Multiplier, Redshift's user data nodes and a Cycles graph's Attribute node reading
+  # colour, age, id, size, life, velocity, distance, group, mass, temperature; the default material); as sent (a .blend read in
+  # Blender); what does not render and why (no tag, "Disabled", no module); 100 000 particles timed; the IPR; frame by frame on
+  # the command-line renderer. Field XParticles.
+  @{ Name = "xparticles_particles"; XParticles = $true
+     Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderLogCalls = "true"; g_cyclesRenderIprTest = "true" }
+     Covers = @("${P}scene/xparticles_*", "${P}scene/curves_export.*", "${P}scene/element_data.*", "${P}scene/redshift_ids.h",
+                "${P}materials/redshift_scene_data.*", "${B}scene/pointclouds.py", "${P}scene/blend_saver.*", "tests/bridge/pointcloud_check.py") },
   # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",

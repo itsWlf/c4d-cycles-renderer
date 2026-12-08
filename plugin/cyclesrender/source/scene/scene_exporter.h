@@ -83,6 +83,8 @@ struct ExportStats
 	maxon::Float64 meshMilliseconds = 0.0;   ///< spent deciding about and exporting meshes
 	maxon::Int hairsGenerated = 0;     ///< Hair objects whose hairs were generated and written
 	maxon::Int hairsKept = 0;          ///< Hair objects left as Blender holds them (ExportHair, reuse)
+	maxon::Int xparticles = 0;         ///< particles of X-Particles emitters written (0.4.0, X2)
+	maxon::Float64 xparticlesSeconds = 0.0;   ///< spent reading them through Python (ReadXParticles)
 };
 
 /// Which rays see an object: the switches of its Compositing tag, or of the nearest one above it.
@@ -406,7 +408,8 @@ private:
 		FOG,              ///< a Cycles Fog object: a box mesh of its own, its volume material, an `object` (fog_export.h)
 		PROXY,            ///< a Cycles Proxy object: a `proxy` item naming its Blender file (proxy_export.h)
 		OCTANE_VOLUME,    ///< OctaneRender's volume object: a box in its medium, or a `volume` (octane_volume.h)
-		TRAIL             ///< an X-Particles trail: `object` is the trail, its cache's line a `curves` item (xparticles_export.h)
+		TRAIL,            ///< an X-Particles trail: `object` is the trail, its cache's line a `curves` item (xparticles_export.h)
+		XPARTICLES        ///< an X-Particles emitter that renders its particles: `object` is the emitter, its particles a `pointcloud` item (0.4.0, X2)
 	} MAXON_ENUM_LIST_CLASS(LEAF);
 
 	using Visibility = ObjectVisibility;
@@ -584,6 +587,10 @@ private:
 		maxon::UInt64 key, maxon::Bool inCache);
 	/// The leaf of a volume object (`Ovolume`, its grids) or of Redshift's Volume object (its file), with its owner and material.
 	maxon::Result<void> AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
+	/// The leaf of an X-Particles emitter whose particles render (LEAF::XPARTICLES, 0.4.0 X2; GetEmitterParticleMode), written by
+	/// WriteXParticles; inside a multi-instance it is named as not exported instead.
+	maxon::Result<void> AddXParticlesLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+		maxon::UInt64 key, maxon::Bool inCache);
 	maxon::Result<void> AddMeshLeaf(cinema::BaseObject* object, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool generated);
 	/// The stack for @p op: @p parent extended by the object's own texture tags.
@@ -608,6 +615,10 @@ private:
 	class WriteState;
 	/// Writes the leaf of an X-Particles trail (LEAF::TRAIL, 0.4.0 X1): its material and its `curves` item (ExportTrail).
 	maxon::Result<void> WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf);
+	/// Writes the leaf of an X-Particles emitter (LEAF::XPARTICLES, 0.4.0 X2): its particles read through Python (ReadXParticles,
+	/// xparticles_reader.h) with what its material reads, as a `pointcloud` item (ExportParticleTable) sized by its Redshift
+	/// Object tag; where they cannot be read, a line in the console. The table stays in _tables for _elements.
+	maxon::Result<void> WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// What a whole Write() does last, once every material and the world are written: the `empty` items of the
 	/// objects their nodes name (GetNamedObjects), and with ExportSettings::noteFollowed the material ids.
 	maxon::Result<void> FinishWrite(SceneWriter& writer, WriteState& state);
@@ -691,6 +702,7 @@ private:
 	maxon::BaseArray<maxon::BaseArray<maxon::Color64>*> _ownedColors;     ///< colours of the instance sets made here (WalkScatter)
 	maxon::BaseArray<maxon::BaseArray<maxon::Int32>*> _ownedIndices;      ///< InstanceSet::indices of the sets made here (WalkTagInstances)
 	ElementReader _elements;                   ///< what a material reads per particle and per clone
+	maxon::BaseArray<ParticleTable*> _tables;  ///< the particles of the X-Particles emitters written (WriteXParticles), owned; _elements refers to them
 	maxon::BaseArray<maxon::String> _unserved; ///< attribute names already noted as read where there is no data (NoteUnserved)
 	maxon::BaseArray<maxon::String> _notes;   ///< things skipped on purpose, reported as warnings
 	XParticlesNotes _xparticles;               ///< what of X-Particles is not translated, named once per kind at the end of Collect()

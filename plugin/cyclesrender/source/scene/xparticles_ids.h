@@ -16,8 +16,9 @@ namespace cyclesrender
 
 // --- Objects that make geometry (translated through their caches) ----------------------------------------------------
 
-/// The emitter (xpEmitter). It holds its particles itself, with no cache and no particle group (X0): its particles are
-/// not rendered yet (0.4.0, X2), what the four objects below make of them is.
+/// The emitter (xpEmitter). It holds its particles itself, with no cache and no particle group (X0): they are read through
+/// X-Particles' Python module (0.4.0, X2: xparticles_reader.h) where its Redshift Object tag renders them; what the four
+/// objects below make of them renders through their caches.
 static const maxon::Int32 XP_EMITTER = 1027133;
 /// The emitter's particle radius and its variation (oxparticle.h, PARTICLES_EMITTER_RADIUS, _RADIUS_VAR; document units).
 static const maxon::Int32 XP_EMITTER_RADIUS = 22000;

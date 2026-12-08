@@ -130,13 +130,16 @@ A material reads data of what it is on with Blender's Attribute node, by a name.
 
 | Name | Type | Where | What |
 |---|---|---|---|
-| `particle_color` | color | `colors` of a `pointcloud`; `attributes` of an `instancer` on particles | The particle's colour and alpha, as the particle has them. |
+| `particle_color` | color | `colors` of a `pointcloud`; `attributes` of an `instancer` on particles | The particle's colour and alpha, as the particle has them (an X-Particles particle's alpha is 1). The particles of an X-Particles emitter (0.4.0) arrive as a `pointcloud` as Cinema 4D's own do, with every name of this table that they have. |
 | `particle_alpha` | float | `attributes` of a `pointcloud`, of an `instancer` on particles | The colour's alpha as a number of its own (see below). |
 | `particle_id` | float | the same | The particle's unique id (whole numbers, exact up to 2^24). |
 | `particle_age`, `particle_lifetime` | float | the same | Seconds. |
 | `particle_age_normalized` | float | the same | Age / lifetime. |
 | `particle_radius`, `particle_distance` | float | the same | Metres: the particle's radius, and the way it has gone. |
 | `particle_velocity` | vector | the same | Metres per second, in Blender's axes. |
+| `particle_speed` | float | `attributes` of a `pointcloud` | Since 0.4.0: metres per second. An X-Particles emitter's particles only (Cinema 4D's own have none of these). |
+| `particle_mass`, `particle_temperature`, `particle_density`, `particle_fire`, `particle_fuel`, `particle_smoke` | float | the same | Since 0.4.0: as X-Particles holds them. An X-Particles emitter's particles only. |
+| `particle_group` | float | the same | Since 0.4.0: the number of the particle's X-Particles group (its "Number"; 0 without a group). An X-Particles emitter's particles only. |
 | `mograph_color` | color | `colors` of an `instancer` | MoGraph's colour as Cinema 4D's Color shader shows it (held to 0..1, converted from sRGB to the working space), alpha 1. Sent whenever the copies have a colour. |
 | `mograph_color_raw` | color | `attributes` of an `instancer` (`properties` of an `object` for a clone that is sent as an object of its own) | MoGraph's colour as it is stored, alpha 1. |
 | `mograph_index` | float | the same | The clone's index in its generator. |

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// X-Particles (0.4.0, X1): its trails as `curves` items with a width, and the console's names for what of X-Particles is not
-// translated. What X-Particles' generator, sprites and planar mesher make needs nothing of its own: their caches hold ordinary
-// objects, which the scene walk renders (measured, docs/reference/c4d-sdk.md, "X-Particles"). The ids are xparticles_ids.h.
+// X-Particles (0.4.0, X1 and X2): its trails as `curves` items with a width, what decides that an emitter's particles render
+// (X2: they are read by xparticles_reader.h and written as a `pointcloud`), and the console's names for what of X-Particles is
+// not translated. What X-Particles' generator, sprites and planar mesher make needs nothing of its own: their caches hold
+// ordinary objects, which the scene walk renders (measured, docs/reference/c4d-sdk.md, "X-Particles"). The ids are xparticles_ids.h.
 
 #ifndef CYCLESRENDER_XPARTICLES_EXPORT_H__
 #define CYCLESRENDER_XPARTICLES_EXPORT_H__
@@ -13,6 +14,15 @@
 
 namespace cyclesrender
 {
+
+//----------------------------------------------------------------------------------------
+/// How the X-Particles emitter @p emitter renders its particles: the particle Mode of its Redshift Object tag
+/// (REDSHIFT_OBJECT_PARTICLE_MODE, redshift_ids.h), or REDSHIFT_OBJECT_PARTICLE_MODE_NONE without such a tag. As in Redshift
+/// (measured, X0 and X2), an emitter's particles render only with that tag in a mode other than "Disabled"; Cycles Render
+/// renders each such particle as a sphere of its radius times the tag's Scale Multiplier, whatever the mode (Point and Quad
+/// Instances and Custom Objects are named in the console by the writer). An emitter without it renders nothing of its own.
+//----------------------------------------------------------------------------------------
+maxon::Int32 GetEmitterParticleMode(const cinema::BaseObject* emitter);
 
 /// True when the trail @p trail is the input of the object above it, a generator that takes its children (a Sweep, an
 /// Extrude, a Cloner; switched on), which then renders what it makes of it instead. X-Particles' objects carry Cinema 4D's
@@ -47,17 +57,19 @@ maxon::Result<maxon::Bool> ExportTrail(SceneWriter& writer, const Coords& coords
 class XParticlesNotes
 {
 public:
-	/// Notes @p op, an object that is seen (its render dot and layer): an emitter, what links one, a mesher, a fluid,
-	/// ExplosiaFX, an X-Particles cloth tag or a texture tag with an X-Particles material on it. Anything else is passed over.
+	/// Notes @p op, an object that is seen (its render dot and layer): an emitter (one whose particles render, by
+	/// GetEmitterParticleMode, counts as rendered), what links one, a mesher, a fluid, ExplosiaFX, an X-Particles cloth
+	/// tag or a texture tag with an X-Particles material on it. Anything else is passed over.
 	maxon::Result<void> Note(const cinema::BaseObject* op, const cinema::BaseDocument* doc);
 
-	/// Appends the lines to @p notes: the emitters whose particles nothing that renders makes into geometry (their particles
-	/// are not rendered yet), the meshers, fluids, ExplosiaFX, cloth tags and X-Particles materials.
+	/// Appends the lines to @p notes: the emitters whose particles render neither by themselves (no Redshift Object tag in a
+	/// particle mode) nor through anything that renders and makes geometry of them, the meshers, fluids, ExplosiaFX, cloth
+	/// tags and X-Particles materials.
 	maxon::Result<void> Append(maxon::BaseArray<maxon::String>& notes) const;
 
 private:
 	maxon::BaseArray<const cinema::BaseObject*> _emitters;     ///< emitters that are seen
-	maxon::BaseArray<const cinema::BaseObject*> _fed;          ///< emitters a generator, sprites, a trail or the planar mesher that is seen links
+	maxon::BaseArray<const cinema::BaseObject*> _fed;          ///< emitters whose particles render, or that a generator, sprites, a trail or the planar mesher that is seen links
 	maxon::BaseArray<maxon::String> _meshers;
 	maxon::BaseArray<maxon::String> _fluids;
 	maxon::BaseArray<maxon::String> _smoke;
