@@ -52,8 +52,8 @@ maxon::Result<BlenderInstall> ProbeBlender(const maxon::Url& executable);
 
 /// Searches the standard install locations and returns a supported Blender: of several, the one
 /// the bridge is installed into (its own profile or portable folder), else the preferred version
-/// (5.2, the long-term support release: PREFERRED_MAJOR / PREFERRED_MINOR in the .cpp), else the
-/// newest. Only used while the user has chosen none in the Preferences. The result has
+/// (5.3 since 0.4.0: PREFERRED_MAJOR / PREFERRED_MINOR in the .cpp), else the newest: 5.3, 5.2,
+/// 5.1, 5.0. Only used while the user has chosen none in the Preferences. The result has
 /// found == false when there is none.
 maxon::Result<BlenderInstall> DetectBlender();
 

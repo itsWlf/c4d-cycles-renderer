@@ -44,10 +44,12 @@ maxon::String BlenderVersionName(maxon::Int32 code)
 }
 
 // The version detection prefers when the bridge is installed in none of the Blenders found (or
-// in several): 5.2, the long-term support release, because 5.3 has open bugs (the maintainer's
-// decision of 2026-11-16; docs/roadmap.md, "Open bugs"). Change it here; DetectBlender() uses it.
+// in several): 5.3 since 0.4.0 (the maintainer's decision of 2026-12-09; before, from 2026-11-16,
+// 5.2, the long-term support release). As 5.3 is the newest supported version, the order is
+// 5.3, 5.2, 5.1, 5.0. A newer version added to SUPPORTED_VERSIONS does not come first by itself:
+// change it here; DetectBlender() uses it.
 static const maxon::Int32 PREFERRED_MAJOR = 5;
-static const maxon::Int32 PREFERRED_MINOR = 2;
+static const maxon::Int32 PREFERRED_MINOR = 3;
 
 maxon::Int32 OldestSupportedBlenderVersion()
 {

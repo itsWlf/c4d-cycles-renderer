@@ -28,7 +28,7 @@ param(
   [Parameter(Mandatory = $true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
   [switch]$SkipBuild,
   # Used to validate the bridge package when it exists; the release is built without it too.
-  [string]$Blender = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe",
+  [string]$Blender = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
   # Where to write instead of release\<version>, for trying the packaging without replacing the
   # packages of a release made earlier with the same number.
   [string]$OutDir = ""
@@ -136,7 +136,7 @@ For Cinema 4D 2024, 2025, 2026 or 2027 and Blender 5.0, 5.1, 5.2 or 5.3 on Windo
 
 The folder holds one build for each Cinema 4D version, and every Cinema 4D loads the one for its own version and passes over the others: keep all four, and install the same folder into every Cinema 4D you use. The command-line renderer (``Commandline.exe``) names the builds it passes over in its output ("WARNING: Error loading ...cyclesrender_2024.xdl64 ... has wrong binary version", "Skipping module ..."); those lines are expected and the render goes on with the right build. Each version is built with the last update of its year (2024.5, 2025.3, 2026.3, 2027.0); an earlier update of a year may not load it, so keep Cinema 4D up to date.
 
-On its first start the plugin looks for a supported Blender in its usual place (of several, the one the bridge is installed into, else Blender 5.2 (the long-term support release), else the newest). If yours is somewhere else, choose ``blender.exe`` in *Edit > Preferences > Renderer > Cycles Render*.
+On its first start the plugin looks for a supported Blender in its usual place (of several, the one the bridge is installed into, else the newest: 5.3 first, then 5.2, 5.1, 5.0). If yours is somewhere else, choose ``blender.exe`` in *Edit > Preferences > Renderer > Cycles Render*.
 
 ## Updating
 
