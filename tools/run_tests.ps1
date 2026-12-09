@@ -228,7 +228,13 @@ $bridgeTests = @(
   # installed into a throw-away user folder; registered, in the menu, the package imported only by an export; the whole
   # scene and the selection exported. What a person's Blender loads, so it runs on every Blender version.
   @{ Name = "test_export_operator"; Tier = "versions"; Covers = @("bridge/__init__.py", "bridge/blender_manifest.toml", "${B}export_crs/*",
-                                          "tests/bridge/crs_operator_check.py", "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py") }
+                                          "tests/bridge/crs_operator_check.py", "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py") },
+  # The `splats` item (0.4.0, G1): a Gaussian splat file (.ply, .spz, .splat, written by the test) as Blender 5.3's own splat
+  # point cloud, against Blender's importer and against the file's numbers; matrix, harmonics, tint, lit, the file read once,
+  # another path, removal, unreadable files; final frames and the viewport, Cycles and Eevee. Blender 5.0 to 5.2: nothing
+  # built and the reply says so, so it runs on every Blender version.
+  @{ Name = "test_splats"; Tier = "versions"; Covers = @("${B}scene/splats.py", "${B}scene/splat_files.py", "${B}scene/__init__.py", "${B}server.py",
+                                          "tests/bridge/splat_data.py", "tests/bridge/splat_import.py") }
 )
 
 # Plugin inside Cinema 4D (c4dpy). Settings: for the start ("<file>" is a file of the start, emptied

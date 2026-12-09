@@ -36,6 +36,10 @@ class Scene:
         self.compositor_action = None   # what the last request did to it: "built", "updated", "removed"
         self.lines = {}             # `lines` items by id (lines.py)
         self.line_groups = {}       # their Grease Pencil objects, by camera and crease angle
+        self.splats = {}            # `splats` items by id (splats.py)
+        self.splat_files = {}       # the point clouds of the files they show, by file and what is taken of it
+        self.splat_results = []     # what the last request's `splats` items came to, for the reply
+        self.splats_told = set()    # the items already told that this Blender renders no splats
         self.warnings = []
 
     def clear(self):
@@ -61,11 +65,13 @@ class Scene:
         self.light_links.clear()
         self.node_objects.clear()
         lines.clear(self)
+        splats.clear(self)
 
     def apply(self, header, blobs):
         """Build every item of one request. Returns (item count, warnings)."""
         self.warnings = []
         self.compositor_action = None
+        self.splat_results = []
         if header.get("clear"):
             self.clear()
         self.remove(header.get("remove", ()))
@@ -101,6 +107,7 @@ class Scene:
             lines.remove_lines(self, item_id)
             proxies.remove_proxy(self, item_id)
             compositor.remove_compositor(self, item_id)
+            splats.remove_splats(self, item_id)
             self._remove_object(item_id)
         for item_id in item_ids:
             native.forget(item_id)
@@ -146,7 +153,7 @@ class Scene:
         return obj
 
 
-from . import cameras, compositor, curves, instancers, lights, lines, materials, meshes, native, objects, pointclouds, proxies, volumes, world  # noqa: E402
+from . import cameras, compositor, curves, instancers, lights, lines, materials, meshes, native, objects, pointclouds, proxies, splats, volumes, world  # noqa: E402
 
 BUILDERS = {
     "mesh": meshes.build_mesh,
@@ -158,6 +165,7 @@ BUILDERS = {
     "volume": volumes.build_volume,
     "curves": curves.build_curves,
     "pointcloud": pointclouds.build_pointcloud,
+    "splats": splats.build_splats,
     "camera": cameras.build_camera,
     "light": lights.build_light,
     "image": materials.build_image,

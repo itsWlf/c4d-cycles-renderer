@@ -234,6 +234,8 @@ class Bridge:
                  "node_groups": len(bpy.data.node_groups)}
         if action:
             reply["compositor"] = action
+        if self.scene.splat_results:
+            reply["splats"] = self.scene.splat_results
         if self.viewport is not None and self.viewport.ready:
             self.viewport.set_compositor(compositor.active(self.scene))
             if action == "updated" and count == 1 and not header.get("clear") and not header.get("remove"):
