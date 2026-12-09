@@ -24,11 +24,17 @@
 
 #include "c4d.h"
 #include "maxon/graph.h"
+#include "maxon/hashmap.h"
 #include "maxon/optional.h"
 #include "maxon/system_process.h"
 
 /// The Cinema 4D version this build is for, as a year (2024 to 2027), from the SDK it is built with.
 #define CYCLESRENDER_C4D_YEAR (API_VERSION / 1000)
+
+/// Whether the material exchange of this Cinema 4D hands a Standard node material's colours and pictures over with the
+/// sRGB curve applied, as far as the version says: 2024.5.1 does not, 2025.3.3, 2026.3.4 and 2027.0.0 do (measured,
+/// materials/exchange_material.cpp). Only the answer when the measurement at run time fails (ExchangeAppliesSrgbCurve).
+#define CYCLESRENDER_EXCHANGE_CURVE_BY_VERSION (API_VERSION >= 2025000)
 
 /// ConstDescIDLevel(id), the description id of one level known at compile time, is a macro of
 /// the SDKs from 2025 on; the 2024 SDK writes the same as ConstDescID(DescLevel(id)).
@@ -248,6 +254,22 @@ inline maxon::Bool RedrawViewForPicture(cinema::BaseDraw* view)
 	return false;
 }
 #endif
+
+//----------------------------------------------------------------------------------------
+/// The instructions of a material exchange description (maxon::material::MaterialExchangeData::_instructions: per
+/// parameter, how its texture is to be read, the colour space above all; materials/exchange_material.h), or nullptr in
+/// the 2024 SDK, whose MaterialExchangeData has none (it keeps them in MaterialExchangeDataExtended, which
+/// MaterialExportInterface::Export does not return). Templates, so that this file needs no header of the exchange:
+/// call it as ExchangeInstructions<maxon::material::InstructionSet>(data).
+//----------------------------------------------------------------------------------------
+template <typename INSTRUCTIONSET, typename DATA> inline const maxon::HashMap<maxon::Id, INSTRUCTIONSET>* ExchangeInstructions(const DATA& data)
+{
+#if API_VERSION >= 2025000
+	return &data._instructions;
+#else
+	return nullptr;
+#endif
+}
 
 } // namespace cyclesrender
 

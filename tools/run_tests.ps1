@@ -272,7 +272,7 @@ $c4dTests = @(
   @{ Name = "golden"; Tier = "smoke"; Covers = @("tests/scenes/*", "tests/golden/*", "${P}scene/*", "${P}materials/material_export.*", "${P}materials/shader_translate.*") },
   @{ Name = "shaders"; Tier = "versions"; Covers = @("${P}materials/shader_translate.*", "${P}materials/baked_files.*", "${P}materials/material_export.*", "${P}scene/document_colors.*") },
   @{ Name = "mapping"; Covers = @("${P}materials/material_export.*", "${P}materials/shader_translate.*", "${P}scene/mesh_export.*") },
-  @{ Name = "node_materials"; Settings = @{ g_cyclesRenderCapture = "<file>" }
+  @{ Name = "node_materials"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/exchange_material.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/node_graph.*", "${B}scene/materials.py") },
   @{ Name = "geometry"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/mesh_export.*", "${P}scene/scene_exporter.*", "${P}materials/shader_translate.*", "${P}scene/document_colors.*", "${B}scene/instancers.py", "${B}scene/meshes.py") },

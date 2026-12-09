@@ -194,6 +194,12 @@ maxon::String CyclesViewAnswer(const maxon::String& name);
 /// node space made by Cinema 4D's own importer (maxon::material::NodeMaterialImporter) from a Standard Surface description with
 /// those values, inserted into the active document under that name: {"problem"}.
 maxon::String ImportSurfaceAnswer(const maxon::String& argument);
+/// "exchange <name>" (0.4.0, N0.5): Cinema 4D's exchange description of the material of that name in the active document as it
+/// arrives, before the reader (materials/exchange_material.h), at 16 x 16 pixels: {"type", "space", "curve" and
+/// "curve_measured" (ExchangeAppliesSrgbCurve), "parameters": [{"id", "value"
+/// (as text; "textured " before it where a texture stands for it), "stamp" (its _dynamicTimestamp)}], "textures": [{"id", "file" or "width", "height", "mean" (RGBA),
+/// "first_last" (the first and the last pixel)}], "instructions": [{"parameter", "id", "value", "texture"}], "problem"}.
+maxon::String ExchangeAnswer(const maxon::String& name);
 
 } // namespace cyclesrender
 

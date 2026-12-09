@@ -82,15 +82,48 @@ public:
 		return PortColor(port, fallback);
 	}
 
-	/// A colour input with the texture plugged into it. @p what names the input in a warning.
-	maxon::Result<ColorInput> ColorWithTexture(const maxon::Id& id, const cinema::Vector& fallback, const maxon::Char* what)
+	/// A colour input with the texture plugged into it. @p what names the input in a warning. @p colorData false: three
+	/// numbers (a subsurface radius), a picture read there holds data.
+	maxon::Result<ColorInput> ColorWithTexture(const maxon::Id& id, const cinema::Vector& fallback, const maxon::Char* what, maxon::Bool colorData = true)
 	{
 		iferr_scope;
 		ColorInput input;
 		const maxon::GraphNode port = _inputs.FindChild(id) iferr_return;
 		input.value = PortColor(port, fallback) iferr_return;
-		input.texture = Texture(port, true, what) iferr_return;
+		input.texture = Texture(port, colorData, what) iferr_return;
 		return input;
+	}
+
+	/// Names every input of @p node that has something wired into it and is not in @p read (the ids of the inputs whose
+	/// wires the translation follows): one line per input (0.4.0, N0.5: such a wire was left out without a word).
+	/// @p label names the node ("Standard Material").
+	maxon::Result<void> NameOtherWires(const maxon::BaseArray<maxon::Id>& read, const maxon::Char* label) const
+	{
+		iferr_scope;
+		maxon::BaseArray<maxon::GraphNode> ports;
+		_inputs.GetChildren([&ports](const maxon::GraphNode& child) -> maxon::Result<maxon::Bool>
+			{
+				iferr_scope;
+				ports.Append(child) iferr_return;
+				return true;
+			}, maxon::NODE_KIND::INPORT) iferr_return;
+		for (const maxon::GraphNode& port : ports)
+		{
+			const maxon::GraphNode source = Source(port) iferr_return;
+			if (!source.IsValid())
+				continue;
+			const maxon::Id id(port.GetId());
+			if (read.Contains(id))
+				continue;
+			// The port's own name: what follows the node's id ("standardmaterial.refr_abbe").
+			maxon::String name = id.ToString();
+			const maxon::Int dot = name.FindLastIndex('.');
+			if (dot >= 0)
+				name = name.GetPart(dot + 1, name.GetLength() - dot - 1);
+			const maxon::String kind = RedshiftNodes::ShortName(source) iferr_return;
+			Warn(FormatString("the \"@\" node wired into the @'s input \"@\" is not translated; the value set on the input is used.", kind, maxon::String(label), name));
+		}
+		return maxon::OK;
 	}
 
 	maxon::Result<NumberInput> NumberWithTexture(const maxon::Id& id, maxon::Float64 fallback, const maxon::Char* what)
@@ -399,6 +432,54 @@ static maxon::Result<ColorInput> Tint(NodeGraph& graph, const ColorInput& color,
 	return result;
 }
 
+// The colour times another that may be textured (a base weight, the overall tint).
+static maxon::Result<ColorInput> Multiply(NodeGraph& graph, const ColorInput& color, const ColorInput& factor)
+{
+	iferr_scope;
+	if (!factor.texture.IsValid())
+		return Tint(graph, color, factor.value);
+	ColorInput result;
+	result.value = cinema::Vector(color.value.x * factor.value.x, color.value.y * factor.value.y, color.value.z * factor.value.z);
+	const maxon::Int mix = graph.Add("ShaderNodeMix") iferr_return;
+	graph.SetProperty(mix, "data_type", "RGBA"_s);
+	graph.SetProperty(mix, "blend_type", "MULTIPLY"_s);
+	graph.SetInput(mix, "Factor_Float", 1.0);
+	graph.SetInput(mix, "A_Color", color.value);
+	if (color.texture.IsValid())
+	{
+		graph.Link(color.texture, mix, "A_Color") iferr_return;
+	}
+	graph.Link(factor.texture, mix, "B_Color") iferr_return;
+	result.texture = NodeOutput { mix, "Result_Color"_s };
+	return result;
+}
+
+// MixColors by a factor that may be textured (Blender's Mix keeps it in 0..1).
+static maxon::Result<ColorInput> MixColors(NodeGraph& graph, const ColorInput& a, const ColorInput& b, const NumberInput& factor)
+{
+	iferr_scope;
+	if (!factor.texture.IsValid())
+		return MixColors(graph, a, b, maxon::Clamp01(factor.value));
+	ColorInput result;
+	const maxon::Int mix = graph.Add("ShaderNodeMix") iferr_return;
+	graph.SetProperty(mix, "data_type", "RGBA"_s);
+	graph.SetProperty(mix, "blend_type", "MIX"_s);
+	graph.Link(factor.texture, mix, "Factor_Float") iferr_return;
+	graph.SetInput(mix, "A_Color", a.value);
+	graph.SetInput(mix, "B_Color", b.value);
+	if (a.texture.IsValid())
+	{
+		graph.Link(a.texture, mix, "A_Color") iferr_return;
+	}
+	if (b.texture.IsValid())
+	{
+		graph.Link(b.texture, mix, "B_Color") iferr_return;
+	}
+	result.value = Lerp(a.value, b.value, maxon::Clamp01(factor.value));
+	result.texture = NodeOutput { mix, "Result_Color"_s };
+	return result;
+}
+
 static maxon::Result<void> SetColor(NodeGraph& graph, maxon::Int node, const maxon::Char* socket, const ColorInput& color)
 {
 	iferr_scope;
@@ -535,7 +616,7 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 
 	// --- read
 	ColorInput baseColor = read.ColorWithTexture(PortId(ports.baseColor), cinema::Vector(0.5), "Base Color") iferr_return;
-	const maxon::Float64 baseWeight = read.Number(PortId(ports.baseWeight), 1.0) iferr_return;
+	const NumberInput baseWeight = read.NumberWithTexture(PortId(ports.baseWeight), 1.0, "Base Weight") iferr_return;
 	const NumberInput diffuseRoughness = read.NumberWithTexture(PortId(ports.diffuseRoughness), 0.0, "Diffuse Roughness") iferr_return;
 	NumberInput metalness = read.NumberWithTexture(PortId(ports.metalness), 0.0, "Metalness") iferr_return;
 	if (ports.fresnelMode)
@@ -567,9 +648,10 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	const ColorInput reflColor = read.ColorWithTexture(PortId(ports.reflColor), cinema::Vector(1.0), "Reflection Color") iferr_return;
 	NumberInput reflRoughness = read.NumberWithTexture(PortId(ports.reflRoughness), 0.2, "Reflection Roughness") iferr_return;
 	const maxon::Bool reflGlossiness = read.Switch(PortId(ports.reflGlossiness), false) iferr_return;
-	const maxon::Float64 ior = read.Number(PortId(ports.reflIor), 1.5) iferr_return;
-	const maxon::Float64 anisotropy = read.Number(PortId(ports.aniso), 0.0) iferr_return;
-	const maxon::Float64 anisotropyRotation = read.Number(PortId(ports.anisoRotation), 0.0) iferr_return;
+	// (0.4.0, N0.5: the inputs from here on that were read as their value only take what is wired into them too.)
+	NumberInput ior = read.NumberWithTexture(PortId(ports.reflIor), 1.5, "IOR") iferr_return;
+	NumberInput anisotropy = read.NumberWithTexture(PortId(ports.aniso), 0.0, "Anisotropy") iferr_return;
+	NumberInput anisotropyRotation = read.NumberWithTexture(PortId(ports.anisoRotation), 0.0, "Anisotropy Rotation") iferr_return;
 
 	const NumberInput refrWeight = read.NumberWithTexture(PortId(ports.refrWeight), 0.0, "Transmission Weight") iferr_return;
 	const ColorInput refrColor = read.ColorWithTexture(PortId(ports.refrColor), cinema::Vector(1.0), "Transmission Color") iferr_return;
@@ -578,23 +660,24 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	maxon::Float64 dispersion = read.Number(PortId(ports.refrAbbe), 0.0) iferr_return;
 	const maxon::Bool thinWalled = read.Switch(PortId(ports.thinWalled), false) iferr_return;
 
-	const maxon::Float64 sssAmount = read.Number(PortId(ports.sssAmount), 0.0) iferr_return;
+	NumberInput sssAmount = read.NumberWithTexture(PortId(ports.sssAmount), 0.0, "Subsurface Weight") iferr_return;
 	const ColorInput sssColor = read.ColorWithTexture(PortId(ports.sssColor), cinema::Vector(1.0), "Subsurface Color") iferr_return;
-	const cinema::Vector sssRadius = read.Color(PortId(ports.sssRadius), cinema::Vector(1.0)) iferr_return;
-	const maxon::Float64 sssScale = read.Number(PortId(ports.sssScale), 1.0) iferr_return;
-	const maxon::Float64 sssPhase = read.Number(PortId(ports.sssPhase), 0.0) iferr_return;
+	const ColorInput sssRadius = read.ColorWithTexture(PortId(ports.sssRadius), cinema::Vector(1.0), "Subsurface Radius", false) iferr_return;
+	const NumberInput sssScale = read.NumberWithTexture(PortId(ports.sssScale), 1.0, "Subsurface Scale") iferr_return;
+	NumberInput sssPhase = read.NumberWithTexture(PortId(ports.sssPhase), 0.0, "Subsurface Anisotropy") iferr_return;
 
 	const NumberInput sheenWeight = read.NumberWithTexture(PortId(ports.sheenWeight), 0.0, "Sheen Weight") iferr_return;
 	const ColorInput sheenColor = read.ColorWithTexture(PortId(ports.sheenColor), cinema::Vector(1.0), "Sheen Color") iferr_return;
-	const maxon::Float64 sheenRoughness = read.Number(PortId(ports.sheenRoughness), 0.3) iferr_return;
+	const NumberInput sheenRoughness = read.NumberWithTexture(PortId(ports.sheenRoughness), 0.3, "Sheen Roughness") iferr_return;
 
-	maxon::Float64 filmThickness = read.Number(PortId(ports.filmThickness), 0.0) iferr_return;
-	const maxon::Float64 filmIor = read.Number(PortId(ports.filmIor), 1.5) iferr_return;
+	NumberInput filmThickness = read.NumberWithTexture(PortId(ports.filmThickness), 0.0, "Thin Film Thickness") iferr_return;
+	maxon::Float64 filmFactor = 1.0;	// nanometres in both
+	NumberInput filmIor = read.NumberWithTexture(PortId(ports.filmIor), 1.5, "Thin Film IOR") iferr_return;
 
 	const NumberInput coatWeight = read.NumberWithTexture(PortId(ports.coatWeight), 0.0, "Coat Weight") iferr_return;
 	const ColorInput coatColor = read.ColorWithTexture(PortId(ports.coatColor), cinema::Vector(1.0), "Coat Color") iferr_return;
 	const NumberInput coatRoughness = read.NumberWithTexture(PortId(ports.coatRoughness), 0.0, "Coat Roughness") iferr_return;
-	const maxon::Float64 coatIor = read.Number(PortId(ports.coatIor), 1.5) iferr_return;
+	NumberInput coatIor = read.NumberWithTexture(PortId(ports.coatIor), 1.5, "Coat IOR") iferr_return;
 
 	NumberInput emissionWeight = read.NumberWithTexture(PortId(ports.emissionWeight), 0.0, "Emission Weight") iferr_return;
 	ColorInput emissionColor = read.ColorWithTexture(PortId(ports.emissionColor), cinema::Vector(1.0), "Emission Color") iferr_return;
@@ -611,18 +694,38 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	{
 		opacity = read.ColorWithTexture(PortId(ports.opacity), cinema::Vector(1.0), "Opacity") iferr_return;
 	}
-	const cinema::Vector overall = read.Color(PortId(ports.overall), cinema::Vector(1.0)) iferr_return;
+	const ColorInput overall = read.ColorWithTexture(PortId(ports.overall), cinema::Vector(1.0), "Overall Tint") iferr_return;
 	const maxon::Bool overallOnEmission = read.Switch(PortId(ports.overallOnEmission), false) iferr_return;
 
 	const NodeOutput normal = read.Bump(PortId(ports.bump), "Bump Map") iferr_return;
 	const NodeOutput coatNormal = read.Bump(PortId(ports.coatBump), "Coat Bump Map") iferr_return;
+
+	// Every other input with something wired into it is named: the switches, sample counts and depths, and what the Principled
+	// BSDF has no socket for (the coat's anisotropy, the transmission's roughness, depth, scatter and dispersion, the
+	// anisotropy's orientation, "Thin Walled").
+	{
+		maxon::BaseArray<maxon::Id> followed;
+		for (const maxon::Char* const port : { ports.baseColor, ports.baseWeight, ports.diffuseRoughness, ports.metalness, ports.reflWeight, ports.reflColor,
+			ports.reflRoughness, ports.reflIor, ports.aniso, ports.anisoRotation, ports.refrWeight, ports.refrColor, ports.sssAmount, ports.sssColor, ports.sssRadius,
+			ports.sssScale, ports.sssPhase, ports.sheenWeight, ports.sheenColor, ports.sheenRoughness, ports.filmThickness, ports.filmIor, ports.coatWeight,
+			ports.coatColor, ports.coatRoughness, ports.coatIor, ports.emissionWeight, ports.emissionColor, ports.opacity, ports.overall, ports.bump, ports.coatBump })
+		{
+			if (port)
+			{
+				followed.Append(maxon::Id(port)) iferr_return;
+			}
+		}
+		read.NameOtherWires(followed, openPbr ? "OpenPBR Material" : ports.fresnelMode ? "Material" : "Standard Material") iferr_return;
+	}
 
 	if (openPbr)
 	{
 		// Thin film in micrometres, only with a weight; dispersion only with its weight; emission
 		// luminance in nits: Redshift renders 683 nits as 1 (measured: 1000 nits of white render 1.465).
 		const maxon::Float64 filmWeight = read.Number(maxon::Id(RS_NODE "openpbrmaterial.thin_film_weight"), 0.0) iferr_return;
-		filmThickness = filmWeight > 0.0 ? filmThickness * 1000.0 : 0.0;
+		filmFactor = 1000.0;
+		if (filmWeight <= 0.0)
+			filmThickness = NumberInput();
 		if (filmWeight > 0.0 && filmWeight < 1.0)
 			read.Warn("the thin film's weight between 0 and 1 is not translated; the film covers the whole surface."_s);
 		const maxon::Float64 dispersionWeight = read.Number(maxon::Id(RS_NODE "openpbrmaterial.transmission_dispersion_scale"), 0.0) iferr_return;
@@ -671,9 +774,22 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 			reflRoughness.texture = NodeOutput { invert, "Value"_s };
 		}
 	}
+	// The numbers as the Principled BSDF takes them; what is wired into one of them is linked as it is (a wired anisotropy
+	// below 0 does not turn the highlight: the sign of a texture is not known here).
+	ior.value = maxon::Max(1.0, ior.value);
+	filmIor.value = maxon::Max(1.0, filmIor.value);
+	coatIor.value = maxon::Max(1.0, coatIor.value);
+	// A negative anisotropy stretches the highlight the other way: a quarter turn.
+	if (anisotropy.value < 0.0)
+		anisotropyRotation.value += 0.25;
+	anisotropy.value = maxon::Clamp01(maxon::Abs(anisotropy.value));
+	sssAmount.value = maxon::Clamp01(sssAmount.value);
+	sssPhase.value = maxon::Clamp01(sssPhase.value);
+	if (anisotropyRotation.texture.IsValid() && anisotropy.value == 0.0 && !anisotropy.texture.IsValid())
+		anisotropyRotation.texture = NodeOutput();	// nothing to turn
 	if (overallOnEmission)
 	{
-		emissionColor = Tint(graph, emissionColor, overall) iferr_return;
+		emissionColor = Multiply(graph, emissionColor, overall) iferr_return;
 	}
 
 	// One Principled BSDF with everything but the base colour and the transmission.
@@ -690,27 +806,26 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 		SetNumber(graph, bsdf, "Specular IOR Level", reflWeight, 0.5) iferr_return;
 		SetColor(graph, bsdf, "Specular Tint", reflColor) iferr_return;
 		SetNumber(graph, bsdf, "Roughness", reflRoughness) iferr_return;
-		graph.SetInput(bsdf, "IOR", maxon::Max(1.0, ior));
-		graph.SetInput(bsdf, "Anisotropic", maxon::Clamp01(maxon::Abs(anisotropy)));
-		// A negative anisotropy stretches the highlight the other way: a quarter turn.
-		graph.SetInput(bsdf, "Anisotropic Rotation", anisotropyRotation + (anisotropy < 0.0 ? 0.25 : 0.0));
+		SetNumber(graph, bsdf, "IOR", ior) iferr_return;
+		SetNumber(graph, bsdf, "Anisotropic", anisotropy) iferr_return;
+		SetNumber(graph, bsdf, "Anisotropic Rotation", anisotropyRotation) iferr_return;
 
-		graph.SetInput(bsdf, "Subsurface Weight", maxon::Clamp01(sssAmount));
-		graph.SetInput(bsdf, "Subsurface Radius", sssRadius);
-		graph.SetInput(bsdf, "Subsurface Scale", sssScale * 0.01);	// scene units, taken as centimetres
-		graph.SetInput(bsdf, "Subsurface Anisotropy", maxon::Clamp01(sssPhase));
+		SetNumber(graph, bsdf, "Subsurface Weight", sssAmount) iferr_return;
+		SetColor(graph, bsdf, "Subsurface Radius", sssRadius) iferr_return;
+		SetNumber(graph, bsdf, "Subsurface Scale", sssScale, 0.01) iferr_return;	// scene units, taken as centimetres
+		SetNumber(graph, bsdf, "Subsurface Anisotropy", sssPhase) iferr_return;
 
 		SetNumber(graph, bsdf, "Sheen Weight", sheenWeight) iferr_return;
 		SetColor(graph, bsdf, "Sheen Tint", sheenColor) iferr_return;
-		graph.SetInput(bsdf, "Sheen Roughness", sheenRoughness);
+		SetNumber(graph, bsdf, "Sheen Roughness", sheenRoughness) iferr_return;
 
-		graph.SetInput(bsdf, "Thin Film Thickness", filmThickness);	// nanometres in both
-		graph.SetInput(bsdf, "Thin Film IOR", maxon::Max(1.0, filmIor));
+		SetNumber(graph, bsdf, "Thin Film Thickness", filmThickness, filmFactor) iferr_return;
+		SetNumber(graph, bsdf, "Thin Film IOR", filmIor) iferr_return;
 
 		SetNumber(graph, bsdf, "Coat Weight", coatWeight) iferr_return;
 		SetColor(graph, bsdf, "Coat Tint", coatColor) iferr_return;
 		SetNumber(graph, bsdf, "Coat Roughness", coatRoughness) iferr_return;
-		graph.SetInput(bsdf, "Coat IOR", maxon::Max(1.0, coatIor));
+		SetNumber(graph, bsdf, "Coat IOR", coatIor) iferr_return;
 
 		SetColor(graph, bsdf, "Emission Color", emissionColor) iferr_return;
 		SetNumber(graph, bsdf, "Emission Strength", emissionWeight) iferr_return;
@@ -735,16 +850,19 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	// The Principled BSDF has one colour for diffuse, subsurface and transmission, where Redshift
 	// has three and layers them: transmission below, the rest on top by (1 - transmission weight).
 	// So the part that transmits and the part that does not are two BSDFs, mixed by that weight.
-	ColorInput opaqueColor = Tint(graph, baseColor, cinema::Vector(baseWeight)) iferr_return;
-	opaqueColor = MixColors(graph, opaqueColor, sssColor, maxon::Clamp01(sssAmount)) iferr_return;
-	opaqueColor = Tint(graph, opaqueColor, overall) iferr_return;
+	ColorInput weight;
+	weight.value = cinema::Vector(baseWeight.value);
+	weight.texture = baseWeight.texture;
+	ColorInput opaqueColor = Multiply(graph, baseColor, weight) iferr_return;
+	opaqueColor = MixColors(graph, opaqueColor, sssColor, sssAmount) iferr_return;
+	opaqueColor = Multiply(graph, opaqueColor, overall) iferr_return;
 	const maxon::Bool transmits = refrWeight.texture.IsValid() || refrWeight.value > 0.0;
 	const maxon::Bool onlyTransmits = !refrWeight.texture.IsValid() && refrWeight.value >= 1.0;
 
 	NodeOutput glass;
 	if (transmits)
 	{
-		const ColorInput glassColor = Tint(graph, refrColor, overall) iferr_return;
+		const ColorInput glassColor = Multiply(graph, refrColor, overall) iferr_return;
 		const maxon::Int bsdf = principled(glassColor, 1.0) iferr_return;
 		// Redshift lets light through a transmitting surface as a tinted, straight shadow; Cycles
 		// would need caustics for that, which stay noisy for a long time. So for shadow rays, and
@@ -1114,8 +1232,182 @@ static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporte
 	return true;
 }
 
-// A material node: the Standard Material, OpenPBR, Incandescent, Sprite, or a Store To AOV node
-// in front of one of them. False for any other.
+// A Mix Shader of @p below and @p above by @p factor (a constant in 0..1 or what is wired).
+static maxon::Result<NodeOutput> MixShaders(NodeGraph& graph, const NodeOutput& below, const NodeOutput& above, const NumberInput& factor)
+{
+	iferr_scope;
+	const maxon::Int mix = graph.Add("ShaderNodeMixShader") iferr_return;
+	graph.SetInput(mix, "Fac", maxon::Clamp01(factor.value));
+	if (factor.texture.IsValid())
+	{
+		graph.Link(factor.texture, mix, "Fac") iferr_return;
+	}
+	graph.Link(below, mix, 1) iferr_return;
+	graph.Link(above, mix, 2) iferr_return;
+	return NodeOutput { mix, "Shader"_s };
+}
+
+// The Material Layer node (0.4.0, N0.5; before, a material with one at its Output went through Cinema 4D's exchange without a
+// word and came out as one bare Principled BSDF): its base material with its layer material over it by the mask (a number or
+// what is wired into it), mixed (blend type 1, "Normal", the default) or added times the mask (0, "Additive"), as the Material
+// Blender's layers are. Measured against Redshift (tests/c4d/redshift_material.py, the cases "layer_...": a mix by 0.3 and by 1,
+// an addition by 0.5 and a Ray Switch's camera material each within 0.01 of Redshift's render, block difference). A base or a
+// layer that is no material node this file reads is named and left out.
+static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
+	NodeOutput& surface, maxon::Int depth)
+{
+	iferr_scope;
+	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
+	RedshiftReader read(exporter, graph, material, inputs);
+	NodeOutput parts[2];
+	static const maxon::Char* const PORTS[2] = { RS_NODE "materiallayer.basecolor", RS_NODE "materiallayer.layercolor" };
+	static const maxon::Char* const NAMES[2] = { "base", "layer" };
+	for (maxon::Int i = 0; i < 2; ++i)
+	{
+		const maxon::GraphNode port = inputs.FindChild(maxon::Id(PORTS[i])) iferr_return;
+		const maxon::GraphNode source = RedshiftNodes::SourceNode(port) iferr_return;
+		if (!source.IsValid())
+			continue;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, source, parts[i], depth + 1) iferr_return;
+		if (!built || !parts[i].IsValid())
+		{
+			parts[i] = NodeOutput();
+			const maxon::String kind = RedshiftNodes::ShortName(source) iferr_return;
+			exporter.Warn(FormatString("Material \"@\": the \"@\" node at the @ of its Material Layer is not translated; the @ is left out.", material->GetName(), kind,
+				maxon::String(NAMES[i]), maxon::String(NAMES[i])));
+		}
+	}
+	if (!parts[0].IsValid())
+	{
+		// No base: black, as the Material Blender's.
+		const maxon::Int black = graph.Add("ShaderNodeBsdfDiffuse") iferr_return;
+		graph.SetInput(black, "Color", cinema::Vector(0.0));
+		parts[0] = NodeOutput { black, "BSDF"_s };
+	}
+	surface = parts[0];
+	const NumberInput mask = read.NumberWithTexture(maxon::Id(RS_NODE "materiallayer.layermask"), 1.0, "Material Layer Mask") iferr_return;
+	const maxon::Int type = read.Integer(maxon::Id(RS_NODE "materiallayer.layerblendtype"), 1) iferr_return;
+	if (!mask.texture.IsValid() && mask.value <= 0.0)
+		return true;
+	if (!parts[1].IsValid())
+	{
+		// No layer material: Redshift's layer is black then, and covers the base by the mask (measured: a mask of 0.6 over a red
+		// base renders the base at 0.4); added, it changes nothing.
+		if (type == 0)
+			return true;
+		const maxon::Int black = graph.Add("ShaderNodeBsdfDiffuse") iferr_return;
+		graph.SetInput(black, "Color", cinema::Vector(0.0));
+		parts[1] = NodeOutput { black, "BSDF"_s };
+	}
+	if (type == 0)
+	{
+		// The layer added times its mask: a Mix Shader with nothing in its first socket scales it.
+		const maxon::Int none = graph.Add("ShaderNodeMixShader") iferr_return;
+		graph.SetInput(none, "Fac", maxon::Clamp01(mask.value));
+		if (mask.texture.IsValid())
+		{
+			graph.Link(mask.texture, none, "Fac") iferr_return;
+		}
+		graph.Link(parts[1], none, 2) iferr_return;
+		const maxon::Int add = graph.Add("ShaderNodeAddShader") iferr_return;
+		graph.Link(parts[0], add, maxon::Int(0)) iferr_return;
+		graph.Link(NodeOutput { none, "Shader"_s }, add, 1) iferr_return;
+		surface = NodeOutput { add, "Shader"_s };
+		return true;
+	}
+	surface = MixShaders(graph, parts[0], parts[1], mask) iferr_return;
+	return true;
+}
+
+// A Ray Switch with materials wired into it (0.4.0, N0.5; before, such a material went through Cinema 4D's exchange without a
+// word and came out as one baked picture): the camera material (its back material on back faces when switched so), replaced
+// for reflection (glossy), refraction (transmission) and GI (diffuse) rays by their materials where their switch is on, by
+// Blender's Light Path, as the node between colours is (redshift_nodes.cpp). False when the camera input has no material
+// node: a Ray Switch between colours is no surface.
+static maxon::Result<maxon::Bool> BuildRaySwitch(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
+	NodeOutput& surface, maxon::Int depth)
+{
+	iferr_scope;
+	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
+	const RedshiftReader read(exporter, graph, material, inputs);
+	maxon::Int geometry = NOTOK;
+	maxon::Int path = NOTOK;
+	// The material wired into the input @p name; invalid when nothing is wired or what is wired is no material node (named
+	// when @p say).
+	auto wired = [&](const maxon::String& name, maxon::Bool say) -> maxon::Result<NodeOutput>
+	{
+		iferr_scope;
+		maxon::Id id;
+		id.Init(maxon::String(RS_NODE "rayswitch.") + name) iferr_return;
+		const maxon::GraphNode port = inputs.FindChild(id) iferr_return;
+		const maxon::GraphNode source = RedshiftNodes::SourceNode(port) iferr_return;
+		NodeOutput shader;
+		if (!source.IsValid())
+			return shader;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, source, shader, depth + 1) iferr_return;
+		if (built && shader.IsValid())
+			return shader;
+		if (say)
+		{
+			const maxon::String kind = RedshiftNodes::ShortName(source) iferr_return;
+			exporter.Warn(FormatString("Material \"@\": the \"@\" node wired into the input \"@\" of the Ray Switch at its Output is not a material node this translation "
+				"reads; the camera's material is used there.", material->GetName(), kind, name));
+		}
+		return NodeOutput();
+	};
+	auto on = [&](const maxon::String& name) -> maxon::Result<maxon::Bool>
+	{
+		iferr_scope;
+		maxon::Id id;
+		id.Init(maxon::String(RS_NODE "rayswitch.") + name) iferr_return;
+		return read.Switch(id, false);
+	};
+	// One kind of ray: its material, with its back material on back faces when switched so.
+	auto sided = [&](const maxon::Char* kind, maxon::Bool say) -> maxon::Result<NodeOutput>
+	{
+		iferr_scope;
+		const NodeOutput front = wired(maxon::String(kind) + "color"_s, say) iferr_return;
+		const maxon::Bool twoSided = on(maxon::String(kind) + "switchfrontback"_s) iferr_return;
+		if (!front.IsValid() || !twoSided)
+			return front;
+		const NodeOutput back = wired(maxon::String(kind) + "colorback"_s, true) iferr_return;
+		if (!back.IsValid())
+			return front;
+		if (geometry == NOTOK)
+		{
+			geometry = graph.Add("ShaderNodeNewGeometry") iferr_return;
+		}
+		NumberInput backfacing;
+		backfacing.texture = NodeOutput { geometry, "Backfacing"_s };
+		return MixShaders(graph, front, back, backfacing);
+	};
+	NodeOutput result = sided("camera", false) iferr_return;
+	if (!result.IsValid())
+		return false;
+	struct Kind { const maxon::Char* name; const maxon::Char* ray; };
+	static const Kind KINDS[] = { { "gi", "Is Diffuse Ray" }, { "reflection", "Is Glossy Ray" }, { "refraction", "Is Transmission Ray" } };
+	for (const Kind& kind : KINDS)
+	{
+		const maxon::Bool switched = on(maxon::String(kind.name) + "switch"_s) iferr_return;
+		if (!switched)
+			continue;
+		const NodeOutput other = sided(kind.name, true) iferr_return;
+		if (!other.IsValid())
+			continue;
+		if (path == NOTOK)
+		{
+			path = graph.Add("ShaderNodeLightPath") iferr_return;
+		}
+		NumberInput ray;
+		ray.texture = NodeOutput { path, maxon::String(kind.ray) };
+		result = MixShaders(graph, result, other, ray) iferr_return;
+	}
+	surface = result;
+	return true;
+}
+
+// A material node: the Standard Material, OpenPBR, Incandescent, Sprite, the Material Blender, a Material Layer, a Ray Switch
+// between materials, or a Store To AOV node in front of one of them. False for any other.
 static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& start,
 	NodeOutput& surface, maxon::Int depth)
 {
@@ -1150,6 +1442,10 @@ static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, N
 		return BuildIncandescent(exporter, graph, material, node, surface);
 	if (name == "sprite"_s)
 		return BuildSprite(exporter, graph, material, node, surface, depth);
+	if (name == "materiallayer"_s)
+		return BuildMaterialLayer(exporter, graph, material, node, surface, depth);
+	if (name == "rayswitch"_s)
+		return BuildRaySwitch(exporter, graph, material, node, surface, depth);
 	return false;
 }
 
@@ -1172,8 +1468,35 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	}
 	const maxon::GraphNode node = OutputSurface(model) iferr_return;
 	if (!node.IsValid())
+	{
+		// Nothing at the Output's Surface (0.4.0, N0.5: said; before, an empty Principled BSDF of the exchange without a word). A
+		// light's node graph kept as a material is one of these: it has a Light node and no surface.
+		// (A volume material, with its Output's Volume wired, has no surface by design: MaterialExporter::GetVolumeMaterialId.)
+		const maxon::GraphNode volumeNode = OutputSurface(model, maxon::Id("com.redshift3d.redshift4c4d.node.output.volume")) iferr_return;
+		if (volumeNode.IsValid())
+			return false;
+		maxon::Bool light = false;
+		model.GetViewRoot().GetInnerNodes(maxon::NODE_KIND::NODE, false, [&light](const maxon::GraphNode& inner) -> maxon::Result<maxon::Bool>
+			{
+				iferr_scope;
+				const maxon::String kind = RedshiftNodes::ShortName(inner) iferr_return;
+				light = light || kind == "light"_s;
+				return !light;
+			}) iferr_return;
+		exporter.Warn(FormatString("Material \"@\": @; a stand-in is rendered (Cinema 4D's own description of the material, which is an approximation).",
+			material->GetName(), light ? "its graph is a Redshift light's (a Light node and nothing at its Output's Surface), not a surface"_s
+			: "nothing is wired into its Output's Surface"_s));
 		return false;
-	return BuildSurfaceNode(exporter, graph, material, node, surface, 0);
+	}
+	const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, node, surface, 0) iferr_return;
+	if (!built)
+	{
+		// (0.4.0, N0.5: said; before, such a material went through the exchange without a word.)
+		const maxon::String kind = RedshiftNodes::ShortName(node) iferr_return;
+		exporter.Warn(FormatString("Material \"@\": the \"@\" node at its Output's Surface is not a material node this translation reads; a stand-in is rendered "
+			"(Cinema 4D's own description of the material, which is an approximation).", material->GetName(), kind));
+	}
+	return built;
 }
 
 // The node wired into the Output's Volume of a Redshift node material; invalid for any other material.

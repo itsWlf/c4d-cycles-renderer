@@ -179,8 +179,9 @@ struct TranslatedMaterial
 ///
 /// Which translator a material goes to (MaterialExporter::WriteLayers, GetMaterialId):
 /// - A classic material: its channels become a Principled BSDF (ClassicMaterialGraph in
-///   material_export.cpp): colour, luminance, transparency, reflectance (one specular lobe and
-///   a clear coat), alpha, bump, normal and displacement, placed as its texture tag says.
+///   material_export.cpp): colour, diffusion (0.4.0), luminance, transparency, reflectance (one specular
+///   lobe and a clear coat), alpha, bump, normal and displacement, placed as its texture tag says; the
+///   channels Environment, Fog, Glow and Specular Color are named.
 ///   Textures go through ShaderTranslator (shader_translate.h): nodes where Blender has the
 ///   same thing, a baked texture otherwise.
 /// - A material of Cycles nodes: written node for node (cycles_node_material.h).
@@ -280,7 +281,8 @@ public:
 	/// only for a shader that changes over time by itself. A file baked for the same id before,
 	/// in this session and not deleted since (baked_files.h), is used again: by final renders
 	/// and the IPR alike (GetBakeCount() tells how often baking really happened). Empty when
-	/// baking failed.
+	/// baking failed. What the picture cannot show is named (0.4.0, N0.5): a Noise in a space other
+	/// than UV (2D), a Gradient of a 3D type, and the shaders that read the object or the lights.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetBakedImageId(cinema::BaseShader* shader);
 

@@ -11,6 +11,7 @@
 #include "c4d_basematerial.h"
 #include "maxon/graph.h"
 #include "maxon/material/datadescription_material_standard_surface.h"
+#include "maxon/material/materialexport.h"
 #include "maxon/material/materialimport.h"
 #include "maxon/material/materialparameter.h"
 #include "maxon/nodesgraph.h"
@@ -19,6 +20,7 @@
 #include "../materials/convert_from_cycles.h"
 #include "../materials/convert_material.h"
 #include "../materials/cycles_graph_writer.h"
+#include "../materials/exchange_material.h"
 #include "../materials/material_export.h"
 #include "../materials/octane_writer.h"
 #include "../nodespace/cycles_nodes.h"
@@ -524,6 +526,126 @@ static maxon::Result<maxon::String> ImportSurface(const maxon::String& argument)
 maxon::String ImportSurfaceAnswer(const maxon::String& argument)
 {
 	iferr (const maxon::String answer = ImportSurface(argument))
+		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
+	return answer;
+}
+
+// "exchange <name>": Cinema 4D's exchange description of the material as it arrives (0.4.0, N0.5; materials/exchange_material.h),
+// before anything of the reader: every parameter with its value as text, every texture with its kind and, for a buffer, its mean
+// and corner pixel, every instruction.
+static maxon::Result<maxon::String> ExchangeDump(const maxon::String& name)
+{
+	iferr_scope;
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	cinema::BaseMaterial* const material = MaterialNamed(doc, name);
+	if (!material)
+		return "{\"problem\":\"no material of that name\"}"_s;
+	maxon::Id space = cinema::GetActiveNodeSpaceId();
+	const cinema::NodeMaterial* const nodeMaterial = static_cast<const cinema::NodeMaterial*>(material);
+	for (const maxon::Id& candidate : { maxon::Id("com.redshift3d.redshift4c4d.class.nodespace"), maxon::Id("net.maxon.nodespace.standard") })
+	{
+		if (nodeMaterial->HasSpace(candidate))
+		{
+			space = candidate;
+			break;
+		}
+	}
+	maxon::DataDictionary config;
+	maxon::material::MaterialTypesMap types;
+	types.Insert(maxon::MATERIAL::PORTBUNDLE::STANDARDSURFACE::GetId(), maxon::material::MaterialTypeSupport::DIRECT) iferr_return;
+	config.Set(maxon::material::EXPORT::CONFIG::MATERIALTYPESWITHSUPPORT, std::move(types)) iferr_return;
+	config.Set(maxon::material::EXPORT::CONFIG::NODESPACEID, space) iferr_return;
+	config.Set(maxon::material::EXPORT::CONFIG::TEXTUREDIMENSIONS, maxon::IntVector2d(16, 16)) iferr_return;
+	config.Set(maxon::material::EXPORT::CONFIG::TEXTURESUPPORT,
+		maxon::material::EXPORT::TextureSupport::TEXTUREBUFFER | maxon::material::EXPORT::TextureSupport::IMAGEREFERENCE) iferr_return;
+	const maxon::material::MaterialExchangeData data = maxon::material::MaterialExportInterface::Export(*material, config) iferr_return;
+
+	JsonWriter json;
+	json.BeginObject();
+	json.String("type", data._materialTypeId.ToString());
+	json.String("space", space.ToString());
+	maxon::Bool measured = false;
+	json.Bool("curve", ExchangeAppliesSrgbCurve(&measured));
+	json.Bool("curve_measured", measured);
+	json.BeginArray("parameters");
+	for (const auto& entry : data._parameters)
+	{
+		const maxon::String key = entry.first.ToString();
+		maxon::String value = entry.second.ToString();
+		maxon::UInt stamp = 0;
+		ifnoerr (const maxon::material::PackedConstantParameter& packed = entry.second.Get<maxon::material::PackedConstantParameter>())
+		{
+			value = (packed._isConstant ? ""_s : "textured "_s) + packed._value.ToString();
+			stamp = packed._dynamicTimestamp;
+		}
+		json.BeginObject();
+		json.String("id", key);
+		json.String("value", value);
+		json.Int("stamp", maxon::Int64(stamp));
+		json.EndObject();
+	}
+	json.EndArray();
+	json.BeginArray("textures");
+	for (const auto& entry : data._textures)
+	{
+		json.BeginObject();
+		json.String("id", entry.GetKey().ToString());
+		const maxon::Data& textureData = entry.GetValue();
+		ifnoerr (const maxon::material::ImageReference& reference = textureData.Get<maxon::material::ImageReference>())
+		{
+			json.String("file", reference._absolutePath.ToString());
+		}
+		ifnoerr (const maxon::material::TextureBuffer& buffer = textureData.Get<maxon::material::TextureBuffer>())
+		{
+			if (buffer._pixels.GetPointer() && buffer._pixels->GetCount() > 0)
+			{
+				maxon::Float64 mean[4] = { 0.0, 0.0, 0.0, 0.0 };
+				for (const maxon::Vector4d32& pixel : *buffer._pixels)
+				{
+					mean[0] += pixel.x;
+					mean[1] += pixel.y;
+					mean[2] += pixel.z;
+					mean[3] += pixel.w;
+				}
+				for (maxon::Float64& value : mean)
+					value /= maxon::Float64(buffer._pixels->GetCount());
+				const maxon::Vector4d32& first = (*buffer._pixels)[0];
+				const maxon::Vector4d32& last = (*buffer._pixels)[buffer._pixels->GetCount() - 1];
+				const maxon::Float64 corners[8] = { first.x, first.y, first.z, first.w, last.x, last.y, last.z, last.w };
+				json.Int("width", buffer._dimensions.x);
+				json.Int("height", buffer._dimensions.y);
+				json.Floats("mean", mean, 4);
+				json.Floats("first_last", corners, 8);
+			}
+		}
+		json.EndObject();
+	}
+	json.EndArray();
+	json.BeginArray("instructions");
+	if (const auto* const instructions = ExchangeInstructions<maxon::material::InstructionSet>(data))
+	{
+		for (const auto& entry : *instructions)
+		{
+			for (const maxon::material::InstructionData& instruction : entry.GetValue()._instructions)
+			{
+				json.BeginObject();
+				json.String("parameter", entry.GetKey().ToString());
+				json.String("id", instruction._id.ToString());
+				json.String("value", instruction._value.ToString());
+				json.Bool("texture", instruction._isForTexture);
+				json.EndObject();
+			}
+		}
+	}
+	json.EndArray();
+	json.String("problem", maxon::String());
+	json.EndObject();
+	return json.GetText();
+}
+
+maxon::String ExchangeAnswer(const maxon::String& name)
+{
+	iferr (const maxon::String answer = ExchangeDump(name))
 		return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 	return answer;
 }

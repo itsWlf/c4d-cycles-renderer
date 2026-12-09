@@ -28,8 +28,10 @@ static const maxon::Int MAX_RAMP_STOPS = 32;
 
 // Shaders whose result depends on more than the UV coordinates: the view, the mesh, the scene.
 // A tree containing one of them cannot be baked into a texture.
+// (1025614 is the Subsurface Scattering shader of the channels' Effects menu, beside the old Xsss: baked, it was a grey picture
+// where Cinema 4D renders the scattering, block difference 1.9, measured 0.4.0 N0.5; it is named and left out now.)
 static const maxon::Int32 NOT_BAKEABLE[] = { Xfresnel, Xvertexmap, Xmgcolor, Xmgmultishader, Xfalloff, Xlumas, Xproximal, Xnormaldirection,
-	Xambientocclusion, Xsss, Xthinfilm, Xspectral, Xterrainmask, Xcel };
+	Xambientocclusion, Xsss, 1025614, Xthinfilm, Xspectral, Xterrainmask, Xcel };
 
 maxon::Bool ShaderTranslator::CanBake(cinema::BaseShader* shader)
 {

@@ -1474,6 +1474,7 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("convertfrom "_s) ? ConvertFromAnswer(command.GetPart(12, command.GetLength() - 12))
 		: command.StartsWith("cyclesview "_s) ? CyclesViewAnswer(command.GetPart(11, command.GetLength() - 11))
 		: command.StartsWith("importsurface "_s) ? ImportSurfaceAnswer(command.GetPart(14, command.GetLength() - 14))
+		: command.StartsWith("exchange "_s) ? ExchangeAnswer(command.GetPart(9, command.GetLength() - 9))
 		: command.StartsWith("proxyfile "_s) ? CreateProxyFileAnswer(command.GetPart(10, command.GetLength() - 10))
 		: command == "proxylast"_s ? CreateProxyLastAnswer()
 		: Execute(command));

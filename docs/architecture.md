@@ -516,7 +516,7 @@ Each decision is stated with its reason, so that it can be revisited when the re
 
 9. **One coordinate module.** Cinema 4D is left-handed, Y up, in centimetres; Blender is right-handed, Z up, in metres; cameras and lights also look along different local axes. All conversion lives in `scene/coords`.
 
-10. **Materials in tiers.** Classic materials and shaders are translated into nodes, and what has no counterpart is baked. Redshift Standard Materials are read from their own graph; other node materials go through Cinema 4D's neutral material exchange. The Cycles node space and the Cycles Native Material give direct access to Blender's shading.
+10. **Materials in tiers.** Classic materials and shaders are translated into nodes, and what has no counterpart is baked. Redshift Standard Materials are read from their own graph; other node materials go through Cinema 4D's neutral material exchange. The Cycles node space and the Cycles Native Material give direct access to Blender's shading. A measured behaviour of Cinema 4D that differs between versions is decided by measuring it at run time where that is possible, not by the version: the material exchange hands colours over with the sRGB curve from 2025 on and without in 2024, and the reader describes a material of its own once per session to see which (0.4.0, N0.5; `materials/exchange_material.cpp`, `ExchangeAppliesSrgbCurve`); the version decides only if that fails, in that one place, with the measurements beside it.
 
 11. **Windows first.** Everything specific to the operating system is isolated under `platform/`, behind headers that use plain C++ types only, so that macOS can follow.
 
@@ -769,7 +769,7 @@ A dockable dialog opened by the command "Cycles Render IPR" (`ipr/ipr_dialog.cpp
 | Shaders | Nodes where Blender has the same thing; otherwise baked to a float texture and cached | See [Materials](#materials) |
 | Redshift Standard Material | Principled BSDFs, option by option | Table in the SDK reference |
 | Redshift nodes wired into it | Blender's Math, Vector Math, Mix, Invert, Gamma, Hue/Saturation, Combine and Separate nodes, Image Texture | Colour Correct's contrast as six Vector Math nodes (measured formula); untranslated nodes named |
-| Other node materials | Principled BSDF through Cinema 4D's material exchange | An approximation |
+| Other node materials | Principled BSDF through Cinema 4D's material exchange; for a Standard node material the reader measures how this Cinema 4D encodes the description's colours, and reads the graph for what the description lacks or gets wrong (0.4.0, N0.5) | An approximation; what is not carried is named |
 | Cycles nodes | Blender's shader nodes, one to one | |
 | Standard lights | Point, Spot, Sun, Area | Cinema 4D's lights have no physical unit; the conversion is calibrated by measurement |
 | Redshift lights | Sun, Point, Spot, Area with exact powers | Measured against Redshift |

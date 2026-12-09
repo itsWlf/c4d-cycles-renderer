@@ -19,7 +19,8 @@ class MaterialExporter;
 /// Material" and "Redshift nodes"): the Standard Material and the OpenPBR Material as
 /// Principled BSDFs, Incandescent as an Emission shader, a Sprite as a cut-out of the material
 /// wired into it, and a Store Color/Scalar/Integer To AOV node as the material wired into its
-/// beauty input. Reading them directly keeps what Cinema 4D's neutral description
+/// beauty input; the old Material, the Material Blender (0.3.0), and since 0.4.0 (N0.5) a Material
+/// Layer (its base and its layer by the mask) and a Ray Switch between materials. Reading them directly keeps what Cinema 4D's neutral description
 /// (exchange_material.h) loses: transmission colour, subsurface, sheen and coat colours, thin
 /// film, anisotropy, bump and normal maps, and the nodes wired into the inputs.
 ///
@@ -29,7 +30,9 @@ class MaterialExporter;
 ///
 /// @param[out] surface  The surface output of the nodes added to @p graph.
 /// @return              False, with nothing added, when the material's surface is none of these
-///                      nodes; the caller then falls back to the neutral description.
+///                      nodes; the caller then falls back to the neutral description. Said in the
+///                      console (0.4.0, N0.5): the node at the Output, an Output with no surface, a
+///                      light's graph kept as a material.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface);
 
