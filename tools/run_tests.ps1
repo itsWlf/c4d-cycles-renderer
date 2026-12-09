@@ -218,7 +218,17 @@ $bridgeTests = @(
   # the session; a file without a camera (`camera` false, 0.4.0 E3); Blender writes the file, so this one also runs on the
   # other Blender versions.
   @{ Name = "test_save_blend"; Covers = @("${B}export/*", "${B}server.py", "${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py",
-                                          "${B}scene/instancers.py", "${B}scene/volumes.py", "${B}scene/materials.py", "tests/bridge/blend_check.py") }
+                                          "${B}scene/instancers.py", "${B}scene/volumes.py", "${B}scene/materials.py", "tests/bridge/blend_check.py") },
+  # The way back (0.4.0, R1): a scene built in Blender exported as a Cycles Render Scene (.crs); the file read by a reader of
+  # the test's own and compared item by item with what was put in; the items fed to the bridge's scene builders and
+  # rendered against Blender's own render of the scene; the report names what the items cannot say.
+  @{ Name = "test_export_crs"; Tier = "versions"; Covers = @("${B}export_crs/*", "${B}protocol.py", "${B}scene/*", "${B}render/settings.py", "${B}final/__init__.py",
+                                          "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py", "tests/bridge/crs_export.py", "tests/bridge/blend_check.py") },
+  # The extension's File > Export > "Cycles Render Scene (.crs)" (0.4.0, R1): packed as the release packs it, validated,
+  # installed into a throw-away user folder; registered, in the menu, the package imported only by an export; the whole
+  # scene and the selection exported. What a person's Blender loads, so it runs on every Blender version.
+  @{ Name = "test_export_operator"; Tier = "versions"; Covers = @("bridge/__init__.py", "bridge/blender_manifest.toml", "${B}export_crs/*",
+                                          "tests/bridge/crs_operator_check.py", "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py") }
 )
 
 # Plugin inside Cinema 4D (c4dpy). Settings: for the start ("<file>" is a file of the start, emptied
@@ -818,8 +828,6 @@ $noTests = @(
   @{ Pattern = "tools/make_release.ps1"; Why = "the release script checks its packages itself" },
   @{ Pattern = "tools/make_example_scene.py"; Why = "makes the example scene; no test opens it" },
   @{ Pattern = "tools/run_tests.ps1"; Why = "this script: the always-run set exercises it"; Smoke = $true },
-  @{ Pattern = "bridge/__init__.py"; Why = "the add-on wrapper of an installed bridge; tests use the repository's main.py" },
-  @{ Pattern = "bridge/blender_manifest.toml"; Why = "used only when the bridge is installed; make_release.ps1 checks it" },
   @{ Pattern = "tests/c4d/show_*.py"; Why = "a script for screenshots by hand, not in the baseline" },
   @{ Pattern = "tests/c4d/noop.py"; Why = "a script run by hand, not in the baseline" }, @{ Pattern = "tests/c4d/check_plugins.py"; Why = "a script run by hand, not in the baseline" },
   @{ Pattern = "tests/c4d/prefs_page.py"; Why = "a script run by hand, not in the baseline" }, @{ Pattern = "tests/c4d/ipr_window.py"; Why = "a script run by hand, not in the baseline" },

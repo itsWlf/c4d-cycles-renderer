@@ -13,7 +13,7 @@ schema_version = "1.0.0"
 id = "cycles_render_bridge"
 version = "0.3.0"
 name = "Cycles Render Bridge"
-tagline = "Lets the Cycles Render plugin of Cinema 4D render with Blender"
+tagline = "Renders and exports scenes for Cinema 4D's Cycles Render plugin"
 maintainer = "Wolfnimations"
 type = "add-on"
 tags = ["Render"]
@@ -31,4 +31,4 @@ platforms = ["windows-x64"]
 
 [permissions]
 network = "Talks to Cinema 4D over a socket on this computer only"
-files = "Reads textures and volumes, writes edited materials"
+files = "Reads textures and volumes, writes edited materials and scenes"
