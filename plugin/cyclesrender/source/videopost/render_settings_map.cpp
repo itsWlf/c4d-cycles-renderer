@@ -514,6 +514,68 @@ maxon::Result<void> SendRenderSettings(BridgeClient& client, const cinema::BaseC
 	return maxon::OK;
 }
 
+static maxon::Bool IsPath(const maxon::Char* candidate, const maxon::String& path)
+{
+	return candidate && path == maxon::String(candidate);
+}
+
+SETTINGBYPATH SetRenderSettingByPath(cinema::BaseContainer& data, const maxon::String& path, maxon::Bool isText, maxon::Float64 number,
+	const maxon::String& text)
+{
+	if (path == "render.motion_blur_shutter"_s)
+	{
+		if (isText)
+			return SETTINGBYPATH::REFUSED;
+		data.SetFloat(CYCLES_MOTION_SHUTTER, number);
+		return SETTINGBYPATH::SET;
+	}
+	for (const Setting& setting : SETTINGS)
+	{
+		if (!IsPath(setting.path, path) && !IsPath(setting.path2, path))
+			continue;
+		if (isText)
+			return SETTINGBYPATH::REFUSED;
+		switch (setting.type)
+		{
+			case SETTINGTYPE::INT: data.SetInt32(setting.id, maxon::Int32(number)); break;
+			case SETTINGTYPE::BOOL: data.SetBool(setting.id, number != 0.0); break;
+			default: data.SetFloat(setting.id, number); break;
+		}
+		return SETTINGBYPATH::SET;
+	}
+	for (const ChoiceSetting& choice : CHOICES)
+	{
+		if (!IsPath(choice.path, path) && !IsPath(choice.path2, path))
+			continue;
+		if (!isText)
+			return SETTINGBYPATH::REFUSED;
+		for (maxon::Int32 option = 0; option < CHOICE_OPTIONS && choice.options[option]; ++option)
+		{
+			if (text == maxon::String(choice.options[option]))
+			{
+				data.SetInt32(choice.id, option);
+				return SETTINGBYPATH::SET;
+			}
+		}
+		return SETTINGBYPATH::REFUSED;
+	}
+	return SETTINGBYPATH::UNKNOWN;
+}
+
+maxon::Bool SetRenderPassByProperty(cinema::BaseContainer& data, const maxon::String& property, maxon::Bool on)
+{
+	maxon::Bool found = false;
+	for (const RenderPass& pass : PASSES)
+	{
+		if (IsPath(pass.property, property) || IsPath(pass.property2, property))
+		{
+			data.SetBool(pass.id, on);
+			found = true;
+		}
+	}
+	return found;
+}
+
 ExportSettings GetExportSettings(const cinema::BaseContainer& data, maxon::Int32 width, maxon::Int32 height)
 {
 	ExportSettings settings;

@@ -209,6 +209,12 @@ inline CommandNodePath ToCommandNodePath(const maxon::NodePath& path)
 constexpr maxon::Int32 NAVIGATION_CTRL_MODIFIER = 1065917;
 constexpr maxon::Int32 NAVIGATION_CTRL_TRACKBALL = 1065918;
 
+/// The Preferences' Files > Import > colour space, by name: the space Cinema 4D takes the colours of a file opened through
+/// a scene loader to be in (WPREF_IMEXPORT_OCIO_IMPORT_MODE_NAME of ge_prepass.h from the 2025 SDK on; the 2024 SDK has only
+/// the whole number WPREF_IMEXPORT_OCIO_IMPORT_MODE). Read by its number in every version; where it holds no name (2024)
+/// Cinema 4D converts nothing after a load, and the loader undoes nothing (scene/crs_loader.cpp).
+constexpr maxon::Int32 IMPORT_COLOR_SPACE_NAME_PREFERENCE = 21096;
+
 /// The flags for starting Blender in a way that ends it when Cinema 4D ends, also when Cinema 4D
 /// is killed or crashes: EXECUTEPROGRAMFLAGS::KILL_IF_STARTING_PROCESS_ENDS exists from the 2025 SDK
 /// on. With 2024 a Blender the plugin started still ends with its connection to the plugin (the

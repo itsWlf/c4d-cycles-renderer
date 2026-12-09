@@ -80,6 +80,26 @@ cinema::BaseContainer GetDocumentRenderSettings(cinema::BaseDocument* doc);
 /// id that is no such setting.
 const maxon::Char* GetChoiceName(const cinema::BaseContainer& data, maxon::Int32 id);
 
+/// What SetRenderSettingByPath() did.
+enum class SETTINGBYPATH
+{
+	SET,        ///< the setting has the value now
+	UNKNOWN,    ///< no setting of the page maps onto the path
+	REFUSED     ///< the setting exists and cannot hold the value (an option the page does not list, a text for a number)
+} MAXON_ENUM_LIST(SETTINGBYPATH);
+
+//----------------------------------------------------------------------------------------
+/// The inverse of WriteRenderSettings() for one value (0.4.0, R2: a Cycles Render Scene's `settings.values`): sets in
+/// @p data the setting whose Blender property is @p path ("cycles.samples", relative to Blender's scene), from the value
+/// as the protocol carries it: a number or a switch in @p number, or with @p isText an option's name in @p text.
+/// "render.motion_blur_shutter" sets the page's shutter, which is sent in another way.
+//----------------------------------------------------------------------------------------
+SETTINGBYPATH SetRenderSettingByPath(cinema::BaseContainer& data, const maxon::String& path, maxon::Bool isText, maxon::Float64 number,
+	const maxon::String& text);
+
+/// The same for a render pass, by the view layer's property that switches it on ("use_pass_z"). False for a property no pass has.
+maxon::Bool SetRenderPassByProperty(cinema::BaseContainer& data, const maxon::String& property, maxon::Bool on);
+
 /// The settings that steer the scene export rather than a Blender render property.
 ExportSettings GetExportSettings(const cinema::BaseContainer& data, maxon::Int32 width, maxon::Int32 height);
 

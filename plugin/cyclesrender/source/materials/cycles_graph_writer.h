@@ -35,12 +35,30 @@ public:
 	virtual maxon::Result<maxon::String> Keep(const ImageInfo& image, const maxon::String& suggestedName) = 0;
 };
 
+//----------------------------------------------------------------------------------------
+/// Changes a colour on its way into a node's port (0.4.0, R2). The scene loader of a Cycles Render Scene needs it: Cinema 4D
+/// converts the colours of a document a loader hands it, node colours too, and the loader stores each colour so that the
+/// conversion gives the colour meant (scene/crs_loader.cpp).
+//----------------------------------------------------------------------------------------
+class ColorStore
+{
+public:
+	virtual ~ColorStore() { }
+	/// The colour to store for @p color.
+	virtual cinema::Vector Store(const cinema::Vector& color) = 0;
+};
+
 /// How WriteCyclesMaterial() writes.
 struct CyclesGraphOptions
 {
 	TextureKeeper* keeper = nullptr;   ///< for the files of the session; nullptr: they are named as they are, and reported
 	maxon::Bool places = true;         ///< place the nodes in columns (node_place.h); false: the Node Editor arranges them when it first shows them
 	maxon::Bool names = true;          ///< name the nodes after what they were made for (NodeGraph::GetNodeLabel)
+	/// The graph is a world's (0.4.0, R2: a Cycles Render Scene's `world` item): its output is a ShaderNodeOutputWorld, and the
+	/// material is a Cycles World Material, for a Cycles Environment of the type Material (the Material Output every material of the
+	/// node space has is added beside it, unwired, as CreateCyclesWorldMaterial does).
+	maxon::Bool world = false;
+	ColorStore* colors = nullptr;      ///< every colour written into a port goes through it; nullptr: colours are written as they are
 };
 
 /// A number a conversion computed from a picture and wrote as a plain value: the size of one texel, which Blender computes
@@ -67,7 +85,7 @@ struct ConvertReport
 	maxon::Int wires = 0;                   ///< wires written
 	maxon::Int files = 0;                   ///< files of the session the keeper copied
 	maxon::BaseArray<maxon::String> lines;  ///< for the console, each worded as SceneWriter::Warn words a render's: Material "...": ...
-	maxon::Bool empty = false;              ///< nothing would be wired into the Material Output: no material was made
+	maxon::Bool empty = false;              ///< nothing would be wired into the Material Output (the World Output of a world): no material was made
 	maxon::BaseArray<FrozenTexel> texels;   ///< texel sizes written as numbers
 	maxon::BaseArray<KeptFile> kept;        ///< the files the keeper copied
 };

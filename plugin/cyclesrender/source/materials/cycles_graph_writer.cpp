@@ -211,7 +211,7 @@ public:
 
 	maxon::BaseArray<PlannedNode> nodes;
 	maxon::BaseArray<PlannedWire> wires;
-	maxon::Int output = NOTOK;          ///< the planned Material Output
+	maxon::Int output = NOTOK;          ///< the planned Material Output (a world's: its World Output)
 
 private:
 	maxon::Result<void> Note(const maxon::String& text);
@@ -302,7 +302,7 @@ maxon::Result<void> GraphPlan::Make()
 				maxon::Int slash = NOTOK;
 				node.name = label.FindLast(" / "_s, &slash) ? label.GetPart(slash + 3, label.GetLength() - slash - 3) : label;
 			}
-			if (output == NOTOK && maxon::CString(node.definition->type) == "ShaderNodeOutputMaterial"_cs)
+			if (output == NOTOK && maxon::CString(node.definition->type) == (_options.world ? "ShaderNodeOutputWorld"_cs : "ShaderNodeOutputMaterial"_cs))
 				output = nodes.GetCount();
 			Values(node) iferr_return;
 		}
@@ -998,7 +998,7 @@ maxon::Result<void> GraphPlan::Curves(PlannedNode& node, const JsonValue& value)
 
 // ---- The material ----------------------------------------------------------------------------------------------------
 
-static maxon::Result<void> SetPort(const maxon::GraphNode& port, const PortValue& value)
+static maxon::Result<void> SetPort(const maxon::GraphNode& port, const PortValue& value, ColorStore* colors)
 {
 	iferr_scope;
 	switch (value.kind)
@@ -1013,7 +1013,12 @@ static maxon::Result<void> SetPort(const maxon::GraphNode& port, const PortValue
 		case 'b': port.SetPortValue(maxon::Bool(value.number != 0.0)) iferr_return; break;
 		case 'i': port.SetPortValue(maxon::Int(value.number)) iferr_return; break;
 		case 'f': port.SetPortValue(maxon::Float(value.number)) iferr_return; break;
-		case 'c': port.SetPortValue(maxon::Color(value.vector.x, value.vector.y, value.vector.z)) iferr_return; break;
+		case 'c':
+		{
+			const cinema::Vector color = colors ? colors->Store(value.vector) : cinema::Vector(value.vector);
+			port.SetPortValue(maxon::Color(color.x, color.y, color.z)) iferr_return;
+			break;
+		}
 		case 'v': port.SetPortValue(maxon::Vector(value.vector)) iferr_return; break;
 		case 't': port.SetPortValue(value.text) iferr_return; break;
 		case 'u': port.SetPortValue(value.url) iferr_return; break;
@@ -1081,6 +1086,16 @@ static maxon::Result<void> BuildMaterial(cinema::BaseMaterial* material, GraphPl
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, "the material has no Cycles graph"_s);
 	maxon::GraphTransaction transaction = model.BeginTransaction() iferr_return;
 	maxon::Int added = 0;
+	if (options.world)
+	{
+		// The Material Output every material of the space has; it stays unwired (materials/cycles_material.cpp, CreateCyclesWorldMaterial).
+		const CyclesNode* const materialOutput = FindCyclesNodeByType("ShaderNodeOutputMaterial"_s);
+		if (materialOutput)
+		{
+			const maxon::Id outputId = MakeId("output"_s) iferr_return;
+			model.AddChild(outputId, maxon::Id(materialOutput->asset)) iferr_return;
+		}
+	}
 	for (PlannedNode& node : plan.nodes)
 	{
 		if (!node.definition)
@@ -1095,7 +1110,7 @@ static maxon::Result<void> BuildMaterial(cinema::BaseMaterial* material, GraphPl
 			const maxon::GraphNode port = inputs.FindChild(maxon::Id(value.port)) iferr_return;
 			if (!port.IsValid())
 				return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("the @ node has no port @", maxon::String(node.definition->label), maxon::String(value.port)));
-			SetPort(port, value.value) iferr_return;
+			SetPort(port, value.value, options.colors) iferr_return;
 		}
 		if (node.name.IsPopulated())
 		{
@@ -1141,7 +1156,8 @@ maxon::Result<cinema::BaseMaterial*> WriteCyclesMaterial(MaterialExporter& expor
 	if (plan.output == NOTOK || !wired)
 	{
 		report.empty = true;
-		const maxon::String line = FormatString("Material \"@\": nothing of it would reach the Material Output; it is not converted.", translated.name);
+		const maxon::String line = FormatString("Material \"@\": nothing of it would reach the @; it is not converted.", translated.name,
+			options.world ? "World Output"_s : "Material Output"_s);
 		report.lines.Append(line) iferr_return;
 		return nullptr;
 	}

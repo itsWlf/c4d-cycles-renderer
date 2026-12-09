@@ -125,6 +125,12 @@ static const cinema::Int32 ID_VIEWPORT_IPR_COMMAND = 1075933;
 /// the create Proxy command: 1075943").
 static const cinema::Int32 ID_CREATE_PROXY_COMMAND = 1075943;
 
+/// The scene loader "Cycles Render Scene (*.crs)" (0.4.0, R2; scene/crs_loader.h): Cinema 4D's File > Open and Merge open the
+/// file Blender's File > Export > "Cycles Render Scene (.crs)" writes (protocol/protocol.md, "A Cycles Render Scene file") and
+/// build the document from it. For the loader only. It has no description (no options). Issued by the maintainer, 2026-12-08
+/// ("Here's a pluginID 1075944").
+static const cinema::Int32 ID_CRS_LOADER = 1075944;
+
 /// The scene hook that tells the IPR the document was evaluated during a modal loop
 /// (ipr/ipr_scenehook.h), and since 0.4.0 (V2) draws the IPR's picture into a view (ipr/viewport_picture.h).
 /// Stored in every scene file saved with the plugin, which is why it has a number of its own and does not

@@ -25,4 +25,5 @@ STRINGTABLE
 	IDS_VIEWPORT_IPR_COMMAND_NAME "Viewport IPR";
 	IDS_MENU_CYCLES "Cycles";
 	IDS_CREATE_PROXY_COMMAND_NAME "Create Cycles Proxy";
+	IDS_CRS_LOADER_NAME "Cycles Render Scene (*.crs)";
 }

@@ -330,6 +330,42 @@ The way back (since 0.4.0, R1): the scene a person has open in Blender, describe
 
 **For a reader.** It reads the prefix and the frame, refuses what the versions say, resolves relative paths, builds the items in their order (an item's references are to items before it, but a Texture Coordinate node's `object` and a light's linking name items anywhere in the list, as in a `scene` request), places every object by its world `matrix` and hangs it below its `parent`, and names in its own words what it cannot build. The bridge's own scene builders take a file's items as they are once the paths are resolved: sent in a `scene` request with the file's `settings` and rendered at its `render` size, they give Blender's own picture of the scene within noise (`tests/bridge/test_export_crs.py`).
 
+**Converting without a window** (since 0.4.0, R2 and R3). The plugin's reader is also reached from a command line, so that another program (the bridge's extension, File > Export > "Cinema 4D (.c4d)") can have a file turned into a Cinema 4D document without a person opening it. This command line, its exit codes and the result file are all the bridge knows of it:
+
+```
+<Cinema 4D's folder>\Commandline.exe g_allowParallelInstance=true [g_additionalModulePath=<folder>] -cyclesrender-convert <in.crs> <out.c4d>
+```
+
+- `Commandline.exe` is the program of every Cinema 4D installation that runs without a window. `g_allowParallelInstance=true` lets it run beside an open Cinema 4D. `g_additionalModulePath=<folder>` names a folder that holds the plugin, for a Cinema 4D the plugin is not installed in (developers and tests). `-cyclesrender-convert` and the two paths after it are the plugin's: it reads `<in.crs>`, builds the document as its scene loader does, saves it as `<out.c4d>` (a file of that name is replaced; its folder must exist), and Commandline ends. The plugin takes the three arguments out of the list, so that Cinema 4D does not open them itself.
+- The program is started **without the environment variable `OCIO`**: a Cinema 4D that finds it takes that colour configuration instead of its own (Blender 5.1 to 5.3 set it for themselves, docs/reference/blender.md).
+- **Exit codes**, set by the plugin:
+
+| Code | Meaning |
+|---|---|
+| 0 | converted: `<out.c4d>` is written (only together with a result file whose `ok` is true: a Cinema 4D without the plugin also ends with 0, having converted nothing) |
+| 30 | the two paths are not both given |
+| 31 | `<in.crs>` is not there or cannot be opened |
+| 32 | `<in.crs>` is not a Cycles Render Scene, is cut short, or its header cannot be read |
+| 33 | `<in.crs>` needs a newer Cycles Render (its `compatible` is above the plugin's format version) |
+| 34 | the document could not be built (an error inside the plugin; the message says which) |
+| 35 | the document was built and `<out.c4d>` could not be saved |
+
+  Any other code, and 0 without a result file, is Cinema 4D's own: the plugin did not run (it is not installed there, or Cinema 4D did not start: no licence, a wrong program).
+- **The result file** `<out.c4d>.result.json`, written by the plugin beside the output for every code above but 30 (where the folder can be written), UTF-8 JSON, replaced if it exists. The reader deletes it when it has read it.
+
+| Field | Meaning |
+|---|---|
+| `result` | 1, the version of this file's fields |
+| `ok` | true when `<out.c4d>` was written |
+| `code` | the exit code |
+| `message` | one sentence for the user: what was written, or why nothing was |
+| `input`, `output` | the two paths as given |
+| `plugin`, `cinema4d` | the plugin's release and the Cinema 4D version (a number such as 2027000) that converted |
+| `built` | a list of `[what, count]`: what the document holds, in the plugin's words (`["polygon objects", 12]`) |
+| `left_out` | a list of sentences: what of the file the plugin could not build or built otherwise |
+| `report` | the file's own `report`, as it was read |
+| `seconds` | the plugin's time for reading, building and saving |
+
 ## Viewport
 
 In viewport mode Blender's window is one hidden 3D viewport in Rendered mode. Scene and settings requests work as for final frames, and the live render follows every one of them. Two things differ:

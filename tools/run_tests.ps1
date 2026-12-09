@@ -229,6 +229,13 @@ $bridgeTests = @(
   # scene and the selection exported. What a person's Blender loads, so it runs on every Blender version.
   @{ Name = "test_export_operator"; Tier = "versions"; Covers = @("bridge/__init__.py", "bridge/blender_manifest.toml", "${B}export_crs/*",
                                           "tests/bridge/crs_operator_check.py", "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py") },
+  # The extension's File > Export > "Cinema 4D (.c4d)" (0.4.0, R3): the operator, its Preferences and the conversion's command
+  # line against a stand-in program (the documented arguments, no OCIO in the child, every exit code, the result file, cancel,
+  # timeout, the kept and the temporary .crs), in background and in a window (simulated events); and a real conversion by the
+  # Cinema 4D under test with the build's plugin (field C4D). What a person's Blender loads, so on every Blender version.
+  @{ Name = "test_export_c4d"; Tier = "versions"; C4D = $true
+     Covers = @("bridge/__init__.py", "bridge/blender_manifest.toml", "${B}export_crs/*", "${P}scene/crs_loader.*", "tests/bridge/c4d_operator_check.py",
+                "tests/bridge/c4d_modal_check.py", "tests/bridge/c4d_stub.py", "tests/bridge/crs_scene.py") },
   # The `splats` item (0.4.0, G1): a Gaussian splat file (.ply, .spz, .splat, written by the test) as Blender 5.3's own splat
   # point cloud, against Blender's importer and against the file's numbers; matrix, harmonics, tint, lit, the file read once,
   # another path, removal, unreadable files; final frames and the viewport, Cycles and Eevee. Blender 5.0 to 5.2: nothing
@@ -712,6 +719,15 @@ $c4dTests = @(
      Covers = @("${P}scene/blend_saver.*", "${P}scene/blend_export.*", "${P}scene/scene_writer.*", "${P}videopost/cycles_videopost.*",
                 "${P}videopost/render_settings_map.*", "${R}description/fcyclesblendexport.*", "${R}strings_en-US/description/fcyclesblendexport.str",
                 "${P}main.cpp", "${B}export/*", "tests/bridge/blend_check.py") },
+  # A Cycles Render Scene opened (0.4.0, R2): Blender builds a scene and exports it as a .crs (R1's export); the scene loader
+  # (LoadDocument) builds the document, checked item by item against the file; the document rendered in Cycles Render against
+  # Blender's own render of the scene; exported again as a .blend and rendered by Blender; Commandline.exe -cyclesrender-convert
+  # writes the .c4d, with its exit codes and result files; a cut and a newer file refused. A loader's interface is the SDK's and
+  # Blender writes the file, so it also runs on the other Cinema 4D and Blender versions.
+  @{ Name = "crs_loader"; Tier = "versions"; Settings = @{ g_cyclesRenderLogCalls = "true" }
+     Covers = @("${P}scene/crs_*", "${P}materials/cycles_graph_writer.*", "${P}videopost/render_settings_map.*", "${P}main.cpp", "${P}ids.h",
+                "${B}export_crs/*", "tests/bridge/crs_scene.py", "tests/bridge/crs_plain.py", "tests/bridge/crs_export.py", "tests/bridge/crs_reader.py",
+                "tests/bridge/blend_check.py") },
   # The same without a Blender it can start (g_cyclesRenderBlender names none): refused in a render's words, nothing written;
   # "Create Cycles Proxy" refused the same way before it asks for a file (read through the test hook).
   @{ Name = "export_blend_missing"; Settings = @{ g_cyclesRenderBlender = (Join-Path $out "no_blender_here\blender.exe"); g_cyclesRenderIprTest = "true" }
@@ -1060,7 +1076,18 @@ if (-not $SkipBuild) {
 # One bridge test; $extra is added to its line (a second run says so).
 function Invoke-BridgeTest($test, $extra = "") {
   $watch = [Diagnostics.Stopwatch]::StartNew()
+  # A bridge test that also starts Cinema 4D (field C4D; 0.4.0, R3: Blender's export to a .c4d): the installation under test,
+  # the build's plugin folder, a preferences folder of its own and what every Cinema 4D of the runner is started with.
+  if ($test.C4D) {
+    $prefs = Join-Path $out "prefs_$($test.Name)_$c4dYear"
+    New-PrefsFolder $prefs
+    $env:CYCLESRENDER_TEST_C4D = $C4D
+    $env:CYCLESRENDER_TEST_PLUGINS = (Resolve-Path $plugins).Path
+    $env:CYCLESRENDER_TEST_C4D_PREFS = $prefs
+    $env:CYCLESRENDER_TEST_C4D_ARGUMENTS = $(if ($foreignModules.Count) { "g_moduleNegatives=" + ($foreignModules -join ";") } else { "" })
+  }
   python "tests\bridge\$($test.Name).py" $Blender *> (Join-Path $out "$($test.Name).txt")
+  if ($test.C4D) { Remove-Item Env:\CYCLESRENDER_TEST_C4D, Env:\CYCLESRENDER_TEST_PLUGINS, Env:\CYCLESRENDER_TEST_C4D_PREFS, Env:\CYCLESRENDER_TEST_C4D_ARGUMENTS -ErrorAction SilentlyContinue }
   $runPhases.bridge_tests += $watch.Elapsed.TotalSeconds
   Add-Result $test.Name ($LASTEXITCODE -eq 0) $watch.Elapsed.TotalSeconds $extra -kind "bridge"
 }

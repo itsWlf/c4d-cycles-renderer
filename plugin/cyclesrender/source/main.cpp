@@ -31,6 +31,7 @@
 #include "prefs/prefs_page.h"
 #include "prefs/settings.h"
 #include "scene/blend_saver.h"
+#include "scene/crs_loader.h"
 #include "scene/scene_dump.h"
 #include "scene/volume_export.h"
 #include "session/selftest.h"
@@ -88,6 +89,8 @@ auto cinema::PluginStart() -> cinema::Bool
 		ApplicationOutput("Cycles Render: could not register the Viewport IPR command (id @).", cyclesrender::ID_VIEWPORT_IPR_COMMAND);
 	if (!cyclesrender::RegisterBlendSaver())
 		ApplicationOutput("Cycles Render: could not register the scene saver \"Blender (*.blend)\" of File > Export (id @).", cyclesrender::ID_BLEND_SAVER);
+	if (!cyclesrender::RegisterCrsLoader())
+		ApplicationOutput("Cycles Render: could not register the scene loader \"Cycles Render Scene (*.crs)\" of File > Open (id @).", cyclesrender::ID_CRS_LOADER);
 	if (!cyclesrender::RegisterCreateProxyCommand())
 		ApplicationOutput("Cycles Render: could not register the command \"Create Cycles Proxy\" (id @).", cyclesrender::ID_CREATE_PROXY_COMMAND);
 	if (!cyclesrender::RegisterCameraCommand())
@@ -145,6 +148,11 @@ auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool
 			cyclesrender::AddMainMenu();
 			cyclesrender::AddViewMenu();
 			return true;
+		}
+		case C4DPL_COMMANDLINEARGS:
+		{
+			// "-cyclesrender-convert <in.crs> <out.c4d>": a Cycles Render Scene converted without a window (scene/crs_loader.h).
+			return cyclesrender::HandleConvertCommandLine(static_cast<cinema::C4DPL_CommandLineArgs*>(data));
 		}
 		case C4DPL_ENDACTIVITY:
 		{
