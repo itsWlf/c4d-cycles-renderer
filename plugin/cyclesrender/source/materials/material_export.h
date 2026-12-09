@@ -222,6 +222,13 @@ public:
 	maxon::Result<maxon::String> GetDisplayColorMaterialId(const cinema::Vector& color);
 
 	//----------------------------------------------------------------------------------------
+	/// The id of a material that only emits @p radiance (in the space Blender calculates in; an Emission shader of that colour
+	/// over its largest channel at the strength of that channel, seen as that radiance and lighting the scene from both sides of the mesh): the screen of a Cycles 4D light
+	/// object (0.4.0, Y2: scene/cycles4d_lights.h). One material per radiance.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<maxon::String> GetEmissionMaterialId(const cinema::Vector& radiance);
+
+	//----------------------------------------------------------------------------------------
 	/// The id of the material a volume renders in when it wears @p material: a Redshift volume material (0.3.0, F13 W25;
 	/// IsRedshiftVolumeMaterial, redshift_material.h) translated into a shader on the Material Output's Volume socket and nothing
 	/// on its Surface, or a material of Cycles nodes (0.3.0; IsCyclesNodeMaterial, cycles_node_material.h) with what its graph

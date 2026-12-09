@@ -492,9 +492,9 @@ void IprController::SetCameraLock(maxon::Bool locked)
 	const cinema::BaseObject* const camera = doc ? ResolveCamera(doc) : nullptr;
 	if (camera)
 	{
-		_lockedCamera = CameraValues::Read(camera);
+		_lockedCamera = CameraValues::Read(camera, _exportSettings.cycles4dTags);
 		iferr (_lockedImager = ImagerChain::Read(camera, _exportSettings.redshiftEffects, _exportSettings.octaneImager,
-			_exportSettings.octanePost))
+			_exportSettings.octanePost, _exportSettings.cycles4dTags))
 			_lockedImager = ImagerChain();
 		_hasLockedCamera = true;
 	}
@@ -964,7 +964,7 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 	// camera's updates until the next one (a camera that moves alone keeps the distance found here).
 	CameraValues focused = UsesLockedCamera() ? _lockedCamera : CameraValues();
 	if (!UsesLockedCamera() && _exportSettings.camera)
-		focused = CameraValues::Read(_exportSettings.camera);
+		focused = CameraValues::Read(_exportSettings.camera, _exportSettings.cycles4dTags);
 	// The exporter has its copy; the settings kept for the steps name no object that may be gone by then.
 	_exportSettings.camera = nullptr;
 	exporter.Collect() iferr_return;
@@ -1165,8 +1165,9 @@ maxon::Result<void> IprController::SyncCamera(cinema::BaseDocument* doc)
 		const cinema::BaseObject* const object = FollowedCamera(doc);
 		if (!object)
 			return maxon::OK;
-		camera = CameraValues::Read(object);
-		imager = ImagerChain::Read(object, _exportSettings.redshiftEffects, _exportSettings.octaneImager, _exportSettings.octanePost) iferr_return;
+		camera = CameraValues::Read(object, _exportSettings.cycles4dTags);
+		imager = ImagerChain::Read(object, _exportSettings.redshiftEffects, _exportSettings.octaneImager, _exportSettings.octanePost,
+			_exportSettings.cycles4dTags) iferr_return;
 	}
 	// Octane's auto focus: the distance the last export of the scene found (SyncScene); the tag's focal depth before one.
 	if (camera.autoFocus && _autoFocusKnown)

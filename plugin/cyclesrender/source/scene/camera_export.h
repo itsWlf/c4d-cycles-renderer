@@ -113,8 +113,9 @@ struct CameraValues
 	PanoramaValues panorama;
 	CAMERANOTE notes = CAMERANOTE::NONE;
 
-	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, and its Cycles Camera tag (tags/camera_tag.h).
-	static CameraValues Read(const cinema::BaseObject* camera);
+	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, with @p cycles4d Cycles 4D's cyCamera tag's
+	/// (0.4.0, Y3: scene/cycles4d_tags.h; the Render Settings' "Camera and Object Tags"), and its Cycles Camera tag (tags/camera_tag.h).
+	static CameraValues Read(const cinema::BaseObject* camera, maxon::Bool cycles4d = true);
 
 	/// Whether the frame gets depth of field.
 	/// @param[in] renderSetting  The render setting "Depth of Field" (it counts unless the tag decides).

@@ -48,6 +48,9 @@
 #include "light_export.h"
 #include "lines_export.h"
 #include "mesh_export.h"
+#include "cycles4d_ids.h"
+#include "cycles4d_lights.h"
+#include "cycles4d_tags.h"
 #include "octane_environment.h"
 #include "octane_ids.h"
 #include "octane_light.h"
@@ -199,7 +202,7 @@ maxon::Result<maxon::Bool> SceneExporter::WriteLightAlone(SceneWriter& writer, c
 	// Its place as the walk forms it, so that the numbers agree to the last bit.
 	const DocumentColors colors(doc);
 	return ExportLight(writer, Coords::FromDocument(doc), colors, light, WalkMatrix(light), id, settings.lightMultiplier, linking, EeveeHidesLights(settings),
-		settings.eevee);
+		settings.eevee, settings.cycles4dLights && IsSetUpForCycles4D(doc));
 }
 
 maxon::Result<maxon::Bool> SceneExporter::WriteWorldAlone(SceneWriter& writer, cinema::BaseDocument* doc, const ExportSettings& settings,
@@ -271,8 +274,9 @@ maxon::Result<void> SceneExporter::Collect()
 	_camera = _settings.camera ? _settings.camera : FindRenderCamera(_doc);
 	// What of Octane's the camera and the render settings hold and is not translated (0.4.0, O7).
 	NoteOctaneScene(_doc, _camera, _notes) iferr_return;
-	// What of Cycles 4D the walk met, its camera tag on the render camera and its render settings (0.4.0, Y0).
-	_cycles4d.Append(_doc, _camera, _notes) iferr_return;
+	// What of Cycles 4D the walk met and is not translated, its camera tag on the render camera and its render settings (0.4.0, Y0;
+	// what Y2 and Y3 translate is named only with their switches off).
+	_cycles4d.Append(_doc, _camera, _settings.cycles4dLights, _settings.cycles4dTags, _notes) iferr_return;
 	// A bare X-Particles emitter that a Generator, Sprite, Trail or Planar Mesher object links renders what is made of its
 	// particles, not them (0.4.0, X4): known only now that every object is noted.
 	for (maxon::Int index = _leaves.GetCount() - 1; index >= 0; --index)
@@ -420,6 +424,12 @@ maxon::Result<void> SceneExporter::AddWorldSource(WORLDPART kind, cinema::BaseOb
 	// A Sky with Octane's Environment tag: a primary environment for both, a visible one for the camera (0.4.0, O4).
 	if (kind == WORLDPART::OCTANE)
 		source.roles = GetOctaneEnvironmentRoles(op);
+	// Cycles 4D's sky and environment (0.4.0, Y2): they light the scene, and the camera sees them while their Camera ray visibility is on.
+	if (kind == WORLDPART::CYCLES4D)
+	{
+		source.roles.camera = GetBoolParameter(op, CYCLES4D_SKY_VISIBLE_CAMERA, true);
+		source.roles.lighting = true;
+	}
 	source.object = op;
 	source.mg = mg;
 	source.material = GetStackMaterial(inherited.stack);
@@ -627,6 +637,8 @@ maxon::Result<void> SceneExporter::AddMeshLeaf(cinema::BaseObject* object, const
 	leaf.nameKey = NameKey(inherited.keyPath);
 	leaf.objectId = inherited.objectId;
 	leaf.element = inherited.element;
+	// The screen of a Cycles 4D light object emits (0.4.0, Y2: Resolve).
+	leaf.cycles4dLight = inherited.cycles4dLight && IsCycles4DLightScreen(object) ? inherited.cycles4dLight : nullptr;
 	_leaves.Append(std::move(leaf)) iferr_return;
 	if (_settings.noteFollowed && inherited.deformed && inherited.ownerObject &&
 		(_deformedOwners.IsEmpty() || _deformedOwners[_deformedOwners.GetCount() - 1] != inherited.ownerObject))
@@ -937,6 +949,23 @@ static void InheritOctaneObjectTag(const cinema::BaseObject* op, ObjectVisibilit
 	visibility.shadow = GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true);
 }
 
+// What Cycles 4D's cyObject tag of @p op hands to it and everything below it (Walk; 0.4.0, Y3): its ray visibility and shadow
+// catcher, until another one, as a Compositing tag's (measured in Cycles 4D: a Null's tag hides the cube below it, the cube's own
+// tag at its defaults shows it again).
+static void InheritCycles4DObjectTag(const cinema::BaseObject* op, ObjectVisibility& visibility)
+{
+	Cycles4DVisibility read;
+	if (!ReadCycles4DObjectTag(op, read))
+		return;
+	visibility.camera = read.camera;
+	visibility.diffuse = read.diffuse;
+	visibility.glossy = read.glossy;
+	visibility.transmission = read.transmission;
+	visibility.volumeScatter = read.volumeScatter;
+	visibility.shadow = read.shadow;
+	visibility.shadowCatcher = read.shadowCatcher;
+}
+
 // What a Compositing tag on @p op hands to it and everything below it, until another one (Walk): its visibility switches
 // and the first enabled Object Buffer as the pass index; the rest is named.
 maxon::Result<void> SceneExporter::InheritCompositingTag(const cinema::BaseObject* op, Inherited& inherited)
@@ -1021,6 +1050,67 @@ void SceneExporter::InheritObjectTags(const cinema::BaseObject* op, maxon::UInt6
 	}
 }
 
+// A render instance or multi-instance (@p op; Walk): it has no geometry of its own; what it refers to is walked at its place, or
+// once with an instance set of its copies.
+maxon::Result<void> SceneExporter::WalkRenderInstance(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+	maxon::UInt64 key, maxon::Bool layerVisible, maxon::Bool renders)
+{
+	iferr_scope;
+	// Render instances and multi-instances have no geometry of their own.
+	const cinema::InstanceObject* const instance = static_cast<const cinema::InstanceObject*>(op);
+	cinema::BaseObject* const reference = const_cast<cinema::BaseObject*>(instance->GetReferenceObject(_doc));
+	if (renders && reference && inherited.instanceDepth < MAX_INSTANCE_DEPTH)
+	{
+		Inherited forReference = inherited;
+		forReference.layerVisible = layerVisible;
+		forReference.followable = false;
+		++forReference.instanceDepth;
+		// Redshift varies its random nodes by the object a render instance shows, not by the
+		// instance (measured: every render instance of one object, and every clone of a Cloner
+		// in render-instance or multi-instance mode, gets one value): the key path is the
+		// reference's own. A reference in the same tree as the instance (a Cloner's cache) is
+		// found under the same path above that tree as the instance.
+		{
+			const cinema::BaseObject* rootOfReference = reference;
+			while (rootOfReference->GetUp())
+				rootOfReference = rootOfReference->GetUp();
+			const cinema::BaseObject* rootOfInstance = op;
+			while (rootOfInstance->GetUp())
+				rootOfInstance = rootOfInstance->GetUp();
+			maxon::String parentKey = TreePath(reference->GetUp());
+			const maxon::String instanceTree = TreePath(op);
+			const maxon::Int above = inherited.keyPath.GetLength() - instanceTree.GetLength();
+			if (rootOfReference == rootOfInstance && above > 0 && inherited.keyPath.EndsWith(instanceTree))
+				parentKey = JoinPath(inherited.keyPath.GetPart(0, above - 1), parentKey);
+			forReference.keyPath = parentKey;
+		}
+		if (!instance->IsMultiInstance())
+		{
+			Walk(reference, mg, forReference, path, true, MixKeys(key, reference->GetGUID()), true) iferr_return;
+		}
+		else if (inherited.instanceSet != NOTOK)
+		{
+			_notes.Append(FormatString("Instance \"@\": a multi-instance inside a multi-instance is not exported.", op->GetName())) iferr_return;
+		}
+		else if (instance->GetInstanceMatrices() && !instance->GetInstanceMatrices()->IsEmpty())
+		{
+			// The reference is walked once, placed relative to a copy; each mesh found in it
+			// becomes an instancer with one matrix per copy.
+			InstanceSet set;
+			set.matrices = instance->GetInstanceMatrices();
+			const maxon::BaseArray<maxon::Color64>* const colors = instance->GetInstanceColors();
+			if (colors && colors->GetCount() == set.matrices->GetCount())
+				set.colors = colors;
+			_instanceSets.Append(set) iferr_return;
+			forReference.instanceSet = _instanceSets.GetCount() - 1;
+			forReference.hasColor = false;
+			forReference.element = ElementRef();   // which clone a copy is, is not known for a multi-instance
+			Walk(reference, cinema::Matrix(), forReference, path, true, MixKeys(key, reference->GetGUID()), true) iferr_return;
+		}
+	}
+	return maxon::OK;
+}
+
 maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Matrix& mg, Inherited inherited, const maxon::String& parentPath,
 	maxon::Bool instanceRoot, maxon::UInt64 key, maxon::Bool inCache)
 {
@@ -1069,6 +1159,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 
 	// An Octane Object tag (0.4.0, P3) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
 	InheritOctaneObjectTag(op, inherited.visibility);
+	if (_settings.cycles4dTags)
+		InheritCycles4DObjectTag(op, inherited.visibility);   // Cycles 4D's cyObject tag (0.4.0, Y3), the same way
 	InheritObjectTags(op, key, inCache, inherited);
 	// A Cycles Light tag works only on one of Cinema 4D's lights (lights/light_tag.h).
 	if (FindLightTag(op) && !IsTaggableLight(op))
@@ -1355,6 +1447,15 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		// links is dropped in Collect()). Its children are walked below as any.
 		AddXParticlesLeaf(op, mg, inherited, path, key, inCache) iferr_return;
 	}
+	else if ((type == CYCLES4D_SKY || type == CYCLES4D_ENVIRONMENT) && _settings.cycles4dLights)
+	{
+		// Cycles 4D's sky and environment (0.4.0, Y2): their world (cycles4d_lights.h), not the Sky in a cyEnvironment's cache. Like
+		// a Redshift light they carry the "used by a generator" mark themselves.
+		if (inherited.visible && layerVisible && op->GetDeformMode())
+		{
+			AddWorldSource(WORLDPART::CYCLES4D, op, mg, inherited) iferr_return;
+		}
+	}
 	else if (type == Osky || type == Obackground)
 	{
 		// (Cinema 4D's Background object since 0.3.0, F13 W31: what the camera sees, behind every other environment.)
@@ -1367,58 +1468,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == Oinstance && GetIntParameter(op, INSTANCEOBJECT_RENDERINSTANCE_MODE, INSTANCEOBJECT_RENDERINSTANCE_MODE_NONE) != INSTANCEOBJECT_RENDERINSTANCE_MODE_NONE)
 	{
-		// Render instances and multi-instances have no geometry of their own.
-		const cinema::InstanceObject* const instance = static_cast<const cinema::InstanceObject*>(op);
-		cinema::BaseObject* const reference = const_cast<cinema::BaseObject*>(instance->GetReferenceObject(_doc));
-		if (renders && reference && inherited.instanceDepth < MAX_INSTANCE_DEPTH)
-		{
-			Inherited forReference = inherited;
-			forReference.layerVisible = layerVisible;
-			forReference.followable = false;
-			++forReference.instanceDepth;
-			// Redshift varies its random nodes by the object a render instance shows, not by the
-			// instance (measured: every render instance of one object, and every clone of a Cloner
-			// in render-instance or multi-instance mode, gets one value): the key path is the
-			// reference's own. A reference in the same tree as the instance (a Cloner's cache) is
-			// found under the same path above that tree as the instance.
-			{
-				const cinema::BaseObject* rootOfReference = reference;
-				while (rootOfReference->GetUp())
-					rootOfReference = rootOfReference->GetUp();
-				const cinema::BaseObject* rootOfInstance = op;
-				while (rootOfInstance->GetUp())
-					rootOfInstance = rootOfInstance->GetUp();
-				maxon::String parentKey = TreePath(reference->GetUp());
-				const maxon::String instanceTree = TreePath(op);
-				const maxon::Int above = inherited.keyPath.GetLength() - instanceTree.GetLength();
-				if (rootOfReference == rootOfInstance && above > 0 && inherited.keyPath.EndsWith(instanceTree))
-					parentKey = JoinPath(inherited.keyPath.GetPart(0, above - 1), parentKey);
-				forReference.keyPath = parentKey;
-			}
-			if (!instance->IsMultiInstance())
-			{
-				Walk(reference, mg, forReference, path, true, MixKeys(key, reference->GetGUID()), true) iferr_return;
-			}
-			else if (inherited.instanceSet != NOTOK)
-			{
-				_notes.Append(FormatString("Instance \"@\": a multi-instance inside a multi-instance is not exported.", op->GetName())) iferr_return;
-			}
-			else if (instance->GetInstanceMatrices() && !instance->GetInstanceMatrices()->IsEmpty())
-			{
-				// The reference is walked once, placed relative to a copy; each mesh found in it
-				// becomes an instancer with one matrix per copy.
-				InstanceSet set;
-				set.matrices = instance->GetInstanceMatrices();
-				const maxon::BaseArray<maxon::Color64>* const colors = instance->GetInstanceColors();
-				if (colors && colors->GetCount() == set.matrices->GetCount())
-					set.colors = colors;
-				_instanceSets.Append(set) iferr_return;
-				forReference.instanceSet = _instanceSets.GetCount() - 1;
-				forReference.hasColor = false;
-				forReference.element = ElementRef();   // which clone a copy is, is not known for a multi-instance
-				Walk(reference, cinema::Matrix(), forReference, path, true, MixKeys(key, reference->GetGUID()), true) iferr_return;
-			}
-		}
+		WalkRenderInstance(op, mg, inherited, path, key, layerVisible, renders) iferr_return;
 	}
 	else
 	{
@@ -1434,6 +1484,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			Inherited forCache = inherited;
 			forCache.layerVisible = layerVisible;
 			forCache.deformed = inherited.deformed || cacheIsDeformed;
+			// The screen in a Cycles 4D light object's cache emits (0.4.0, Y2: AddMeshLeaf).
+			forCache.cycles4dLight = _settings.cycles4dLights && IsCycles4DLightObject(op) ? op : inherited.cycles4dLight;
 			// A "Render Perfect" sphere in a render document prepared by Cinema 4D before 2026.2
 			// (see Inherited::sphereCache; measured with 2024.5).
 			forCache.sphereCache = type == Osphere && !consumed;
@@ -1750,7 +1802,12 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 		cinema::Vector displayColor;
 		const maxon::Bool displayed = layers.IsEmpty() && GetDisplayColor(leaf.object, leaf.ownerObject, displayColor);
 		maxon::String materialId;
-		if (displayed)
+		if (leaf.cycles4dLight)
+		{
+			// The screen of a Cycles 4D light object: its radiance, whatever it wears (0.4.0, Y2: scene/cycles4d_lights.h).
+			materialId = state.materials.GetEmissionMaterialId(Cycles4DLightRadiance(leaf.cycles4dLight, _colors)) iferr_return;
+		}
+		else if (displayed)
 		{
 			materialId = state.materials.GetDisplayColorMaterialId(displayColor) iferr_return;
 		}
@@ -2711,7 +2768,14 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 		writer.Warn(FormatString("Emitter \"@\": its Redshift Object tag renders the particles as @; they render as spheres of their radius.", name,
 			mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS ? "points"_s : mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS ? "quads"_s : "custom objects"_s));
 	}
-	NoteCycles4DInstance(writer, leaf.object);
+	// Cycles 4D's Instance tag's Size Variation (0.4.0, Y3): a look-alike drawn per particle id, so the ids are read too.
+	maxon::Int32 seed = 0;
+	const maxon::Float64 variation = _settings.cycles4dTags ? GetCycles4DSizeVariation(leaf.object, seed) : 0.0;
+	if (variation > 0.0 && !wanted.Contains(ELEMENT::PARTICLE_ID))
+	{
+		wanted.Append(ELEMENT::PARTICLE_ID) iferr_return;
+	}
+	NoteCycles4DInstance(writer, leaf.object, _settings.cycles4dTags);
 
 	ParticleTable* const table = NewObj(ParticleTable) iferr_return;
 	_tables.Append(table) iferr_return;
@@ -2732,6 +2796,11 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 			: "reading them through X-Particles' Python module failed"_s));
 		NoteFixed(leaf.ownerObject) iferr_return;
 		return maxon::OK;
+	}
+	if (variation > 0.0 && table->columns[maxon::Int(ELEMENT::PARTICLE_RADIUS)] != NOTOK)
+	{
+		VaryCycles4DSizes(table->values.GetFirst() + table->columns[maxon::Int(ELEMENT::PARTICLE_RADIUS)], table->Column(ELEMENT::PARTICLE_ID), table->count,
+			variation, seed);
 	}
 	_elements.AddTable(leaf.object, table) iferr_return;
 	NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
@@ -3210,7 +3279,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		_lightLinking = _lightLinking || linked;
 		const maxon::String id = KeyId("light_", leaf.key);
 		ExportLight(writer, _coords, _colors, leaf.object, leaf.mg, id, _settings.lightMultiplier, linked ? &linking : nullptr,
-			EeveeHidesLights(_settings), _settings.eevee) iferr_return;
+			EeveeHidesLights(_settings), _settings.eevee, _settings.cycles4dLights && IsSetUpForCycles4D(_doc)) iferr_return;
 		// An object of the document is walked under its own GUID (Collect, Walk), with its matrix
 		// formed from the local ones of its parents: such a light can be written again by itself.
 		if (leaf.key == ObjectKey(leaf.object))
@@ -3234,7 +3303,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 
 	if (_camera && _settings.writeCamera)
 	{
-		CameraValues camera = CameraValues::Read(_camera);
+		CameraValues camera = CameraValues::Read(_camera, _settings.cycles4dTags);
 		// Octane's auto focus (0.4.0, P2), among the meshes of this export.
 		FocusAutomatically(camera);
 		cinema::Matrix cameraMotion[2];
@@ -3249,7 +3318,8 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			moves ? cameraMotion : nullptr) iferr_return;
 		// The camera's effects (the Imager tab of its Cycles Camera tag). Without any there is no item,
 		// and Blender's compositor stays off.
-		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager, _settings.octanePost) iferr_return;
+		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager, _settings.octanePost,
+			_settings.cycles4dTags) iferr_return;
 		ImagerTarget target;
 		target.blenderVersion = _settings.blenderVersion;
 		target.eevee = _settings.eevee;
@@ -3425,7 +3495,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 			(source.roles.lighting && used[1] && used[1]->kind == WORLDPART::DOME));
 	};
 	static const maxon::Char* const KIND_NAMES[] = { "", "Sky object", "Redshift dome light", "Cycles Environment", "Background object", "Environment object",
-		"Octane environment" };
+		"Octane environment", "Cycles 4D sky" };
 	maxon::Bool alone = used[0] || used[1];
 	for (const WorldSource& source : _worlds)
 	{
@@ -3470,7 +3540,19 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 		_writtenWorld.objects[role] = used[role]->object;
 		_writtenWorld.roles[role] = used[role]->roles;
 	}
-	ExportWorldItem(state.materials, parts[0], parts[1], parts[2], maxon::Block<const WorldPart>(domes.GetFirst(), domes.GetCount()), _settings.worldColor, _settings.worldStrength, &_writtenWorld.images) iferr_return;
+	// A scene set up for Cycles 4D without an environment for either role: black, as Cycles 4D renders it (0.4.0, Y2; measured: a
+	// card 0 without a sky), unless the Render Settings' world is set.
+	cinema::Vector worldColor = _settings.worldColor;
+	maxon::Float64 worldStrength = _settings.worldStrength;
+	if (!used[0] && !used[1] && domes.IsEmpty() && _settings.cycles4dLights && worldColor == RENDER_SETTINGS_WORLD_COLOR && worldStrength == 1.0 &&
+		IsSetUpForCycles4D(_doc))
+	{
+		writer.Warn("Cycles 4D: the scene is set up for Cycles 4D (its render settings are in the render data) and has no sky: its world is black, as "
+			"Cycles 4D renders it (a world colour set in the Render Settings is used instead)."_s);
+		worldColor = cinema::Vector(0.0);
+		worldStrength = 0.0;
+	}
+	ExportWorldItem(state.materials, parts[0], parts[1], parts[2], maxon::Block<const WorldPart>(domes.GetFirst(), domes.GetCount()), worldColor, worldStrength, &_writtenWorld.images) iferr_return;
 	_writtenWorld.alone = alone;
 	return maxon::OK;
 }
@@ -3558,6 +3640,8 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		maxon::String extra;
 		if (leaf.instanceSet != NOTOK)
 			extra = FormatString(" instances=@", _instanceSets[leaf.instanceSet].matrices->GetCount());
+		if (leaf.cycles4dLight)
+			extra += " emits"_s;    // the screen of a Cycles 4D light object (0.4.0, Y2)
 		text += FormatString("mesh \"@\" points=@ polygons=@ pos=@ size=@ material=\"@\"@\n", leaf.path, mesh->GetPointCount(), mesh->GetPolygonCount(),
 			VectorText(leaf.mg.off), VectorText(mesh->GetRad() * 2.0), material ? material->GetName() : maxon::String(), extra);
 	}
@@ -3568,6 +3652,8 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 			text += FormatString("sky \"@\" material=\"@\"\n", source.object->GetName(), source.material ? source.material->GetName() : maxon::String());
 		else if (source.kind == WORLDPART::OCTANE)
 			text += FormatString("octane environment \"@\"\n", source.object->GetName());
+		else if (source.kind == WORLDPART::CYCLES4D)
+			text += FormatString("cycles4d sky \"@\" material=\"@\"\n", source.object->GetName(), source.material ? source.material->GetName() : maxon::String());
 		else if (source.kind == WORLDPART::DOME)
 			text += FormatString("@ \"@\"\n", source.object->GetType() == Orssky ? "redshift sky"_s : "dome"_s, source.object->GetName());
 		else if (source.kind == WORLDPART::BACKGROUND)

@@ -23,6 +23,7 @@
 #include "coords.h"
 #include "environment_export.h"
 #include "light_export.h"
+#include "cycles4d_lights.h"
 #include "octane_environment.h"
 #include "parameters.h"
 #include "redshift_ids.h"
@@ -1157,6 +1158,7 @@ static maxon::Result<NodeOutput> AddPart(MaterialExporter& materials, NodeGraph&
 		case WORLDPART::ENVIRONMENT: return AddEnvironment(materials, graph, part.object, part.mg, defaultColor, defaultStrength, images);
 		case WORLDPART::BACKGROUND: return AddBackgroundObject(materials, graph, part.object, part.material);
 		case WORLDPART::OCTANE: return AddOctaneEnvironment(materials, graph, part.object, part.mg);
+		case WORLDPART::CYCLES4D: return AddCycles4DWorld(materials, graph, part.object, part.material);
 		default: return AddBackground(graph, cinema::Vector(0.0), 0.0);
 	}
 }

@@ -225,7 +225,38 @@ maxon::Float64 GetEmitterParticleScale(const cinema::BaseObject* emitter)
 	}
 }
 
-void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter)
+maxon::Float64 GetCycles4DSizeVariation(const cinema::BaseObject* emitter, maxon::Int32& seed)
+{
+	const cinema::BaseTag* const tag = GetCycles4DInstanceTag(emitter);
+	if (!tag || GetEmitterSpheres(emitter) != EMITTER_SPHERES::CYCLES4D)
+		return 0.0;
+	seed = GetIntParameter(tag, XP_CYCLES4D_INSTANCE_SEED, 1234);
+	return maxon::Max(GetFloatParameter(tag, XP_CYCLES4D_INSTANCE_SIZE_VAR, 0.0), 0.0);
+}
+
+void VaryCycles4DSizes(maxon::Float32* radii, const maxon::Float32* ids, maxon::Int count, maxon::Float64 variation, maxon::Int32 seed)
+{
+	// A number in [0, 1) from a hash of the id, the seed and a stream (SplitMix64's finaliser, its top 53 bits).
+	const auto draw = [seed](maxon::Float32 id, maxon::UInt64 stream) -> maxon::Float64
+	{
+		maxon::UInt64 x = (maxon::UInt64(maxon::Int64(id)) * 0x9E3779B97F4A7C15ULL) ^ (maxon::UInt64(maxon::UInt32(seed)) << 32) ^ (stream * 0xD1B54A32D192ED03ULL);
+		x ^= x >> 30;
+		x *= 0xBF58476D1CE4E5B9ULL;
+		x ^= x >> 27;
+		x *= 0x94D049BB133111EBULL;
+		x ^= x >> 31;
+		return maxon::Float64(x >> 11) / 9007199254740992.0;
+	};
+	for (maxon::Int i = 0; i < count; ++i)
+	{
+		// u is the mean of two uniform numbers: Cycles 4D's spread (measured: standard deviation 0.19 and 0.21, a triangle's 0.204).
+		const maxon::Float32 id = ids ? ids[i] : maxon::Float32(i);
+		const maxon::Float64 u = 0.5 * (draw(id, 1) + draw(id, 2));
+		radii[i] = maxon::Float32(maxon::Float64(radii[i]) * maxon::Max(0.0, 1.0 + variation * (u - 0.5)));
+	}
+}
+
+void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter, maxon::Bool variation)
 {
 	const cinema::BaseTag* const tag = GetCycles4DInstanceTag(emitter);
 	if (!tag || GetEmitterSpheres(emitter) != EMITTER_SPHERES::CYCLES4D)
@@ -238,7 +269,12 @@ void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter
 		writer.Warn(FormatString("Emitter \"@\": its Cycles 4D Instance tag places objects on the particles; they render as spheres of their radius "
 			"times its Size Multiplier.", name));
 	}
-	if (GetFloatParameter(tag, XP_CYCLES4D_INSTANCE_SIZE_VAR, 0.0) > 0.0)
+	if (GetFloatParameter(tag, XP_CYCLES4D_INSTANCE_SIZE_VAR, 0.0) > 0.0 && variation)
+	{
+		writer.Warn(FormatString("Emitter \"@\": its Cycles 4D Instance tag's Size Variation is a look-alike: each sphere is the radius times the Size "
+			"Multiplier times 1 + variation x (u - 1/2), u a random number of its own, as in Cycles 4D, but not Cycles 4D's number.", name));
+	}
+	else if (GetFloatParameter(tag, XP_CYCLES4D_INSTANCE_SIZE_VAR, 0.0) > 0.0)
 	{
 		writer.Warn(FormatString("Emitter \"@\": its Cycles 4D Instance tag's Size Variation is not translated; every sphere is the particle's radius "
 			"times the Size Multiplier.", name));

@@ -65,7 +65,8 @@ struct ImagerChain
 	maxon::BaseArray<maxon::String> unknown;
 	/// The camera's exposure in stops, applied to the scene-linear picture before the layers and before
 	/// the view: the Color tab's (CYCLESCAMERA_COLOR_EXPOSURE) plus a Redshift camera's (ReadRedshiftExposure) plus the
-	/// Octane Camera tag's Imager's (ReadOctaneImager, log2 of its factor). It does not depend on the Imager tab's switch.
+	/// Octane Camera tag's Imager's (ReadOctaneImager, log2 of its factor) plus Cycles 4D's cyCamera tag's (log2 of its Exposure). It
+	/// does not depend on the Imager tab's switch.
 	maxon::Float64 exposure = 0.0;
 	/// The Octane Camera tag's Imager after the exposure (0.4.0, P1): before the Color tab's corrections, so that the Cycles
 	/// Camera tag acts on Octane's look as Redshift's layers come before the tag's own (docs/architecture.md, decision 39).
@@ -111,9 +112,11 @@ struct ImagerChain
 	/// Render Settings' "Scene Translation" > "Redshift"; all of it by default): its exposure, and as layers
 	/// before the tag's own (scene/redshift_camera.h, ReadRedshiftEffects). So is the Octane Camera tag's Imager while
 	/// @p octane is on (the Render Settings' "Scene Translation" > "Octane", "Camera Imager"; scene/octane_camera.h) and its post
-	/// processing while @p octanePost is on ("Camera Post Processing"; ReadOctanePost), as the first layers.
+	/// processing while @p octanePost is on ("Camera Post Processing"; ReadOctanePost), as the first layers. Cycles 4D's cyCamera tag's
+	/// Exposure while @p cycles4d is on ("Scene Translation" > "Cycles 4D", "Camera and Object Tags"; 0.4.0, Y3: log2 of its factor,
+	/// scene/cycles4d_tags.h) adds its stops to the exposure.
 	static maxon::Result<ImagerChain> Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift = RedshiftTranslation(),
-		maxon::Bool octane = true, maxon::Bool octanePost = true);
+		maxon::Bool octane = true, maxon::Bool octanePost = true, maxon::Bool cycles4d = true);
 };
 
 /// What renders the picture the `compositor` item is for.

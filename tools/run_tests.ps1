@@ -440,6 +440,19 @@ $c4dTests = @(
   # camera tag on the render camera, its render settings; none where they are switched off or absent. Field XParticles.
   @{ Name = "cycles4d_notes"; XParticles = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
      Covers = @("${P}scene/cycles4d_*", "${P}scene/scene_exporter.*", "${P}scene/scene_dump.*") },
+  # Cycles 4D's lights and world (0.4.0, Y2), next to Cycles 4D itself: soft box and ring light on a card (strengths, colours), the
+  # soft box's screen seen; the spot light on its own (Cycles 4D renders no light from it); Cinema 4D's lights in a scene set up for
+  # Cycles 4D (omni, spot, area, disc, a sun and the cyLight tag) and outside one; the black world, the cySky; the switch "Lights and
+  # World" off; the console lines. Field XParticles.
+  @{ Name = "cycles4d_lights"; XParticles = $true
+     Covers = @("${P}scene/cycles4d_*", "${P}scene/light_export.*", "${P}scene/environment_export.*", "${P}scene/scene_exporter.*",
+                "${P}materials/material_export.*", "${P}videopost/render_settings_*", "tools/make_settings.py") },
+  # Cycles 4D's camera and object tags (0.4.0, Y3), next to Cycles 4D itself: the cyCamera tag's exposure and depth of field (blur
+  # sizes, ratio, blades; F-Stop against the thin lens), the Cycles Camera tag winning; the cyObject tag's visibility as inherited,
+  # shadow and shadow catcher; the switch "Camera and Object Tags" off; the console lines. Field XParticles.
+  @{ Name = "cycles4d_camera"; XParticles = $true
+     Covers = @("${P}scene/cycles4d_*", "${P}scene/camera_export.*", "${P}scene/imager_export.*", "${P}scene/scene_exporter.*",
+                "${P}ipr/ipr_controller.*", "${P}videopost/render_settings_*", "tools/make_settings.py") },
   # The particles of an X-Particles emitter (0.4.0, X2), read through X-Particles' Python module from the plugin, next to Redshift
   # with its Object tag (geometry, the Scale Multiplier, Redshift's user data nodes and a Cycles graph's Attribute node reading
   # colour, age, id, size, life, velocity, distance, group, mass, temperature; the default material); as sent (a .blend read in

@@ -142,6 +142,8 @@ static const Setting SETTINGS[] =
 	{ CYCLES_REDSHIFT_COLOR_CONTROLS, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Color Controls" },
 	{ CYCLES_OCTANE_IMAGER, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Camera Imager" },
 	{ CYCLES_OCTANE_POST, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Camera Post Processing" },
+	{ CYCLES_CYCLES4D_LIGHTS, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Lights and World" },
+	{ CYCLES_CYCLES4D_TAGS, SETTINGTYPE::BOOL, 1.0, nullptr, nullptr, 500, "Camera and Object Tags" },
 	{ CYCLES_OUTPUT_RESOLUTION_X, SETTINGTYPE::INT, 1920.0, nullptr, nullptr, 500, "Resolution X" },
 	{ CYCLES_OUTPUT_RESOLUTION_Y, SETTINGTYPE::INT, 1080.0, nullptr, nullptr, 500, "Y" },
 	{ CYCLES_OUTPUT_PERCENTAGE, SETTINGTYPE::INT, 100.0, nullptr, nullptr, 500, "%" },

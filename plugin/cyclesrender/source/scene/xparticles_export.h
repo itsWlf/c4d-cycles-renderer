@@ -60,8 +60,23 @@ maxon::Float64 GetEmitterParticleScale(const cinema::BaseObject* emitter);
 
 /// Says in the console what of the emitter @p emitter's Cycles 4D Instance tag is not translated, where that tag decides how
 /// its particles render (GetEmitterSpheres gives CYCLES4D): objects in its list (the particles render as spheres) and a Size
-/// Variation (every sphere is the radius times the Size Multiplier).
-void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter);
+/// Variation: with @p variation (the Render Settings' "Camera and Object Tags", 0.4.0, Y3) as a look-alike (VaryCycles4DSizes),
+/// without it not translated (every sphere is the radius times the Size Multiplier).
+void NoteCycles4DInstance(SceneWriter& writer, const cinema::BaseObject* emitter, maxon::Bool variation);
+
+/// The Size Variation of the Cycles 4D Instance tag that decides how @p emitter's particles render (GetEmitterSpheres gives
+/// CYCLES4D), and its Seed into @p seed; 0 for any other emitter.
+maxon::Float64 GetCycles4DSizeVariation(const cinema::BaseObject* emitter, maxon::Int32& seed);
+
+//----------------------------------------------------------------------------------------
+/// The Cycles 4D Instance tag's Size Variation @p variation as a look-alike (0.4.0, Y3): every radius of @p radii (one per
+/// particle) times 1 + v (u - 1/2), held at 0 or more, u the mean of two numbers in [0, 1) drawn from the particle's id (@p ids, one
+/// per particle) and @p seed. Measured in Cycles 4D (27 lone spheres, variations 1 and 2, seeds 1234 and 99): each sphere's size is
+/// that of its radius times 1 + v (u - 1/2), the same u at either variation, a new u for another seed; u lies in 0.13 to 0.97 with
+/// a mean of 0.46 and 0.54 and a standard deviation of 0.19 and 0.21 (a triangle on [0, 1]: 0.204). Cycles 4D's own numbers are
+/// not reproduced: the spread is the same, which particle gets which size not.
+//----------------------------------------------------------------------------------------
+void VaryCycles4DSizes(maxon::Float32* radii, const maxon::Float32* ids, maxon::Int count, maxon::Float64 variation, maxon::Int32 seed);
 
 /// True when the trail @p trail is the input of the object above it, a generator that takes its children (a Sweep, an
 /// Extrude, a Cloner; switched on), which then renders what it makes of it instead. X-Particles' objects carry Cinema 4D's

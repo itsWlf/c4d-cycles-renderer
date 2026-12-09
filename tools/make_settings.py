@@ -501,6 +501,19 @@ PAGE = [
             # (scene/octane_camera.cpp, ReadOctanePost). Off: none of it, and no console line about what of it is translated.
             B(1531, "CYCLES_OCTANE_POST", "Camera Post Processing", True, None),
         ]),
+        # 0.4.0, Y2 and Y3: INSYDIUM's Cycles 4D (inside X-Particles' Fused). Group 2214 and ids 1532, 1533, the next free ones
+        # after Octane's. Read by the plugin, never sent (path None).
+        group(2214, "CYCLES_GROUP_CYCLES4D", "Cycles 4D", [
+            # On: Cycles 4D's soft boxes and ring lights light the scene (their screen's mesh emits Strength x Color), a cySky's or
+            # cyEnvironment's world is translated as far as it can be read, and in a scene set up for Cycles 4D (its render
+            # settings, the video post "Cycles 4D", switched on in the render data) a world without a sky is black and Cinema 4D's
+            # own lights take Cycles 4D's brightness, as Cycles 4D renders them (scene/cycles4d_lights.cpp; one console line
+            # says when). Off: none of it, as before 0.4.0.
+            B(1532, "CYCLES_CYCLES4D_LIGHTS", "Lights and World", True, None),
+            # On: the cyCamera tag on the camera the render looks through (its exposure and depth of field) and the cyObject tag's
+            # visibility and shadow catcher (scene/cycles4d_tags.cpp). Off: neither, as before 0.4.0.
+            B(1533, "CYCLES_CYCLES4D_TAGS", "Camera and Object Tags", True, None),
+        ]),
     ]),
 
     group(2006, "CYCLES_GROUP_PASSES", "AOVs", [

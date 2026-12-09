@@ -69,6 +69,7 @@ static const maxon::Int32 XP_CYCLES4D_INSTANCE_TAG = 1036452;
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_OBJECTS = 5001;        ///< "Objects" (an in/exclude list; empty: spheres)
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_SIZE = 5002;           ///< "Size Multiplier" (1 for a new tag)
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_SIZE_VAR = 5004;       ///< "Size Variation" (0 for a new tag)
+static const maxon::Int32 XP_CYCLES4D_INSTANCE_SEED = 5005;           ///< "Seed" (1234 for a new tag; 0.4.0, Y3)
 
 // --- What is named and not translated (scene/xparticles_export.h) ------------------------------------------------------
 

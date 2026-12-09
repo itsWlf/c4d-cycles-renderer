@@ -233,11 +233,14 @@ const cinema::BaseVideoPost* FindRedshiftRenderer(const cinema::BaseDocument* do
 /// @param[in] eevee       The frame is rendered by Eevee, which has no light node trees: a standard
 ///                        light's falloff is approximated by its power and a custom distance instead
 ///                        (scene/light_falloff.h), and the console says so.
+/// @param[in] cycles4d    The scene is set up for Cycles 4D and its lights are translated (0.4.0, Y2: IsSetUpForCycles4D and the
+///                        Render Settings' "Lights and World"): one of Cinema 4D's own lights renders as Cycles 4D renders it
+///                        (TranslateCycles4DSceneLight, scene/cycles4d_lights.h) unless a Cycles Light tag's Light tab is on.
 /// @return  False when the light emits nothing or is switched off, and was skipped.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> ExportLight(SceneWriter& writer, const Coords& coords, const DocumentColors& colors, const cinema::BaseObject* light,
 	const cinema::Matrix& mg, const maxon::String& id, maxon::Float64 multiplier, const LightLinking* linking = nullptr,
-	maxon::Bool eeveeHidesLights = false, maxon::Bool eevee = false);
+	maxon::Bool eeveeHidesLights = false, maxon::Bool eevee = false, maxon::Bool cycles4d = false);
 
 /// The first Blender whose Eevee shows a light to the camera when the light's Camera visibility is
 /// on, as BlenderVersionCode() (measured: 5.0.0 and 5.1.2 never, 5.2.3 and 5.3.0 as Cycles does).

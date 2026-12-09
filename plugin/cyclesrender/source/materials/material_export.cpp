@@ -1572,6 +1572,36 @@ maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const c
 	return id;
 }
 
+maxon::Result<maxon::String> MaterialExporter::GetEmissionMaterialId(const cinema::Vector& radiance)
+{
+	iferr_scope;
+	const maxon::String key = FormatString("emission:@,@,@", maxon::String::FloatToString(radiance.x, -1, 9), maxon::String::FloatToString(radiance.y, -1, 9),
+		maxon::String::FloatToString(radiance.z, -1, 9));
+	if (_known)
+	{
+		// Only what an earlier export wrote (SetKnownIds).
+		const auto* const known = _known->ids.Find(key);
+		_unknown = _unknown || !known;
+		return known ? known->GetValue() : maxon::String();
+	}
+	if (const auto* const known = _materials.Find(key))
+		return known->GetValue();
+	const maxon::String id = FormatString("material_emission_@", _materials.GetCount());
+	_materials.Insert(key, id) iferr_return;
+	NodeGraph graph;
+	const maxon::Int emission = graph.Add("ShaderNodeEmission") iferr_return;
+	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
+	// The colour's largest channel as the strength, so that the colour stays within 0 to 1.
+	const maxon::Float64 strength = maxon::Max(maxon::Max(radiance.x, radiance.y), maxon::Max(radiance.z, 0.0));
+	graph.SetInput(emission, "Color", strength > 0.0 ? radiance / strength : cinema::Vector(0.0));
+	graph.SetInput(emission, "Strength", strength);
+	graph.Link(NodeOutput { emission, "Emission"_s }, output, "Surface") iferr_return;
+	JsonWriter& json = _writer.BeginItem("material", id);
+	graph.Write(json);
+	_writer.EndItem();
+	return id;
+}
+
 maxon::Result<maxon::String> MaterialExporter::GetVolumeMaterialId(cinema::BaseMaterial* material)
 {
 	iferr_scope;

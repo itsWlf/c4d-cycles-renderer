@@ -7,6 +7,7 @@
 
 #include "../materials/node_graph.h"
 #include "../tags/camera_tag.h"
+#include "cycles4d_tags.h"
 #include "imager_built.h"
 #include "imager_export.h"
 #include "light_export.h"
@@ -81,7 +82,7 @@ maxon::Result<void> ImagerChain::AppendLayer(const maxon::Char* effectName, maxo
 }
 
 maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift, maxon::Bool octane,
-	maxon::Bool octanePost)
+	maxon::Bool octanePost, maxon::Bool cycles4d)
 {
 	iferr_scope;
 	ImagerChain chain;
@@ -101,6 +102,9 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 		chain.exposure += maxon::Log2(imager.exposure);
 		chain.octane = imager.color;
 	}
+	// Cycles 4D's cyCamera tag's Exposure (0.4.0, Y3): a factor, its stops added to the others.
+	if (cycles4d)
+		chain.exposure += ReadCycles4DExposureStops(camera);
 	// The Octane Camera tag's post processing (0.4.0, P5): the first layers, built before the Octane Imager's corrections.
 	if (octanePost)
 	{

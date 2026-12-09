@@ -11,6 +11,7 @@
 
 #include "../tags/camera_tag.h"
 #include "camera_export.h"
+#include "cycles4d_tags.h"
 #include "octane_camera.h"
 #include "parameters.h"
 #include "redshift_camera.h"
@@ -252,7 +253,7 @@ static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseCo
 	}
 }
 
-CameraValues CameraValues::Read(const cinema::BaseObject* camera)
+CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cycles4d)
 {
 	CameraValues values;
 	values.name = camera->GetName();
@@ -312,6 +313,9 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera)
 		// The Octane Camera tag's thin lens (0.4.0, P2), on a perspective view only (its orthographic and other camera types are
 		// named, scene/octane_notes.cpp).
 		ReadOctaneDepthOfField(camera, values);
+		// Cycles 4D's cyCamera tag (0.4.0, Y3), before the Cycles Camera tag, whose checked box wins.
+		if (cycles4d)
+			ReadCycles4DDepthOfField(camera, values);
 	}
 
 	if (const cinema::BaseTag* const tag = FindCameraTag(camera))

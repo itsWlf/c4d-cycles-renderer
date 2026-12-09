@@ -19,6 +19,7 @@
 #include "../lights/light_tag.h"
 #include "light_export.h"
 #include "redshift_sky.h"
+#include "cycles4d_lights.h"
 #include "light_falloff.h"
 #include "octane_ids.h"
 #include "octane_light.h"
@@ -999,7 +1000,7 @@ static void NoteCameraVisibility(SceneWriter& writer, const cinema::BaseObject* 
 // its other side (BackLightId).
 static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coords, const DocumentColors& colors, const cinema::BaseObject* light,
 	const cinema::Matrix& mg, const maxon::String& id, maxon::Float64 multiplier, const LightLinking* linking, maxon::Bool eeveeHidesLights,
-	maxon::Bool eevee, maxon::Bool& written)
+	maxon::Bool eevee, maxon::Bool cycles4d, maxon::Bool& written)
 {
 	// The green check in the Object Manager. The walk leaves such a light out already; this keeps a
 	// light written alone (the IPR during a drag, SceneExporter::WriteLightAlone) in step with it.
@@ -1055,6 +1056,12 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 			}
 		}
 	}
+	else if (cycles4d && light->GetType() == Olight && !IsOctaneLight(light) && !FindOctaneDaylightTag(light))
+	{
+		// One of Cinema 4D's lights in a scene set up for Cycles 4D, as Cycles 4D renders it (0.4.0, Y2: scene/cycles4d_lights.h).
+		if (!TranslateCycles4DSceneLight(light, coords, colors, multiplier, values, &writer))
+			return false;
+	}
 	else if (!TranslateLight(light, coords, colors, multiplier, mg, values, &writer))
 	{
 		return false;
@@ -1089,10 +1096,10 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 
 maxon::Result<maxon::Bool> ExportLight(SceneWriter& writer, const Coords& coords, const DocumentColors& colors, const cinema::BaseObject* light,
 	const cinema::Matrix& mg, const maxon::String& id, maxon::Float64 multiplier, const LightLinking* linking, maxon::Bool eeveeHidesLights,
-	maxon::Bool eevee)
+	maxon::Bool eevee, maxon::Bool cycles4d)
 {
 	maxon::Bool back = false;
-	const maxon::Bool written = WriteTranslatedLight(writer, coords, colors, light, mg, id, multiplier, linking, eeveeHidesLights, eevee, back);
+	const maxon::Bool written = WriteTranslatedLight(writer, coords, colors, light, mg, id, multiplier, linking, eeveeHidesLights, eevee, cycles4d, back);
 	// A light written alone (the IPR during a drag) that no longer shines to both sides, or not at
 	// all, takes its other side out of Blender's scene; a whole export leaves it out by itself.
 	if (!back)

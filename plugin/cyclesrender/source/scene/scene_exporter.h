@@ -49,6 +49,13 @@ struct ExportSettings
 	RedshiftTranslation redshiftEffects;               ///< which of a Redshift camera's and RS Post-Effects' effects are translated (Render Settings, Scene Translation)
 	maxon::Bool octaneImager = true;                   ///< the Octane Camera tag's Imager is translated (Render Settings, Scene Translation, Octane; 0.4.0, P1)
 	maxon::Bool octanePost = true;                     ///< the Octane Camera tag's post processing is translated (the same section; 0.4.0, P5)
+	/// Cycles 4D's lights and world are translated (Render Settings, Scene Translation, Cycles 4D, "Lights and World"; 0.4.0, Y2):
+	/// its soft boxes and ring lights emit, a cySky's world, and in a scene set up for Cycles 4D the black world and Cinema 4D's
+	/// lights at Cycles 4D's brightness (scene/cycles4d_lights.h).
+	maxon::Bool cycles4dLights = true;
+	/// Cycles 4D's camera and object tags are translated (the same section, "Camera and Object Tags"; 0.4.0, Y3): the cyCamera
+	/// tag's exposure and depth of field, the cyObject tag's visibility (scene/cycles4d_tags.h).
+	maxon::Bool cycles4dTags = true;
 	maxon::Bool writeCamera = true;                    ///< false: leave the camera item out (the IPR sends it separately)
 	/// Only what these objects of the document and the objects below them show is written (a Cycles Proxy's file, 0.4.0,
 	/// E3: objects/proxy_command.h); everything else is walked as always, for what it hands down and for what the objects
@@ -483,6 +490,9 @@ private:
 		const cinema::BaseTag* shadowLinkTag = nullptr;    ///< the Cycles Object tag whose shadow list counts for it (none: its shadows follow linkTag)
 		const cinema::BaseTag* lineTag = nullptr;          ///< the Cycles Object tag whose Line Art draws its lines (0.3.0, F14)
 		maxon::UInt64 lineKey = 0;                         ///< which `lines` item that is (Walk)
+		/// The Cycles 4D light object whose screen this mesh is (0.4.0, Y2: IsCycles4DLightScreen): it emits that light's radiance
+		/// whatever it wears (Resolve); nullptr for any other mesh.
+		const cinema::BaseObject* cycles4dLight = nullptr;
 		Visibility visibility;
 		/// The keys Redshift's random nodes (Jitter, Random Color Switch) vary by, as the object
 		/// properties OBJECT_NAME_KEY and OBJECT_ID_KEY (material_export.h): a number in 0..1 from
@@ -517,6 +527,8 @@ private:
 		maxon::UInt64 lineKey = 0;
 		maxon::Bool forceVisible = false;    ///< the next object is shown whatever its render dot says (instanced by a Cycles Object tag)
 		maxon::Bool deformed = false;        ///< inside a deform cache
+		/// Inside the cache of a Cycles 4D light object that is switched on (0.4.0, Y2), with "Lights and World" on: that object.
+		const cinema::BaseObject* cycles4dLight = nullptr;
 		/// The next object is the cache of a Sphere that is not itself the input of a generator. A
 		/// render document that Cinema 4D prepared for its own renderer (before 2026.2, sdk_compat.h,
 		/// RENDERER_INFO) marks that cache as consumed when "Render Perfect" is on, as its renderer
@@ -588,6 +600,10 @@ private:
 	/// walked once, its own matrix left out, with one instance set of the copies that show it (global matrices, MoGraph colours, the
 	/// copies' indices for what a material reads). Its children are not walked as objects of their own, nor its cache. Noted fixed.
 	maxon::Result<void> WalkOctaneScatter(cinema::BaseObject* op, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
+	/// A render instance or multi-instance @p op that renders (@p renders, @p layerVisible as Walk found them): what it refers to is
+	/// walked at its place, or once with an instance set of its copies (a multi-instance). Moved out of Walk (0.4.0, Y2).
+	maxon::Result<void> WalkRenderInstance(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+		maxon::UInt64 key, maxon::Bool layerVisible, maxon::Bool renders);
 	/// The leaf of OctaneRender's volume object (@p op, an object that renders and is switched on), written by ExportOctaneVolume
 	/// (octane_volume.h; defined in octane_volume.cpp); a material tag on it is named as unused.
 	maxon::Result<void> AddOctaneVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
