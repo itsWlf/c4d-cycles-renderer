@@ -11,7 +11,7 @@
 schema_version = "1.0.0"
 
 id = "cycles_render_bridge"
-version = "0.3.0"
+version = "0.4.0"
 name = "Cycles Render Bridge"
 tagline = "Renders and exports scenes for Cinema 4D's Cycles Render plugin"
 maintainer = "Wolfnimations"
