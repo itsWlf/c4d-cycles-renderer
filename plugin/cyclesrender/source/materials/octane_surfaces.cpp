@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's newer material types (octane_surfaces.h). Reading order: the pin reader of Octane's dynamic nodes and small helpers,
-// OpenPBR, Physical Optics, the Hair material. The measurements behind each rule are in docs/reference/c4d-sdk.md, "Octane"
+// Octane's newer material types (octane_surfaces.h). Reading order: small helpers (the pin reader of Octane's dynamic nodes is
+// octane_pins.h's), OpenPBR, Physical Optics, the Hair material. The measurements behind each rule are in docs/reference/c4d-sdk.md, "Octane"
 // (probes internal/o8/probe_read.py, probe_faceon.py, probe_more.py, probe_emission.py, probe_hair.py).
 
 #include "c4d.h"
@@ -11,174 +11,15 @@
 #include "octane_layers.h"
 #include "octane_material.h"
 #include "octane_nodes.h"
+#include "octane_pins.h"
 #include "octane_surfaces.h"
 
 namespace cyclesrender
 {
 
 //----------------------------------------------------------------------------------------
-// The pin reader
+// Small helpers (the pin reader and the helpers shared with the MaterialX reader are octane_pins.h's)
 //----------------------------------------------------------------------------------------
-
-// What an input gives: a constant (a colour in the render space, or numbers; a number is its grey), or a texture's output, with the
-// constant beside it as Blender's fallback.
-struct PinInput
-{
-	cinema::Vector value;
-	NodeOutput texture;
-
-	maxon::Bool IsTextured() const { return texture.IsValid(); }
-	maxon::Float64 Mean() const { return (value.x + value.y + value.z) / 3.0; }
-	maxon::Float64 Largest() const { return maxon::Max(value.x, maxon::Max(value.y, value.z)); }
-};
-
-// The inputs of a dynamic node: values in OCTANE_NODE_PIN_VALUES, links in OCTANE_NODE_PIN_LINKS, both by pin id (measured in
-// c4dpy: a value set through the DescID (1001, pin) is the container's entry; a shader linked through (1002, pin) a BaseLink there,
-// and Octane renders the shader in place of the value).
-class Pins
-{
-public:
-	Pins(OctaneShaders& shaders, const cinema::BaseList2D* node) : _shaders(shaders), _doc(shaders.GetExporter().GetDocument())
-	{
-		const cinema::BaseContainer& data = node->GetDataInstanceRef();
-		_values = data.GetContainerInstance(OCTANE_NODE_PIN_VALUES);
-		_links = data.GetContainerInstance(OCTANE_NODE_PIN_LINKS);
-	}
-
-	// A number (a colour's mean; a switch's 0 or 1), or @p fallback where the pin holds none.
-	maxon::Float64 Number(maxon::Int32 pin, maxon::Float64 fallback) const
-	{
-		const cinema::GeData* const data = _values ? _values->GetDataPointer(pin) : nullptr;
-		if (!data)
-			return fallback;
-		switch (data->GetType())
-		{
-			case cinema::DA_REAL: return data->GetFloat();
-			case cinema::DA_LONG: return maxon::Float64(data->GetInt32());
-			case cinema::DA_VECTOR: { const cinema::Vector v = data->GetVector(); return (v.x + v.y + v.z) / 3.0; }
-			default: return fallback;
-		}
-	}
-
-	maxon::Int32 Integer(maxon::Int32 pin, maxon::Int32 fallback) const { return maxon::Int32(Number(pin, maxon::Float64(fallback))); }
-	maxon::Bool Switch(maxon::Int32 pin, maxon::Bool fallback) const { return Number(pin, fallback ? 1.0 : 0.0) != 0.0; }
-
-	// A colour, or a number as its grey.
-	cinema::Vector VectorValue(maxon::Int32 pin, const cinema::Vector& fallback) const
-	{
-		const cinema::GeData* const data = _values ? _values->GetDataPointer(pin) : nullptr;
-		if (data && data->GetType() == cinema::DA_VECTOR)
-			return data->GetVector();
-		return cinema::Vector(Number(pin, (fallback.x + fallback.y + fallback.z) / 3.0));
-	}
-
-	// The shader linked into @p pin, or nullptr.
-	cinema::BaseShader* Link(maxon::Int32 pin) const
-	{
-		if (!_links)
-			return nullptr;
-		cinema::BaseList2D* const link = const_cast<cinema::BaseList2D*>(_links->GetLink(pin, _doc));
-		return link && link->IsInstanceOf(Xbase) ? static_cast<cinema::BaseShader*>(link) : nullptr;
-	}
-
-	// The pin's value, replaced by what is linked into it (measured: an RGB Spectrum in the base colour replaces the colour).
-	// @p colorData: a colour, brought into the render space (Octane's are linear Rec.709); else numbers.
-	maxon::Result<PinInput> Input(maxon::Int32 pin, maxon::Bool colorData, const maxon::Char* name, const cinema::Vector& fallback)
-	{
-		iferr_scope;
-		PinInput input;
-		const cinema::Vector plain = VectorValue(pin, fallback);
-		input.value = colorData ? _shaders.Color(plain) : plain;
-		if (cinema::BaseShader* const shader = Link(pin))
-		{
-			input.texture = _shaders.Translate(shader, colorData, name) iferr_return;
-		}
-		return input;
-	}
-
-	// Names @p text when something is linked into @p pin.
-	void NameLink(maxon::Int32 pin, const maxon::String& text) const
-	{
-		if (Link(pin))
-			_shaders.NotTranslated(text);
-	}
-
-private:
-	OctaneShaders& _shaders;
-	const cinema::BaseDocument* _doc;
-	const cinema::BaseContainer* _values = nullptr;
-	const cinema::BaseContainer* _links = nullptr;
-};
-
-//----------------------------------------------------------------------------------------
-// Small helpers
-//----------------------------------------------------------------------------------------
-
-static maxon::Result<void> SetColor(NodeGraph& graph, maxon::Int node, const maxon::Char* socket, const PinInput& input)
-{
-	iferr_scope;
-	graph.SetInput(node, socket, input.value);
-	if (input.IsTextured())
-	{
-		graph.Link(input.texture, node, socket) iferr_return;
-	}
-	return maxon::OK;
-}
-
-// A number socket: the constant's mean, or the texture (Blender takes a colour's luminance), times @p factor.
-static maxon::Result<void> SetNumber(OctaneShaders& shaders, maxon::Int node, const maxon::Char* socket, const PinInput& input, maxon::Float64 factor = 1.0)
-{
-	iferr_scope;
-	shaders.GetGraph().SetInput(node, socket, input.Mean() * factor);
-	if (!input.IsTextured())
-		return maxon::OK;
-	NodeOutput value = input.texture;
-	if (factor != 1.0)
-	{
-		value = shaders.Math("MULTIPLY", value, factor) iferr_return;
-	}
-	shaders.GetGraph().Link(value, node, socket) iferr_return;
-	return maxon::OK;
-}
-
-// A colour times a constant colour (component by component).
-static maxon::Result<PinInput> Tinted(OctaneShaders& shaders, const PinInput& color, const cinema::Vector& factor)
-{
-	iferr_scope;
-	if (factor == cinema::Vector(1.0))
-		return color;
-	PinInput result;
-	result.value = cinema::Vector(color.value.x * factor.x, color.value.y * factor.y, color.value.z * factor.z);
-	if (color.IsTextured())
-	{
-		NodeGraph& graph = shaders.GetGraph();
-		const maxon::Int multiply = graph.Add("ShaderNodeVectorMath") iferr_return;
-		graph.SetProperty(multiply, "operation", "MULTIPLY"_s);
-		graph.Link(color.texture, multiply, "Vector") iferr_return;
-		graph.SetInput(multiply, "Vector_001", factor);
-		result.texture = NodeOutput { multiply, "Vector"_s };
-	}
-	return result;
-}
-
-// A colour times a number input (a constant or a texture's grey).
-static maxon::Result<PinInput> Weighted(OctaneShaders& shaders, const PinInput& color, const PinInput& weight)
-{
-	iferr_scope;
-	if (!weight.IsTextured())
-		return Tinted(shaders, color, cinema::Vector(weight.Mean()));
-	NodeGraph& graph = shaders.GetGraph();
-	const maxon::Int multiply = graph.Add("ShaderNodeMix") iferr_return;
-	graph.SetProperty(multiply, "data_type", "RGBA"_s);
-	graph.SetProperty(multiply, "blend_type", "MULTIPLY"_s);
-	graph.SetInput(multiply, "Factor_Float", 1.0);
-	SetColor(graph, multiply, "A_Color", color) iferr_return;
-	graph.Link(weight.texture, multiply, "B_Color") iferr_return;
-	PinInput result;
-	result.value = color.value * weight.Mean();
-	result.texture = NodeOutput { multiply, "Result_Color"_s };
-	return result;
-}
 
 // The bump (a height texture, its height in metres as the Octane Material's: measured there) and the normal map of a dynamic node, as
 // Blender's Bump and Normal Map nodes; invalid when neither is linked.
@@ -235,40 +76,6 @@ static maxon::Result<NodeOutput> WithMaterialLayer(OctaneShaders& shaders, cinem
 	if (!layer)
 		return surface;
 	return ApplyOctaneMaterialLayer(shaders, layer, surface);
-}
-
-// (1 - f) @p a + f @p b, Blender's Mix Shader; f a constant or a texture's grey.
-static maxon::Result<NodeOutput> MixShaders(OctaneShaders& shaders, const NodeOutput& a, const NodeOutput& b, const PinInput& factor)
-{
-	iferr_scope;
-	if (!factor.IsTextured() && factor.Largest() <= 0.0)
-		return a;
-	if (!factor.IsTextured() && factor.Mean() >= 1.0)
-		return b;
-	NodeGraph& graph = shaders.GetGraph();
-	const maxon::Int mix = graph.Add("ShaderNodeMixShader") iferr_return;
-	graph.SetInput(mix, "Fac", maxon::Clamp01(factor.Mean()));
-	if (factor.IsTextured())
-	{
-		const NodeOutput gray = shaders.Gray(factor.texture) iferr_return;
-		graph.Link(gray, mix, "Fac") iferr_return;
-	}
-	graph.Link(a, mix, 1) iferr_return;
-	graph.Link(b, mix, 2) iferr_return;
-	return NodeOutput { mix, "Shader"_s };
-}
-
-// 1 on an object's front, 0 on its back (Octane's emission of these materials is one-sided: measured, a plane seen from behind
-// renders no emission).
-static maxon::Result<NodeOutput> FrontOnly(NodeGraph& graph)
-{
-	iferr_scope;
-	const maxon::Int geometry = graph.Add("ShaderNodeNewGeometry") iferr_return;
-	const maxon::Int front = graph.Add("ShaderNodeMath") iferr_return;
-	graph.SetProperty(front, "operation", "SUBTRACT"_s);
-	graph.SetInput(front, "Value", 1.0);
-	graph.Link(NodeOutput { geometry, "Backfacing"_s }, front, "Value_001") iferr_return;
-	return NodeOutput { front, "Value"_s };
 }
 
 //----------------------------------------------------------------------------------------

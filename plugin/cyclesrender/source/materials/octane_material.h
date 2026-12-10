@@ -27,7 +27,7 @@ maxon::Bool IsOctaneMaterial(const cinema::BaseMaterial* material);
 /// Diffuse. Its textures are placed as the texture tag it sits on says (MaterialExporter::GetCurrentMapping). Every
 /// channel, switch and shader it does not read is named in the console, once per material. Octane's Mix, Composite and
 /// Layered materials, Null and Shadow Catcher are octane_layers.h's (0.4.0, O2 step 3); OpenPBR, Physical Optics and Hair
-/// octane_surfaces.h's (0.4.0, O8); Clipping and MaterialX Surface are named and render in a plain grey. The medium and
+/// octane_surfaces.h's (0.4.0, O8); MaterialX Surface octane_materialx.h's (0.4.0, M); Clipping is named and renders in a plain grey. The medium and
 /// displacement of the material itself (0.4.0, O2 step 4) come back for the Material Output: a medium inside a surface
 /// that transmits as a volume (OctaneShaders::SurfaceMedium; a Random Walk becomes the surface's subsurface instead), a
 /// Displacement node as Blender's Displacement node (OctaneShaders::Displacement).

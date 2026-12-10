@@ -365,8 +365,16 @@ $c4dTests = @(
   # black floor, its one-sided emission in the dark), Physical Optics as a look-alike; MaterialX Surface and what else is not
   # translated named. Field Octane.
   @{ Name = "octane_openpbr"; Octane = $true
-     Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_layers.*", "${P}materials/octane_material.*", "${P}materials/octane_nodes.*",
-                "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
+     Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*", "${P}materials/octane_material.*",
+                "${P}materials/octane_nodes.*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
+  # Octane's MaterialX Surface material (0.4.0, M), against OctaneRender itself: its graph of MaterialX BSDF nodes (generic Octane
+  # Shaders of a node type, inputs by pin id) as Blender shaders: each lobe's inputs on planes, layer, mix, add and multiply, the
+  # lobes and stacks on balls each alone in its picture, the roughness (alpha) on mirror balls over a black floor, the normalmap
+  # node, the MaterialX texture nodes (values, placement on 8 x 8 points a plane, the noises by their statistics), what is not
+  # translated named. Field Octane.
+  @{ Name = "octane_materialx"; Octane = $true
+     Covers = @("${P}materials/octane_materialx.*", "${P}materials/octane_materialx_nodes.cpp", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*",
+                "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
   # Octane's Hair material (0.4.0, O8), against OctaneRender itself: as Blender's Principled Hair BSDF on a mesh (albedo, roughness,
   # IOR, opacity, offset, melanin) and on Cinema 4D hair (curtains of strands, their coverage); what is not translated named.
   # Field Octane.

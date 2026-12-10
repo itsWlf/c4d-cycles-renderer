@@ -231,6 +231,8 @@ maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, c
 		case OCTANE_SEND_REROUTE:
 		case OCTANE_RECEIVE_REROUTE: return Evaluate(GetShaderParameter(shader, REROUTE_INPUT, doc), Deeper(walk));
 		case OCTANE_NODEGRAPH: return Evaluate(GetShaderParameter(shader, NODEGRAPH_OUTPUT, doc), Deeper(walk));
+		// The generic Octane Shader: a MaterialX texture node by its node type (0.4.0, M); any other type is named there.
+		case OCTANE_GENERIC_SHADER: return MaterialXTexture(shader, walk);
 		default: break;
 	}
 	// Named by the plugin's own name, the one Octane's Node Editor and the Attribute Manager show ("Marble texture").
@@ -274,6 +276,44 @@ maxon::Result<NodeOutput> OctaneShaders::Output(const OctaneValue& value)
 	return value.out;
 }
 
+// The operations the MaterialX texture nodes add (0.4.0, M), as Blender's Math and Vector Math nodes compute them.
+static maxon::Float64 FoldMore(const maxon::String& op, maxon::Float64 a, maxon::Float64 b)
+{
+	if (op == "MODULO"_s)
+	{
+		// The remainder with the sign of a (C's fmod), as Blender's Vector Math.
+		if (b == 0.0)
+			return 0.0;
+		const maxon::Float64 ratio = a / b;
+		return a - b * (ratio >= 0.0 ? maxon::Floor(ratio) : maxon::Ceil(ratio));
+	}
+	if (op == "FLOOR"_s)
+		return maxon::Floor(a);
+	if (op == "CEIL"_s)
+		return maxon::Ceil(a);
+	if (op == "FRACTION"_s || op == "FRACT"_s)
+		return a - maxon::Floor(a);
+	if (op == "ROUND"_s)
+		return maxon::Floor(a + 0.5);
+	if (op == "SIGN"_s)
+		return a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0);
+	if (op == "SINE"_s)
+		return maxon::Sin(a);
+	if (op == "TANGENT"_s)
+		return maxon::Tan(a);
+	if (op == "ARCSINE"_s)
+		return maxon::ASin(maxon::ClampValue(a, -1.0, 1.0));
+	if (op == "ARCCOSINE"_s)
+		return maxon::ACos(maxon::ClampValue(a, -1.0, 1.0));
+	if (op == "ARCTAN2"_s)
+		return maxon::ATan2(a, b);
+	if (op == "EXPONENT"_s)
+		return maxon::Exp(a);
+	if (op == "LOGARITHM"_s)
+		return a > 0.0 && b > 0.0 && b != 1.0 ? maxon::Ln(a) / maxon::Ln(b) : 0.0;
+	return 0.0;
+}
+
 // A Vector Math or Math operation on constants, as Blender computes it (only those the walker uses).
 static maxon::Float64 Fold(const maxon::Char* operation, maxon::Float64 a, maxon::Float64 b, maxon::Float64 c)
 {
@@ -309,6 +349,8 @@ static maxon::Float64 Fold(const maxon::Char* operation, maxon::Float64 a, maxon
 		result = a > 0.0 ? maxon::Sqrt(a) : 0.0;
 	else if (op == "TANH"_s)
 		result = 1.0 - 2.0 / (maxon::Exp(2.0 * maxon::ClampValue(a, -40.0, 40.0)) + 1.0);
+	else
+		result = FoldMore(op, a, b);
 	return result;
 }
 

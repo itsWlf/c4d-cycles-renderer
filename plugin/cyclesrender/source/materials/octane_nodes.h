@@ -5,7 +5,8 @@
 // not know is named in the console; a Cinema 4D shader in an Octane channel goes to ShaderTranslator. What each kind
 // becomes, measured against Octane's render, is in docs/reference/c4d-sdk.md, "Octane".
 //
-// The kinds live in seven files: octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
+// The kinds live in eight files (the eighth, octane_materialx_nodes.cpp, holds the MaterialX texture nodes, which are generic
+// Octane Shaders of a node type): octane_nodes.cpp (the walk, values and arithmetic, the channel nodes, references and
 // reroutes), octane_color.cpp (Color Correction, Gradient), octane_placement.cpp (Image Texture, Transform, UVW Transform,
 // Projection, Triplanar, Checks, Falloff), octane_noise.cpp (Noise, Turbulence, Marble, Ridged fractal, the Cinema 4D noise, the
 // waves), octane_geometry.cpp (Dirt, Curvature, W coordinate, Polygon side), octane_emission.cpp (Blackbody and Texture Emission,
@@ -324,6 +325,27 @@ private:
 
 	// --- octane_placement.cpp
 	maxon::Result<OctaneValue> ImageTexture(cinema::BaseShader* shader, const Walk& walk);
+	/// What an image node read (Octane's Image Texture, a MaterialX image), for ImageNodes.
+	struct ImageRead
+	{
+		maxon::String image;                 ///< the image's id (MaterialExporter::GetFileImageIdAs)
+		maxon::Bool managed = true;          ///< Blender converts the file into its working space: brought back into Rec.709
+		maxon::Bool decodeHere = false;      ///< sRGB decoded in nodes, after an invert of the file's numbers
+		maxon::Bool invert = false;          ///< 1 - the value
+		maxon::Bool invertFirst = false;     ///< the invert is of the file's numbers, before they are decoded
+		maxon::Float64 gamma = 1.0;          ///< the legacy gamma
+		maxon::Int32 borderU = 0;            ///< along U: 0 wrap, 1 and 2 @p fill outside the UV square, 3 clamp, 4 mirror
+		maxon::Int32 borderV = 0;            ///< along V
+		cinema::Vector fill;                 ///< the colour outside the picture (linear Rec.709)
+		maxon::Int32 type = 0;               ///< 0 the colour, 1 one number of it, 2 the alpha
+		NodeOutput at;                       ///< where it is looked up; invalid: the UV map
+		maxon::Bool box = false;             ///< @p at is the point of a box projection
+		maxon::Bool clip = false;            ///< the texture tag's "Tile" is off
+		const maxon::Char* channel = "";     ///< the channel, for the console
+	};
+	/// The Image Texture node of @p read with its border modes per direction, the fill outside, the invert and the gamma, in linear
+	/// Rec.709 (the second half of ImageTexture, which a MaterialX image shares).
+	maxon::Result<OctaneValue> ImageNodes(const ImageRead& read);
 	/// Where a texture of the UV map looks up: the Triplanar's coordinates above, or the texture tag's projection, offset and tiles
 	/// and then the texture's Projection, its own Transform and those of UVW Transform nodes above. @p box turns true for a box
 	/// projection (Blender's box projection of images), @p clip for the tag's "Tile" off. Invalid: the UV map as it is.
@@ -340,6 +362,16 @@ private:
 	maxon::Result<OctaneValue> Triplanar(cinema::BaseShader* shader, const Walk& walk);
 	maxon::Result<OctaneValue> Checks(cinema::BaseShader* shader, const Walk& walk);
 	maxon::Result<OctaneValue> Falloff(cinema::BaseShader* shader, const Walk& walk);
+
+	// --- octane_materialx_nodes.cpp
+	/// A generic Octane Shader (OCTANE_GENERIC_SHADER) that is a MaterialX texture node (0.4.0, M), by its node type: 95 of Octane's
+	/// 145 kinds as Blender nodes (the arithmetic, constants and images with their colour space, texture coordinates and placement,
+	/// ramps and splits, the noises as look-alikes, position and normal, compositing, conditionals, colour corrections, the roughness
+	/// helpers), each as MaterialX defines it, which Octane follows (measured). Its inputs are read by pin id (octane_pins.h). The
+	/// other 50 kinds, and a generic shader of any other node type, are named and invalid.
+	maxon::Result<OctaneValue> MaterialXTexture(cinema::BaseShader* shader, const Walk& walk);
+	/// The reader of one MaterialX texture node (octane_materialx_nodes.cpp), which uses the walk and the values in nodes below.
+	friend class MaterialXNode;
 
 	// --- values in nodes (constants folded)
 	/// A value as a node output (a constant becomes a Combine Color node).

@@ -11,6 +11,7 @@
 #include "material_export.h"
 #include "octane_layers.h"
 #include "octane_material.h"
+#include "octane_materialx.h"
 #include "octane_nodes.h"
 #include "octane_surfaces.h"
 
@@ -547,13 +548,13 @@ maxon::Result<NodeOutput> BuildOctaneMaterialSurface(OctaneShaders& shaders, cin
 		case OCTANE_OPENPBR_MATERIAL: return BuildOctaneOpenPbr(shaders, material);
 		case OCTANE_PHYSICAL_OPTICS: return BuildOctanePhysicalOptics(shaders, material);
 		case OCTANE_HAIR_MATERIAL: return BuildOctaneHair(shaders, material);
+		case OCTANE_MATERIALX_SURFACE: return BuildOctaneMaterialX(shaders, material);
 		case OCTANE_CLIPPING_MATERIAL:
 			// A cut through other objects at render time, which Blender has no material for (a boolean of the meshes would be needed).
 			shaders.NotTranslated("a Clipping material is not translated (Blender would need a boolean of the meshes it cuts); it renders in a plain grey."_s);
 			break;
 		default:
-			// MaterialX Surface (its graph of MaterialX BSDF and texture nodes, generic Octane Shaders: not read yet, 0.4.0 O8) and any type
-			// Octane adds later. (Their average colour, the fallback before, is white for every Octane material.)
+			// Any type Octane adds later. (Their average colour, the fallback before, is white for every Octane material.)
 			shaders.NotTranslated(FormatString("the Octane material type \"@\" is not translated yet; it renders in a plain grey.", material->GetTypeName()));
 			break;
 	}

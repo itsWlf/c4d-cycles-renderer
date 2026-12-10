@@ -33,8 +33,8 @@ static const maxon::Int OCTANE_MATERIAL_DEPTH = 8;
 ///   through OBJECT_SHADOW_CATCHER, material_export.h) on a transparent surface; Portal: transparent;
 /// - a slot holding a Sub Material or a Material Link renders it; a RefShader or an Octane Material there renders as nothing in
 ///   Octane (measured), so transparent here;
-/// - OpenPBR, Physical Optics and Hair: octane_surfaces.h's (0.4.0, O8);
-/// - Clipping and MaterialX Surface: named, in a plain grey.
+/// - OpenPBR, Physical Optics and Hair: octane_surfaces.h's (0.4.0, O8); MaterialX Surface: octane_materialx.h's (0.4.0, M);
+/// - Clipping: named, in a plain grey.
 /// @p depth counts the materials around this one (0 for the material an object wears): OCTANE_MATERIAL_DEPTH bounds it.
 /// Never invalid.
 //----------------------------------------------------------------------------------------

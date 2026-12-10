@@ -25,7 +25,7 @@ static const maxon::Int32 OCTANE_STANDARD_SURFACE = 1058763;
 /// Hair, Clipping, Shadow Catcher, Null, OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material",
 /// which settles O1's guess), Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are
 /// translated (0.4.0, O2 step 3: materials/octane_layers.cpp), OpenPBR, Physical Optics and Hair too (0.4.0, O8:
-/// materials/octane_surfaces.cpp); Clipping and MaterialX Surface are named. Their names in the console come from the
+/// materials/octane_surfaces.cpp) and MaterialX Surface (0.4.0, M: materials/octane_materialx.cpp); Clipping is named. Their names in the console come from the
 /// plugin (GetTypeName).
 static const maxon::Int32 OCTANE_OTHER_MATERIALS[] = { 1029622, 1029623, 1040075, 1052933, 1054119, 1056989, 1057003, 1061767, 1066802,
 	1069247, 1069248 };
@@ -33,7 +33,7 @@ static const maxon::Int32 OCTANE_MIX_MATERIAL = 1029622, OCTANE_PORTAL_MATERIAL 
 static const maxon::Int32 OCTANE_LAYERED_MATERIAL = 1052933, OCTANE_CLIPPING_MATERIAL = 1056989, OCTANE_SHADOW_CATCHER = 1057003;
 static const maxon::Int32 OCTANE_NULL_MATERIAL = 1061767;
 /// Hair (ID_OCTANE_HAIR_MATERIAL), OpenPBR (ID_OCTANE_PBR_MATERIAL), Physical Optics and MaterialX Surface (ID_OCTANE_MX_SURFACE):
-/// 0.4.0, O8 (materials/octane_surfaces.cpp; MaterialX Surface named, not translated).
+/// 0.4.0, O8 (materials/octane_surfaces.cpp) and M (materials/octane_materialx.cpp).
 static const maxon::Int32 OCTANE_HAIR_MATERIAL = 1054119, OCTANE_OPENPBR_MATERIAL = 1066802, OCTANE_PHYSICAL_OPTICS = 1069247;
 static const maxon::Int32 OCTANE_MATERIALX_SURFACE = 1069248;
 
@@ -224,8 +224,137 @@ static const maxon::Int32 PO_FILM_IOR = 10953, PO_FILM_BIREFRINGENCE = 12756, PO
 static const maxon::Int32 PO_BUMP_HEIGHT = 10959, PO_NORMAL = 10119, PO_DISPLACEMENT = 10034, PO_PRIORITY = 10564, PO_SMOOTH = 10218;
 static const maxon::Int32 PO_ROUND_EDGES = 10467, PO_MATERIAL_LAYER = 10474;
 
-/// MaterialX Surface's pins, only to name what it holds: its BSDF (OCTANE_P_BSDF, a link to a MaterialX BSDF node) and EDF (a colour).
+/// MaterialX Surface's BSDF (OCTANE_P_BSDF, a link to a MaterialX BSDF node) and EDF (a colour); the rest below, "MaterialX".
 static const maxon::Int32 MX_BSDF = 12738, MX_EDF = 12739;
+
+// --- MaterialX (0.4.0, M): the MaterialX Surface material and its nodes -------------------------------------------------------
+// Read from the installed res/description/OctaneNode.h (OCTANE_NT_MAT_MX_*, OCTANE_NT_TEX_MX_*, OCTANE_P_*) and measured in
+// internal/m0 (probe_inventory.py: every node type made as a generic Octane Shader, its containers and run-time description dumped;
+// 2026-12-09, OctaneRender 2027.1-2.0.5). What each node becomes: docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface".
+
+/// The generic Octane Shader (ID_OCTANE_SHADER): any Octane node by its type in OCTANE_NODE_TYPE; here a MaterialX BSDF or texture.
+static const maxon::Int32 OCTANE_GENERIC_SHADER = 1064614;
+/// A dynamic node's attributes (the sub-container 1003): the input type of a MaterialX texture node (OCTANE_MX_TYPE_*), "toggle
+/// secondary input type" (the second input is a float: colour x float) and the output type where the node offers a choice.
+static const maxon::Int32 OCTANE_NODE_ATTRIBUTES = 1003, OCTANE_ATTRIBUTE_OUTPUT_TYPE = 10498, OCTANE_ATTRIBUTE_TOGGLE = 10499;
+static const maxon::Int32 OCTANE_ATTRIBUTE_INPUT_TYPE = 10500;
+static const maxon::Int32 OCTANE_MX_TYPE_FLOAT = 2, OCTANE_MX_TYPE_VECTOR2 = 4, OCTANE_MX_TYPE_VECTOR3 = 8, OCTANE_MX_TYPE_VECTOR4 = 16;
+static const maxon::Int32 OCTANE_MX_TYPE_COLOR4 = 32, OCTANE_MX_TYPE_COLOR3 = 64;
+/// The GeData type of a MaterialX texture pin's value (Vector4d; no class in the C++ SDK) and the ids of its four numbers in a
+/// DescID's third level (VECTOR4D_X to _W of lib_description.h: 1000 to 1003).
+static const maxon::Int32 OCTANE_VECTOR4D = 1040682, OCTANE_VECTOR4D_X = 1000;
+/// The colour space of a MaterialX constant or image: a sub-container in the pin MXP_COLORSPACE holding the space as the Image
+/// Texture's IMAGETEX_SPACE_* (406) and an OCIO name (407).
+static const maxon::Int32 OCTANE_SPACE_ID = 406, OCTANE_SPACE_OCIO = 407;
+
+/// The MaterialX Surface material's own pins (node type 50144): the BSDF graph, the EDF (a colour, linkable), an emission shader
+/// (renders nothing), opacity, displacement, round edges, and the switches named when off their defaults.
+static const maxon::Int32 MX_SURFACE_EMISSION = 10041, MX_SURFACE_OPACITY = 10125, MX_SURFACE_DISPLACEMENT = 10034, MX_SURFACE_ROUND_EDGES = 10467;
+static const maxon::Int32 MX_SURFACE_THIN_WALL = 10482, MX_SURFACE_FAKE_SHADOWS = 10046, MX_SURFACE_SMOOTH = 10218, MX_SURFACE_PRIORITY = 10564;
+
+/// The MaterialX BSDF nodes (OCTANE_NT_MAT_MX_*) and the two media (VDF) nodes.
+static const maxon::Int32 MXB_LAYER = 50145, MXB_MIX = 50146, MXB_ADD = 50147, MXB_MULTIPLY = 50148, MXB_TRANSLUCENT = 50149, MXB_SUBSURFACE = 50150;
+static const maxon::Int32 MXB_ABSORPTION_VDF = 50151, MXB_ANISOTROPIC_VDF = 50152, MXB_OREN_NAYAR = 50153, MXB_SHEEN = 50154, MXB_BURLEY = 50155;
+static const maxon::Int32 MXB_SCHLICK = 50156, MXB_DIELECTRIC = 50160, MXB_CONDUCTOR = 50161;
+/// Their pins: every lobe's layer weight, enabled, bump with its height and normal; layer's top and base; mix's fg, bg and mix; add's
+/// and multiply's in1 and in2; colour, roughness (a float on the diffuses and the sheen, a vector (alpha x, alpha y, 0) on the
+/// reflecting lobes), energy compensation, radius, anisotropy, the sheen's mode (a string: "conty_kulla", "zeltner"); the Schlick's
+/// Color0, Color82, Color90 and exponent; the scatter mode (a string: "R", "T", "RT"), tint, IOR (a float on the dielectric, a vector
+/// on the conductor), extinction, thin film thickness (nm) and IOR, tangent, retro-reflective.
+static const maxon::Int32 MXB_P_WEIGHT = 12741, MXB_P_ENABLED = 10042, MXB_P_BUMP = 10018, MXB_P_BUMP_HEIGHT = 10959, MXB_P_NORMAL = 10119;
+static const maxon::Int32 MXB_P_TOP = 12740, MXB_P_BASE = 10762, MXB_P_FG = 12604, MXB_P_BG = 12630, MXB_P_MIX = 12624, MXB_P_IN1 = 10527, MXB_P_IN2 = 10528;
+static const maxon::Int32 MXB_P_COLOR = 12732, MXB_P_ROUGHNESS = 10204, MXB_P_ENERGY_COMPENSATION = 12763, MXB_P_RADIUS = 10142, MXB_P_ANISOTROPY = 10358;
+static const maxon::Int32 MXB_P_SHEEN_MODE = 10324, MXB_P_COLOR0 = 12733, MXB_P_COLOR82 = 12769, MXB_P_COLOR90 = 12734, MXB_P_EXPONENT = 12737;
+static const maxon::Int32 MXB_P_SCATTER_MODE = 12770, MXB_P_TINT = 10853, MXB_P_IOR = 10951, MXB_P_EXTINCTION = 12771, MXB_P_FILM_THICKNESS = 10049;
+static const maxon::Int32 MXB_P_FILM_IOR = 10953, MXB_P_TANGENT = 12598, MXB_P_RETRO_REFLECTIVE = 12743;
+
+/// The MaterialX texture nodes (OCTANE_NT_TEX_MX_*), all 145: 95 translated (materials/octane_materialx_nodes.cpp), 50 named.
+static const maxon::Int32 MXT_IMAGE = 50001, MXT_TILEDIMAGE = 50002, MXT_CONSTANT = 50003, MXT_RAMPLR = 50004, MXT_RAMPTB = 50005, MXT_RAMP4 = 50006;
+static const maxon::Int32 MXT_SPLITLR = 50007, MXT_SPLITTB = 50008, MXT_NOISE2D = 50009, MXT_NOISE3D = 50010, MXT_FRACTAL3D = 50011;
+static const maxon::Int32 MXT_CELLNOISE2D = 50012, MXT_CELLNOISE3D = 50013, MXT_WORLEYNOISE2D = 50014, MXT_WORLEYNOISE3D = 50015;
+static const maxon::Int32 MXT_POSITION = 50016, MXT_NORMAL = 50017, MXT_TANGENT = 50018, MXT_BITANGENT = 50019, MXT_TEXCOORD = 50020;
+static const maxon::Int32 MXT_FRAME = 50021, MXT_TIME = 50022, MXT_UPDIRECTION = 50023, MXT_ADD = 50024, MXT_SUBTRACT = 50026;
+static const maxon::Int32 MXT_TRANSFORMMATRIX3X3 = 50027, MXT_DIVIDE = 50028, MXT_COMBINE2_VECTOR2FLOAT = 50029, MXT_MULTIPLY = 50030;
+static const maxon::Int32 MXT_COMBINE2_VECTOR3FLOAT = 50031, MXT_MODULO = 50032, MXT_ABSVAL = 50033, MXT_SIGN = 50034, MXT_FLOOR = 50035;
+static const maxon::Int32 MXT_CEIL = 50036, MXT_ROUND = 50037, MXT_POWER = 50038, MXT_SIN = 50039, MXT_COS = 50040, MXT_TAN = 50041;
+static const maxon::Int32 MXT_ASIN = 50042, MXT_ACOS = 50043, MXT_ATAN2 = 50044, MXT_SQRT = 50045, MXT_LN = 50046, MXT_EXP = 50047;
+static const maxon::Int32 MXT_CLAMP = 50048, MXT_MIN = 50049, MXT_MAX = 50050, MXT_NORMALIZE = 50051, MXT_MAGNITUDE = 50052, MXT_DOTPRODUCT = 50053;
+static const maxon::Int32 MXT_CROSSPRODUCT = 50054, MXT_TRANSFORMPOINT = 50055, MXT_TRANSFORMVECTOR = 50056, MXT_TRANSFORMNORMAL = 50057;
+static const maxon::Int32 MXT_TRANSFORMMATRIX = 50058, MXT_NORMALMAP = 50059, MXT_TRANSPOSE = 50060, MXT_DETERMINANT = 50061;
+static const maxon::Int32 MXT_INVERTMATRIX = 50062, MXT_INVERT = 50063, MXT_ROTATE2D = 50064, MXT_ROTATE3D = 50065, MXT_PLACE2D = 50066;
+static const maxon::Int32 MXT_SAFEPOWER = 50067, MXT_REMAP = 50068, MXT_SMOOTHSTEP = 50069, MXT_COMBINE2_COLOR3FLOAT = 50070;
+static const maxon::Int32 MXT_COMBINE2_VECTOR2VECTOR2 = 50071, MXT_LUMINANCE = 50072, MXT_RGBTOHSV = 50073, MXT_HSVTORGB = 50074;
+static const maxon::Int32 MXT_CONTRAST = 50075, MXT_RANGE = 50076, MXT_HSVADJUST = 50077, MXT_SATURATE = 50078, MXT_PREMULT = 50079;
+static const maxon::Int32 MXT_UNPREMULT = 50080, MXT_PLUS = 50081, MXT_MINUS = 50082, MXT_DIFFERENCE = 50083, MXT_BURN = 50084, MXT_DODGE = 50085;
+static const maxon::Int32 MXT_SCREEN = 50086, MXT_OVERLAY = 50087, MXT_DISJOINTOVER = 50088, MXT_IN = 50089, MXT_MASK = 50090, MXT_MATTE = 50091;
+static const maxon::Int32 MXT_OUT = 50092, MXT_OVER = 50093, MXT_INSIDE = 50094, MXT_OUTSIDE = 50095, MXT_MIX = 50096, MXT_IFGREATER = 50097;
+static const maxon::Int32 MXT_IFGREATEREQ = 50098, MXT_IFEQUAL = 50099, MXT_SWITCH = 50100, MXT_EXTRACT2 = 50101, MXT_COMBINE2 = 50102;
+static const maxon::Int32 MXT_COMBINE3 = 50103, MXT_COMBINE4 = 50104, MXT_EXTRACT4 = 50105, MXT_SEPARATE2 = 50106, MXT_SEPARATE3 = 50107;
+static const maxon::Int32 MXT_SEPARATE4 = 50108, MXT_CONVERT = 50109, MXT_TRIPLANARPROJECTION = 50110, MXT_EXTRACT3 = 50111, MXT_NOT = 50112;
+static const maxon::Int32 MXT_AND = 50113, MXT_OR = 50114, MXT_XOR = 50115, MXT_REFLECT = 50116, MXT_REFRACT = 50117, MXT_COLORCORRECT = 50118;
+static const maxon::Int32 MXT_TRIANGLEWAVE = 50119, MXT_CREATEMATRIX = 50120, MXT_CREATEMATRIX3X3 = 50121, MXT_RANDOMFLOAT = 50122;
+static const maxon::Int32 MXT_RANDOMCOLOR = 50123, MXT_BUMP = 50124, MXT_FRACT = 50125, MXT_VIEWDIRECTION = 50126, MXT_FACINGRATIO = 50127;
+static const maxon::Int32 MXT_HEIGHTTONORMAL = 50128, MXT_GEOMCOLOR = 50129, MXT_GEOMPROPVALUE = 50130, MXT_IFGREATER_BOOL = 50131;
+static const maxon::Int32 MXT_IFEQUAL_BOOL = 50132, MXT_IFGREATEREQ_BOOL = 50133, MXT_IFEQUAL_B = 50134, MXT_DISTANCE = 50135, MXT_FRACTAL2D = 50136;
+static const maxon::Int32 MXT_LATLONGIMAGE = 50137, MXT_HEXTILEDIMAGE = 50138, MXT_HEXTILEDNORMALMAP = 50139, MXT_CONICAL_EDF = 50140;
+static const maxon::Int32 MXT_GENERALIZED_SCHLICK_EDF = 50141, MXT_MEASURED_EDF = 50142, MXT_BLACKBODY = 50143, MXT_ROUGHNESS_DUAL = 50157;
+static const maxon::Int32 MXT_ROUGHNESS_ANISOTROPY = 50158, MXT_GLOSSINESS_ANISOTROPY = 50159;
+/// The texture nodes' pins the translation reads (OCTANE_P_*, already + 10000; the MaterialX input's name in upper case).
+static const maxon::Int32 MXP_AMOUNT = 10006, MXP_CONTRAST = 10026, MXP_EXPOSURE = 10045, MXP_GAMMA = 10057, MXP_HUE = 10076, MXP_INDEX = 10080;
+static const maxon::Int32 MXP_IN = 10082, MXP_LACUNARITY = 10090, MXP_STYLE = 10117, MXP_OCTAVES = 10121, MXP_OFFSET = 10122, MXP_POSITION = 10133;
+static const maxon::Int32 MXP_ROTATE = 10203, MXP_SATURATION = 10208, MXP_SCALE = 10209, MXP_VALUE1 = 10238, MXP_VALUE2 = 10239, MXP_VALUE = 10240;
+static const maxon::Int32 MXP_TEXCOORD = 10469, MXP_IN1 = 10527, MXP_IN2 = 10528, MXP_GAIN = 10568, MXP_IN3 = 10573, MXP_IN4 = 10574;
+static const maxon::Int32 MXP_COLORSPACE = 10616, MXP_DOCLAMP = 10628, MXP_SPACE = 10645, MXP_INLOW = 10662, MXP_INHIGH = 10663, MXP_OUTLOW = 10664;
+static const maxon::Int32 MXP_OUTHIGH = 10665, MXP_GLOSSINESS = 10711, MXP_AMPLITUDE = 10721, MXP_UADDRESSMODE = 10779, MXP_VADDRESSMODE = 10780;
+static const maxon::Int32 MXP_LIFT = 10848, MXP_PIVOT = 10849, MXP_LUMACOEFFS = 11023, MXP_UVTILING = 12578, MXP_UVOFFSET = 12579, MXP_FILE = 12599;
+static const maxon::Int32 MXP_CENTER = 12601, MXP_DEFAULT = 12602, MXP_DIMINISH = 12603, MXP_FG = 12604, MXP_IN5 = 12605, MXP_JITTER = 12613;
+static const maxon::Int32 MXP_VALUEB = 12616, MXP_VALUEBL = 12617, MXP_VALUEBR = 12618, MXP_VALUEL = 12619, MXP_VALUER = 12620, MXP_VALUET = 12621;
+static const maxon::Int32 MXP_VALUETL = 12622, MXP_VALUETR = 12623, MXP_MIX = 12624, MXP_LOW = 12625, MXP_HIGH = 12626, MXP_WHICH = 12627;
+static const maxon::Int32 MXP_INX = 12628, MXP_INY = 12629, MXP_BG = 12630, MXP_OPERATIONORDER = 12639;
+
+/// The MaterialX node types by MaterialX's own names, for the console.
+struct OctaneMaterialXName { maxon::Int32 type; const maxon::Char* name; };
+static const OctaneMaterialXName OCTANE_MATERIALX_NAMES[] = {
+	{ 50145, "layer" }, { 50146, "mix" }, { 50147, "add" }, { 50148, "multiply" }, { 50149, "translucent_bsdf" }, { 50150, "subsurface_bsdf" },
+	{ 50151, "absorption_vdf" }, { 50152, "anisotropic_vdf" }, { 50153, "oren_nayar_diffuse_bsdf" }, { 50154, "sheen_bsdf" },
+	{ 50155, "burley_diffuse_bsdf" }, { 50156, "generalized_schlick_bsdf" }, { 50160, "dielectric_bsdf" }, { 50161, "conductor_bsdf" },
+	{ 50001, "image" }, { 50002, "tiledimage" }, { 50003, "constant" }, { 50004, "ramplr" }, { 50005, "ramptb" }, { 50006, "ramp4" },
+	{ 50007, "splitlr" }, { 50008, "splittb" }, { 50009, "noise2d" }, { 50010, "noise3d" }, { 50011, "fractal3d" }, { 50012, "cellnoise2d" },
+	{ 50013, "cellnoise3d" }, { 50014, "worleynoise2d" }, { 50015, "worleynoise3d" }, { 50016, "position" }, { 50017, "normal" }, { 50018, "tangent" },
+	{ 50019, "bitangent" }, { 50020, "texcoord" }, { 50021, "frame" }, { 50022, "time" }, { 50023, "updirection" }, { 50024, "add" },
+	{ 50026, "subtract" }, { 50027, "transformmatrix3x3" }, { 50028, "divide" }, { 50029, "combine2_vector2float" }, { 50030, "multiply" },
+	{ 50031, "combine2_vector3float" }, { 50032, "modulo" }, { 50033, "absval" }, { 50034, "sign" }, { 50035, "floor" }, { 50036, "ceil" },
+	{ 50037, "round" }, { 50038, "power" }, { 50039, "sin" }, { 50040, "cos" }, { 50041, "tan" }, { 50042, "asin" }, { 50043, "acos" },
+	{ 50044, "atan2" }, { 50045, "sqrt" }, { 50046, "ln" }, { 50047, "exp" }, { 50048, "clamp" }, { 50049, "min" }, { 50050, "max" },
+	{ 50051, "normalize" }, { 50052, "magnitude" }, { 50053, "dotproduct" }, { 50054, "crossproduct" }, { 50055, "transformpoint" },
+	{ 50056, "transformvector" }, { 50057, "transformnormal" }, { 50058, "transformmatrix" }, { 50059, "normalmap" }, { 50060, "transpose" },
+	{ 50061, "determinant" }, { 50062, "invertmatrix" }, { 50063, "invert" }, { 50064, "rotate2d" }, { 50065, "rotate3d" }, { 50066, "place2d" },
+	{ 50067, "safepower" }, { 50068, "remap" }, { 50069, "smoothstep" }, { 50070, "combine2_color3float" }, { 50071, "combine2_vector2vector2" },
+	{ 50072, "luminance" }, { 50073, "rgbtohsv" }, { 50074, "hsvtorgb" }, { 50075, "contrast" }, { 50076, "range" }, { 50077, "hsvadjust" },
+	{ 50078, "saturate" }, { 50079, "premult" }, { 50080, "unpremult" }, { 50081, "plus" }, { 50082, "minus" }, { 50083, "difference" },
+	{ 50084, "burn" }, { 50085, "dodge" }, { 50086, "screen" }, { 50087, "overlay" }, { 50088, "disjointover" }, { 50089, "in" }, { 50090, "mask" },
+	{ 50091, "matte" }, { 50092, "out" }, { 50093, "over" }, { 50094, "inside" }, { 50095, "outside" }, { 50096, "mix" }, { 50097, "ifgreater" },
+	{ 50098, "ifgreatereq" }, { 50099, "ifequal" }, { 50100, "switch" }, { 50101, "extract2" }, { 50102, "combine2" }, { 50103, "combine3" },
+	{ 50104, "combine4" }, { 50105, "extract4" }, { 50106, "separate2" }, { 50107, "separate3" }, { 50108, "separate4" }, { 50109, "convert" },
+	{ 50110, "triplanarprojection" }, { 50111, "extract3" }, { 50112, "not" }, { 50113, "and" }, { 50114, "or" }, { 50115, "xor" },
+	{ 50116, "reflect" }, { 50117, "refract" }, { 50118, "colorcorrect" }, { 50119, "trianglewave" }, { 50120, "creatematrix" },
+	{ 50121, "creatematrix3x3" }, { 50122, "randomfloat" }, { 50123, "randomcolor" }, { 50124, "bump" }, { 50125, "fract" }, { 50126, "viewdirection" },
+	{ 50127, "facingratio" }, { 50128, "heighttonormal" }, { 50129, "geomcolor" }, { 50130, "geompropvalue" }, { 50131, "ifgreater_bool" },
+	{ 50132, "ifequal_bool" }, { 50133, "ifgreatereq_bool" }, { 50134, "ifequal_b" }, { 50135, "distance" }, { 50136, "fractal2d" },
+	{ 50137, "latlongimage" }, { 50138, "hextiledimage" }, { 50139, "hextilednormalmap" }, { 50140, "conical_edf" },
+	{ 50141, "generalized_schlick_edf" }, { 50142, "measured_edf" }, { 50143, "blackbody" }, { 50157, "roughness_dual" },
+	{ 50158, "roughness_anisotropy" }, { 50159, "glossiness_anisotropy" } };
+
+/// MaterialX's name of the node type @p type ("worleynoise2d"), or nullptr when it is no MaterialX node.
+inline const maxon::Char* OctaneMaterialXNodeName(maxon::Int32 type)
+{
+	for (const OctaneMaterialXName& entry : OCTANE_MATERIALX_NAMES)
+	{
+		if (entry.type == type)
+			return entry.name;
+	}
+	return nullptr;
+}
 
 // --- Hair material (description/HairMaterial.h, an enum from 2600; its description is made at run time and was dumped) --------
 /// HAIRMAT_ALBEDO_LINK and _COLOR (0.1), _MELANIN_LINK and _VALUE, _PHEOMELANIN_LINK and _VALUE, _MODE (0 Albedo, the default,

@@ -418,20 +418,47 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 	if (image.IsEmpty())
 		return OctaneValue();
 
+	ImageRead read;
+	read.image = image;
+	read.managed = managed;
+	read.decodeHere = decodeHere;
+	read.invert = invert;
+	read.invertFirst = invertFirst;
+	read.gamma = gamma;
+	read.channel = walk.channel;
+	read.at = Placement(shader, IMAGETEX_TRANSFORM_LINK, IMAGETEX_PROJECTION_LINK, walk, read.box, read.clip) iferr_return;
+	// Border modes: 0 wrap, 1 black and 2 white outside the UV square, 3 clamp, 4 mirror.
+	read.borderU = GetIntParameter(shader, IMAGETEX_BORDER_U, 0);
+	read.borderV = GetIntParameter(shader, IMAGETEX_BORDER_V, 0);
+	read.fill = cinema::Vector((read.borderU == 2 || read.borderV == 2) ? 1.0 : 0.0);
+	read.type = GetIntParameter(shader, IMAGETEX_TYPE, 0);
+	OctaneValue result = ImageNodes(read) iferr_return;
+	// Power multiplies the decoded value (measured: 0.5 halves it); a texture linked into it multiplies by its value.
+	const OctaneValue power = PinNumber(shader, IMAGETEX_POWER, IMAGETEX_POWER_LINK, walk, 1.0) iferr_return;
+	if (!power.IsConstant() || power.value != cinema::Vector(1.0))
+	{
+		result = VectorMath("MULTIPLY", result, power) iferr_return;
+	}
+	return result;
+}
+
+maxon::Result<OctaneValue> OctaneShaders::ImageNodes(const ImageRead& read)
+{
+	iferr_scope;
 	const maxon::Int texture = _graph.Add("ShaderNodeTexImage") iferr_return;
-	_graph.SetProperty(texture, "image", image);
-	maxon::Bool box = false;
-	maxon::Bool clip = false;
-	NodeOutput at = Placement(shader, IMAGETEX_TRANSFORM_LINK, IMAGETEX_PROJECTION_LINK, walk, box, clip) iferr_return;
+	_graph.SetProperty(texture, "image", read.image);
+	const maxon::Bool box = read.box;
+	maxon::Bool clip = read.clip;
+	NodeOutput at = read.at;
+	const maxon::String channel(read.channel);
 	if (box)
 		_graph.SetProperty(texture, "projection", "BOX"_s);
 
 	// Border modes (measured with a picture scaled to half its size): wrap repeats, black and white fill outside the UV square,
 	// clamp extends the edge, mirror mirrors. Blender's image has one setting for both directions: where U's and V's differ,
 	// each direction is folded in the coordinates (wrap: the fraction, mirror: ping-pong) and the image extends its edge.
-	const maxon::Int32 borderU = GetIntParameter(shader, IMAGETEX_BORDER_U, 0);
-	const maxon::Int32 borderV = GetIntParameter(shader, IMAGETEX_BORDER_V, 0);
-	maxon::Bool white = false;
+	const maxon::Int32 borderU = read.borderU;
+	const maxon::Int32 borderV = read.borderV;
 	NodeOutput inside;      // 1 inside the UV square along the directions that fill outside it, where the modes differ
 	if (borderU == borderV || box)
 	{
@@ -439,8 +466,8 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 			NotTranslated(FormatString("an Image Texture in @ has another border mode along V than along U, which is not translated on a box projection; U's is used.", channel));
 		switch (borderU)
 		{
-			case 1: clip = true; break;
-			case 2: clip = true; white = true; break;
+			case 1:
+			case 2: clip = true; break;
 			case 3: _graph.SetProperty(texture, "extension", "EXTEND"_s); break;
 			case 4: _graph.SetProperty(texture, "extension", "MIRROR"_s); break;
 			default: break;
@@ -475,7 +502,6 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 			else if (modes[i] == 1 || modes[i] == 2)
 			{
 				// 1 where 0 <= c <= 1: (c >= 0) (c <= 1), multiplied into what the other direction says.
-				white = white || modes[i] == 2;
 				const maxon::Int distance = _graph.Add("ShaderNodeMath") iferr_return;
 				_graph.SetProperty(distance, "operation", "COMPARE"_s);
 				_graph.Link(c, distance, "Value") iferr_return;
@@ -503,7 +529,12 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 		_graph.Link(at, texture, "Vector") iferr_return;
 	}
 
-	const maxon::Int32 type = GetIntParameter(shader, IMAGETEX_TYPE, 0);
+	const maxon::Int32 type = read.type;
+	const maxon::Bool managed = read.managed;
+	const maxon::Bool decodeHere = read.decodeHere;
+	const maxon::Bool invert = read.invert;
+	const maxon::Bool invertFirst = read.invertFirst;
+	const maxon::Float64 gamma = read.gamma;
 	NodeOutput color { texture, type == 2 ? "Alpha"_s : "Color"_s };
 	if (managed && type != 2)
 	{
@@ -511,7 +542,7 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 	}
 	if (clip || inside.IsValid())
 	{
-		// Outside the picture: black (CLIP gives a transparent black) or white.
+		// Outside the picture: the fill colour (CLIP gives a transparent black).
 		const maxon::Int fill = _graph.Add("ShaderNodeMix") iferr_return;
 		_graph.SetProperty(fill, "data_type", "RGBA"_s);
 		if (inside.IsValid())
@@ -522,7 +553,7 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 		{
 			_graph.Link(NodeOutput { texture, "Alpha"_s }, fill, "Factor_Float") iferr_return;
 		}
-		_graph.SetInput(fill, "A_Color", cinema::Vector(white ? 1.0 : 0.0));
+		_graph.SetInput(fill, "A_Color", read.fill);
 		_graph.Link(color, fill, "B_Color") iferr_return;
 		color = NodeOutput { fill, "Result_Color"_s };
 	}
@@ -567,14 +598,7 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 		_graph.Link(color, inverted, "Color") iferr_return;
 		color = NodeOutput { inverted, "Color"_s };
 	}
-	// Power multiplies the decoded value (measured: 0.5 halves it); a texture linked into it multiplies by its value.
-	OctaneValue result = OctaneValue::Of(color);
-	const OctaneValue power = PinNumber(shader, IMAGETEX_POWER, IMAGETEX_POWER_LINK, walk, 1.0) iferr_return;
-	if (!power.IsConstant() || power.value != cinema::Vector(1.0))
-	{
-		result = VectorMath("MULTIPLY", result, power) iferr_return;
-	}
-	return result;
+	return OctaneValue::Of(color);
 }
 
 //----------------------------------------------------------------------------------------
