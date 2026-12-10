@@ -270,7 +270,7 @@ $c4dTests = @(
   @{ Name = "sequence"; FreshBlender = "it counts the Blenders a frame sequence starts and stops"; Covers = @("${P}videopost/cycles_videopost.*", "${P}scene/scene_writer.*") },
   @{ Name = "render_cancel"; Retry = "the render must stop within 2 s of the cancel"; Covers = @("${P}videopost/cycles_videopost.*", "${P}session/bridge_client.*", "${B}final/__init__.py") },
   @{ Name = "golden"; Tier = "smoke"; Covers = @("tests/scenes/*", "tests/golden/*", "${P}scene/*", "${P}materials/material_export.*", "${P}materials/shader_translate.*") },
-  @{ Name = "shaders"; Tier = "versions"; Covers = @("${P}materials/shader_translate.*", "${P}materials/baked_files.*", "${P}materials/material_export.*", "${P}scene/document_colors.*") },
+  @{ Name = "shaders"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}materials/shader_translate.*", "${P}materials/shader_layer.*", "${P}materials/node_graph.*", "${P}materials/baked_files.*", "${P}materials/material_export.*", "${P}scene/document_colors.*") },
   @{ Name = "mapping"; Covers = @("${P}materials/material_export.*", "${P}materials/shader_translate.*", "${P}scene/mesh_export.*") },
   @{ Name = "node_materials"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/exchange_material.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/node_graph.*", "${B}scene/materials.py") },
@@ -312,6 +312,7 @@ $c4dTests = @(
      Covers = @("${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/node_graph.*", "${P}ipr/ipr_controller.*") },
   @{ Name = "redshift_nodes"; Tier = "versions"; Covers = @("${P}materials/redshift_nodes.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_material.*", "${P}materials/node_graph.*", "${P}scene/coords.*", "${B}scene/materials.py",
                                        "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}materials/redshift_lookalikes.*") },
+  @{ Name = "redshift_displacement"; Covers = @("${P}materials/redshift_displacement.*", "${P}materials/redshift_material.*", "${P}scene/scene_exporter.*", "${B}scene/materials.py") },
   @{ Name = "redshift_noise"; Covers = @("${P}materials/redshift_noise.*", "${P}materials/noise_lookalike.*", "${P}materials/redshift_lookalikes.*",
                                        "${P}materials/redshift_nodes.*") },
   @{ Name = "redshift_legacy"; Covers = @("${P}materials/redshift_legacy.*", "${P}materials/redshift_material.*", "${P}materials/material_export.*",
@@ -491,6 +492,7 @@ $c4dTests = @(
   # Cinema 4D's Background object (0.3.0, F13 W31): what the camera sees, against the Standard renderer; it lights nothing.
   @{ Name = "background_object"; Covers = @("${P}scene/environment_export.*", "${P}scene/scene_exporter.*", "${B}scene/world.py") },
   # The Falloff shader and every blend mode of the Fusion and Layer shaders as nodes, against the Standard renderer (0.3.0, F13 W30, W32).
+  @{ Name = "noise_shader"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}materials/shader_noise.*", "${P}materials/noise_lookalike.*", "${P}materials/shader_translate.*") },
   @{ Name = "shader_layers"; Covers = @("${P}materials/shader_translate.*", "${P}materials/shader_blend.*", "${P}materials/shader_layer.*", "${B}scene/materials.py") },
   # The Cel shader (Eevee exactly through Shader to RGB, a look-alike in Cycles) and the Lumas shader, against the Standard renderer (0.3.0, F13 W33).
   # The fog of Cinema 4D's Environment object as a world volume, against the Standard renderer (0.3.0, F13 W28).

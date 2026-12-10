@@ -539,13 +539,14 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 		_notes.Append(FormatString("Environment \"@\": its fog is not translated in Eevee, whose world volume does not follow a surface's distance "
 			"(Cycles renders it).", op->GetName())) iferr_return;
 	}
-	// Redshift displaces an object whose Redshift Object tag says so (the Displacement node of its material is named by
-	// the material's translation).
+	// A Redshift Object tag's displacement mode, scale and limit are followed since 0.4.0 (N3a: Walk, LeafProperties); its
+	// tessellation is not: a displacement moves the points the mesh has.
 	if (const cinema::BaseTag* const rsObject = op->GetTag(REDSHIFT_OBJECT_TAG))
 	{
-		if (GetIntParameter(rsObject, REDSHIFT_OBJECT_DISPLACEMENT_MODE, 0) == REDSHIFT_OBJECT_DISPLACEMENT_MODE_ON)
+		if (GetBoolParameter(rsObject, REDSHIFT_OBJECT_GEOMETRY_OVERRIDE, false) && GetBoolParameter(rsObject, REDSHIFT_OBJECT_TESSELLATION, false))
 		{
-			_notes.Append(FormatString("Object \"@\": the displacement of its Redshift Object tag is not translated; the object is not displaced.", op->GetName())) iferr_return;
+			_notes.Append(FormatString("Object \"@\": the tessellation of its Redshift Object tag is not translated; a displacement moves the points the mesh has "
+				"and shades what lies between them as a bump.", op->GetName())) iferr_return;
 		}
 	}
 	// Octane's Object and Rest Position tags, and the objects Octane alone builds (0.4.0, O7).
@@ -636,6 +637,8 @@ maxon::Result<void> SceneExporter::AddMeshLeaf(cinema::BaseObject* object, const
 	leaf.visibility = inherited.visibility;
 	leaf.nameKey = NameKey(inherited.keyPath);
 	leaf.objectId = inherited.objectId;
+	leaf.rsDisplacement = inherited.rsDisplacement;
+	leaf.rsDisplacementMax = inherited.rsDisplacementMax;
 	leaf.element = inherited.element;
 	// The screen of a Cycles 4D light object emits (0.4.0, Y2: Resolve).
 	leaf.cycles4dLight = inherited.cycles4dLight && IsCycles4DLightScreen(object) ? inherited.cycles4dLight : nullptr;
@@ -1124,6 +1127,18 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	{
 		if (GetBoolParameter(rsObject, REDSHIFT_OBJECT_OBJECTID_OVERRIDE, false))
 			inherited.objectId = GetIntParameter(rsObject, REDSHIFT_OBJECT_OBJECTID_ID, 0);
+		// What the tag says of a displacement counts only with its geometry override (measured, 0.4.0 N3a: without it a
+		// mode of Off still displaces and a scale of 2 changes nothing).
+		if (GetBoolParameter(rsObject, REDSHIFT_OBJECT_GEOMETRY_OVERRIDE, false))
+		{
+			// The Redshift of Cinema 4D 2024 has neither the mode nor "Auto": there the tag's "Displacement" switch says whether
+			// the object is displaced (off as made: a tag with the override leaves it flat, measured), and its maximum always holds.
+			const maxon::Int32 mode = GetIntParameter(rsObject, REDSHIFT_OBJECT_DISPLACEMENT_MODE, NOTOK);
+			const maxon::Bool off = mode == NOTOK ? !GetBoolParameter(rsObject, REDSHIFT_OBJECT_DISPLACEMENT_ENABLED_OLD, false) : mode == REDSHIFT_OBJECT_DISPLACEMENT_MODE_OFF;
+			const maxon::Int32 automatic = GetIntParameter(rsObject, REDSHIFT_OBJECT_DISPLACEMENT_AUTO_MAX, NOTOK);
+			inherited.rsDisplacement = off ? 0.0 : GetFloatParameter(rsObject, REDSHIFT_OBJECT_DISPLACEMENT_SCALE, 1.0);
+			inherited.rsDisplacementMax = automatic != NOTOK && automatic != 0 ? -1.0 : maxon::Max(0.0, GetFloatParameter(rsObject, REDSHIFT_OBJECT_DISPLACEMENT_MAX, 1.0));
+		}
 	}
 
 	// Only the object this was set for hands the clone colours to its children.
@@ -1977,6 +1992,22 @@ maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, 
 		if (name == maxon::String(OBJECT_SURFACE_AREA))
 		{
 			add(name, NumberText(SurfaceArea(leaf.object, _coords.GetScale())));
+			continue;
+		}
+		// What a Redshift material's displacement asks of the object (0.4.0, N3a): the factor its Redshift Object tag gives
+		// (0 where Redshift's render settings switch displacement off), and the tag's limit, or a number no scene reaches.
+		if (name == maxon::String(OBJECT_RS_DISPLACEMENT))
+		{
+			const cinema::BaseVideoPost* const redshift = FindRedshiftRenderer(_doc);
+			// (The Redshift of Cinema 4D 2024 has one switch for tessellation and displacement instead.)
+			const maxon::Int32 enabled = redshift ? GetIntParameter(redshift, REDSHIFT_RENDERER_DISPLACEMENT_ENABLE, NOTOK) : 1;
+			const maxon::Bool on = enabled != NOTOK ? enabled != 0 : GetBoolParameter(redshift, REDSHIFT_RENDERER_DISPLACEMENT_ENABLE_OLD, true);
+			add(name, NumberText(on ? leaf.rsDisplacement : 0.0));
+			continue;
+		}
+		if (name == maxon::String(OBJECT_RS_DISPLACEMENT_MAX))
+		{
+			add(name, NumberText(leaf.rsDisplacementMax >= 0.0 ? leaf.rsDisplacementMax : 1e9));
 			continue;
 		}
 		// An object setting, not a property (WithMaterialSettings).

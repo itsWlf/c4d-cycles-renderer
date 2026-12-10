@@ -1011,6 +1011,9 @@ maxon::Result<void> ClassicMaterialGraph::Coordinates()
 
 	if (_mapping.IsPlain())
 		return maxon::OK;
+	// A Noise shader in Texture space lies in the tag's axes (read for every projection but UVW, TextureMapping::Read).
+	if (_mapping.projection != TEXTURETAG_PROJECTION_UVW)
+		_shaders.SetTextureAxes(_mapping.ml);
 	const ProjectedUv projected = ProjectTextureTag(_graph, _mapping, _exporter.GetDocument()) iferr_return;
 	if (projected.untranslated.IsPopulated())
 		NotTranslated(projected.untranslated);
@@ -1476,10 +1479,15 @@ static void NameBakeLimits(cinema::BaseShader* shader, const maxon::String& owne
 		const maxon::Int32 space = GetIntParameter(shader, SLA_NOISE_SPACE, SLA_NOISE_SPACE_UV);
 		if (space != SLA_NOISE_SPACE_UV)
 		{
+			// Since 0.4.0 (N2b) a Noise in Texture, Object or World space is a look-alike in its space wherever a channel takes
+			// nodes (shader_noise.cpp); what is baked is the rest: a type without a look-alike, the spaces that follow the
+			// camera, and a channel that needs a picture (bump, a sky's texture).
 			const maxon::Char* const name = space == SLA_NOISE_SPACE_TEXTURE ? "Texture" : space == SLA_NOISE_SPACE_OBJECT ? "Object" : space == SLA_NOISE_SPACE_WORLD ? "World"
 				: space == SLA_NOISE_SPACE_CAMERA ? "Camera" : space == SLA_NOISE_SPACE_SCREEN ? "Screen" : "Raster";
-			writer.Warn(FormatString("Material \"@\": a Noise shader in the space \"@\" is baked into a picture in UV space (the space is not translated); "
-				"its pattern lies on the object otherwise than in Cinema 4D.", owner, maxon::String(name)));
+			const maxon::Char* const why = space != SLA_NOISE_SPACE_TEXTURE && space != SLA_NOISE_SPACE_OBJECT && space != SLA_NOISE_SPACE_WORLD ? "the space is not translated"
+				: ShaderTranslator::IsNoiseLookAlike(shader) ? "this channel needs a picture, or the shader around it is baked as a whole" : "its noise type has no look-alike";
+			writer.Warn(FormatString("Material \"@\": a Noise shader in the space \"@\" is baked into a picture in UV space (@); "
+				"its pattern lies on the object otherwise than in Cinema 4D.", owner, maxon::String(name), maxon::String(why)));
 		}
 	}
 	else if (type == Xgradient)
@@ -1723,12 +1731,15 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 					_currentMapping = TextureMapping();
 					_projected = false;
 				};
-				described = BuildRedshiftSurface(*this, graph, material, layerSurface) iferr_return;
+				// (A Redshift material's displacement, 0.4.0 N3a: its Displacement node at the Output.)
+				described = BuildRedshiftSurface(*this, graph, material, layerSurface, &layerDisplacement) iferr_return;
 				if (!described)
 				{
 					// The legacy "RS Shader Graph" (0.3.0, F13 W17): its Xpresso graph read as a Redshift node graph.
-					described = BuildRedshiftShaderGraph(*this, graph, material, layerSurface) iferr_return;
+					described = BuildRedshiftShaderGraph(*this, graph, material, layerSurface, &layerDisplacement) iferr_return;
 				}
+				if (layerDisplacement.IsValid())
+					displacement = layerDisplacement;
 				if (!described)
 				{
 					// An OctaneRender material (0.4.0, O2): its channels and the Octane shaders linked into them, on the texture tag's

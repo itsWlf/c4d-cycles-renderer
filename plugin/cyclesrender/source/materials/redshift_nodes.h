@@ -55,6 +55,12 @@ public:
 	/// A warning about this material.
 	void Warn(const maxon::String& text) const;
 
+	/// A Displacement node (the one wired into the Output's Displacement) as Blender's Displacement node, for the Material
+	/// Output's Displacement (redshift_displacement.cpp, 0.4.0 N3a): a height field in document units along the normal, times
+	/// what the object that wears the material says (OBJECT_RS_DISPLACEMENT, material_export.h). Invalid, and named, for a
+	/// vector map or when what feeds it is not translated; invalid without a word when nothing feeds it.
+	maxon::Result<NodeOutput> Displacement(const maxon::GraphNode& node);
+
 	/// A Standard Volume node as Blender's Volume Coefficients (redshift_volume.cpp, 0.3.0 F13 W25): its extinction, scattering
 	/// with Redshift's phase function, and its emission (a colour or a black body), with the nodes wired into its inputs, in
 	/// Blender's units per metre; measured against Redshift (docs/reference/c4d-sdk.md, "Redshift volume materials"). What it

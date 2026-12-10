@@ -78,9 +78,15 @@ maxon::Result<NodeOutput> ShaderTranslator::Any(cinema::BaseShader* shader, maxo
 
 	if (!shader)
 		return NodeOutput();
+	// Nodes first. A translation that gives up half way (a blend mode, a gradient a Color Ramp cannot hold) leaves nothing
+	// behind: the shader is then baked as it stands, with everything inside it.
+	const NodeGraph::Mark mark = _graph.GetMark();
 	const NodeOutput native = Native(shader, colorData) iferr_return;
-	if (native.IsValid() || !CanBake(shader))
+	if (native.IsValid())
 		return native;
+	_graph.Rollback(mark);
+	if (!CanBake(shader))
+		return NodeOutput();
 	const maxon::String image = _exporter.GetBakedImageId(shader) iferr_return;
 	if (image.IsEmpty())
 		return NodeOutput();
@@ -103,6 +109,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Native(cinema::BaseShader* shader, m
 		case Xambientocclusion: return AmbientOcclusion(shader);
 		case Xfusion: return Fusion(shader, colorData);
 		case Xlayer: return Layer(shader, colorData);
+		case Xnoise: return NoiseShader(shader);
 		case Xvertexmap:
 		case Xmgcolor: return MeshAttribute(shader);
 		default: return NodeOutput();
@@ -372,14 +379,16 @@ maxon::Result<NodeOutput> ShaderTranslator::Colorizer(cinema::BaseShader* shader
 	const maxon::Int32 input = GetIntParameter(shader, SLA_COLORIZER_INPUT, SLA_COLORIZER_INPUT_LUMINANCE);
 	if (!inputShader || (input != SLA_COLORIZER_INPUT_LUMINANCE && input != SLA_COLORIZER_INPUT_RED && input != SLA_COLORIZER_INPUT_GREEN && input != SLA_COLORIZER_INPUT_BLUE))
 		return NodeOutput();
-	// Baking the whole colorizer is as good as baking its input, and one texture less to look up.
-	if (CanBake(inputShader))
+	// A gradient a Color Ramp cannot hold: asked first, so that the input is not baked for nothing.
 	{
-		const NodeOutput inputNative = Native(inputShader, colorData) iferr_return;
-		if (!inputNative.IsValid())
+		const NodeGraph::Mark mark = _graph.GetMark();
+		const NodeOutput anything = Black() iferr_return;
+		const NodeOutput ramp = Ramp(shader, SLA_COLORIZER_GRADIENT, anything) iferr_return;
+		_graph.Rollback(mark);
+		if (!ramp.IsValid())
 			return NodeOutput();
 	}
-
+	// The input as nodes, or baked by itself (0.4.0, N2a: before, a Colorizer over a baked input was one picture).
 	const NodeOutput color = Any(inputShader, colorData) iferr_return;
 	if (!color.IsValid())
 		return NodeOutput();
@@ -518,19 +527,8 @@ maxon::Result<NodeOutput> ShaderTranslator::Fusion(cinema::BaseShader* shader, m
 		}
 		return result;
 	}
-	// When everything can be baked, one baked texture beats a graph of several.
-	if (CanBake(shader))
-	{
-		for (cinema::BaseShader* part : { baseShader, blendShader, maskShader })
-		{
-			if (!part)
-				continue;
-			const maxon::Bool simple = part->GetType() == Xbitmap || part->GetType() == Xgradient || part->GetType() == Xcolor || part->GetType() == Xcheckerboard;
-			if (!simple)
-				return NodeOutput();
-		}
-	}
-
+	// Each channel as nodes, or baked by itself (0.4.0, N2a: before, a Fusion that held a baked shader and nothing that
+	// cannot be baked was one picture, its bitmaps at the bake resolution).
 	const NodeOutput base = Any(baseShader, colorData) iferr_return;
 	const NodeOutput blend = Any(blendShader, colorData) iferr_return;
 	if (!blend.IsValid() || (baseShader && !base.IsValid()))

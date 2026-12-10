@@ -1449,7 +1449,8 @@ static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, N
 	return false;
 }
 
-maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface)
+maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
+	NodeOutput* displacement)
 {
 	iferr_scope;
 	const maxon::Id space("com.redshift3d.redshift4c4d.class.nodespace");
@@ -1459,12 +1460,23 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
 	if (!model)
 		return false;
-	// A Displacement node into the Output: not translated (F13 W0; Redshift displaces with it only where a Redshift
-	// Object tag turns displacement on, which is named by the scene walk).
+	// A Displacement node into the Output (0.4.0, N3a; before, named and not displaced): Blender's Displacement node, which
+	// what wears the material scales or switches off (redshift_displacement.cpp). Any other node there is named.
 	const maxon::GraphNode displaced = OutputSurface(model, maxon::Id("com.redshift3d.redshift4c4d.node.output.displacement")) iferr_return;
 	if (displaced.IsValid())
 	{
-		exporter.Warn(FormatString("Material \"@\": the displacement wired into its Output is not translated; the surface is not displaced.", material->GetName()));
+		const maxon::String kind = RedshiftNodes::ShortName(displaced) iferr_return;
+		if (kind == "displacement"_s && displacement)
+		{
+			NodeGraph::LabelScope scope(graph, "Displacement"_s);
+			RedshiftNodes nodes(exporter, graph, material);
+			*displacement = nodes.Displacement(displaced) iferr_return;
+		}
+		else
+		{
+			exporter.Warn(FormatString("Material \"@\": the \"@\" node wired into its Output's Displacement is not translated; the surface is not displaced.",
+				material->GetName(), kind));
+		}
 	}
 	const maxon::GraphNode node = OutputSurface(model) iferr_return;
 	if (!node.IsValid())

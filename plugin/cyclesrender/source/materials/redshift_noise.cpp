@@ -48,6 +48,9 @@ static const NoiseLook NOISE_LOOKS[] =
 	{ 17, "Poxo", NOISE_BASE::FBM, true, 0.0, 3.38, 0.172, 0.080, 0.081, 0.5 },
 	{ 27, "Voronoi 1", NOISE_BASE::VORONOI_F1, false, 0.0, 1.32, 0.492, 0.169, 0.162, BLENDER_VORONOI_MEAN },
 	{ 25, "Displaced voronoi", NOISE_BASE::VORONOI_F1, false, 0.0, 1.26, 0.493, 0.168, 0.1625, BLENDER_VORONOI_MEAN },
+	// Voronoi 3 (0.4.0, N3a; Sweeps' "Dirt"): the distance to the cells' edges, dark lines between brighter cells.
+	// (Redshift at Overall Scale 5 on the UV map: mean 0.185, spread 0.142, size 0.033 of the plane; fitted in two steps.)
+	{ 29, "Voronoi 3", NOISE_BASE::VORONOI_EDGE, false, 0.0, 1.39, 0.180, 0.130, 0.0941, 0.1247 },
 };
 
 maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const maxon::Char* what, maxon::Int depth)

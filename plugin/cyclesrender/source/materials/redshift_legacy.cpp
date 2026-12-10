@@ -406,7 +406,8 @@ static maxon::Result<void> CopyWires(MaterialExporter& exporter, cinema::BaseMat
 	return maxon::OK;
 }
 
-maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface)
+maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
+	NodeOutput* displacement)
 {
 	iferr_scope;
 	if (!material || material->GetType() != REDSHIFT_SHADER_GRAPH_MATERIAL)
@@ -438,7 +439,7 @@ maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, 
 		CopyWires(exporter, material, copied) iferr_return;
 		transaction.Commit() iferr_return;
 	}
-	return BuildRedshiftSurface(exporter, graph, stand, surface);
+	return BuildRedshiftSurface(exporter, graph, stand, surface, displacement);
 }
 
 } // namespace cyclesrender

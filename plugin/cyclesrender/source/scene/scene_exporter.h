@@ -500,6 +500,12 @@ private:
 		/// Object tag that overrides it (0 without one).
 		maxon::Float64 nameKey = 0.0;
 		maxon::Int32 objectId = 0;
+		/// What the nearest Redshift Object tag with its geometry override says of a displacement (0.4.0, N3a; the object
+		/// properties OBJECT_RS_DISPLACEMENT and OBJECT_RS_DISPLACEMENT_MAX, material_export.h): the factor on the distance
+		/// (the tag's scale; 0 for its mode Off; 1 without such a tag) and the most the surface moves, in document units
+		/// (negative: no limit).
+		maxon::Float64 rsDisplacement = 1.0;
+		maxon::Float64 rsDisplacementMax = -1.0;
 		ElementRef element;                  ///< the MoGraph clone the leaf is (a Cloner's), for what a material reads per clone
 	};
 
@@ -541,6 +547,8 @@ private:
 		/// the object it shows. Walk sets it for the object it is at; children start from it.
 		maxon::String keyPath;
 		maxon::Int32 objectId = 0;           ///< Redshift Object tag's Object ID, when one above overrides it
+		maxon::Float64 rsDisplacement = 1.0;       ///< Leaf::rsDisplacement of what is being walked
+		maxon::Float64 rsDisplacementMax = -1.0;   ///< Leaf::rsDisplacementMax
 	};
 
 	/// What a Blender file saved from the scene calls the `instancer` of the copies @p leaf is one of

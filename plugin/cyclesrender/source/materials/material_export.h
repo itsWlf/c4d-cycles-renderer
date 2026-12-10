@@ -90,6 +90,12 @@ static const maxon::Char* const OBJECT_ID_KEY = "cr_object_id";
 /// Octane emission spreads its power over it when its "Surface brightness" is off (measured, 0.4.0 O2: an object's scale
 /// changes nothing; octane_emission.cpp). Sent, like the keys, only for objects whose material reads it (UseAttribute).
 static const maxon::Char* const OBJECT_SURFACE_AREA = "cr_surface_area";
+/// The object properties a Redshift material's displacement reads (0.4.0, N3a: redshift_displacement.cpp), sent like the others
+/// only for what wears such a material: a factor on the distance (1; the Redshift Object tag's Displacement Scale where its
+/// geometry override is on; 0 where that tag's mode is Off or Redshift's render settings switch displacement off), and the
+/// most the surface moves, in document units (the tag's Maximum Displacement with "Auto" off; else a number no scene reaches).
+static const maxon::Char* const OBJECT_RS_DISPLACEMENT = "cr_rs_displacement";
+static const maxon::Char* const OBJECT_RS_DISPLACEMENT_MAX = "cr_rs_displacement_max";
 /// Not an attribute but an object setting a material asks for in the same way (UseAttribute): what wears the material is made
 /// Blender's shadow catcher (the `visibility` of its `object` or `instancer` item, scene_exporter.cpp), as Octane's Shadow Catcher
 /// material asks (0.4.0, O2 step 3: octane_layers.cpp). No property of this name is sent.

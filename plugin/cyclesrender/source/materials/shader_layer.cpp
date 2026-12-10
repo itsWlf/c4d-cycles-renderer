@@ -184,10 +184,11 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 {
 	iferr_scope;
 
-	// A graph is only worth building when a layer cannot be baked; otherwise the whole stack
-	// becomes one texture, which also covers every layer type and blend mode exactly.
-	if (CanBake(shader))
-		return NodeOutput();
+	// A stack that can be baked is built as nodes only when every layer of it can be (0.4.0, N2a: before, it was always one
+	// picture); with a layer that cannot, the one picture covers every layer type and blend mode exactly, where nodes would
+	// leave the layer out (the caller takes away what was built, ShaderTranslator::Any). A stack that cannot be baked is
+	// built as far as it goes, and what is left out is named.
+	const maxon::Bool whole = CanBake(shader);
 
 	cinema::LayerShader* const layers = static_cast<cinema::LayerShader*>(shader);
 	// The list starts with the top layer; the stack is built from the bottom.
@@ -200,6 +201,28 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 		stack.Insert(0, layer) iferr_return;
 	}
 
+	// Asked before anything is built, so that no shader of the stack is baked for nothing: an effect layer that is not
+	// translated, a blend mode that is not (the switches of a layer are asked below, where the stack's state is known).
+	if (whole)
+	{
+		const NodeGraph::Mark mark = _graph.GetMark();
+		for (cinema::LayerShaderLayer* layer : stack)
+		{
+			if (layer->GetType() != cinema::TypeShader)
+			{
+				maxon::String what;
+				const NodeOutput applied = EffectLayer(layer, NodeOutput(), what) iferr_return;
+				_graph.Rollback(mark);
+				if (!applied.IsValid())
+					return NodeOutput();
+			}
+			else if (LayerInt(layer, LAYER_S_PARAM_SHADER_MODE, cinema::BlendNormal) == cinema::BlendLevr && LayerFloat(layer, LAYER_S_PARAM_SHADER_BLEND, 1.0) < 1.0)
+			{
+				return NodeOutput();
+			}
+		}
+	}
+
 	NodeOutput result;
 	for (cinema::LayerShaderLayer* layer : stack)
 	{
@@ -209,6 +232,8 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 		const maxon::Int32 flags = LayerInt(layer, LAYER_S_PARAM_ALL_FLAGS, 0);
 		if (flags != 0 && !(flags == cinema::LAYER_ALPHA && !result.IsValid()))
 		{
+			if (whole)
+				return NodeOutput();
 			NoteLayer(FormatString("the layer \"@\" has its invert or alpha switches on, which are not translated", name));
 			continue;
 		}
@@ -218,6 +243,8 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 			const NodeOutput applied = EffectLayer(layer, result, what) iferr_return;
 			if (applied.IsValid())
 				result = applied;
+			else if (whole)
+				return NodeOutput();
 			else
 				NoteLayer(FormatString("@ (\"@\")", what, name));
 			continue;
@@ -236,12 +263,16 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 		const NodeOutput color = Any(part, colorData) iferr_return;
 		if (!color.IsValid())
 		{
+			if (whole)
+				return NodeOutput();
 			NoteLayer(FormatString("the @ shader (\"@\") is not translated", part->GetTypeName(), name));
 			continue;
 		}
 		const NodeOutput blended = Blend(mode, result, color, LayerFloat(layer, LAYER_S_PARAM_SHADER_BLEND, 1.0), NodeOutput()) iferr_return;
 		if (!blended.IsValid())
 		{
+			if (whole)
+				return NodeOutput();
 			NoteLayer(FormatString("the blend mode of the layer \"@\" (Levr below 100 %) is not translated", name));
 			continue;
 		}

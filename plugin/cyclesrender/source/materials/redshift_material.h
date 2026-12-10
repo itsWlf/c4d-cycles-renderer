@@ -34,7 +34,11 @@ class MaterialExporter;
 ///                      console (0.4.0, N0.5): the node at the Output, an Output with no surface, a
 ///                      light's graph kept as a material.
 //----------------------------------------------------------------------------------------
-maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface);
+/// @param[out] displacement  Where given: the output for the Material Output's Displacement, when a Displacement node is wired
+///                           into the Redshift Output's Displacement (0.4.0, N3a: RedshiftNodes::Displacement); set also when
+///                           the function returns false.
+maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
+	NodeOutput* displacement = nullptr);
 
 //----------------------------------------------------------------------------------------
 /// True when @p material is a Redshift node material with something wired into its Output's Volume: a volume material

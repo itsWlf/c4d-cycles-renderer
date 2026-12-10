@@ -27,7 +27,8 @@ class MaterialExporter;
 /// @param[out] surface  The surface output of the nodes added to @p graph.
 /// @return              False, with nothing added, for any other material or when its graph gives no surface.
 //----------------------------------------------------------------------------------------
-maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface);
+maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
+	NodeOutput* displacement = nullptr);
 
 } // namespace cyclesrender
 

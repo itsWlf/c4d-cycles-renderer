@@ -20,14 +20,17 @@ class MaterialExporter;
 /// 1. Native: shaders with an exact counterpart become nodes: bitmap, colour, checkerboard,
 ///    gradient (along U or V), colorizer, fresnel, falloff, fusion and layer (every blend mode but Alpha Mask,
 ///    each measured against the Standard renderer: shader_blend.cpp), vertex map, MoGraph colour. They stay
-///    sharp at any distance and cost nothing when they change.
-/// 2. Baked: any other shader that depends only on the UV coordinates (noise, filter, tiles,
+///    sharp at any distance and cost nothing when they change. And as look-alikes, each said in the console:
+///    Cel and Lumas (shader_lighting.cpp), and the Noise in Texture, Object and World space (shader_noise.cpp).
+/// 2. Baked: any other shader that depends only on the UV coordinates (filter, tiles,
 ///    the gradient's other types, ...) is rendered by Cinema 4D into a texture, once, and
 ///    again only when it changes (MaterialExporter::GetBakedImageId).
 /// 3. Neither: the caller falls back to the channel's plain value, and the user is told.
 ///
-/// A translator that cannot do what a shader's settings ask returns an invalid output;
-/// then way 2 is tried. Add shaders in Native().
+/// The ways are tried per shader of a tree, not per channel (0.4.0, N2a): a Fusion, Layer or Colorizer
+/// stays nodes, and only the shader inside it that has no counterpart is baked, where it stands.
+/// A translator that cannot do what a shader's settings ask returns an invalid output; what it built
+/// is taken away again and way 2 is tried for that shader, with everything inside it. Add shaders in Native().
 //----------------------------------------------------------------------------------------
 class ShaderTranslator
 {
@@ -48,6 +51,15 @@ public:
 	}
 	const NodeOutput& GetCoordinates() const { return _uv; }
 
+	/// The axes of the texture tag the material sits on, in the object's space (TextureMapping::ml), for a tag with a
+	/// projection other than UVW: a Noise shader in Texture space lies in them (shader_noise.cpp). Not set: the object's
+	/// own axes, which is what a tag with its coordinates as made gives.
+	void SetTextureAxes(const cinema::Matrix& axes)
+	{
+		_textureAxes = axes;
+		_hasTextureAxes = true;
+	}
+
 	/// The shader's colour. Invalid when @p shader is null or could not be translated; in the
 	/// second case a warning naming @p channel has been issued.
 	/// @param[in] colorData  False for data such as heights and masks: files are read without colour conversion.
@@ -58,6 +70,9 @@ public:
 
 	/// True when the shader and everything it reads depend only on the UV coordinates.
 	static maxon::Bool CanBake(cinema::BaseShader* shader);
+	/// True for a Noise shader that Translate() makes a look-alike in its space (Texture, Object or World, and a type
+	/// that has one; shader_noise.cpp) instead of a baked picture.
+	static maxon::Bool IsNoiseLookAlike(cinema::BaseShader* shader);
 
 private:
 	maxon::Result<NodeOutput> Native(cinema::BaseShader* shader, maxon::Bool colorData);
@@ -81,10 +96,16 @@ private:
 	/// through Shader to RGB, the lights' shadows included; otherwise (and always in Cycles, which has no
 	/// Shader to RGB) from the lights' directions, without shadows.
 	maxon::Result<NodeOutput> LightTerm(maxon::Bool cel, maxon::Bool shadows);
+	/// The Noise shader in Texture, Object or World space as a look-alike (shader_noise.cpp; 0.4.0, N2b); invalid in the
+	/// other spaces and for a type without a look-alike (then it is baked).
+	maxon::Result<NodeOutput> NoiseShader(cinema::BaseShader* shader);
+	/// The point the Noise shader reads in @p space (SLA_NOISE_SPACE_...), in Cinema 4D's document units along Cinema 4D's
+	/// axes, times @p frequency and moved by @p shift per axis, as a vector for Blender's textures.
+	maxon::Result<NodeOutput> NoisePoint(maxon::Int32 space, const cinema::Vector& frequency, const cinema::Vector& shift);
 	maxon::Result<NodeOutput> Fusion(cinema::BaseShader* shader, maxon::Bool colorData);
 	/// The Layer shader as nodes (shader_layer.cpp): its shader layers with their blend modes, and the effect
 	/// layers Brightness/Contrast, HSL, Posterize, Clamp and Clip; a layer that cannot be translated is left out
-	/// and named. A stack that can be baked is baked whole instead.
+	/// and named. A stack that can be baked and holds a layer that is not translated is baked whole instead.
 	maxon::Result<NodeOutput> Layer(cinema::BaseShader* shader, maxon::Bool colorData);
 	/// An effect layer applied to @p below; invalid when it is not translated (@p what says why).
 	maxon::Result<NodeOutput> EffectLayer(cinema::LayerShaderLayer* layer, const NodeOutput& below, maxon::String& what);
@@ -126,6 +147,8 @@ private:
 	NodeOutput _uv;
 	maxon::Bool _box = false;
 	maxon::Bool _clip = false;
+	cinema::Matrix _textureAxes;           ///< SetTextureAxes()
+	maxon::Bool _hasTextureAxes = false;
 };
 
 } // namespace cyclesrender

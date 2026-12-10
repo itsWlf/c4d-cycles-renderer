@@ -87,6 +87,14 @@ maxon::Result<void> NodeGraph::Link(const NodeOutput& from, maxon::Int toNode, m
 	return maxon::OK;
 }
 
+void NodeGraph::Rollback(const Mark& mark)
+{
+	while (_links.GetCount() > mark.links)
+		_links.Pop();
+	while (_nodes.GetCount() > mark.nodes)
+		_nodes.Pop();
+}
+
 void NodeGraph::Write(JsonWriter& json) const
 {
 	json.BeginArray("nodes");

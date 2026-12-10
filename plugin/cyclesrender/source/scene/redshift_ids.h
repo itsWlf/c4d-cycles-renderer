@@ -28,6 +28,12 @@ static const maxon::Int32 REDSHIFT_RENDERER_IMAGE_UNITS_SCALE = 1803;
 /// RS_Parity_PyroSmoke and RS_Parity_PyroFire, on in a new document. A Sun & Sky lights diffuse surfaces only through it
 /// (measured, 0.3.0, F13 W20).
 static const maxon::Int32 REDSHIFT_RENDERER_GI_ENABLED = 7005;
+/// Its "Displacement" switch among the global overrides (REDSHIFT_RENDERER_DISPLACEMENT_ENABLE, on by default; Redshift's
+/// res/description/vprsrenderer.h, 2027): off, nothing is displaced, whatever a Redshift Object tag says (measured, 0.4.0 N3a).
+static const maxon::Int32 REDSHIFT_RENDERER_DISPLACEMENT_ENABLE = 5510;
+/// The same in the Redshift of Cinema 4D 2024, where one switch stands for tessellation and displacement
+/// (REDSHIFT_RENDERER_TESSELLATION_DISPLACEMENT_ENABLE; deprecated later).
+static const maxon::Int32 REDSHIFT_RENDERER_DISPLACEMENT_ENABLE_OLD = 5504;
 
 /// Its colour settings (Redshift's res/description/vprsrenderer.h, in no SDK; read from the description of Redshift
 /// 2027.0, 0.3.0, F13 W1): the OCIO configuration (a file name, "$OCIO" by default), Rendering Color Space, Display
@@ -58,7 +64,21 @@ static const maxon::Int32 REDSHIFT_OBJECT_OBJECTID_OVERRIDE = 1999;
 /// The tag's displacement Mode (REDSHIFT_OBJECT_GEOMETRY_DISPLACEMENT_MODE: Off 0, Render Settings 1, On 2;
 /// Redshift's res/description/trsobject.h, 2027).
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE = 5014;
+static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_OFF = 0;
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_ON = 2;
+/// The tag's other geometry settings that count for a displacement (0.4.0, N3a; the same file): the switch that makes the
+/// tag's Geometry tab count at all (REDSHIFT_OBJECT_GEOMETRY_OVERRIDE), Tessellation (..._SUBDIVISIONENABLED), the
+/// Displacement Scale (..._DISPLACEMENTSCALE), the Maximum Displacement in document units (..._MAXDISPLACEMENT) and its
+/// "Auto" (..._DISPLACEMENT_AUTOMAXDISPLACEMENT_ENABLED).
+static const maxon::Int32 REDSHIFT_OBJECT_GEOMETRY_OVERRIDE = 5999;
+static const maxon::Int32 REDSHIFT_OBJECT_TESSELLATION = 5000;
+static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_SCALE = 5009;
+static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MAX = 5008;
+static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_AUTO_MAX = 5018;
+/// The Redshift that ships with Cinema 4D 2024 has no mode and no "Auto" on the tag: its switch "Displacement"
+/// (REDSHIFT_OBJECT_GEOMETRY_DISPLACEMENTENABLED, deprecated later) says whether the object is displaced. Which Redshift a
+/// tag is of is asked of the tag (a parameter it does not have reads as nothing), not of the Cinema 4D version.
+static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_ENABLED_OLD = 5007;
 /// The tag's Curves group, which makes Redshift render a spline (an X-Particles trail's line) as curves: its Mode
 /// (REDSHIFT_OBJECT_CURVE_MODE: None 0, Hair 1, the meshes Box 32, Cylinder 33, Capsule 34, Cone 35, Strip 36), Thickness
 /// (a whole width in document units, 1 in a new tag) and Scale (a SplineData along the curve, 0 at its first point). Read

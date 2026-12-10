@@ -70,6 +70,18 @@ public:
 	/// Writes the members "nodes" and "links" into the object that is open in @p json.
 	void Write(JsonWriter& json) const;
 
+	/// Where the graph stands, for Rollback().
+	struct Mark
+	{
+		maxon::Int nodes = 0;
+		maxon::Int links = 0;
+	};
+	Mark GetMark() const { return Mark { _nodes.GetCount(), _links.GetCount() }; }
+	/// Takes away every node and link added since @p mark: a translation that gave up half way leaves nothing behind
+	/// (0.4.0, N2a: ShaderTranslator::Any tries nodes first and a baked picture after). Values set since on nodes that
+	/// were there before stay.
+	void Rollback(const Mark& mark);
+
 	// ---- Reading the graph back (0.4.0, C1: materials/cycles_graph_writer.h writes it as a material of Cycles nodes).
 	// What is read is what Write() sends, one representation; nothing here changes what is sent.
 
