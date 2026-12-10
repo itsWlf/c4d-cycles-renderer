@@ -78,6 +78,7 @@ static maxon::Int32 OptionSince(const CyclesProperty& property, const maxon::Str
 	return since;
 }
 
+// The table's entry for @p node by its asset id (nodespace/cycles_nodes.h); nullptr for a node that is not a Cycles node.
 static maxon::Result<const CyclesNode*> DefinitionOf(const maxon::GraphNode& node)
 {
 	iferr_scope;
@@ -85,6 +86,7 @@ static maxon::Result<const CyclesNode*> DefinitionOf(const maxon::GraphNode& nod
 	return FindCyclesNode(asset.Get<0>());
 }
 
+// A port's id from the table's text.
 static maxon::Result<maxon::Id> PortId(const maxon::Char* text)
 {
 	iferr_scope;
@@ -121,8 +123,8 @@ static maxon::Result<maxon::Bool> IsReroute(const maxon::GraphNode& node)
 // keep their ids, and GetInnerNodes of the graph's root yields them too, with paths like "group/node";
 // docs/reference/c4d-sdk.md, "Node space"). Nothing of Blender's graph stands for it: its inner nodes are
 // written as if they stood in the graph, and the wires across its border are followed (ThroughBorders).
-// A group may hold no node at all and only pass its inputs to its outputs (measured in RS_Parity_Room, 0.3.0
-// F13 W19: five of seven groups there): a node without an asset id counts as a group too.
+// A group may hold no node at all and only pass its inputs to its outputs (measured in 0.3.0 in a Redshift scene of
+// the maintainer's: five of seven groups there): a node without an asset id counts as a group too.
 static maxon::Result<maxon::Bool> IsGroup(const maxon::GraphNode& node)
 {
 	iferr_scope;
@@ -149,6 +151,7 @@ static maxon::Result<maxon::Bool> IsGroup(const maxon::GraphNode& node)
 maxon::Result<maxon::GraphNode> ThroughBorders(maxon::GraphNode port)
 {
 	iferr_scope;
+	// (The guard ends a chain that never arrives: wires in a loop, which a damaged graph could hold.)
 	for (maxon::Int guard = 0; port.IsValid() && guard < 1024; ++guard)
 	{
 		const maxon::GraphNode owner = port.GetAncestor(maxon::NODE_KIND::NODE) iferr_return;
@@ -188,7 +191,9 @@ static maxon::Result<maxon::Bool> IsWired(const maxon::GraphNode& node)
 	return wired;
 }
 
-// The value of a setting on a node, as JSON text.
+// The value of a setting on a node, as JSON text, by the setting's kind in the table (nodespace/cycles_nodes.h: 'e' an
+// option, 'b', 'i', 'f', 'c' a colour, 'v' a vector, else text). An option's identifier and a number are written as they
+// are: only text is quoted for JSON.
 static maxon::Result<maxon::String> PropertyJson(const maxon::GraphNode& port, const CyclesProperty& property)
 {
 	iferr_scope;
@@ -559,7 +564,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				{
 					entry.index = graph.Add(entry.definition->type) iferr_return;
 					// The node's own name, where it has one other than its kind's, as its label (never sent): a material converted
-					// from Cycles nodes names its nodes after it (0.4.0, C4; materials/convert_from_cycles.h). A node a script or
+					// from Cycles nodes names its nodes after it (0.4.0; materials/convert_from_cycles.h). A node a script or
 					// a drop made can carry its kind's name ("Image Texture"), which says nothing.
 					const maxon::String own = OptOrDefault(node.GetValue<decltype(maxon::NODE::BASE::NAME)>()) iferr_return;
 					if (own.IsPopulated() && own != maxon::String(entry.definition->label))
@@ -699,7 +704,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				settings.names.Append(property.identifier + 9) iferr_return;   // without "material:"
 				settings.values.Append(value) iferr_return;
 			}
-			// The Volume input: what a volume object renders (0.3.0); on a mesh the volume inside it (0.4.0, C1), for the caller
+			// The Volume input: what a volume object renders (0.3.0); on a mesh the volume inside it (0.4.0), for the caller
 			// that links it (@p inside, MaterialExporter::Translate); a caller that does not is told.
 			const maxon::GraphNode volumePort = inputs.FindChild(maxon::Id("in.volume")) iferr_return;
 			if (volumePort.IsValid())
@@ -879,7 +884,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				const maxon::GraphNode namePort = inputs.FindChild(id) iferr_return;
 				const maxon::String attributeName = namePort.GetEffectivePortValue<maxon::String>().GetValueOr(maxon::String(property.text)) iferr_return;
 				// "cr_has_<name>" is whether what wears the material has <name> (scene/element_data.h, PresenceAttribute): it is sent where
-				// the read of <name> is announced (0.4.0, C1: a Redshift user data node converted to Cycles nodes reads it so).
+				// the read of <name> is announced (0.4.0: a Redshift user data node converted to Cycles nodes reads it so).
 				const maxon::String presence = "cr_has_"_s;
 				const maxon::Bool isPresence = attributeName.StartsWith(presence) && attributeName.GetLength() > presence.GetLength();
 				exporter.UseAttribute(isPresence ? attributeName.GetPart(presence.GetLength(), attributeName.GetLength() - presence.GetLength()) : attributeName, isPresence);

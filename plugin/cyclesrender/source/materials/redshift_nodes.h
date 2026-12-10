@@ -28,6 +28,7 @@ class MaterialExporter;
 class RedshiftNodes
 {
 public:
+	/// For the graph of @p material: nodes are added to @p graph, images, attributes and warnings go through @p exporter.
 	RedshiftNodes(MaterialExporter& exporter, NodeGraph& graph, const cinema::BaseMaterial* material)
 		: _exporter(exporter), _graph(graph), _material(material) { }
 
@@ -56,12 +57,12 @@ public:
 	void Warn(const maxon::String& text) const;
 
 	/// A Displacement node (the one wired into the Output's Displacement) as Blender's Displacement node, for the Material
-	/// Output's Displacement (redshift_displacement.cpp, 0.4.0 N3a): a height field in document units along the normal, times
+	/// Output's Displacement (redshift_displacement.cpp, 0.4.0): a height field in document units along the normal, times
 	/// what the object that wears the material says (OBJECT_RS_DISPLACEMENT, material_export.h). Invalid, and named, for a
 	/// vector map or when what feeds it is not translated; invalid without a word when nothing feeds it.
 	maxon::Result<NodeOutput> Displacement(const maxon::GraphNode& node);
 
-	/// A Standard Volume node as Blender's Volume Coefficients (redshift_volume.cpp, 0.3.0 F13 W25): its extinction, scattering
+	/// A Standard Volume node as Blender's Volume Coefficients (redshift_volume.cpp, 0.3.0): its extinction, scattering
 	/// with Redshift's phase function, and its emission (a colour or a black body), with the nodes wired into its inputs, in
 	/// Blender's units per metre; measured against Redshift (docs/reference/c4d-sdk.md, "Redshift volume materials"). What it
 	/// does not translate is named. Invalid when it cannot be built.
@@ -96,7 +97,7 @@ private:
 	maxon::Result<NodeOutput> Translate(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth);
 	/// A Texture node as an Image Texture, on its UV map, on the texture tag's projection or on @p vector (Blender UV
 	/// coordinates a projection node computes), with the node's own rotation, offset and scale and then the tag's offset and
-	/// length (measured, 0.3.0 F13 W18), its colour space (the node's, not @p colorData's, where it names one), colour
+	/// length (measured, 0.3.0), its colour space (the node's, not @p colorData's, where it names one), colour
 	/// multiplier, offset and gamma.
 	maxon::Result<NodeOutput> TextureSampler(const maxon::GraphNode& node, maxon::Bool colorData, const maxon::Char* what, const Term* vector = nullptr);
 	/// The UV coordinates of the material as the texture tag it sits on places them (MaterialExporter::GetCurrentMapping):
@@ -148,6 +149,7 @@ private:
 	};
 	/// @p read where @p has is 1, @p fallback where it is 0 (a number when @p scalar, else a colour or vector).
 	maxon::Result<Term> Present(const Term& has, const Term& read, const Term& fallback, maxon::Bool scalar);
+	/// What a Color, Scalar, Integer or Vector User Data node reads (redshift_scene_data.cpp).
 	maxon::Result<SceneValue> ReadUserData(const maxon::GraphNode& rsNode, const maxon::Char* what);
 	/// The output @p socket ("Color", "Vector", "Fac") of an Attribute node for the attribute @p name:
 	/// with @p both read from the geometry and from the instancer and added up (a missing attribute
@@ -166,10 +168,12 @@ private:
 	/// Redshift's colour jitter (measured): hue, saturation and value of the colour in linear
 	/// Rec.709 moved by the node's ranges at the random numbers of their seeds.
 	maxon::Result<Term> JitterColor(const maxon::GraphNode& rsNode, const Term& color, const maxon::Char* what, const maxon::Char* label);
+	/// The Brick node as a look-alike (redshift_lookalikes.cpp): the output of @p source that is wired (colour, gaps mask, displacement).
 	maxon::Result<NodeOutput> Brick(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth);
-	/// The Maxon Noise node as a look-alike (redshift_noise.cpp, 0.3.0 F13 W14): per noise type the scenes use, Blender's Noise
+	/// The Maxon Noise node as a look-alike (redshift_noise.cpp, 0.3.0): per noise type the scenes use, Blender's Noise
 	/// or Voronoi Texture with the type's measured mean, spread and feature size; invalid (named) for another type.
 	maxon::Result<NodeOutput> MaxonNoise(const Source& source, const maxon::Char* what, maxon::Int depth);
+	/// The Flakes node as a look-alike (redshift_lookalikes.cpp): its alpha, id or blend, else its normal output.
 	maxon::Result<NodeOutput> Flakes(const Source& source, const maxon::Char* what);
 	/// The flakes: per Voronoi cell of the node's pattern, whether it is a flake (x), a random
 	/// number (y) and the cell's random vector (the colour of Blender's Voronoi), and the fade with distance.
@@ -193,7 +197,9 @@ private:
 	maxon::Result<maxon::Float64> Setting(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback, const maxon::Char* what, const maxon::Char* label);
 	/// The value of an input that is never wired in practice (a switch, a mode), without a warning.
 	maxon::Result<maxon::Float64> Value(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback);
+	/// The same for a colour or vector (a number fills all three).
 	maxon::Result<cinema::Vector> VectorValue(const maxon::GraphNode& rsNode, const maxon::Char* name, const cinema::Vector& fallback);
+	/// Gives the input @p socket of the Blender node @p node a term: a constant as its value (its x when @p scalar), else a link.
 	maxon::Result<void> Set(maxon::Int node, const maxon::Char* socket, const Term& term, maxon::Bool scalar);
 	/// Blender's Math node; @p b and @p c as far as the operation uses them.
 	maxon::Result<Term> Math(const maxon::Char* operation, const Term& a, const Term& b = Term(), const Term& c = Term());
@@ -209,6 +215,7 @@ private:
 	/// Perlin's bias x^(log b / log 0.5) and gain, as Redshift computes them (measured).
 	maxon::Result<Term> Bias(const Term& x, const Term& b);
 	maxon::Result<Term> Gain(const Term& x, const Term& g);
+	/// The logarithm of @p x to @p base (Blender's Math node), in the form PerComponent takes.
 	maxon::Result<Term> Logarithm(const Term& x, const Term& base);
 	/// A Blender output for a term: a constant becomes a Value or Combine XYZ node.
 	maxon::Result<NodeOutput> Output(const Term& term, maxon::Bool scalar);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The file Blender writes itself from a final frame (the Output tab's "Files Written by Blender",
-// 0.3.0, F6): which renders write it, where it goes for each frame, and what the bridge is told.
+// 0.3.0): which renders write it, where it goes for each frame, and what the bridge is told.
 //
 // The file is written beside the picture and the passes the Picture Viewer gets, from the same
 // render: Blender's File Output node writes a multilayer OpenEXR with the passes chosen for the

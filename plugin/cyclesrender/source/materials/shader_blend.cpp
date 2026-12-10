@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The blend modes of the Fusion and Layer shaders as Blender nodes (ShaderTranslator::Blend, shader_translate.h).
 //
-// Measured with the Standard renderer of Cinema 4D 2027.0.0 (internal/f13/probe_w32_modes.py: a base gradient a
+// Measured with the Standard renderer of Cinema 4D 2027.0.0 (docs/reference/c4d-sdk.md, "Materials and shaders",
+// "Fusion and Layer blend modes": a base gradient a
 // along U and a blend gradient b along V mixed by each mode, the operands rendered alone too, grey and coloured, at
 // amounts 1 and 0.5, through the Fusion shader and the Layer shader alike, render-space values of an OCIO document).
 // Every mode is the base mixed with its result by the amount, Levr aside; at full strength, per channel:

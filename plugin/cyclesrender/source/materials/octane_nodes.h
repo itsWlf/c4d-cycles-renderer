@@ -59,7 +59,7 @@ struct OctaneEmission
 };
 
 //----------------------------------------------------------------------------------------
-/// What a Volume Medium is read against (OctaneShaders::Medium, 0.4.0 O6): what multiplies each of its coefficients at a place of
+/// What a Volume Medium is read against (OctaneShaders::Medium, 0.4.0): what multiplies each of its coefficients at a place of
 /// the volume, as Octane's volume object gives it (a grid of a .vdb file times its scale, the fog volume's texture and edge feather),
 /// and where an Octane texture linked into the medium is looked up. An invalid output stands for 1 (a fog volume without a texture).
 //----------------------------------------------------------------------------------------
@@ -70,11 +70,11 @@ struct OctaneMediumInputs
 	NodeOutput emission;            ///< the same for the emission and its ramp
 	maxon::Bool emits = true;       ///< false: the emission is left out (a fog volume's: Octane renders none, measured)
 	NodeOutput lookup;              ///< UV coordinates for Octane textures in the medium's links; invalid: only constants are read
-	maxon::Bool surface = false;    ///< true: the medium fills a surface (0.4.0 O2 step 4), whose emission is 7 x power per metre, not x density
+	maxon::Bool surface = false;    ///< true: the medium fills a surface (0.4.0), whose emission is 7 x power per metre, not x density
 };
 
 //----------------------------------------------------------------------------------------
-/// What a medium in a surface's Medium link gives Blender (OctaneShaders::SurfaceMedium, 0.4.0 O2 step 4): a volume inside the
+/// What a medium in a surface's Medium link gives Blender (OctaneShaders::SurfaceMedium, 0.4.0): a volume inside the
 /// surface (Absorption, Scattering), or the surface's subsurface scattering (Random Walk, and a Scattering medium under a diffuse
 /// transmission), or nothing (named).
 //----------------------------------------------------------------------------------------
@@ -89,7 +89,7 @@ struct OctaneSurfaceMedium
 };
 
 //----------------------------------------------------------------------------------------
-/// What Octane's Displacement node gives Blender's Material Output (OctaneShaders::Displacement, 0.4.0 O2 step 4).
+/// What Octane's Displacement node gives Blender's Material Output (OctaneShaders::Displacement, 0.4.0).
 //----------------------------------------------------------------------------------------
 struct OctaneDisplacement
 {
@@ -103,11 +103,11 @@ cinema::Vector OctaneBlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize
 
 //----------------------------------------------------------------------------------------
 /// Translates the shaders of one Octane material, and names, once per material, whatever of it is not translated.
-/// Translated kinds (0.4.0, O2): RGB Spectrum, Float, Image Texture (its file, colour space, legacy gamma, power, invert,
+/// Translated kinds (0.4.0): RGB Spectrum, Float, Image Texture (its file, colour space, legacy gamma, power, invert,
 /// border modes per direction, type, its Transform and Projection), Mix, Cosine Mix, Multiply, Add, Subtract, Invert, Clamp,
 /// Color Correction, Gradient, Comparison, the channel picker, merger, mapper and inverter, Checks, Falloff, Triplanar,
 /// Random Color, UVW Transform, RefShader, the reroutes and NodeGraph; the emissions and Round Edges for the material
-/// (Emission, RoundEdges); since step 5 Noise, Turbulence, Marble, Ridged fractal and the Cinema 4D noise (look-alikes), the
+/// (Emission, RoundEdges); Noise, Turbulence, Marble, Ridged fractal and the Cinema 4D noise (look-alikes), the
 /// Sine, Triangle and Saw waves, Dirt and Curvature (look-alikes), W coordinate and Polygon side. Textures lie on the texture tag's projection, offset and tiles (MaterialExporter::GetCurrentMapping),
 /// which Octane follows as Cinema 4D does (measured). Every other Octane kind is named and stands for nothing: the channel's
 /// own value counts.
@@ -119,7 +119,7 @@ public:
 		: _exporter(exporter), _graph(graph), _material(material), _name(material->GetName()),
 		  _label(FormatString("Material \"@\"", material->GetName())) { }
 
-	/// The shaders of something that is no material (an Octane Environment tag, 0.4.0 O4): @p label starts its lines in the console
+	/// The shaders of something that is no material (an Octane Environment tag, 0.4.0): @p label starts its lines in the console
 	/// ("Environment \"Sky\""), @p name names it where a translated Cinema 4D shader needs a name.
 	OctaneShaders(MaterialExporter& exporter, NodeGraph& graph, const maxon::String& label, const maxon::String& name)
 		: _exporter(exporter), _graph(graph), _material(nullptr), _name(name), _label(label) { }
@@ -134,7 +134,7 @@ public:
 
 	//----------------------------------------------------------------------------------------
 	/// The value of @p shader in linear Rec.709, its textures looked up at @p lookup (UV coordinates the caller computes: an
-	/// environment's direction, 0.4.0 O4) instead of the UV map and the texture tag; a constant where it folds into one. Invalid
+	/// environment's direction, 0.4.0) instead of the UV map and the texture tag; a constant where it folds into one. Invalid
 	/// (named) when it cannot be translated. Colours are brought into the render space by the caller (Color, ToRenderSpace).
 	//----------------------------------------------------------------------------------------
 	maxon::Result<OctaneValue> EvaluateAt(cinema::BaseShader* shader, const NodeOutput& lookup, const maxon::Char* channel);
@@ -154,7 +154,7 @@ public:
 	maxon::Result<NodeOutput> RoundEdges(cinema::BaseShader* shader, const NodeOutput& normal);
 
 	//----------------------------------------------------------------------------------------
-	/// A Volume Medium (octane_medium.cpp, 0.4.0 O6) as Blender's Volume Coefficients, measured against Octane's render at a fine
+	/// A Volume Medium (octane_medium.cpp, 0.4.0) as Blender's Volume Coefficients, measured against Octane's render at a fine
 	/// "Volume step %" (where Octane's own result converges): per metre whatever the document's unit, absorption density x (1 -
 	/// colour) with "Invert absorption" (else the colour), scattering density x colour, both extinguishing; Henyey-Greenstein's phase of
 	/// the medium's phase; emission 6.83 x density x the Texture Emission's power x colour; each times what @p inputs give at the
@@ -168,7 +168,7 @@ public:
 	maxon::Result<NodeOutput> Medium(cinema::BaseShader* medium, const OctaneMediumInputs& inputs);
 
 	//----------------------------------------------------------------------------------------
-	/// A medium linked into a surface's Medium (octane_medium.cpp, 0.4.0 O2 step 4), measured against Octane's render inside glass:
+	/// A medium linked into a surface's Medium (octane_medium.cpp, 0.4.0), measured against Octane's render inside glass:
 	/// - Absorption and Scattering as Volume Coefficients inside the surface: per metre whatever the document's unit and the medium's
 	///   step (measured: neither changes Octane's result inside a surface), absorption density x (1 - colour) with "Invert absorption"
 	///   (else the colour), scattering density x colour with Henyey-Greenstein's phase, a Texture Emission 7 x its power x colour per
@@ -183,13 +183,13 @@ public:
 	maxon::Result<OctaneSurfaceMedium> SurfaceMedium(cinema::BaseShader* medium, maxon::Bool diffuseTransmission, maxon::Bool subsurface = true);
 
 	//----------------------------------------------------------------------------------------
-	/// A Displacement node linked into a material's Displacement (octane_emission.cpp, 0.4.0 O2 step 4) as Blender's Displacement
+	/// A Displacement node linked into a material's Displacement (octane_emission.cpp, 0.4.0) as Blender's Displacement
 	/// node, which moves the points the mesh has (and a bump between them), as the classic material's displacement does. Invalid
 	/// (named) for another kind or when it moves nothing.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<OctaneDisplacement> Displacement(cinema::BaseShader* shader);
 
-	/// The Volume and Displacement of the material an object wears (0.4.0 O2 step 4): set by the reader of that material (not of
+	/// The Volume and Displacement of the material an object wears (0.4.0): set by the reader of that material (not of
 	/// one inside another), read by BuildOctaneSurface for the Material Output.
 	void SetVolume(const NodeOutput& volume) { _volume = volume; }
 	const NodeOutput& GetVolume() const { return _volume; }
@@ -364,7 +364,7 @@ private:
 	maxon::Result<OctaneValue> Falloff(cinema::BaseShader* shader, const Walk& walk);
 
 	// --- octane_materialx_nodes.cpp
-	/// A generic Octane Shader (OCTANE_GENERIC_SHADER) that is a MaterialX texture node (0.4.0, M), by its node type: 95 of Octane's
+	/// A generic Octane Shader (OCTANE_GENERIC_SHADER) that is a MaterialX texture node (0.4.0), by its node type: 95 of Octane's
 	/// 145 kinds as Blender nodes (the arithmetic, constants and images with their colour space, texture coordinates and placement,
 	/// ramps and splits, the noises as look-alikes, position and normal, compositing, conditionals, colour corrections, the roughness
 	/// helpers), each as MaterialX defines it, which Octane follows (measured). Its inputs are read by pin id (octane_pins.h). The

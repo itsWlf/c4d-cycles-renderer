@@ -274,13 +274,13 @@ maxon::Result<void> SceneExporter::Collect()
 		Walk(op, op->GetMl(), Inherited(), maxon::String(), false, ObjectKey(op), false) iferr_return;
 	}
 	_camera = _settings.camera ? _settings.camera : FindRenderCamera(_doc);
-	// What of Octane's the camera and the render settings hold and is not translated (0.4.0, O7).
+	// What of Octane's the camera and the render settings hold and is not translated (0.4.0).
 	NoteOctaneScene(_doc, _camera, _notes) iferr_return;
-	// What of Cycles 4D the walk met and is not translated, its camera tag on the render camera and its render settings (0.4.0, Y0;
-	// what Y2 and Y3 translate is named only with their switches off).
+	// What of Cycles 4D the walk met and is not translated, its camera tag on the render camera and its render settings (0.4.0;
+	// what "Lights and World" and "Camera and Object Tags" translate is named only with those switches off).
 	_cycles4d.Append(_doc, _camera, _settings.cycles4dLights, _settings.cycles4dTags, _notes) iferr_return;
 	// A bare X-Particles emitter that a Generator, Sprite, Trail or Planar Mesher object links renders what is made of its
-	// particles, not them (0.4.0, X4): known only now that every object is noted.
+	// particles, not them (0.4.0): known only now that every object is noted.
 	for (maxon::Int index = _leaves.GetCount() - 1; index >= 0; --index)
 	{
 		const Leaf& leaf = _leaves[index];
@@ -289,7 +289,7 @@ maxon::Result<void> SceneExporter::Collect()
 			_leaves.Erase(index) iferr_return;
 		}
 	}
-	// What of X-Particles is not translated, once per kind (0.4.0, X1).
+	// What of X-Particles is not translated, once per kind (0.4.0).
 	_xparticles.Append(_notes) iferr_return;
 	return maxon::OK;
 }
@@ -416,17 +416,17 @@ maxon::Result<void> SceneExporter::AddWorldSource(WORLDPART kind, cinema::BaseOb
 	iferr_scope;
 	WorldSource source;
 	source.kind = kind;
-	// Cinema 4D's Environment object gives the world's fog only (0.3.0, F13 W28), as a Cycles Environment's World Fog.
+	// Cinema 4D's Environment object gives the world's fog only (0.3.0), as a Cycles Environment's World Fog.
 	source.roles.camera = kind != WORLDPART::FOG;
 	source.roles.lighting = kind == WORLDPART::SKY;
 	source.roles.fog = kind == WORLDPART::FOG;
-	// A Redshift dome light or Sun & Sky: the roles its ray contributions give it (0.3.0, F13 W21; before, both).
+	// A Redshift dome light or Sun & Sky: the roles its ray contributions give it (0.3.0; before, both).
 	if (kind == WORLDPART::DOME)
 		source.roles = GetDomeRoles(op);
-	// A Sky with Octane's Environment tag: a primary environment for both, a visible one for the camera (0.4.0, O4).
+	// A Sky with Octane's Environment tag: a primary environment for both, a visible one for the camera (0.4.0).
 	if (kind == WORLDPART::OCTANE)
 		source.roles = GetOctaneEnvironmentRoles(op);
-	// Cycles 4D's sky and environment (0.4.0, Y2): they light the scene, and the camera sees them while their Camera ray visibility is on.
+	// Cycles 4D's sky and environment (0.4.0): they light the scene, and the camera sees them while their Camera ray visibility is on.
 	if (kind == WORLDPART::CYCLES4D)
 	{
 		source.roles.camera = GetBoolParameter(op, CYCLES4D_SKY_VISIBLE_CAMERA, true);
@@ -474,7 +474,7 @@ maxon::Result<void> SceneExporter::AddVolumeLeaf(cinema::BaseObject* op, const c
 	leaf.kind = LEAF::VOLUME;
 	leaf.object = op;
 	// A volume object's own matrix is its grid's transform (voxel size and position), which a .vdb file holds as well: what
-	// counts is where the object's parent is (volume_export.h). Redshift's Volume object (0.3.0, F13 W25) places the file it
+	// counts is where the object's parent is (volume_export.h). Redshift's Volume object (0.3.0) places the file it
 	// loads itself: its own matrix (RedshiftVolumeFile; its material is read in WriteVolumes).
 	leaf.mg = op->GetType() == Ovolume ? mg * ~op->GetMl() : mg;
 	leaf.path = path;
@@ -494,7 +494,7 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 	iferr_scope;
 	const maxon::Int32 type = op->GetType();
 	// A material on a volume or on what makes it (a Pyro Output), or on Redshift's Volume object, that is neither a Redshift
-	// volume material (translated since 0.3.0 F13 W25) nor a material of Cycles nodes (its Volume input, since 0.3.0:
+	// volume material (translated since 0.3.0) nor a material of Cycles nodes (its Volume input, since 0.3.0:
 	// MaterialExporter::GetVolumeMaterialId).
 	if ((type == Ovolume && renders) || (type == Orsvolume && op->GetDeformMode() && !HoldsVolume(op->GetCache())))
 	{
@@ -541,7 +541,7 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 		_notes.Append(FormatString("Environment \"@\": its fog is not translated in Eevee, whose world volume does not follow a surface's distance "
 			"(Cycles renders it).", op->GetName())) iferr_return;
 	}
-	// A Redshift Object tag's displacement mode, scale and limit are followed since 0.4.0 (N3a: Walk, LeafProperties); its
+	// A Redshift Object tag's displacement mode, scale and limit are followed since 0.4.0 (Walk, LeafProperties); its
 	// tessellation is not: a displacement moves the points the mesh has.
 	if (const cinema::BaseTag* const rsObject = op->GetTag(REDSHIFT_OBJECT_TAG))
 	{
@@ -551,19 +551,19 @@ maxon::Result<void> SceneExporter::NoteUntranslated(const cinema::BaseObject* op
 				"and shades what lies between them as a bump.", op->GetName())) iferr_return;
 		}
 	}
-	// Octane's Object and Rest Position tags, and the objects Octane alone builds (0.4.0, O7).
+	// Octane's Object and Rest Position tags, and the objects Octane alone builds (0.4.0).
 	NoteOctaneObject(op, _notes) iferr_return;
-	// X-Particles' emitters, meshers, fluids, ExplosiaFX, cloth and materials: noted here, named once per kind by Collect() (0.4.0, X1).
+	// X-Particles' emitters, meshers, fluids, ExplosiaFX, cloth and materials: noted here, named once per kind by Collect() (0.4.0).
 	_xparticles.Note(op, _doc) iferr_return;
-	// Cycles 4D's objects, tags and materials: noted here, named once per kind by Collect() (0.4.0, Y0).
+	// Cycles 4D's objects, tags and materials: noted here, named once per kind by Collect() (0.4.0).
 	_cycles4d.Note(op) iferr_return;
 	return maxon::OK;
 }
 
 maxon::Bool SceneExporter::GetDisplayColor(const cinema::BaseObject* op, const cinema::BaseObject* owner, cinema::Vector& color) const
 {
-	// Measured with the Standard renderer and Redshift 2027.0.0 alike (internal/f13/probe_batch1.py and probe_batch1b.py,
-	// "display"): an object without a material renders in its display colour in the modes Automatic and Always, in its
+	// Measured with the Standard renderer and Redshift 2027.0.0 alike:
+	// an object without a material renders in its display colour in the modes Automatic and Always, in its
 	// layer's colour in the mode Layer (its own colour without a layer), and in the grey of the default material with the
 	// display colour off; a generator's colour colours what it makes. The mesh first, then up through its cache and the
 	// generator that made it, to the object of the document.
@@ -642,7 +642,7 @@ maxon::Result<void> SceneExporter::AddMeshLeaf(cinema::BaseObject* object, const
 	leaf.rsDisplacement = inherited.rsDisplacement;
 	leaf.rsDisplacementMax = inherited.rsDisplacementMax;
 	leaf.element = inherited.element;
-	// The screen of a Cycles 4D light object emits (0.4.0, Y2: Resolve).
+	// The screen of a Cycles 4D light object emits (0.4.0: Resolve).
 	leaf.cycles4dLight = inherited.cycles4dLight && IsCycles4DLightScreen(object) ? inherited.cycles4dLight : nullptr;
 	_leaves.Append(std::move(leaf)) iferr_return;
 	if (_settings.noteFollowed && inherited.deformed && inherited.ownerObject &&
@@ -941,7 +941,7 @@ maxon::Result<void> SceneExporter::WalkScatter(cinema::BaseObject* op, const cin
 	return maxon::OK;
 }
 
-// What the Octane Object tag of @p op hands to it and everything below it (Walk; 0.4.0, P3): its camera and shadow visibility, until
+// What the Octane Object tag of @p op hands to it and everything below it (Walk; 0.4.0): its camera and shadow visibility, until
 // another one, as a Compositing tag's (measured against Octane: a tag at its defaults below one that hides shows its object again).
 // Blender's camera and shadow ray visibility are Octane's: hidden from the camera, the object still casts its shadow and is seen in a
 // mirror and through glass; without its shadow it is still seen (docs/reference/c4d-sdk.md, "Octane").
@@ -954,7 +954,7 @@ static void InheritOctaneObjectTag(const cinema::BaseObject* op, ObjectVisibilit
 	visibility.shadow = GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true);
 }
 
-// What Cycles 4D's cyObject tag of @p op hands to it and everything below it (Walk; 0.4.0, Y3): its ray visibility and shadow
+// What Cycles 4D's cyObject tag of @p op hands to it and everything below it (Walk; 0.4.0): its ray visibility and shadow
 // catcher, until another one, as a Compositing tag's (measured in Cycles 4D: a Null's tag hides the cube below it, the cube's own
 // tag at its defaults shows it again).
 static void InheritCycles4DObjectTag(const cinema::BaseObject* op, ObjectVisibility& visibility)
@@ -1027,7 +1027,7 @@ void SceneExporter::InheritObjectTags(const cinema::BaseObject* op, maxon::UInt6
 		if (tag->GetType() != ID_OBJECT_TAG)
 			continue;
 		++objectTags;
-		// Line Art (0.3.0, F14): the first tag of the object with the tab on draws the lines of what is below it. A tag
+		// Line Art (0.3.0): the first tag of the object with the tab on draws the lines of what is below it. A tag
 		// of the document is one `lines` item, keyed by its object and its place among the object's tags; the copies of a
 		// tag inside a generator's cache are keyed by their values, so that equal copies are one item.
 		if (!lineArtHere && IsLineArtOn(tag))
@@ -1129,7 +1129,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	{
 		if (GetBoolParameter(rsObject, REDSHIFT_OBJECT_OBJECTID_OVERRIDE, false))
 			inherited.objectId = GetIntParameter(rsObject, REDSHIFT_OBJECT_OBJECTID_ID, 0);
-		// What the tag says of a displacement counts only with its geometry override (measured, 0.4.0 N3a: without it a
+		// What the tag says of a displacement counts only with its geometry override (measured, 0.4.0: without it a
 		// mode of Off still displaces and a scale of 2 changes nothing).
 		if (GetBoolParameter(rsObject, REDSHIFT_OBJECT_GEOMETRY_OVERRIDE, false))
 		{
@@ -1174,10 +1174,10 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	// A Compositing tag counts for its object and everything below, until another one.
 	InheritCompositingTag(op, inherited) iferr_return;
 
-	// An Octane Object tag (0.4.0, P3) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
+	// An Octane Object tag (0.4.0) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
 	InheritOctaneObjectTag(op, inherited.visibility);
 	if (_settings.cycles4dTags)
-		InheritCycles4DObjectTag(op, inherited.visibility);   // Cycles 4D's cyObject tag (0.4.0, Y3), the same way
+		InheritCycles4DObjectTag(op, inherited.visibility);   // Cycles 4D's cyObject tag (0.4.0), the same way
 	InheritObjectTags(op, key, inCache, inherited);
 	// A Cycles Light tag works only on one of Cinema 4D's lights (lights/light_tag.h).
 	if (FindLightTag(op) && !IsTaggableLight(op))
@@ -1233,7 +1233,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		const maxon::Bool shines = (type == Orslight ? (inherited.visible && layerVisible) : renders) && IsLightSwitchedOn(op);
 		if (shines && type == Orslight && IsSunOfRedshiftSky(op, _doc))
 		{
-			// The sun of a Redshift Sun & Sky that renders: the sky renders it (0.3.0, F13 W20; measured, such a
+			// The sun of a Redshift Sun & Sky that renders: the sky renders it (0.3.0; measured, such a
 			// sun's own intensity changes nothing), environment_export.cpp writes its light.
 		}
 		else if (shines && type == Orslight && GetIntParameter(op, REDSHIFT_LIGHT_TYPE, 0) == REDSHIFT_LIGHT_TYPE_DOME)
@@ -1243,7 +1243,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		}
 		else if (shines && inherited.instanceSet == NOTOK)
 		{
-			// Octane's Daylight tag: its sky is a candidate for the world, its sun the light (0.4.0, O4).
+			// Octane's Daylight tag: its sky is a candidate for the world, its sun the light (0.4.0).
 			if (FindOctaneDaylight(op))
 			{
 				AddWorldSource(WORLDPART::OCTANE, op, mg, inherited) iferr_return;
@@ -1266,7 +1266,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == Orssky)
 	{
-		// Redshift's Sun & Sky (0.3.0, F13 W20): an environment of Redshift's like a dome light, added to the domes of
+		// Redshift's Sun & Sky (0.3.0): an environment of Redshift's like a dome light, added to the domes of
 		// the roles it asks for (its contributions and its "Background" switch), its sun a light of its own.
 		// Like a Redshift light it carries the "used by a generator" mark itself.
 		if (inherited.visible && layerVisible && op->GetDeformMode())
@@ -1378,7 +1378,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == ID_SPLAT_OBJECT || type == OCTANE_GAUSSIAN_SPLAT)
 	{
-		// The plugin's splat object (objects/splat_object.h) and OctaneRender's (0.4.0, G1 and G2): no cache; Blender shows the
+		// The plugin's splat object (objects/splat_object.h) and OctaneRender's (0.4.0): no cache; Blender shows the
 		// file each names at its place. The green check counts for the object alone; its children are walked below as any.
 		if (renders && op->GetDeformMode())
 		{
@@ -1387,8 +1387,8 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == OCTANE_SCATTER_OBJECT || type == OCTANE_VOLUME_OBJECT)
 	{
-		// OctaneRender's Scatter (0.4.0, O5; with the display "Object" it has a cache and so carries the "used by a generator" mark
-		// itself) and volume object (O6; no cache, its green check counts for it alone, its children are walked below).
+		// OctaneRender's Scatter (0.4.0; with the display "Object" it has a cache and so carries the "used by a generator" mark
+		// itself) and volume object (no cache, its green check counts for it alone, its children are walked below).
 		if (type == OCTANE_SCATTER_OBJECT && inherited.visible && layerVisible)
 		{
 			WalkOctaneScatter(op, inherited, path, key) iferr_return;
@@ -1441,7 +1441,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == XP_TRAIL)
 	{
-		// An X-Particles trail (0.4.0, X1): the line object in its cache as curves with a width (ExportTrail). Its children are
+		// An X-Particles trail (0.4.0): the line object in its cache as curves with a width (ExportTrail). Its children are
 		// walked below as any. Like a Hair object it carries the "used by a generator" mark itself; what counts is whether the
 		// object above it makes something of it (a Sweep).
 		const maxon::Bool shown = inherited.visible && layerVisible && !IsTrailInputOfParent(op);
@@ -1469,13 +1469,13 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == XP_EMITTER && renders && EmitterParticlesRender(op))
 	{
-		// An X-Particles emitter whose particles render as spheres (0.4.0, X2, X4: GetEmitterSpheres; a bare one that something
+		// An X-Particles emitter whose particles render as spheres (0.4.0: GetEmitterSpheres; a bare one that something
 		// links is dropped in Collect()). Its children are walked below as any.
 		AddXParticlesLeaf(op, mg, inherited, path, key, inCache) iferr_return;
 	}
 	else if ((type == CYCLES4D_SKY || type == CYCLES4D_ENVIRONMENT) && _settings.cycles4dLights)
 	{
-		// Cycles 4D's sky and environment (0.4.0, Y2): their world (cycles4d_lights.h), not the Sky in a cyEnvironment's cache. Like
+		// Cycles 4D's sky and environment (0.4.0): their world (cycles4d_lights.h), not the Sky in a cyEnvironment's cache. Like
 		// a Redshift light they carry the "used by a generator" mark themselves.
 		if (inherited.visible && layerVisible && op->GetDeformMode())
 		{
@@ -1484,10 +1484,10 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	}
 	else if (type == Osky || type == Obackground)
 	{
-		// (Cinema 4D's Background object since 0.3.0, F13 W31: what the camera sees, behind every other environment.)
+		// (Cinema 4D's Background object since 0.3.0: what the camera sees, behind every other environment.)
 		if (renders)
 		{
-			// A Sky with Octane's Environment tag is Octane's environment, its own material aside (0.4.0, O4).
+			// A Sky with Octane's Environment tag is Octane's environment, its own material aside (0.4.0).
 			const WORLDPART kind = type == Obackground ? WORLDPART::BACKGROUND : (FindOctaneEnvironmentTag(op) ? WORLDPART::OCTANE : WORLDPART::SKY);
 			AddWorldSource(kind, op, mg, inherited) iferr_return;
 		}
@@ -1510,7 +1510,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			Inherited forCache = inherited;
 			forCache.layerVisible = layerVisible;
 			forCache.deformed = inherited.deformed || cacheIsDeformed;
-			// The screen in a Cycles 4D light object's cache emits (0.4.0, Y2: AddMeshLeaf).
+			// The screen in a Cycles 4D light object's cache emits (0.4.0: AddMeshLeaf).
 			forCache.cycles4dLight = _settings.cycles4dLights && IsCycles4DLightObject(op) ? op : inherited.cycles4dLight;
 			// A "Render Perfect" sphere in a render document prepared by Cinema 4D before 2026.2
 			// (see Inherited::sphereCache; measured with 2024.5).
@@ -1824,13 +1824,13 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 			layer.mapping = TextureMapping::Read(entry.tag);
 			layers.Append(layer) iferr_return;
 		}
-		// Polygons without a material show the object's display colour where it has one (0.3.0, F13 W26).
+		// Polygons without a material show the object's display colour where it has one (0.3.0).
 		cinema::Vector displayColor;
 		const maxon::Bool displayed = layers.IsEmpty() && GetDisplayColor(leaf.object, leaf.ownerObject, displayColor);
 		maxon::String materialId;
 		if (leaf.cycles4dLight)
 		{
-			// The screen of a Cycles 4D light object: its radiance, whatever it wears (0.4.0, Y2: scene/cycles4d_lights.h).
+			// The screen of a Cycles 4D light object: its radiance, whatever it wears (0.4.0: scene/cycles4d_lights.h).
 			materialId = state.materials.GetEmissionMaterialId(Cycles4DLightRadiance(leaf.cycles4dLight, _colors)) iferr_return;
 		}
 		else if (displayed)
@@ -2005,7 +2005,7 @@ maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, 
 			add(name, NumberText(SurfaceArea(leaf.object, _coords.GetScale())));
 			continue;
 		}
-		// What a Redshift material's displacement asks of the object (0.4.0, N3a): the factor its Redshift Object tag gives
+		// What a Redshift material's displacement asks of the object (0.4.0): the factor its Redshift Object tag gives
 		// (0 where Redshift's render settings switch displacement off), and the tag's limit, or a number no scene reaches.
 		if (name == maxon::String(OBJECT_RS_DISPLACEMENT))
 		{
@@ -2117,7 +2117,7 @@ static maxon::Bool IsIdentityEnough(const cinema::BaseObject* op)
 
 // What a generator or deformer made is hashed through Cinema 4D's own hashes of its arrays
 // (MESHHASH::DATA_HASH): they changed with every change of the content measured (the kinds of change of
-// tests/c4d/ipr_reuse.py and 55 more, 2024 and 2027), cost nothing per polygon, and do not ask for the
+// the test ipr_reuse, of the local suite, and 55 more, 2024 and 2027), cost nothing per polygon, and do not ask for the
 // data, which in Cinema 4D 2027 costs a generated mesh's tag its data and the view a redraw of the
 // mesh. An object of the document that is hashed "when in doubt" is hashed byte by byte as before:
 // whatever writes its points while it is evaluated might do so without Cinema 4D's hash noticing.
@@ -2221,12 +2221,12 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 	// The light's own list (the Cycles Light keeps it under ids of its own, with the modes the other way round). Of
 	// Cinema 4D's lights and the Cycles Light a listed object counts for the light and its shadows alike, as Cinema
 	// 4D's own lists do, and for everything below it; an include list without an object lights everything. A Redshift
-	// light's list (0.3.0, F13 W5) has three switches per object, measured with Redshift 2027.0.0
+	// light's list (0.3.0) has three switches per object, measured with Redshift 2027.0.0
 	// (docs/reference/c4d-sdk.md, "Light linking and shadow linking"): whether the light lights it, whether it casts
 	// the light's shadow, and whether the objects below it count too; an include list lights, and lets cast shadows,
 	// only what it names with those switches, nothing when it names nothing.
 	const maxon::Int32 lightType = light.object->GetType();
-	// An Octane light follows its Project tab only while the render settings' "C4D Light Linking" is on (0.4.0, O3: measured).
+	// An Octane light follows its Project tab only while the render settings' "C4D Light Linking" is on (0.4.0: measured).
 	if (IsOctaneLight(light.object) && !OctaneFollowsLightLists(_doc))
 		return false;
 	const maxon::Bool own = lightType == ID_LIGHT_OBJECT;
@@ -2342,7 +2342,7 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 }
 
 // What a material asks of the objects that wear it, through the names it reads (MaterialExporter::UseAttribute): Octane's Shadow
-// Catcher material makes them Blender's shadow catcher (OBJECT_SHADOW_CATCHER; 0.4.0, O2 step 3).
+// Catcher material makes them Blender's shadow catcher (OBJECT_SHADOW_CATCHER; 0.4.0).
 static ObjectVisibility WithMaterialSettings(const ObjectVisibility& visibility, const maxon::BaseArray<maxon::String>& reads)
 {
 	ObjectVisibility result = visibility;
@@ -2890,7 +2890,7 @@ maxon::Result<void> SceneExporter::WriteInstancer(SceneWriter& writer, const max
 	return maxon::OK;
 }
 
-// An X-Particles trail (0.4.0, X1): its material, else its display colour, else the default material, as a mesh without one;
+// An X-Particles trail (0.4.0): its material, else its display colour, else the default material, as a mesh without one;
 // the curves of its cache's line object (ExportTrail).
 maxon::Result<void> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf)
 {
@@ -2916,7 +2916,7 @@ maxon::Result<void> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& s
 	return maxon::OK;
 }
 
-// An X-Particles emitter (0.4.0, X2): its particles through Python, with what its material reads, as a point cloud.
+// An X-Particles emitter (0.4.0): its particles through Python, with what its material reads, as a point cloud.
 maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
 {
 	iferr_scope;
@@ -2936,14 +2936,14 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 		}
 	}
 	const maxon::String name = leaf.object->GetName();
-	// (Where the Cycles Object tag decides, the other renderers' tags are not read: 0.4.0, X4.)
+	// (Where the Cycles Object tag decides, the other renderers' tags are not read: 0.4.0.)
 	const maxon::Int32 mode = GetEmitterSpheres(leaf.object) == EMITTER_SPHERES::REDSHIFT ? GetEmitterParticleMode(leaf.object) : REDSHIFT_OBJECT_PARTICLE_MODE_NONE;
 	if (mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS || mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS || mode == REDSHIFT_OBJECT_PARTICLE_MODE_CUSTOM)
 	{
 		writer.Warn(FormatString("Emitter \"@\": its Redshift Object tag renders the particles as @; they render as spheres of their radius.", name,
 			mode == REDSHIFT_OBJECT_PARTICLE_MODE_POINTS ? "points"_s : mode == REDSHIFT_OBJECT_PARTICLE_MODE_QUADS ? "quads"_s : "custom objects"_s));
 	}
-	// Cycles 4D's Instance tag's Size Variation (0.4.0, Y3): a look-alike drawn per particle id, so the ids are read too.
+	// Cycles 4D's Instance tag's Size Variation (0.4.0): a look-alike drawn per particle id, so the ids are read too.
 	maxon::Int32 seed = 0;
 	const maxon::Float64 variation = _settings.cycles4dTags ? GetCycles4DSizeVariation(leaf.object, seed) : 0.0;
 	if (variation > 0.0 && !wanted.Contains(ELEMENT::PARTICLE_ID))
@@ -2995,7 +2995,7 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 maxon::Result<void> SceneExporter::WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
 {
 	iferr_scope;
-	// The Cycles Object tag on the group (0.4.0, X4): its switch and its multiplier, as on an X-Particles emitter. Without a
+	// The Cycles Object tag on the group (0.4.0): its switch and its multiplier, as on an X-Particles emitter. Without a
 	// tag, or with its defaults, the group renders as before the setting existed.
 	const cinema::BaseTag* const tag = FindParticlesTag(leaf.object);
 	if (!ParticlesAsSpheres(tag))
@@ -3218,7 +3218,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		}
 		if (leaf.kind == LEAF::OCTANE_VOLUME)
 		{
-			// Octane's volume object (0.4.0, O6): written by a whole export only, as other volumes; a box it writes is shown here.
+			// Octane's volume object (0.4.0): written by a whole export only, as other volumes; a box it writes is shown here.
 			if (_partial)
 			{
 				_refused = true;
@@ -3487,7 +3487,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	if (_camera && _settings.writeCamera)
 	{
 		CameraValues camera = CameraValues::Read(_camera, _settings.cycles4dTags);
-		// Octane's auto focus (0.4.0, P2), among the meshes of this export.
+		// Octane's auto focus (0.4.0), among the meshes of this export.
 		FocusAutomatically(camera);
 		cinema::Matrix cameraMotion[2];
 		const maxon::Bool moves = _motionOpen && _motionClose && _motionOpen->hasCamera && _motionClose->hasCamera &&
@@ -3512,7 +3512,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	return FinishWrite(writer, state);
 }
 
-// The `lines` items (0.3.0, F14): one per Line Art tab that counts for something, naming the items its objects became.
+// The `lines` items (0.3.0): one per Line Art tab that counts for something, naming the items its objects became.
 maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::BaseArray<maxon::String>& itemIds)
 {
 	iferr_scope;
@@ -3595,14 +3595,14 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 	return maxon::OK;
 }
 
-// The `world` item, and what the IPR needs to know of it (_writtenWorld).
+// The `volume` items: one per object of the document that shows volume grids or names a Redshift Volume object's file.
 maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
 	const maxon::BaseArray<maxon::UInt64>& owners)
 {
 	iferr_scope;
 	for (maxon::Int i = 0; i < volumes.GetCount(); ++i)
 	{
-		// A Redshift volume material (0.3.0, F13 W25) or a material of Cycles nodes (its Volume input, 0.3.0) on the owner
+		// A Redshift volume material (0.3.0) or a material of Cycles nodes (its Volume input, 0.3.0) on the owner
 		// shades the volume, unless a Cycles Object tag's Volume tab is switched on: the tab is a setting of the volume itself,
 		// on the object, asked for explicitly, and the one rule holds for every material (docs/architecture.md, decision 46).
 		maxon::String materialId;
@@ -3621,6 +3621,7 @@ maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState&
 	return maxon::OK;
 }
 
+// The `world` item, and what the IPR needs to know of it (_writtenWorld).
 maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& state)
 {
 	iferr_scope;
@@ -3631,7 +3632,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 	_writtenWorld = WrittenWorld();
 	const WorldSource* used[3] = { nullptr, nullptr, nullptr };
 	// Octane's visible environment is what the camera sees, in front of any other wherever it is in the Object Manager, as Octane
-	// shows it (0.4.0, O4: measured, a visible environment below a primary one is seen); of several, the highest.
+	// shows it (0.4.0: measured, a visible environment below a primary one is seen); of several, the highest.
 	for (const WorldSource& source : _worlds)
 	{
 		if (source.kind == WORLDPART::OCTANE && IsOctaneBackplate(source.object))
@@ -3662,7 +3663,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 	if (!used[0])
 		used[0] = firstBackground;
 	// A role a dome light fills is filled by every dome light that asks for it, added, as Redshift renders several
-	// (0.3.0, F13 W21: measured, the light and what the camera sees of two domes is their sum, in either order).
+	// (0.3.0: measured, the light and what the camera sees of two domes is their sum, in either order).
 	maxon::BaseArray<WorldPart> domes;
 	for (const WorldSource& source : _worlds)
 	{
@@ -3725,7 +3726,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 		_writtenWorld.objects[role] = used[role]->object;
 		_writtenWorld.roles[role] = used[role]->roles;
 	}
-	// A scene set up for Cycles 4D without an environment for either role: black, as Cycles 4D renders it (0.4.0, Y2; measured: a
+	// A scene set up for Cycles 4D without an environment for either role: black, as Cycles 4D renders it (0.4.0; measured: a
 	// card 0 without a sky), unless the Render Settings' world is set.
 	cinema::Vector worldColor = _settings.worldColor;
 	maxon::Float64 worldStrength = _settings.worldStrength;
@@ -3745,7 +3746,7 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 maxon::Result<void> SceneExporter::FinishWrite(SceneWriter& writer, WriteState& state)
 {
 	iferr_scope;
-	// The objects nodes of the materials and the world named (0.3.0, F12): an `empty` at each one's place, once however
+	// The objects nodes of the materials and the world named (0.3.0): an `empty` at each one's place, once however
 	// many nodes name it, whatever the object is (it may render nothing itself: a null, a camera, a hidden object). The
 	// bridge resolves the nodes' references after the whole request, so the items may come after the materials.
 	_namedObjects.Reset();
@@ -3831,7 +3832,7 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (leaf.instanceSet != NOTOK)
 			extra = FormatString(" instances=@", _instanceSets[leaf.instanceSet].matrices->GetCount());
 		if (leaf.cycles4dLight)
-			extra += " emits"_s;    // the screen of a Cycles 4D light object (0.4.0, Y2)
+			extra += " emits"_s;    // the screen of a Cycles 4D light object (0.4.0)
 		text += FormatString("mesh \"@\" points=@ polygons=@ pos=@ size=@ material=\"@\"@\n", leaf.path, mesh->GetPointCount(), mesh->GetPolygonCount(),
 			VectorText(leaf.mg.off), VectorText(mesh->GetRad() * 2.0), material ? material->GetName() : maxon::String(), extra);
 	}

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Where the Node Editor draws a node (0.4.0, C1): the one place that knows how the editor keeps a node's place.
+// Where the Node Editor draws a node (0.4.0): the one place that knows how the editor keeps a node's place.
 //
 // THE ATTRIBUTE IS NOT IN THE SDK. The Node Editor keeps a node's place in the node's own attribute "widgetDataBlackBox",
 // which no header of the four SDKs and no part of the Python SDK names: a DataDictionary with one entry under the empty Id,
 // holding a DataDictionary with one entry under the empty Id, holding the pair ((x, y), width) as
-// maxon::Tuple<maxon::Vector2d32, maxon::Float32>. Measured (internal/c1/design.md, section 7; docs/reference/c4d-sdk.md,
+// maxon::Tuple<maxon::Vector2d32, maxon::Float32>. Measured (docs/reference/c4d-sdk.md,
 // "Placing nodes"): read from graphs a person arranged in Cinema 4D 2024.5, 2026.3 and 2027.0, the same there; places written
 // by a script are honoured and left alone by the editor in the three; 2025 not run. Should Maxon change it, a place written
 // here is ignored or lost, and the editor arranges the graph itself when it first shows it, as for a graph without places:
@@ -52,7 +52,7 @@ struct ColumnWire
 };
 
 //----------------------------------------------------------------------------------------
-/// Places a graph's nodes in columns (0.4.0, C1, and C4 for every node space a conversion writes): columns by the longest way to
+/// Places a graph's nodes in columns (0.4.0, for every node space a conversion writes): columns by the longest way to
 /// @p output (its end node, in the last column, at x = 0); in a column the nodes in the order of what they feed (the consumer's
 /// place, then the input's row), so that wires cross little; nodes that feed nothing in a row below. Inside a transaction of the
 /// nodes' graph. Knows nothing of a node space: the caller gives each node's height.

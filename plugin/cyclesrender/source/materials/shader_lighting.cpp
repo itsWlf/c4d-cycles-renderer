@@ -2,7 +2,8 @@
 // The shaders that read the lighting and the surroundings, as Blender nodes (shader_translate.h): Cel, Lumas
 // (its diffuse part) and Ambient Occlusion; and the light list they read (MaterialExporter::GetShadingLights).
 //
-// Measured with the Standard renderer of Cinema 4D 2027.0.0 (internal/f13/probe_w33.py: a ball under a parallel
+// Measured with the Standard renderer of Cinema 4D 2027.0.0 (docs/reference/c4d-sdk.md, "Materials and shaders", "The Cel
+// shader" and "The Lumas shader"; docs/reference/blender.md, "Shader to RGB and the lighting inside a material": a ball under a parallel
 // camera, luminance only, one or two infinite lights):
 //   Cel    the Diffuse gradient at max over the lights of max(0, N . L), whatever their brightness (a light of 0.5
 //          gave the same as one of 1) and colour, within 0.026; two lights: the larger of the two (0.027; their
@@ -11,7 +12,7 @@
 //          "Lights" and a black Shadow gradient, the shadow is the gradient's left end; the types Color and
 //          Multiply colour it otherwise (not followed). Camera on: about the view direction (0.15; not followed).
 //   Lumas  diffuse, algorithm Internal, contrast 0: colour x illumination x B N . L (0.8 x 0.6 x 0.98 = 0.47 at
-//          0.98; half the brightness, half the value); contrast 1 is a step at 0.5 (the Toon scene's Lumas).
+//          0.98; half the brightness, half the value); contrast 1 is a step at 0.5 (a Lumas with contrast is not translated).
 // The maintainer's choice (2026-11-25): the Cel shader exact in Eevee through Shader to RGB, a look-alike in
 // Cycles, which has no Shader to RGB. Measured since: without its "Shadows" the Cel shader is exactly the largest
 // light direction, which both engines then compute from the lights' directions (Shader to RGB would add the shadows
@@ -37,6 +38,9 @@ namespace cyclesrender
 // More lights than this are not followed by the Cycles look-alike (a node chain per light).
 static const maxon::Int MAX_SHADING_LIGHTS = 16;
 
+// Appends to @p lights every standard light at and below @p op and its siblings that is switched on, visible in the
+// renderer by its own switch, and neither ambient nor without light radiation. Lights a generator makes (clones) are
+// not found: the document's objects are walked, not their caches.
 static maxon::Result<void> CollectShadingLights(cinema::BaseObject* op, const Coords& coords, const DocumentColors& colors,
 	maxon::BaseArray<ShadingLight>& lights)
 {

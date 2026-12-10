@@ -39,13 +39,13 @@ struct CyclesProperty
 {
 	const maxon::Char* identifier;  ///< Blender's name of the property ("distribution"), or prefixed as above
 	const maxon::Char* port;        ///< id of the port in Cinema 4D ("prop.distribution")
-	const maxon::Char* label;
+	const maxon::Char* label;       ///< name shown in the node's attributes
 	/// 'e' one of several options, 'b' switch, 'i' whole number, 'f' number, 'c' colour, 'v' vector, 't' text, 'u' file,
 	/// 'k' curve (a maxon::SplineMapper, shown with Cinema 4D's spline control), 'o' an object of the scene (a
 	/// maxon::Uuid shown as a link field: nodespace/object_link.h; since 0.3.0)
 	maxon::Char kind;
 	/// options as "IDENTIFIER|Label;IDENTIFIER|Label"; an option that came after the setting has its
-	/// version as a third part ("LIGHT|Light|503", GetCyclesOptionSince())
+	/// version as a third part ("LIGHT|Light|503"; read by OptionSince, materials/cycles_node_material.cpp)
 	const maxon::Char* items;
 	/// default option or text; of a colour or vector, its default as "0.5 0.5 0.5"; of a curve, the
 	/// area of Blender's curve it stands for as "min_x min_y max_x max_y" (GetCyclesCurveArea)
@@ -54,11 +54,12 @@ struct CyclesProperty
 	maxon::Int32 since;             ///< the first Blender that has it, as a BlenderVersionCode()
 };
 
+// One Blender shader node: a row of the table.
 struct CyclesNode
 {
 	const maxon::Char* type;        ///< Blender's node type ("ShaderNodeBsdfPrincipled")
 	const maxon::Char* asset;       ///< id of the node in Cinema 4D
-	const maxon::Char* label;
+	const maxon::Char* label;       ///< name shown on the node and in the Asset Browser (Blender's)
 	const maxon::Char* tag;         ///< Blender's colour tag: SHADER, TEXTURE, INPUT, OUTPUT, COLOR, VECTOR, CONVERTER
 	const CyclesSocket* inputs;
 	maxon::Int inputCount;

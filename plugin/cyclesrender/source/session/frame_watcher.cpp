@@ -155,7 +155,7 @@ void FrameWatcher::Main()
 		if (!got)
 			continue;
 		_work.contentHash = HashFrame(_work);
-		// The view's picture, filled here and not on the main thread (0.4.0, V2).
+		// The view's picture, filled here and not on the main thread (0.4.0).
 		if (_sink)
 			_sink(_work);
 

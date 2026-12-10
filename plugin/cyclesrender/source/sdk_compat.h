@@ -97,7 +97,7 @@ constexpr maxon::Float DEFAULT_GREY_OCIO = 0.8;
 
 /// Whether the Redshift that comes with this Cinema 4D takes a colour port's value as straight
 /// (colour and alpha apart) or as already multiplied by its alpha. Measured with Color Composite and
-/// Color Layer on colours with alpha below 1 (tests/c4d/redshift_nodes.py, 2026-11-16): the
+/// Color Layer on colours with alpha below 1 (the test `redshift_nodes` of the local suite, 2026-11-16): the
 /// Redshift of 2027.0 multiplies (0.6 at alpha 0.8 composites as 0.48), those of 2026.3 and 2024.5
 /// do not (as 0.6). 2025 [untested: no Python here] is taken to be like 2026. A Redshift updated
 /// apart from Cinema 4D may differ [untested].
@@ -210,7 +210,7 @@ inline CommandNodePath ToCommandNodePath(const maxon::NodePath& path)
 /// (temporary)": PREF_NAVIGATION_CTRLCMD_MODIFIER and PREF_NAVIGATION_CTRLCMD_TRACKBALL of
 /// description/prefsnavigation.h from the 2026 SDK on; the 2024 and 2025 SDKs do not name them, but
 /// Cinema 4D 2024.5 has the preference (measured: it reads 1065919, and Ctrl's trackball works as in
-/// 2027; tests/c4d/ipr_navigate.py). The IPR's navigation reads it by its number in every version
+/// 2027; the test `ipr_navigate` of the local suite). The IPR's navigation reads it by its number in every version
 /// (ipr/ipr_navigation.cpp); 2025 [untested: no Python there] is taken to have it too.
 constexpr maxon::Int32 NAVIGATION_CTRL_MODIFIER = 1065917;
 constexpr maxon::Int32 NAVIGATION_CTRL_TRACKBALL = 1065918;
@@ -232,9 +232,9 @@ constexpr maxon::EXECUTEPROGRAMFLAGS KILL_WITH_CINEMA = maxon::EXECUTEPROGRAMFLA
 #endif
 
 //----------------------------------------------------------------------------------------
-/// Asks Cinema 4D to redraw @p view for a new picture of the viewport IPR (0.4.0, V2; ipr/viewport_ipr.h), without
+/// Asks Cinema 4D to redraw @p view for a new picture of the viewport IPR (0.4.0; ipr/viewport_ipr.h), without
 /// evaluating the document where the SDK allows: EVENT::NO_PREPARE_SCENE is declared from the 2025 SDK on, and an
-/// EventAdd() with it redraws without an evaluation (measured in V1: 2026, 2027). The 2024 SDK has no such flag, and
+/// EventAdd() with it redraws without an evaluation (measured: 2026, 2027). The 2024 SDK has no such flag, and
 /// every redraw evaluates the document there; it redraws the one view with DrawViews (docs/reference/c4d-sdk.md,
 /// "Drawing into a view"; measured in 2024: 0.07 ms of the main thread a call, no EVMSG_CHANGE, one
 /// EVMSG_DOCUMENTRECALCULATED, which the IPR follows as a redraw that changed nothing). Main thread.

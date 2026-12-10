@@ -537,7 +537,7 @@ maxon::Result<Surface> RedshiftWriter::Standard(maxon::Int node, maxon::Int dept
 	return surface;
 }
 
-// The plain BSDFs, Emission and Transparent as a Standard Material with that lobe alone (the design's 4.2).
+// The plain BSDFs, Emission and Transparent as a Standard Material with that lobe alone.
 maxon::Result<Surface> RedshiftWriter::Lobe(maxon::Int node, maxon::Int depth)
 {
 	iferr_scope;
@@ -896,7 +896,7 @@ maxon::Result<Term> RedshiftWriter::Texture(const NodeOutput& from)
 		++_made[made].ports;
 	}
 
-	// The colour space (the design's section 6): Non-Color as RAW; what "Color" gives for the file as sRGB or Redshift's own choice
+	// The colour space: Non-Color as RAW; what "Color" gives for the file as sRGB or Redshift's own choice
 	// (it reads a float file as linear); a named space Redshift's forward reading knows nothing of is said.
 	const maxon::Char* const asColor = _exporter.GetFileColorSpace(image->path);
 	maxon::String space;
@@ -1582,7 +1582,7 @@ maxon::Result<Term> RedshiftWriter::BumpNode(const NodeOutput& from, maxon::Int 
 	return Term();
 }
 
-// The Noise Texture as a Maxon Noise of the type FBM on the UV map, a look-alike (the design's 4.2; the inverse of the look-alike
+// The Noise Texture as a Maxon Noise of the type FBM on the UV map, a look-alike (the inverse of the look-alike
 // recipe of redshift_noise.cpp for that one type): octaves Detail + 1, gain the Roughness, the lacunarity; Overall Scale so that the
 // forward translation's frequency (30 x 1.59 per unit of the UV map at Overall Scale 1) is Blender's Scale. The same kind of
 // pattern, mean and feature size, not the same picture.

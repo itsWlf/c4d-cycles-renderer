@@ -231,7 +231,7 @@ maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, c
 		case OCTANE_SEND_REROUTE:
 		case OCTANE_RECEIVE_REROUTE: return Evaluate(GetShaderParameter(shader, REROUTE_INPUT, doc), Deeper(walk));
 		case OCTANE_NODEGRAPH: return Evaluate(GetShaderParameter(shader, NODEGRAPH_OUTPUT, doc), Deeper(walk));
-		// The generic Octane Shader: a MaterialX texture node by its node type (0.4.0, M); any other type is named there.
+		// The generic Octane Shader: a MaterialX texture node by its node type (0.4.0); any other type is named there.
 		case OCTANE_GENERIC_SHADER: return MaterialXTexture(shader, walk);
 		default: break;
 	}
@@ -276,7 +276,7 @@ maxon::Result<NodeOutput> OctaneShaders::Output(const OctaneValue& value)
 	return value.out;
 }
 
-// The operations the MaterialX texture nodes add (0.4.0, M), as Blender's Math and Vector Math nodes compute them.
+// The operations the MaterialX texture nodes add (0.4.0), as Blender's Math and Vector Math nodes compute them.
 static maxon::Float64 FoldMore(const maxon::String& op, maxon::Float64 a, maxon::Float64 b)
 {
 	if (op == "MODULO"_s)
@@ -612,7 +612,7 @@ maxon::Result<OctaneValue> OctaneShaders::FloatTexture(cinema::BaseShader* shade
 maxon::Result<OctaneValue> OctaneShaders::MixTexture(cinema::BaseShader* shader, const Walk& walk, maxon::Bool cosine)
 {
 	iferr_scope;
-	// Measured (0.4.0, O2): amount 0 is texture 1, 1 is texture 2, linear between ((0.9, 0.1, 0.1) and (0.1, 0.2, 0.8) at 0.25:
+	// Measured (0.4.0): amount 0 is texture 1, 1 is texture 2, linear between ((0.9, 0.1, 0.1) and (0.1, 0.2, 0.8) at 0.25:
 	// (0.699, 0.124, 0.276)); a coloured amount mixes each component by its own; an empty texture pin is white. Cosine Mix takes
 	// the amount through (1 - cos pi t) / 2 (0.25: 0.1454, 0.75: 0.8535 measured, 0.1464 and 0.8536 computed).
 	OctaneValue amount = PinNumber(shader, cosine ? COSMIX_AMOUNT : MIX_AMOUNT, cosine ? COSMIX_AMOUNT_LINK : MIX_AMOUNT_LINK, walk, 0.5) iferr_return;

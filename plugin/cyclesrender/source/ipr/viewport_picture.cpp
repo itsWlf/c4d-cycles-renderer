@@ -179,7 +179,7 @@ void Fill(const Frame& frame, maxon::Bool wait)
 	if (target.bitmap)
 	{
 		written = WriteRows(target.bitmap, frame, floats);
-		// Uploaded again by the next DrawTexture (measured in V1: without it the old picture stays).
+		// Uploaded again by the next DrawTexture (measured: without it the old picture stays).
 		target.bitmap->SetDirty();
 	}
 	const maxon::Float64 ended = cinema::GeGetMilliSeconds();
@@ -263,7 +263,7 @@ void SetViewportPictureTarget(const cinema::BaseDraw* view)
 maxon::Bool UpdateViewportPictureColours(cinema::BaseDocument* doc)
 {
 	// The view applies its transform to floats on the GPU as the window does on the CPU with OCIO, and with Basic and
-	// Linear Workflow (the sRGB curve) [measured, V1]. Not Basic without Linear Workflow (untested: drawn as the window's
+	// Linear Workflow (the sRGB curve) [measured]. Not Basic without Linear Workflow (untested: drawn as the window's
 	// 8-bit picture) and not Redshift's view in a Basic document, which the view does not know.
 	const DocumentColors colors(doc);
 	const maxon::Bool floats = !doc || colors.IsOcio() || (colors.CurveOnScreen() && !GetRedshiftView(doc, GetDocumentRenderSettings(doc)).acts);

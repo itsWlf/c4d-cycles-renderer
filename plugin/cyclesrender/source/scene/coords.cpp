@@ -79,7 +79,7 @@ void Coords::RawMatrix(const cinema::Matrix& mg, maxon::Float64 unitScale, maxon
 	// A .vdb file is right-handed and Cinema 4D reads and writes it with Z negated: a point q
 	// of the file lies at mg * ((q.x, q.y, -q.z) * unitScale) in Cinema 4D. Swapped and in metres
 	// that is the matrix below applied to q unchanged. (Measured from the side with a ball
-	// off-centre along Z, for a built and for a loaded volume: tests/c4d/volumes.py.)
+	// off-centre along Z, for a built and for a loaded volume: the test volumes, of the local suite.)
 	const maxon::Float64 scale = _scale * unitScale;
 	WriteRows(Swap(mg.sqmat.v1) * scale, Swap(mg.sqmat.v2) * scale, Swap(mg.sqmat.v3) * -scale, Swap(mg.off) * _scale, out);
 }

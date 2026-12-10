@@ -104,7 +104,7 @@ PATH_COMMANDS = [("com.wolfnimations.cyclesrender.command.path.relative", "Make 
 # Light Evaluation (5.3). Script and IES Texture, the only other nodes with a "mode", are left out
 # as a whole.
 SKIP_PROPERTIES = {"image", "object", "script", "ies", "filepath", "bytecode", "bytecode_hash"}
-# The output nodes' "is_active_output" and "target" (since 0.3.0, F11 step 4) are settings of the node like any
+# The output nodes' "is_active_output" and "target" (since 0.3.0) are settings of the node like any
 # other (ports prop.is_active_output and prop.target), which the exporter reads to choose among several outputs
 # as Blender does (materials/cycles_node_material.cpp, ChooseOutput); they are not sent as properties, since
 # the output nodes are not written. "Active Output" starts off on every output, whatever Blender's default
@@ -112,7 +112,7 @@ SKIP_PROPERTIES = {"image", "object", "script", "ies", "filepath", "bytecode", "
 # with none marked the first output counts, as before.
 PROPERTY_DEFAULTS = {"is_active_output": False}
 # A property that names an object of Blender's scene becomes a link field to an object of Cinema 4D's
-# (since 0.3.0, F12): a port of type maxon::Uuid shown as a link, as Redshift's own nodes link a scene
+# (since 0.3.0): a port of type maxon::Uuid shown as a link, as Redshift's own nodes link a scene
 # object (docs/reference/c4d-sdk.md, "A node port that links an object of the scene"). The exporter
 # writes an `empty` item at the linked object's place and the node names it (materials/
 # cycles_node_material.cpp). Of the nodes in the table only Texture Coordinate has such a property
@@ -159,7 +159,7 @@ OUTPUT_VALUES = {
 # The Color Ramp. Cinema 4D's node descriptions have no gradient control, so the stops are plain
 # settings: how many there are, and a position, colour and alpha for each. They travel as the
 # node's `color_ramp`. At first as in Blender: black at 0, white at 1; further stops are white at 0.5.
-# 32 stops, Blender's own limit (MAXCOLORBAND), since 0.4.0 (C1: the plugin's translators emit up to
+# 32 stops, Blender's own limit (MAXCOLORBAND), since 0.4.0 (the plugin's translators emit up to
 # 32, and a material converted to Cycles nodes keeps them); 0.1.0 to 0.3.0 had 8. Stops 9 to 32 are
 # new ports and options; nothing of the first 8 changed but when they show.
 RAMP_MAX_STOPS = 32
@@ -181,7 +181,7 @@ CURVES = {
 }
 # How an Image or Environment Texture's file is read. "Color" (the default) is what the plugin chooses for
 # the file and the document's colour settings; "Non-Color" its numbers as they are. The four named spaces
-# (since 0.4.0, C1: what the translators send for an Octane texture, a bitmap's own profile, a baked
+# (since 0.4.0: what the translators send for an Octane texture, a bitmap's own profile, a baked
 # file) are Blender's colour spaces, and their LABELS ARE BLENDER'S NAMES: the plugin sends the label
 # (materials/cycles_node_material.cpp reads it, materials/cycles_graph_writer.cpp writes it). The first
 # two options are as in 0.1.0.
@@ -210,7 +210,7 @@ CATEGORY_ROOT_LABEL = "Cycles Nodes"
 # The folder "Cycles Nodes" is in: Cinema 4D's "Nodes" (maxon::AssetCategoryNodes of the 2025 to 2027 SDKs; the
 # same id in 2024's asset library), the parent of Maxon's own node folders (Material, Utility, Math, ...), which
 # the Node Editor's node popup and the Asset Browser show at their top. Without a parent it was filed under
-# "Uncategorized" (0.3.0, F11 step 4).
+# "Uncategorized" (0.3.0).
 CATEGORY_ROOT_PARENT = "category@52d8f01357834200aa0dc28f0e61bbb3"
 # For nodes Blender's menu does not list (older nodes kept for old files), by colour tag.
 MENU_BY_TAG = {"SHADER": "Shader", "TEXTURE": "Texture", "INPUT": "Input", "OUTPUT": "Output", "COLOR": "Color", "VECTOR": "Utilities/Vector",
@@ -323,7 +323,7 @@ def straight_spline(stored):
                           "_linkTangent": False, "_linkPosition": False, "_snap": False})
 
 
-# How a number steps and whether it is a slider (0.3.0, F11 step 2; the maintainer: "A lot of the material values
+# How a number steps and whether it is a slider (0.3.0; the maintainer: "A lot of the material values
 # increment in whole values while sliding them. While In Blender they increment in decimal values."). From what
 # Blender's interface does with the socket or property (dump_blender_nodes.py, "ui"), into the keys of the layout
 # (core.framework, maxon/datadescription_ui.h; written as Maxon's own nodes write them):
@@ -913,7 +913,7 @@ def main():
                              show=shown_when("out:" + socket["identifier"], socket), preview=node_since > oldest and index == 0)
         if any(group for *_rest, group in prop_ports):
             # The material's own settings (Material Output only) in a tab of their own, apart from
-            # the node's inputs (the maintainer, 2026-11-24, F11 step 2). Before, a foldable
+            # the node's inputs (the maintainer, 2026-11-24). Before, a foldable
             # section of the Inputs tab; the group and its ports keep their ids.
             description.tab("group.material", "Material Settings")
         for identifier, port, label, kind, items, default, group in prop_ports:

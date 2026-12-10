@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Imager's effects that the plugin builds of several of Blender's compositor nodes (a layer of the
-// source IMAGERLAYER_SOURCE_BUILT, 0.3.0, F13): what each does and the measurements behind it are in
+// source IMAGERLAYER_SOURCE_BUILT, 0.3.0): what each does and the measurements behind it are in
 // docs/reference/blender.md, "The compositor" (Edges, Tone Mapping, White Balance, Lens Vignetting, Lens Glare, Lens Chromatic
 // Aberration). Their settings are in the generated table like every
 // other effect's (tools/make_effects.py, BUILT_EFFECTS); this file turns the values into nodes. The Color tab's
@@ -46,7 +46,7 @@ maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const I
 /// @return  The output that is the corrected picture.
 maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& color, const DocumentColors& colors, const NodeOutput& picture);
 
-/// Adds the nodes of the Octane Camera tag's Imager after its exposure (0.4.0, P1 and P4) to the tree, fed by @p picture: the
+/// Adds the nodes of the Octane Camera tag's Imager after its exposure (0.4.0) to the tree, fed by @p picture: the
 /// picture brought from the space Blender calculates in (@p colors) into linear Rec.709, vignetting, white point, saturation,
 /// highlight compression, clip to white, negative channels held at 0, then gamma on the sRGB-encoded value, and back; each made
 /// whatever its value (the caller leaves them all out while

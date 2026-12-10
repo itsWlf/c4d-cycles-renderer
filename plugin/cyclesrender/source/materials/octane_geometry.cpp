@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Octane's textures that read the geometry around the shading point (octane_nodes.h): Dirt and Curvature as Blender's Ambient Occlusion
-// (look-alikes, Cycles' rays; Eevee's is screen-space), W coordinate and Polygon side. Measured against Octane's render (0.4.0, O2 step 5;
-// docs/reference/c4d-sdk.md, "Octane", "Dirt and Curvature"; the probes are internal/o2n/probe_dirt.py and probe_cheap.py).
+// (look-alikes, Cycles' rays; Eevee's is screen-space), W coordinate and Polygon side. Measured against Octane's render (0.4.0;
+// docs/reference/c4d-sdk.md, "Octane", "Dirt and Curvature").
 
 #include "c4d.h"
 
@@ -14,7 +14,7 @@
 namespace cyclesrender
 {
 
-// Dirt as occlusion (fitted on a cube of 100 cm on a floor at a radius of 100, probe_dirt.py): Octane's falls off faster with the
+// Dirt as occlusion (fitted on a cube of 100 cm on a floor at a radius of 100): Octane's falls off faster with the
 // distance to what occludes than Blender's Ambient Occlusion within the radius (4 cm from the cube's foot 0.611 against 0.541, 40 cm
 // 0.888 against 0.779), as the mean of Blender's within the radius and within half of it to the power of 0.83 does (0.611 at 4 cm,
 // 0.886 at 40 cm, 0.925 at 50 against 0.927).
@@ -39,7 +39,7 @@ static maxon::Result<NodeOutput> Occlusion(NodeGraph& graph, maxon::Float64 dist
 maxon::Result<OctaneValue> OctaneShaders::DirtTexture(cinema::BaseShader* shader, const Walk& walk)
 {
 	iferr_scope;
-	// Measured on a cube of 100 cm on a floor (probe_dirt.py): 1 where nothing is near, darker towards a crease; its radius in document
+	// Measured on a cube of 100 cm on a floor: 1 where nothing is near, darker towards a crease; its radius in document
 	// units (radii of 10, 50 and 100 reach 5, 40 and 90 cm from the cube's foot; a radius of 1 in a metre document as 100 in a centimetre
 	// one); the strength an exponent (0.5, 2 and 4 give the value at 1 to that power, within 0.03); "Invert normal" darkens the convex
 	// edges instead (rays into the object), "Self" only by the object itself (the floor stays white beside the cube). Blender's Ambient
@@ -74,7 +74,7 @@ maxon::Result<OctaneValue> OctaneShaders::DirtTexture(cinema::BaseShader* shader
 maxon::Result<OctaneValue> OctaneShaders::CurvatureTexture(cinema::BaseShader* shader, const Walk& walk)
 {
 	iferr_scope;
-	// Measured on the same cube (probe_dirt.py): "Convexity" (the default) bright along the cube's top edges (0.285 two centimetres in) and
+	// Measured on the same cube: "Convexity" (the default) bright along the cube's top edges (0.285 two centimetres in) and
 	// faint inside its top (0.105 at its middle), "Concavity" along its foot on the floor (0.09 four centimetres away, nothing at 30), "All"
 	// both; the radius in document units (1: nothing seen, 10: a thin line, 100 the default, 1000: everything); the strength as
 	// 1 - exp(-strength^2 x). A look-alike from Blender's Ambient Occlusion (CURVATURE_REACH): bright edges, dark faces, not Octane's

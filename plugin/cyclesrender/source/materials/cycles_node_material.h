@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// A material built from the nodes of the "Cycles" node space.
+// A material built from the nodes of the "Cycles" node space (nodespace/), written as Blender's node graph node for
+// node: the translator MaterialExporter sends such a material to, and the one the previews of the Node Editor use
+// (material_preview.h). Also ThroughBorders(), which the Redshift translation shares.
 
 #ifndef CYCLESRENDER_CYCLES_NODE_MATERIAL_H__
 #define CYCLESRENDER_CYCLES_NODE_MATERIAL_H__
@@ -20,7 +22,8 @@ class MaterialExporter;
 /// the rerouter counts), or a group's own input port (for a node inside the group: then what is wired into that port from
 /// outside), or a group's own output port (for a node outside: then what is wired into it from inside), through any number
 /// of them. Invalid when the chain ends at a port nothing is wired into (a group's input that holds a value: the effective
-/// value of the input the wire ends in is then that value, measured in 0.3.0, F12).
+/// value of the input the wire ends in is then that value, measured in 0.3.0). A chain of more than 1024 borders
+/// (a loop in a damaged graph) ends invalid.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::GraphNode> ThroughBorders(maxon::GraphNode port);
 
@@ -28,8 +31,8 @@ maxon::Result<maxon::GraphNode> ThroughBorders(maxon::GraphNode port);
 /// from the Material Output node: the name of each Blender property and its value as JSON text.
 struct CyclesMaterialSettings
 {
-	maxon::BaseArray<const maxon::Char*> names;
-	maxon::BaseArray<maxon::String> values;
+	maxon::BaseArray<const maxon::Char*> names;    ///< Blender's property names; they point into the node table (static)
+	maxon::BaseArray<maxon::String> values;        ///< the value of each, as JSON text; as many as @p names
 };
 
 /// What the World Output node of a world material (the Cycles Environment's Material type) has wired in.
@@ -55,17 +58,21 @@ struct CyclesWorldOutputs
 ///
 /// With @p volume (the material shades a volume object, MaterialExporter::GetVolumeMaterialId; 0.3.0) what is wired into the
 /// Material Output's Volume input is handed back through it, and nothing is said about an empty Surface: the caller says
-/// what is missing. With @p inside instead (the material is on a mesh; 0.4.0, C1) the same is handed back as the volume inside
+/// what is missing. With @p inside instead (the material is on a mesh; 0.4.0) the same is handed back as the volume inside
 /// the surface, which the caller links into its own output's Volume, as Blender renders it (MaterialExporter::Translate).
 /// With neither a wired Volume input is named as not rendered.
 ///
+/// @param[in] exporter       Gives the Blender version and engine, the image items, the named objects and the console.
+/// @param[in] graph          The nodes are added here; it may hold other nodes already.
+/// @param[in] material       A node material (of type Mmaterial); not nullptr.
 /// @param[out] surface       What is wired into the Surface input; invalid if nothing is.
 /// @param[out] displacement  The same for Displacement.
 /// @param[out] settings      The material settings on the Material Output node, for the item's `props`.
 /// @param[out] world         If given: the World Output's inputs.
 /// @param[out] volume        If given: what is wired into the Volume input; invalid if nothing is.
 /// @param[out] inside        If given (and @p volume is not): the same, for a mesh.
-/// @return                   False, with nothing added, when the material has no graph in the Cycles space.
+/// @return                   False, with nothing added, when the material has no graph in the Cycles space or the graph
+///                           holds no Cycles node.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material,
 	NodeOutput& surface, NodeOutput& displacement, CyclesMaterialSettings& settings, CyclesWorldOutputs* world = nullptr, NodeOutput* volume = nullptr,
@@ -87,7 +94,8 @@ maxon::Bool IsCyclesWorldMaterial(const cinema::BaseMaterial* material);
 maxon::Bool IsCyclesNodeMaterial(const cinema::BaseMaterial* material);
 
 /// Writes the whole `material` item (and the `image` items it needs) for a graph of Cycles
-/// nodes under the id @p id, through the exporter's writer.
+/// nodes under the id @p id, through the exporter's writer: for the Node Editor's previews (material_preview.cpp).
+/// The console's lines name the material by @p id. A volume wired into the Material Output is not linked here.
 maxon::Result<void> WriteCyclesGraphMaterial(MaterialExporter& exporter, const maxon::GraphModelRef& model, const maxon::String& id);
 
 } // namespace cyclesrender

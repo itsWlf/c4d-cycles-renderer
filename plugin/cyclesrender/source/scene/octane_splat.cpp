@@ -64,6 +64,7 @@ maxon::Result<maxon::Bool> ReadOctaneSplatSource(const cinema::BaseObject* splat
 	source.turn = GetSplatTurn(conversion == OCTSPLAT_CONVERSION_ROTATE_X_180 ? CYCLESSPLAT_CONVERSION_ROTATE_X_180
 		: conversion == OCTSPLAT_CONVERSION_ROTATE_Z_180 ? CYCLESSPLAT_CONVERSION_ROTATE_Z_180 : CYCLESSPLAT_CONVERSION_NONE);
 	source.unit = OCTANE_SPLAT_UNIT;
+	// Degree 3 is the most a splat file holds: every degree of the file is shown (octane_splat.h).
 	source.shDegree = 3;
 	source.lit = false;
 	source.label = name;

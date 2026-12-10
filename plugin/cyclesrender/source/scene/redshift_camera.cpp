@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The exposure of a Redshift camera (redshift_camera.h). The measurements behind every number here are in
-// docs/reference/c4d-sdk.md, "The Redshift camera's exposure" (internal/f13/probe_w6.py).
+// A Redshift camera's exposure, depth of field and effects on the picture (redshift_camera.h), in that order. The
+// measurements behind every number here are in docs/reference/c4d-sdk.md, "The Redshift camera's exposure", "The Redshift
+// camera's depth of field" and "The Redshift camera's effects".
 
 #include "c4d.h"
 #include "drendersettings.h"
@@ -123,8 +124,8 @@ maxon::Result<RedshiftExposure> ReadRedshiftExposure(const cinema::BaseObject* c
 }
 
 //----------------------------------------------------------------------------------------
-// Depth of field (ReadRedshiftDepthOfField). Measured with Redshift 2027.0.0 against Cycles of Blender 5.2.3 (internal/f13/
-// probe_w12.py: small emitting balls before and behind the focus, the blur's radius from the second moment of its light;
+// Depth of field (ReadRedshiftDepthOfField). Measured with Redshift 2027.0.0 against Cycles of Blender 5.2.3 (small
+// emitting balls before and behind the focus, the blur's radius from the second moment of its light;
 // docs/reference/c4d-sdk.md, "The Redshift camera's depth of field", has every number).
 //----------------------------------------------------------------------------------------
 
@@ -218,6 +219,7 @@ static void ReadRedshiftCameraBokeh(const cinema::BaseObject* camera, CameraValu
 		values.notes |= CAMERANOTE::BOKEH_AUTO_FOCUS;
 }
 
+// (Defined with the effects below.)
 static const cinema::BaseVideoPost* FindPostEffects(const cinema::BaseDocument* doc);
 
 // The bokeh group of the RS Camera tag (1036760) and of the RS Post-Effects video post (drsposteffects.h, the same numbers
@@ -232,7 +234,7 @@ static const maxon::Int32 RS_CAMERA_TAG = 1036760;
 
 // Whether Redshift honours the RS Camera tag and the RS Post-Effects' bokeh in @p doc rather than a Redshift camera's own Bokeh:
 // its scene hook's switch REDSHIFT_HOOK_NATIVE_CAMERAS is off (measured, Redshift 2027.0: on in every new document, where a
-// tag's and the video post's bokeh do nothing and a Redshift camera's Bokeh acts; off in RS_Parity_Realism, saved by 2025, where
+// tag's and the video post's bokeh do nothing and a Redshift camera's Bokeh acts; off in a scene saved by Redshift 2025, where
 // it is the other way round). Without the hook (an older Redshift) the tag and the video post count [untested].
 static maxon::Bool LegacyBokeh(const cinema::BaseDocument* doc)
 {
@@ -348,8 +350,8 @@ void ReadRedshiftDepthOfField(const cinema::BaseObject* camera, CameraValues& va
 
 //----------------------------------------------------------------------------------------
 // The effects after the exposure (ReadRedshiftEffects). Measured with Redshift 2027.0.0 in an OCIO document, where
-// Redshift returns render-space values before the view (internal/f13/probe_w7.py; docs/reference/c4d-sdk.md, "The
-// Redshift camera's effects", has every number).
+// Redshift returns render-space values before the view (docs/reference/c4d-sdk.md, "The Redshift camera's effects", has
+// every number).
 //----------------------------------------------------------------------------------------
 
 // RS Post-Effects, the video post, and its groups (drsposteffects.h of the four SDKs; the Redshift camera's own groups
@@ -454,6 +456,7 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 			const maxon::Float64 longer = width > 0.0 && height > width ? height / width : 1.0;
 			const maxon::Float64 focal = GetFloatParameter(camera, RSCAMERAOBJECT_FOCAL_LENGTH, 36.0);
 			const maxon::Float64 sensor = GetFloatParameter(camera, RSCAMERAOBJECT_APERTURE, 36.0);
+			// (0.9273 radians is the view of a 36 mm sensor at 36 mm, for a camera whose focal length is not above 0.)
 			const maxon::Float64 view = focal > 0.0 ? 2.0 * maxon::ATan(0.5 * sensor * longer / focal) : 0.9273;
 			chain.AppendLayer("Lens Vignetting", IMAGERLAYER_SOURCE_BUILT, "Redshift Vignetting"_s, { { "Strength", { vignetting, 0, 0 }, nullptr },
 				{ "Field of View", { view, 0, 0 }, nullptr } }) iferr_return;
@@ -525,8 +528,8 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 		chain.notes.Append(FormatString("Camera \"@\": the curves of Redshift's color controls are not translated (where they were changed).", name)) iferr_return;
 	}
 
-	// The LUT (measured: after the view; Blender's compositor has no LUT node in 5.0 to 5.3; left for later, the maintainer
-	// 2026-11-25). It has no switch of its own: named whenever the translation is on.
+	// The LUT (measured: after the view; Blender's compositor has no LUT node in 5.0 to 5.3, so it is left out). It has no switch
+	// of its own: named whenever the translation is on.
 	if (GroupSource(camera, post, RSCAMERA_LUT_MODE, RSPOST_LUT_ENABLED))
 	{
 		chain.notes.Append(FormatString("Camera \"@\": Redshift's LUT is not translated.", name)) iferr_return;

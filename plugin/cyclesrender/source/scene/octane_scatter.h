@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// OctaneRender's Scatter object (0.4.0, O5): its copies as its MoGraph data holds them, and which of its children each shows. The
+// OctaneRender's Scatter object (0.4.0): its copies as its MoGraph data holds them, and which of its children each shows. The
 // exporter's walk instances the children on them (SceneExporter::WalkOctaneScatter, in octane_scatter.cpp) as it does a Cycles
 // Scatter's sources. What each rule rests on was measured against Octane's render (docs/reference/c4d-sdk.md, "Octane", "The
-// Scatter"; the probes are internal/o5/probe_scatter.py and probe_bits.py).
+// Scatter").
 
 #ifndef CYCLESRENDER_OCTANE_SCATTER_H__
 #define CYCLESRENDER_OCTANE_SCATTER_H__
@@ -39,6 +39,9 @@ struct OctaneScatterCopies
 /// - its MoGraph colour as stored (the Scatter's own grey of 0.5, or an effector's), and its index, for what a material reads.
 ///
 /// A Scatter switched off holds no data. A distribution its menu does not offer (Poisson, Particle, UV) is read as any other.
+/// @param[in] scatter						The Scatter (not const: its tag is sent MSG_GET_MODATA). nullptr reads nothing.
+/// @param[in] children						Its children in order; not owned.
+/// @param[out] copies						Gets one entry per child in each of its arrays, empty where no copy shows the child.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ReadOctaneScatterCopies(cinema::BaseObject* scatter, const maxon::BaseArray<cinema::BaseObject*>& children, OctaneScatterCopies& copies);
 

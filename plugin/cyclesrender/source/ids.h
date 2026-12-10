@@ -85,7 +85,7 @@ static const cinema::Int32 ID_SCATTER_OBJECT = 1074728;
 /// Stored in scene files.
 static const cinema::Int32 ID_PROXY_OBJECT = 1074729;
 
-/// The "Cycles Splat" object (0.4.0, G2; objects/splat_object.h): names a Gaussian splat file (.ply, .spz, .splat), which
+/// The "Cycles Splat" object (0.4.0; objects/splat_object.h): names a Gaussian splat file (.ply, .spz, .splat), which
 /// Blender 5.3 and newer render at the object's place. Stored in scene files. Issued by the maintainer, 2026-12-09 ("The ID
 /// for the Cycles Splat object is 1075995").
 static const cinema::Int32 ID_SPLAT_OBJECT = 1075995;
@@ -100,44 +100,45 @@ static const cinema::Int32 ID_CAMERA_COMMAND = 1074797;
 /// fcyclesblendexport), so it cannot share an id with another hook that has one. Issued by the maintainer, 2026-12-03.
 static const cinema::Int32 ID_BLEND_SAVER = 1075613;
 
-/// The four convert commands (0.4.0, C2 and C4; materials/convert_command.h), issued by the maintainer on 2026-12-03 as
+/// The four convert commands (0.4.0; materials/convert_command.h), issued by the maintainer on 2026-12-03 as
 /// proposed: each a command of its own, so that each can have a shortcut and a place in a palette (commands are one plugin
 /// type: two cannot share an id). The menus list those that are registered (GetConvertCommandIds).
 /// "Convert to Cycles Material": the materials selected in the Material Manager (Standard, Redshift, Standard node and Octane
-/// materials) each converted to a new material of Cycles nodes beside it (C2, C3).
+/// materials) each converted to a new material of Cycles nodes beside it.
 static const cinema::Int32 ID_CONVERT_TO_CYCLES_MATERIAL = 1075614;
-/// "Convert to Redshift Material": the selected materials of Cycles nodes each converted to a Redshift node material beside it (C4;
-/// materials/convert_from_cycles.h, redshift_writer.h).
+/// "Convert to Redshift Material": the selected materials of Cycles nodes each converted to a Redshift node material beside it
+/// (materials/convert_from_cycles.h, redshift_writer.h).
 static const cinema::Int32 ID_CONVERT_TO_REDSHIFT_MATERIAL = 1075615;
 /// "Convert to Octane Material": the selected materials of Cycles nodes each converted to Octane materials beside it (an OpenPBR, or a
-/// Mix material and its parts) (C4; materials/convert_from_cycles.h, octane_writer.h).
+/// Mix material and its parts) (materials/convert_from_cycles.h, octane_writer.h).
 static const cinema::Int32 ID_CONVERT_TO_OCTANE_MATERIAL = 1075616;
 /// "Convert to Standard Node Material": a material of Cycles nodes converted to a node material of Cinema 4D's Standard node
-/// space (C4; not registered yet).
+/// space (not registered yet).
 static const cinema::Int32 ID_CONVERT_TO_STANDARD_NODE_MATERIAL = 1075617;
 
-/// The command "Viewport IPR" (0.4.0, V2; ipr/viewport_ipr.h): starts the IPR in the view it is called for (the active
+/// The command "Viewport IPR" (0.4.0; ipr/viewport_ipr.h): starts the IPR in the view it is called for (the active
 /// view), or stops it there; its submenu holds pause, the engine, the pass and "Show in Window" as entries of the same id
 /// (CommandData::GetSubContainer), which need none of their own. In the menu "Cycles" of every view's menu bar, the Extensions
-/// menu's "Cycles Render" submenu and the IPR window's menu "Viewport". Issued by the maintainer, 2026-12-08 ("PluginID to
+/// menu's "Cycles Render" submenu and the IPR window's menu "Viewport". Registered only while the viewport IPR is available
+/// (prefs/settings.h, IsViewportIprAvailable: not in a released build). Issued by the maintainer, 2026-12-08 ("PluginID to
 /// start and stop the render").
 static const cinema::Int32 ID_VIEWPORT_IPR_COMMAND = 1075933;
 
-/// The command "Create Cycles Proxy" (0.4.0, E3; objects/proxy_command.h): the selected objects, with what is below them and the
+/// The command "Create Cycles Proxy" (0.4.0; objects/proxy_command.h): the selected objects, with what is below them and the
 /// materials they use, written into a .blend file by a Blender of its own, and a Cycles Proxy linked to that file put where they
 /// were, the originals switched off, in one undo step. In the menus "Cycles" (main menu bar, views' menu bar), the Extensions
 /// menu's "Cycles Render" submenu and the IPR window's File menu. Issued by the maintainer, 2026-12-08 ("Here is a plugin ID for
 /// the create Proxy command: 1075943").
 static const cinema::Int32 ID_CREATE_PROXY_COMMAND = 1075943;
 
-/// The scene loader "Cycles Render Scene (*.crs)" (0.4.0, R2; scene/crs_loader.h): Cinema 4D's File > Open and Merge open the
+/// The scene loader "Cycles Render Scene (*.crs)" (0.4.0; scene/crs_loader.h): Cinema 4D's File > Open and Merge open the
 /// file Blender's File > Export > "Cycles Render Scene (.crs)" writes (protocol/protocol.md, "A Cycles Render Scene file") and
 /// build the document from it. For the loader only. It has no description (no options). Issued by the maintainer, 2026-12-08
 /// ("Here's a pluginID 1075944").
 static const cinema::Int32 ID_CRS_LOADER = 1075944;
 
 /// The scene hook that tells the IPR the document was evaluated during a modal loop
-/// (ipr/ipr_scenehook.h), and since 0.4.0 (V2) draws the IPR's picture into a view (ipr/viewport_picture.h).
+/// (ipr/ipr_scenehook.h), and since 0.4.0 draws the IPR's picture into a view (ipr/viewport_picture.h).
 /// Stored in every scene file saved with the plugin, which is why it has a number of its own and does not
 /// share the renderer's.
 static const cinema::Int32 ID_IPR_SCENE_HOOK = 1074340;

@@ -2,7 +2,7 @@
 // The legacy Redshift material "RS Shader Graph" (redshift_legacy.h): its Xpresso graph copied into a Redshift node graph of
 // a material made for the purpose, which the node-material translation reads. Reading order: finding the graph, copying a
 // node's parameters into ports (by name, converted to the port's type), the wires, then BuildRedshiftShaderGraph.
-// Measured on RS_Parity_Realism and RS_Parity_Sweeps (internal/f13/probe_w17.py): every Redshift shader node says its class
+// Measured on two scenes of legacy materials: every Redshift shader node says its class
 // in parameter 1001 ("StandardMaterial", "TextureSampler", ...), its parameters from 10000 on carry the names of the node
 // space's ports ("base_color", "refl_weight"; "tex0" is a Redshift file, its path read as the dome light's), an input port's
 // main id is the id of its parameter, and an output port's name is the node space's output ("outColor").
@@ -29,7 +29,7 @@
 namespace cyclesrender
 {
 
-// The node of the node space for a legacy shader class, and the output node.
+// The node space's Output node (the node of a legacy shader class is RS_NODE and the class in lower case).
 static const maxon::Char* const RS_OUTPUT_NODE = "com.redshift3d.redshift4c4d.node.output";
 
 // An Xpresso node of the graph and the node of the copy that stands for it.
@@ -172,7 +172,7 @@ static maxon::Result<maxon::Bool> CopyValue(const maxon::GraphNode& port, const 
 	return true;
 }
 
-// The input port of @p asset named @p name (the node space's names; "tex0_colorspace" is the "colorspace" of the "tex0" bundle).
+// The input port of @p copied's node named @p name (the node space's names; "tex0_colorspace" is the "colorspace" of the "tex0" bundle).
 static maxon::Result<maxon::GraphNode> InputOf(const CopiedNode& copied, const maxon::String& name)
 {
 	iferr_scope;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Blender file of the scene a Blender holds: the `save_blend` request (protocol/protocol.md, "Saving a Blender
 // file") and its reply, for the IPR window's File > "Export Blender File..." and for a scene saver of Cinema 4D's
-// File > Export with a Blender of its own (0.4.0, E1 and E2).
+// File > Export with a Blender of its own (0.4.0).
 //
 // The plugin never writes or reads a .blend: Blender writes it, asked through the bridge (docs/architecture.md,
 // decision 49). What the plugin adds is what only Cinema 4D knows: the names of the things, the camera the document
@@ -28,7 +28,7 @@ struct BlendExport
 	maxon::BaseArray<maxon::String> folders;       ///< folders whose files do not last (SessionFolders): packed, or copied beside
 	maxon::String cameraItem;                      ///< the JSON object of a `camera` item: the file's camera; empty: Blender's stays
 	maxon::String cameraName;                      ///< what the camera is called in the file
-	maxon::Bool noCamera = false;                  ///< the file has no camera at all (`camera` false: a proxy's file, 0.4.0, E3); cameraItem is then ignored
+	maxon::Bool noCamera = false;                  ///< the file has no camera at all (`camera` false: a proxy's file, 0.4.0); cameraItem is then ignored
 	maxon::Int32 width = 0;                        ///< the file's render resolution; 0: as Blender holds it
 	maxon::Int32 height = 0;
 	maxon::Float64 pixelAspect = 1.0;              ///< width of a pixel over its height

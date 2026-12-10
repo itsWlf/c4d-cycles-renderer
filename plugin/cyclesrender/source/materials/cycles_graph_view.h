@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// A material of Cycles nodes as the writers that convert it to another renderer's material read it (0.4.0, C4; the design's
-// section 2, internal/c4/design.md): the graph the export translates it into (MaterialExporter::Translate, the NodeGraph the
+// A material of Cycles nodes as the writers that convert it to another renderer's material read it (0.4.0):
+// the graph the export translates it into (MaterialExporter::Translate, the NodeGraph the
 // bridge would be sent), with every value typed, the table's defaults where the graph sets none, the wires by input, the
 // images with where their files came from, a Color Ramp's stops, and what the Material Output has wired in. Built once per
 // material and shared by the writers (materials/convert_from_cycles.h): Redshift's (redshift_writer.h), Octane's
@@ -101,7 +101,10 @@ private:
 		maxon::BaseArray<NodeOutput> wires;   ///< per input of the table (invalid: nothing wired)
 	};
 
+	/// The index of an input in the table's row: by identifier, else by the name the node shows where exactly one input has
+	/// it; NOTOK when there is none.
 	maxon::Int InputIndex(maxon::Int node, const maxon::String& name) const;
+	/// The member of the object @p tree keyed by @p identifier, else by @p label (may be nullptr); NOTOK when there is none.
 	maxon::Int Member(const JsonTree& tree, const maxon::String& identifier, const maxon::Char* label) const;
 
 	MaterialExporter* _exporter = nullptr;
@@ -109,7 +112,7 @@ private:
 	maxon::BaseArray<NodeData> _nodes;
 };
 
-/// The two patterns of the forward translations every writer reads as such (the design's 4.1, D4):
+/// The two patterns of the forward translations every writer reads as such:
 /// - a Mix Shader whose factor is max(Is Shadow Ray, Is Diffuse Ray) of a Light Path node, with a Transparent BSDF as its second
 ///   shader: the forward translations' glass shadow (redshift_material.cpp), which the target renderer does by itself: its first
 ///   shader alone counts;
@@ -122,7 +125,7 @@ maxon::Bool IsClearTransparent(const CyclesGraphView& view, const NodeOutput& sh
 /// UV map; a Texture Coordinate's UV, a UV Map node; Mapping nodes of the types Point and Texture turning about Z; Vector Math
 /// nodes that add, subtract, multiply, divide, scale or multiply-add by constants). The chains a translation to Cycles emits for
 /// placement (a Mapping and a Vector Math multiply for Redshift's Texture node, the subtract and add of 0.5 for Octane's
-/// Transform) are read so, which keeps a there-and-back's placement in the target's own node (the design's D4).
+/// Transform) are read so, which keeps a there-and-back's placement in the target's own node.
 //----------------------------------------------------------------------------------------
 struct UvPlacement
 {

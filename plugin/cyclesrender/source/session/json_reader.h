@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Reads JSON text the plugin wrote itself (JsonWriter) back into a tree of values (0.4.0, C1: a NodeGraph's values,
+// Reads JSON text the plugin wrote itself (JsonWriter) back into a tree of values (0.4.0: a NodeGraph's values,
 // materials/cycles_graph_writer.cpp). For the bridge's replies the plugin uses the SDK's parser (json.h); its values are
 // maxon::Data of types that are awkward to tell apart (an array is "data[]C", not a BaseArray<Data>), while this keeps what
 // JSON says: a number, a text, a switch, a list, an object, in the order written.

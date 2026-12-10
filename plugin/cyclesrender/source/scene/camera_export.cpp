@@ -133,8 +133,8 @@ static maxon::Float64 SensorScale(const CameraFraming& framing)
 	return framing.frameWidth > 0.0 ? maxon::Float64(framing.width) / framing.frameWidth : 1.0;
 }
 
-// Cinema 4D's spherical camera as Blender's equirectangular panorama [T: tests/c4d/camera_tag.py,
-// against the Standard renderer]. Longitude grows towards the camera's right in both. Cinema 4D's
+// Cinema 4D's spherical camera as Blender's equirectangular panorama (the test camera_tag,
+// against the Standard renderer). Longitude grows towards the camera's right in both. Cinema 4D's
 // latitude range is upside down against the picture: with "Fit Frame" the picture's top is
 // -(Lat Min) and its bottom -(Lat Max).
 static void ReadSphericalCamera(const cinema::BaseObject* camera, CameraValues& values)
@@ -224,8 +224,8 @@ static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseCo
 	// A tagged camera has depth of field only while the box is checked, as Blender's camera; the
 	// camera's own values and the render setting then no longer count (the maintainer, 2026-11-12).
 	// Redshift's own depth of field of the camera (already in values, ON) still counts with the box unchecked, as
-	// Redshift's exposure counts beside the tag's Color tab (0.3.0, F13 W12; docs/architecture.md, decision 43); so does
-	// the Octane Camera tag's thin lens (0.4.0, P2).
+	// Redshift's exposure counts beside the tag's Color tab (0.3.0; docs/architecture.md, decision 43); so does
+	// the Octane Camera tag's thin lens (0.4.0).
 	if (!data.GetBool(CYCLESCAMERA_DOF_ENABLE, false))
 	{
 		if (values.dof != CAMERADOF::ON)
@@ -310,10 +310,10 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cy
 	if (values.kind == CAMERAKIND::PERSPECTIVE)
 	{
 		ReadRedshiftDepthOfField(camera, values);
-		// The Octane Camera tag's thin lens (0.4.0, P2), on a perspective view only (its orthographic and other camera types are
+		// The Octane Camera tag's thin lens (0.4.0), on a perspective view only (its orthographic and other camera types are
 		// named, scene/octane_notes.cpp).
 		ReadOctaneDepthOfField(camera, values);
-		// Cycles 4D's cyCamera tag (0.4.0, Y3), before the Cycles Camera tag, whose checked box wins.
+		// Cycles 4D's cyCamera tag (0.4.0), before the Cycles Camera tag, whose checked box wins.
 		if (cycles4d)
 			ReadCycles4DDepthOfField(camera, values);
 	}

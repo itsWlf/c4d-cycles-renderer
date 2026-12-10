@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The scene saver "Blender (*.blend)" (0.4.0, E2): Cinema 4D lists it under File > Export, and a script reaches it with
+// The scene saver "Blender (*.blend)" (0.4.0): Cinema 4D lists it under File > Export, and a script reaches it with
 // SaveDocument(doc, path, flags, ID_BLEND_SAVER). It does what a final render does up to the render, with a Blender of
 // its own: the document exported as a final frame exports it, the render settings sent, then `save_blend`
 // (scene/blend_export.h), and that Blender ended (docs/architecture.md, decision 52).

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// What a Redshift camera does to the picture beyond what a camera is (its exposure, 0.3.0, F13 W6; its effects, W7
-// and W8; its depth of field, W12), read so that Blender's picture gets the same.
+// What a Redshift camera does to the picture beyond what a camera is (0.3.0: its exposure, its effects and its depth of
+// field), read so that Blender's picture gets the same. The plugin knows Redshift by ids only (the SDK's orscamera.h and
+// scene/redshift_ids.h).
 
 #ifndef CYCLESRENDER_REDSHIFT_CAMERA_H__
 #define CYCLESRENDER_REDSHIFT_CAMERA_H__
@@ -31,14 +32,15 @@ struct RedshiftExposure
 	maxon::BaseArray<maxon::String> notes;		///< what of the camera's picture settings is not translated: a console line each
 };
 
-/// Reads the exposure of @p camera (any camera; only a Redshift camera has one).
+/// Reads the exposure of @p camera (any camera, also nullptr; only a Redshift camera has one).
 maxon::Result<RedshiftExposure> ReadRedshiftExposure(const cinema::BaseObject* camera);
 
 struct CameraValues;
 
 //----------------------------------------------------------------------------------------
-/// Redshift's depth of field of @p camera (0.3.0, F13 W12), in Blender's thin lens's terms: on a Redshift camera
-/// its Bokeh (8002), on a Cinema 4D camera the RS Camera tag's bokeh. Measured against Redshift 2027.0
+/// Redshift's depth of field of @p camera (0.3.0), in Blender's thin lens's terms: on a Redshift camera
+/// its Bokeh (8002); in a document whose Redshift still honours the older ones (its scene hook's REDSHIFT_HOOK_NATIVE_CAMERAS
+/// off), the RS Camera tag's bokeh on a Cinema 4D camera, else the RS Post-Effects' on either. Measured against Redshift 2027.0
 /// (docs/reference/c4d-sdk.md, "The Redshift camera's depth of field"): Redshift's lens is Blender's thin lens, the same
 /// f-number and focus distance giving the same blur. Where Redshift renders one, @p values gets CAMERADOF::ON with
 /// the focus distance, f-stop, blades, rotation and ratio Blender needs, and the CAMERANOTE::BOKEH_* notes of what
@@ -75,7 +77,7 @@ struct RedshiftTranslation
 
 //----------------------------------------------------------------------------------------
 /// What Redshift does to the picture of @p camera after its exposure, appended to @p chain as layers of the
-/// Imager's effects (0.3.0, F13 W7 and W8), in the order Redshift applies them (measured, docs/reference/c4d-sdk.md,
+/// Imager's effects (0.3.0), in the order Redshift applies them (measured, docs/reference/c4d-sdk.md,
 /// "The Redshift camera's effects"): White Balance (the camera's White Point), Lens Vignetting (its Vignetting),
 /// Lens Glare for bloom, streak and flare, Tone Mapping (its Tone-Mapping and Saturation), then the colour
 /// controls' exposure. Tone mapping, white point, saturation and vignetting are a Redshift camera's own; bloom, streak,

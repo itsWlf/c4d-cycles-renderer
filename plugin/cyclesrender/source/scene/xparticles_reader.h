@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The particles of an X-Particles emitter (0.4.0, X2), read through X-Particles' own Python module `xparticles` in
+// The particles of an X-Particles emitter (0.4.0), read through X-Particles' own Python module `xparticles` in
 // Cinema 4D's Python: a small script of this plugin's (Apache-2.0, in xparticles_reader.cpp) walks the emitter's live
 // particles and copies their numbers in one piece into memory the plugin owns. Nothing of INSYDIUM's is used but the
 // module X-Particles installs; the bridge receives a `pointcloud` as for Cinema 4D's own particles. What it costs and

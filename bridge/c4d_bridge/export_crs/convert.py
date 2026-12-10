@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""File > Export > "Cinema 4D (.c4d)" without Blender (0.4.0, R3): a Cycles Render Scene handed to a Cinema 4D on
+"""File > Export > "Cinema 4D (.c4d)" without Blender (0.4.0): a Cycles Render Scene handed to a Cinema 4D on
 this machine, which turns it into a .c4d file and ends.
 
 The plugin's side is a command line, its exit codes and a result file, defined in protocol/protocol.md, "A Cycles

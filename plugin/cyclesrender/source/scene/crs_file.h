@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A Cycles Render Scene file (.crs) read into memory (0.4.0, R2): the file Blender's File > Export > "Cycles Render Scene
+// A Cycles Render Scene file (.crs) read into memory (0.4.0): the file Blender's File > Export > "Cycles Render Scene
 // (.crs)" writes, a prefix of 24 bytes and one frame of the bridge protocol (protocol/protocol.md, "A Cycles Render Scene
 // file"). Only the reading: scene/crs_builder.h builds a document from it.
 

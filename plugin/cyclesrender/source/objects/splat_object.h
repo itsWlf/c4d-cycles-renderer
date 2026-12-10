@@ -19,7 +19,7 @@ namespace cyclesrender
 /// the file is a metre. Blender 5.3 and newer render it; with an older Blender the exporter says so in the console and
 /// the object shows nothing, which a line in the Attribute Manager says beforehand.
 ///
-/// With "Sequence (a File per Frame)" the file named is one of a numbered sequence (0.4.0, G2b; SplatSequence in
+/// With "Sequence (a File per Frame)" the file named is one of a numbered sequence (0.4.0; SplatSequence in
 /// scene/splat_export.h): the last digits in its name are its number, and the frame f of the document shows the file of
 /// the number f + "Frame Offset". "First File" and "Last File" are the range's numbers, set to the files there are
 /// when the sequence is switched on or another file is chosen, and by "Detect Range"; "Outside the Range" says what a

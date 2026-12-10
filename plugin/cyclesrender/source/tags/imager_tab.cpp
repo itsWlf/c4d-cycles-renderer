@@ -314,7 +314,7 @@ static cinema::BaseContainer SettingDescription(const ImagerSetting& setting)
 	bc.SetString(cinema::DESC_SHORT_NAME, label);
 	bc.SetData(cinema::DESC_DEFAULT, GetImagerDefault(setting));
 	const maxon::Bool hasMinimum = setting.minimum > -NO_LIMIT, hasMaximum = setting.maximum < NO_LIMIT;
-	// The step and the slider are the table's (tools/make_effects.py, number_plan: the rule of F11 step 2, a slider
+	// The step and the slider are the table's (tools/make_effects.py, number_plan: a slider
 	// between Blender's limits for a factor and for a number bounded within 100; the Exposure node's slider over
 	// Blender's -10 to 10 inside its limits of -32 to 32).
 	const maxon::Bool slider = setting.sliderMaximum > setting.sliderMinimum;

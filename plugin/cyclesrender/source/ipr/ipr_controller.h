@@ -35,7 +35,7 @@ enum class IPRCAMERA
 	OBJECT				///< one camera object of the scene
 } MAXON_ENUM_LIST(IPRCAMERA);
 
-/// Where the IPR shows its picture (0.4.0, V2): one session, shown in one place at a time (ipr/viewport_ipr.h).
+/// Where the IPR shows its picture (0.4.0): one session, shown in one place at a time (ipr/viewport_ipr.h).
 enum class IPRPLACE
 {
 	WINDOW,	///< the IPR window's picture: the window's camera list, lock and resolution apply
@@ -276,7 +276,7 @@ public:
 	/// Width / height of the camera's picture: that of the Render Settings resolution.
 	maxon::Float64 GetFrameAspect() const { return _frameAspect; }
 
-	// --- the place (0.4.0, V2; ipr/viewport_ipr.h) ---
+	// --- the place (0.4.0; ipr/viewport_ipr.h) ---
 	//----------------------------------------------------------------------------------------
 	/// Where the picture is shown. IPRPLACE::VIEW: in the view @p view of the active document (its index,
 	/// BaseDocument::GetBaseDraw): the IPR then renders through that view's camera (its scene camera, else its editor
@@ -305,7 +305,7 @@ public:
 	void ShowBlenderWindow(maxon::Bool visible);
 	maxon::Bool IsBlenderWindowShown() const { return _windowShown; }
 
-	// --- File > "Export Blender File..." (0.4.0, E1; scene/blend_export.h) ---
+	// --- File > "Export Blender File..." (0.4.0; scene/blend_export.h) ---
 	/// Whether the IPR holds a scene a Blender file can be saved from: it renders or is paused. The window greys
 	/// its entry otherwise.
 	maxon::Bool CanExportBlendFile() const { return _worker && (_state == IPRSTATE::RUNNING || _state == IPRSTATE::PAUSED); }
@@ -792,7 +792,7 @@ private:
 	maxon::Bool _hasLockedCamera = false;
 	CameraValues _lockedCamera;						///< while locked: the camera as it was
 	ImagerChain _lockedImager;						///< and its effects (the Imager tab of its Cycles Camera tag)
-	/// Octane's auto focus (0.4.0, P2): the focus distance found among the meshes of the last export of the scene (SyncScene,
+	/// Octane's auto focus (0.4.0): the focus distance found among the meshes of the last export of the scene (SyncScene,
 	/// SceneExporter::FocusAutomatically), which SyncCamera gives a camera with auto focus until the next export.
 	maxon::Bool _autoFocusKnown = false;
 	maxon::Float64 _autoFocusDistance = 0.0;

@@ -24,9 +24,9 @@ enum class WORLDPART
 	DOME,                ///< a Redshift dome light
 	ENVIRONMENT,         ///< a Cycles Environment object
 	BACKGROUND,          ///< Cinema 4D's Background object: seen by the camera only, behind every other environment
-	FOG,                 ///< Cinema 4D's Environment object with its fog on: the world's fog only (0.3.0, F13 W28)
-	OCTANE,              ///< a Sky object with Octane's Environment tag (0.4.0, O4: scene/octane_environment.h)
-	CYCLES4D             ///< Cycles 4D's cySky or cyEnvironment with the material of its texture tags (0.4.0, Y2: scene/cycles4d_lights.h)
+	FOG,                 ///< Cinema 4D's Environment object with its fog on: the world's fog only (0.3.0)
+	OCTANE,              ///< a Sky object with Octane's Environment tag (0.4.0: scene/octane_environment.h)
+	CYCLES4D             ///< Cycles 4D's cySky or cyEnvironment with the material of its texture tags (0.4.0: scene/cycles4d_lights.h)
 } MAXON_ENUM_LIST(WORLDPART);
 
 struct WorldPart
@@ -42,7 +42,7 @@ struct WorldPart
 static const cinema::Vector RENDER_SETTINGS_WORLD_COLOR = cinema::Vector(0.05);
 
 //----------------------------------------------------------------------------------------
-/// A Redshift dome light's ray contributions (its group "Contribution", 0.3.0, F13 W21). Measured with Redshift 2027.0.0
+/// A Redshift dome light's ray contributions (its group "Contribution", 0.3.0). Measured with Redshift 2027.0.0
 /// one at a time on a white dome (docs/reference/c4d-sdk.md, "Redshift dome light"): each scales the dome's light as
 /// the rays of its kind meet it. Camera: what the camera sees; Diffuse: the light on diffuse surfaces, with all that
 /// bounces from it; Reflection: what reflections show; Transmission: what refractions show; Global Illumination: the
@@ -75,7 +75,7 @@ DomeContributions GetDomeContributions(const cinema::BaseObject* dome);
 /// - @p fog (a Cycles Environment whose World Fog is on) adds a Principled Volume on the World Output's
 ///   Volume socket.
 /// - A role filled by a Redshift dome light is filled by every dome of @p domes that asks for it, added, as Redshift
-///   renders several domes (since 0.3.0, F13 W21): the camera sees each dome times its Camera contribution, every other
+///   renders several domes (since 0.3.0): the camera sees each dome times its Camera contribution, every other
 ///   ray its other contributions (DomeContributions; per ray type through the Light Path node, in Cycles also the
 ///   world's ray visibility where every dome that lights has a contribution of 0). What Blender cannot keep apart is
 ///   named in the console.

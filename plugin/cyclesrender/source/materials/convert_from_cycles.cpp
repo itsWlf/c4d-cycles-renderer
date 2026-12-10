@@ -193,7 +193,7 @@ maxon::Result<void> ConvertFromCyclesMaterial(cinema::BaseDocument* doc, cinema:
 		notes.Say(FormatString("nothing that can be converted to @ material is wired into the Material Output's Surface; no material was made.", WithArticle(targetName))) iferr_return;
 		return maxon::OK;
 	}
-	// What no target holds in this version (the design's D6 and G7).
+	// What no target holds in this version.
 	if (view.volume.IsValid())
 	{
 		notes.Say(FormatString("the Volume input of the Material Output is not converted to @; the material has no volume.", targetName)) iferr_return;

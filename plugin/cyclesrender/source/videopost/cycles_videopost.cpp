@@ -138,7 +138,7 @@ void CyclesVideoPost::AllocateBuffers(cinema::BaseVideoPost* node, cinema::Rende
 }
 
 // What Cinema 4D expects in the picture's buffer; measured against the Standard renderer with
-// a colour chart (tests\c4d\colour.py).
+// a colour chart (the test `colour` of the local suite).
 enum class OUTPUTCOLORS
 {
 	RENDER_SPACE,   ///< the values as rendered: OCIO documents, where Cinema 4D shows and saves them through the view transform itself, and "Basic" ones without the curve

@@ -23,7 +23,7 @@ res/description/tcyclescamera.h reserved for it). The menu shows each by its lab
 node's name in Blender's Add menu), in alphabetical order.
 
 Steps and sliders. The table says how the tab shows each number: its step and the range of its slider
-(none when both are 0). For Blender's own sockets the rule is the tab's since F11 step 2 (a factor and an
+(none when both are 0). For Blender's own sockets the rule is the tab's since 0.3.0 (a factor and an
 angle step by 0.01 and by a degree, other numbers by 0.1; a slider between Blender's limits for a factor,
 and for a number bounded on both sides within SLIDER_SPAN); PLAIN_NODES may give a socket's range itself
 where the node's declared range is not readable from Python.
@@ -70,16 +70,16 @@ SLIDER_SPAN = 100.0
 ONE_DEGREE = 0.017453292519943295
 
 # Plain compositor nodes offered as effects, by node type, with what the table cannot read from Blender.
-# The Exposure node (0.3.0, F13 W6): Blender declares its Exposure input from -10 to 10, but the socket's
+# The Exposure node (0.3.0): Blender declares its Exposure input from -10 to 10, but the socket's
 # property reports no limit and the node takes any value (measured on 5.0, 5.2 and 5.3: 12 stops give
-# 4096 times the picture, internal/f13/probe_exposure_blender.py). Blender's view has the same stops as
+# 4096 times the picture). Blender's view has the same stops as
 # its Exposure (`ColorManagedViewSettings.exposure`: limits -32 to 32, a slider -10 to 10, steps of
 # 0.01): the layer takes those, so that a value typed beyond the slider's end is kept, as on the Cycles
 # Camera tag's Color tab.
 PLAIN_NODES = {
     "CompositorNodeExposure": {"catalog": "Compositing-Color",
                                "settings": {"Exposure": {"min": -32.0, "max": 32.0, "slider": (-10.0, 10.0), "step": 0.01}}},
-    # The Glare node (0.3.0, F13): Bloom, Ghosts, Streaks and the rest, in every supported version with the same
+    # The Glare node (0.3.0): Bloom, Ghosts, Streaks and the rest, in every supported version with the same
     # sockets (measured on 5.0 and 5.3). Its kernel inputs take a picture wired in, which a layer cannot give.
     "CompositorNodeGlare": {"catalog": "Compositing-Filter", "exclude": ["Kernel Data Type", "Float Kernel", "Color Kernel"]},
 }
@@ -186,7 +186,7 @@ BUILT_EFFECTS = {
              "description": "The saturation of the glare"},
             {"identifier": "Tint", "name": "Tint", "kind": "NodeSocketColor", "default": [1.0, 1.0, 1.0, 1.0],
              "description": "The glare's colour"},
-            # 0.4.0, P5: Blender's bloom weights every pixel of its first step down by 1 / (1 + its brightness) (Karis's average
+            # 0.4.0: Blender's bloom weights every pixel of its first step down by 1 / (1 + its brightness) (Karis's average
             # against fireflies), so a small very bright light blooms far less than its light would make it: OctaneRender's bloom
             # grows with the light (measured). On, the Glare node works on the picture divided by 10000 and its result is
             # multiplied back: the weights are then within 1 % of equal up to a brightness of 100.
@@ -195,7 +195,7 @@ BUILT_EFFECTS = {
                             "small very bright lights)"},
         ],
     },
-    # A lens's lateral chromatic aberration (0.4.0, P5): Blender's Lens Distortion node (Radial) with its Dispersion d and a
+    # A lens's lateral chromatic aberration (0.4.0): Blender's Lens Distortion node (Radial) with its Dispersion d and a
     # Distortion of -d / 4, so that the middle does not move and the picture is not zoomed, and the channels are magnified
     # towards the edges by about d r^3 / 12, d r^3 / 4 and 5 d r^3 / 12 of half the picture at r (half sides from the middle;
     # each channel a spread between its neighbours'). With "Red Outside" the red and blue channels are swapped around the node

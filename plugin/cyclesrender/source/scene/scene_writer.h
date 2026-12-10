@@ -64,7 +64,7 @@ public:
 	/// Takes the names @p writer gave its items, after its KeepChanges(): with @p whole the request held the whole
 	/// scene and its names replace those known; otherwise the names of the items it sends are added (a step's).
 	/// An item a step writes unchanged keeps the name it had when Blender got it, so that in the manual mode a
-	/// rename waits for Reload like the rest (measured in export_blend_window: the file had the new name before).
+	/// rename waits for Reload like the rest (measured in the test export_blend_window: the file had the new name before).
 	maxon::Result<void> Take(const SceneWriter& writer, maxon::Bool whole);
 	const maxon::BaseArray<ItemName>& Get() const { return _names; }
 
@@ -87,6 +87,8 @@ private:
 ///   json.Int("points", index);
 ///   writer.EndItem();
 ///   writer.Send(client, thread) iferr_return;
+///
+/// Not thread-safe: one thread fills a writer and sends it.
 //----------------------------------------------------------------------------------------
 class SceneWriter
 {

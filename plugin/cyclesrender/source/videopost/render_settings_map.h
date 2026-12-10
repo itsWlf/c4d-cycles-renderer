@@ -89,7 +89,7 @@ enum class SETTINGBYPATH
 } MAXON_ENUM_LIST(SETTINGBYPATH);
 
 //----------------------------------------------------------------------------------------
-/// The inverse of WriteRenderSettings() for one value (0.4.0, R2: a Cycles Render Scene's `settings.values`): sets in
+/// The inverse of WriteRenderSettings() for one value (0.4.0: a Cycles Render Scene's `settings.values`): sets in
 /// @p data the setting whose Blender property is @p path ("cycles.samples", relative to Blender's scene), from the value
 /// as the protocol carries it: a number or a switch in @p number, or with @p isText an option's name in @p text.
 /// "render.motion_blur_shutter" sets the page's shutter, which is sent in another way.

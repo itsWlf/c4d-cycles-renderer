@@ -7,7 +7,7 @@
 //
 // Blocks: 1000 the distribution, 1100 where copies may go (the restrictions, "Shader Distribution"), 1200 the
 // copies varied by shaders, 1300 effectors and fields, 1400 the viewport's display, 2000 tabs and groups. A
-// parameter keeps its number when it moves (F11). Where one value became a range or one axis three (F11 step 3),
+// parameter keeps its number when it moves. Where one value became a range or one axis three (0.3.0),
 // the old parameter is one of the new ones, with the meaning it had: a scene saved before renders the same copies.
 enum
 {

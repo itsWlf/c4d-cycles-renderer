@@ -29,7 +29,7 @@ static const maxon::Int MAX_RAMP_STOPS = 32;
 // Shaders whose result depends on more than the UV coordinates: the view, the mesh, the scene.
 // A tree containing one of them cannot be baked into a texture.
 // (1025614 is the Subsurface Scattering shader of the channels' Effects menu, beside the old Xsss: baked, it was a grey picture
-// where Cinema 4D renders the scattering, block difference 1.9, measured 0.4.0 N0.5; it is named and left out now.)
+// where Cinema 4D renders the scattering, block difference 1.9, measured for 0.4.0; it is named and left out now.)
 static const maxon::Int32 NOT_BAKEABLE[] = { Xfresnel, Xvertexmap, Xmgcolor, Xmgmultishader, Xfalloff, Xlumas, Xproximal, Xnormaldirection,
 	Xambientocclusion, Xsss, 1025614, Xthinfilm, Xspectral, Xterrainmask, Xcel };
 
@@ -388,7 +388,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Colorizer(cinema::BaseShader* shader
 		if (!ramp.IsValid())
 			return NodeOutput();
 	}
-	// The input as nodes, or baked by itself (0.4.0, N2a: before, a Colorizer over a baked input was one picture).
+	// The input as nodes, or baked by itself (0.4.0: before, a Colorizer over a baked input was one picture).
 	const NodeOutput color = Any(inputShader, colorData) iferr_return;
 	if (!color.IsValid())
 		return NodeOutput();
@@ -429,8 +429,8 @@ maxon::Result<NodeOutput> ShaderTranslator::FalloffShader(cinema::BaseShader* sh
 {
 	iferr_scope;
 
-	// Measured with the Standard renderer (internal/f13/probe_w30.py, a ball under a parallel camera, 116 normals
-	// per case): the gradient's position is (1 + N . V) / 2, N the surface's normal and V the shader's vector made
+	// Measured with the Standard renderer (docs/reference/c4d-sdk.md, "Materials and shaders", "Falloff shader": a ball
+	// under a parallel camera, 116 normals per case): the gradient's position is (1 + N . V) / 2, N the surface's normal and V the shader's vector made
 	// unit length, in the shader's space: World as it is, Object in the object's axes (a turned ball followed its
 	// axes), Camera in the camera's (a turned camera followed it). Within 0.011 of a smooth gradient's ease for a
 	// vector along an axis, 0.03 for a slanted one. "Use Bump" is not followed.
@@ -527,7 +527,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Fusion(cinema::BaseShader* shader, m
 		}
 		return result;
 	}
-	// Each channel as nodes, or baked by itself (0.4.0, N2a: before, a Fusion that held a baked shader and nothing that
+	// Each channel as nodes, or baked by itself (0.4.0: before, a Fusion that held a baked shader and nothing that
 	// cannot be baked was one picture, its bitmaps at the bake resolution).
 	const NodeOutput base = Any(baseShader, colorData) iferr_return;
 	const NodeOutput blend = Any(blendShader, colorData) iferr_return;

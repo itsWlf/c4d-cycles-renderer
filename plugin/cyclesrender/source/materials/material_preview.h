@@ -28,6 +28,7 @@ class MaterialPreview
 	MAXON_DISALLOW_COPY_AND_ASSIGN(MaterialPreview);
 
 public:
+	/// The writer does not make Blender drop what was sent before: each preview's material replaces the last under one id.
 	MaterialPreview() : _writer(false) { }
 
 	/// Writes the material of @p graph (a graph of the Cycles node space) for Blender.
@@ -41,8 +42,8 @@ public:
 	maxon::Result<void> Render(maxon::Int size, maxon::BaseArray<maxon::Float32>& pixels);
 
 private:
-	SceneWriter _writer;
-	maxon::Bool _prepared = false;
+	SceneWriter _writer;             ///< holds the material's items from Prepare() until Render() sends them
+	maxon::Bool _prepared = false;   ///< Prepare() succeeded and Render() has not sent yet
 };
 
 /// Ends the Blender that renders previews. Call when the plugin is unloaded.

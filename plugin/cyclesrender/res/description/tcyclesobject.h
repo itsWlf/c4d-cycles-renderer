@@ -15,9 +15,9 @@ enum
 	CYCLESOBJECT_GROUP_VISIBILITY = 2001,
 	CYCLESOBJECT_GROUP_LINKING = 2002,
 	CYCLESOBJECT_GROUP_INSTANCES = 2003,
-	CYCLESOBJECT_GROUP_LINEART = 2004,             // 0.3.0, F14
+	CYCLESOBJECT_GROUP_LINEART = 2004,             // 0.3.0
 	CYCLESOBJECT_GROUP_LINEART_EDGES = 2005,
-	CYCLESOBJECT_GROUP_PARTICLES = 2006,           // 0.4.0, X4
+	CYCLESOBJECT_GROUP_PARTICLES = 2006,           // 0.4.0
 
 	// Volume shading (objects that produce volume grids)
 	CYCLESOBJECT_VOLUME_DENSITY = 1000,
@@ -54,7 +54,7 @@ enum
 		CYCLESOBJECT_LINKING_MODE_EXCLUDE = 0,        // the listed lights do not light the object
 		CYCLESOBJECT_LINKING_MODE_INCLUDE = 1,        // only the listed lights do
 	CYCLESOBJECT_LINKING_LIGHTS = 1202,
-	// Shadow linking (0.3.0, F11), in the same tab: which lights' shadows the object casts. While it is
+	// Shadow linking (0.3.0), in the same tab: which lights' shadows the object casts. While it is
 	// off the object's shadows follow its light linking, as before it existed.
 	CYCLESOBJECT_SHADOW_LINKING_ENABLE = 1203,
 	CYCLESOBJECT_SHADOW_LINKING_MODE = 1204,        // the same values as CYCLESOBJECT_LINKING_MODE
@@ -68,7 +68,7 @@ enum
 	CYCLESOBJECT_INSTANCES_SCALE = 1302,
 	CYCLESOBJECT_INSTANCES_USE_RADIUS = 1303,       // particles: scale each copy by its particle's radius
 
-	// Line Art (0.3.0, F14): lines of the object and of everything below it, drawn by Blender's Grease
+	// Line Art (0.3.0): lines of the object and of everything below it, drawn by Blender's Grease
 	// Pencil Line Art (scene/lines_export.h). The width is in document units, or in pixels of the picture
 	// at the objects' distance from the camera the render looks through.
 	CYCLESOBJECT_LINEART_ENABLE = 1400,
@@ -88,7 +88,7 @@ enum
 		CYCLESOBJECT_LINEART_CAMERA_CUSTOM = 1,       // the camera linked below, whatever the render looks through
 	CYCLESOBJECT_LINEART_CAMERA = 1421,
 
-	// Particles (0.4.0, X4): how the particles of the object the tag is on render, an X-Particles emitter's or a particle
+	// Particles (0.4.0): how the particles of the object the tag is on render, an X-Particles emitter's or a particle
 	// group's (scene/xparticles_export.h). Unlike the other tabs it has no "enable" checkbox and is not inherited: only the
 	// tag on the emitter or the group itself counts, and on an X-Particles emitter it decides before a Redshift Object tag or
 	// Cycles 4D's Instance tag.

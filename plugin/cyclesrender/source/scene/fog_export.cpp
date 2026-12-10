@@ -311,7 +311,7 @@ maxon::Result<maxon::Bool> ExportFogGrid(SceneWriter& writer, const Coords& coor
 	const cinema::Vector first = -size * 0.5 + cell * 0.5;   // the centre of cell (0, 0, 0), in the fog's axes
 
 	// Everything the grid follows from: the file is reused while it is the same, also by the copies of the
-	// document a render makes. A noise alone gives the key it gave before the texture came (0.3.0, F5).
+	// document a render makes. A noise alone gives the key it gave before the texture came (0.3.0).
 	maxon::UInt64 key = 0x666F67ull;
 	if (useNoise)
 	{

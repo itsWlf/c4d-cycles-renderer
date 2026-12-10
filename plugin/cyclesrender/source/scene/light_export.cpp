@@ -29,8 +29,8 @@
 namespace cyclesrender
 {
 
-// Blender power that makes a white diffuse surface render as 1.0, measured with
-// tests/bridge/measure_lights.py on Blender 5.2.3:
+// Blender power that makes a white diffuse surface render as 1.0, measured on Blender 5.2.3
+// (docs/reference/c4d-sdk.md, "Light conversion"):
 //   sun:          strength = pi                    (W/m2, at any distance)
 //   point, spot:  power = 4 * pi^2 * distance^2    (W, distance in metres)
 //   area:         power = pi^2 * distance^2        (W, on the light's axis, far from it)
@@ -187,7 +187,7 @@ static void ApplyShadowSoftness(const cinema::BaseObject* light, const Coords& c
 //----------------------------------------------------------------------------------------
 // A Redshift light. Unlike Cinema 4D's standard lights these are physical, so the conversion
 // is exact where Blender has the same light. Measured with Redshift 2027.0.0 in Cinema 4D 2027.0.0
-// (docs/reference/c4d-sdk.md, "Redshift lights"; tests/c4d/redshift_lights.py), with v = intensity
+// (docs/reference/c4d-sdk.md, "Redshift lights"; the test redshift_lights, of the local suite), with v = intensity
 // * 2^exposure in the unit "Image" (the default):
 //   infinite:     a white wall renders as v / pi                   -> sun strength v
 //   point, spot:  its radiant intensity is v (W/sr)                -> power 4 * pi * v
@@ -340,7 +340,7 @@ const cinema::BaseVideoPost* FindRedshiftRenderer(const cinema::BaseDocument* do
 //----------------------------------------------------------------------------------------
 // Redshift's render settings that change how it counts its lights' units, read from its video post
 // (FindRedshiftRenderer; without one, its defaults). Measured with Redshift 2027.0.0 (docs/reference/c4d-sdk.md,
-// "Redshift lights", "Units Mode"; internal/f13/probe_batch1.py and probe_batch1b.py): Redshift measures a light's
+// "Redshift lights", "Units Mode"): Redshift measures a light's
 // distances and surfaces in a unit of its own, and only some of its units depend on it.
 //
 //   "Project Settings" (the default): a point or spot light in "Image" and a normalized area light in "Image"
@@ -459,7 +459,7 @@ static maxon::Float64 RedshiftSpread(maxon::Float64 s, maxon::Float64& spread)
 }
 
 // A Physical Sun that belongs to no Sun & Sky (a sky's own sun is the sky's: redshift_sky.h, IsSunOfRedshiftSky). Measured
-// with Redshift 2027.0.0 (internal/f13/probe_env.py, "sky", sun_alone): its light on a plane facing it depends on how high
+// with Redshift 2027.0.0: its light on a plane facing it depends on how high
 // it stands, as a physical sun's (Intensity 1: 78 in luminance at 10 degrees, 143 at 35, 160 at 89, reddening towards the
 // horizon), whatever its Intensity of the physical lights (11004); translated as a sun of that irradiance and colour times
 // its own Intensity (15000; taken as a factor, one value measured). Before 0.3.0 it was a plain sun of strength 1.
@@ -489,7 +489,7 @@ static void TranslateRedshiftSun(const cinema::BaseObject* light, const Document
 }
 
 // A Redshift light's "Softness" (REDSHIFT_LIGHT_SAMPLINGOVERRIDES_SHADOWSAMPLESSCALE, 10011; 0 in a new light) in Blender's terms
-// (0.3.0, F13 W11). Measured with Redshift 2027.0.0 (internal/f13/probe_w11.py: a plate over half a floor, the shadow edge's 10-90 %
+// (0.3.0). Measured with Redshift 2027.0.0 (a plate over half a floor, the shadow edge's 10-90 %
 // width): it widens the shadow as a source of a fixed size would, linearly in the value, whatever the light's distance, cone, Size
 // X/Y or the Units Mode, and changes no brightness; the size counts in document units (a document in metres with the same numbers
 // gives the same widths). A spot is Blender's spot of radius s (its edge 1.97 s at the test's slant, Blender's 1.967 r); a point light
@@ -841,11 +841,11 @@ maxon::Bool TranslateLight(const cinema::BaseObject* light, const Coords& coords
 		const cinema::Vector scale(mg.sqmat.v1.GetLength(), mg.sqmat.v2.GetLength(), mg.sqmat.v3.GetLength());
 		return TranslateRedshiftLight(light, coords, colors, multiplier, scale, mg.sqmat.v3, out, writer);
 	}
-	// A Cinema 4D light with an Octane Light tag is Octane's light, never the Cinema 4D light under the tag (0.4.0, O3;
+	// A Cinema 4D light with an Octane Light tag is Octane's light, never the Cinema 4D light under the tag (0.4.0;
 	// docs/architecture.md, decision 51): with the tag switched off it emits nothing, as in Octane.
 	if (IsOctaneLight(light))
 		return TranslateOctaneLight(light, coords, colors, multiplier, mg, out, writer);
-	// A light with Octane's Daylight tag is Octane's sun and sky, not the Cinema 4D light (0.4.0, O4).
+	// A light with Octane's Daylight tag is Octane's sun and sky, not the Cinema 4D light (0.4.0).
 	if (FindOctaneDaylightTag(light))
 		return TranslateOctaneDaylightLight(light, coords, colors, multiplier, mg, out, writer);
 	return TranslateStandardLight(light, coords, colors, multiplier, out, writer);
@@ -1058,7 +1058,7 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 	}
 	else if (cycles4d && light->GetType() == Olight && !IsOctaneLight(light) && !FindOctaneDaylightTag(light))
 	{
-		// One of Cinema 4D's lights in a scene set up for Cycles 4D, as Cycles 4D renders it (0.4.0, Y2: scene/cycles4d_lights.h).
+		// One of Cinema 4D's lights in a scene set up for Cycles 4D, as Cycles 4D renders it (0.4.0: scene/cycles4d_lights.h).
 		if (!TranslateCycles4DSceneLight(light, coords, colors, multiplier, values, &writer))
 			return false;
 	}

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // What the Octane Camera tag on the camera a render looks through does to the picture, read so that Blender's picture gets the
-// same (0.4.0, P1, P2, P4 and P5): its Imager (exposure, vignetting, white point, saturation, highlight compression, clip to white,
+// same (0.4.0): its Imager (exposure, vignetting, white point, saturation, highlight compression, clip to white,
 // gamma), its post processing (bloom, glare, chromatic aberration) and its thin lens's depth of field. Every rule is measured
 // against Octane's own render (docs/reference/c4d-sdk.md, "Octane", "The Camera tag's Imager and thin lens" and "The Camera tag's
-// post processing"; internal/p/probe_imager.py, probe_clip.py, probe_dof.py, probe_p4.py, probe_p5.py). The plugin knows Octane by
-// ids only (scene/octane_ids.h): without Octane no tag is found and nothing here acts.
+// post processing"). The plugin knows Octane by ids only (scene/octane_ids.h): without Octane no tag is found and nothing here
+// acts.
 
 #ifndef CYCLESRENDER_OCTANE_CAMERA_H__
 #define CYCLESRENDER_OCTANE_CAMERA_H__
@@ -16,7 +16,7 @@ namespace cyclesrender
 
 //----------------------------------------------------------------------------------------
 /// The Octane Imager's corrections after its exposure and post processing, in the order Octane applies them to the linear
-/// Rec.709 picture (measured in pairs, P1 and P4): vignetting, white point, saturation, highlight compression, clip to white,
+/// Rec.709 picture (measured in pairs): vignetting, white point, saturation, highlight compression, clip to white,
 /// then negative channels held at 0, then gamma; Octane's sRGB response comes after them, as Cinema 4D's view does after the
 /// plugin's picture. Built of Blender's compositor nodes by BuildOctaneImager (scene/imager_built.cpp), in linear Rec.709
 /// whatever the space Blender calculates in.
@@ -73,7 +73,7 @@ struct CameraValues;
 struct ImagerChain;
 
 //----------------------------------------------------------------------------------------
-/// The Octane Camera tag's post processing on @p camera, while its "Enable" is on, as layers appended to @p chain (0.4.0, P5;
+/// The Octane Camera tag's post processing on @p camera, while its "Enable" is on, as layers appended to @p chain (0.4.0;
 /// look-alikes, each measured against Octane: docs/reference/c4d-sdk.md, "The Camera tag's post processing"). Octane applies it
 /// after the Imager's exposure and before its vignetting (measured), so ExportImager builds these layers before the Octane
 /// stage (ImagerChain::octaneLayers), in linear Rec.709.

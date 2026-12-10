@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// One material converted to a material of Cycles nodes (0.4.0, C3): which kinds can be, and the conversion itself. A
+// One material converted to a material of Cycles nodes (0.4.0): which kinds can be, and the conversion itself. A
 // conversion is the render's own translation (MaterialExporter::Translate, the same translators a render uses) written as a
 // new material by materials/cycles_graph_writer.h, so the converted material renders in Cycles Render as its original does.
 // The command that converts the selected materials (materials/convert_command.h) is built on this.
@@ -49,7 +49,7 @@ struct ConvertOptions
 	TextureKeeper* keeper = nullptr;        ///< where files of the session go to last (cycles_graph_writer.h); nullptr: they are named
 	maxon::Int32 bakeResolution = 1024;     ///< the side of a picture a shader is baked into (the Render Settings')
 	maxon::Bool eevee = false;              ///< translated for Eevee; false: for Cycles
-	maxon::Bool compareEngines = true;      ///< translate for the other engine too and say when it would differ (design D4)
+	maxon::Bool compareEngines = true;      ///< translate for the other engine too and say when it would differ
 	maxon::Bool places = true;              ///< CyclesGraphOptions::places
 	maxon::Bool names = true;               ///< CyclesGraphOptions::names
 

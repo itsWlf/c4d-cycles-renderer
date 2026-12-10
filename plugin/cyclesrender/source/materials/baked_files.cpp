@@ -27,6 +27,7 @@ namespace cyclesrender
 static const maxon::Char* const SESSION_PREFIX = "session-";
 static const maxon::Char* const LOCK_FILE = "session.lock";
 
+// <preferences>/cyclesrender/baked: the folder the session folders lie in.
 static cinema::Filename BakeRoot()
 {
 	return cinema::GeGetC4DPath(C4D_PATH_PREFS) + cinema::Filename("cyclesrender"_s) + cinema::Filename("baked"_s);
@@ -85,7 +86,7 @@ static maxon::Bool IsTextureFileName(const maxon::String& name, maxon::Bool numb
 // "session-<process id>-<hex time>", exactly.
 static maxon::Bool IsSessionFolderName(const maxon::String& name)
 {
-	const maxon::Int start = 8;
+	const maxon::Int start = 8;   // the length of SESSION_PREFIX
 	if (!name.StartsWith(maxon::String(SESSION_PREFIX)))
 		return false;
 	const maxon::Int digits = CountWhile(name, start, [](maxon::Utf32Char c) { return c >= '0' && c <= '9'; });
@@ -95,6 +96,7 @@ static maxon::Bool IsSessionFolderName(const maxon::String& name)
 	return hex >= 1 && hex <= 16 && name.GetLength() == start + digits + 1 + hex;
 }
 
+// Deletes @p file; true when it is gone afterwards (also when it was not there).
 static maxon::Bool DeleteFile(const cinema::Filename& file)
 {
 	cinema::GeFKill(file);
@@ -120,6 +122,7 @@ static maxon::Result<maxon::BaseArray<maxon::String>> ListFolder(const cinema::F
 	return names;
 }
 
+// @p text as a zero-terminated string in @p out, for the platform's file functions (platform/file_lock.h).
 static maxon::Result<void> ToCString(const maxon::String& text, maxon::BaseArray<maxon::Char>& out)
 {
 	iferr_scope;
@@ -138,6 +141,7 @@ enum class OWNERSTATE
 	CLOSED      ///< was in the list and is not any more
 } MAXON_ENUM_LIST(OWNERSTATE);
 
+// One file of the store, and who keeps it from being deleted.
 struct BakedFile
 {
 	cinema::Filename file;
@@ -146,29 +150,30 @@ struct BakedFile
 	maxon::Int pins = 0;                              ///< scene writers that hold it
 };
 
+// Everything this module knows; one per process (g_store), guarded by g_lock.
 struct BakedStore
 {
 	maxon::HashMap<maxon::String, BakedFile> files;      ///< image item id -> its file
 	maxon::HashMap<maxon::String, OWNERSTATE> owners;    ///< document key -> state
 	maxon::BaseArray<cinema::Filename> undeleted;        ///< files whose deletion failed: tried again
 	cinema::Filename folder;                             ///< this session's; empty until first used
-	maxon::Bool folderFailed = false;
+	maxon::Bool folderFailed = false;                    ///< the folder or its lock could not be made: nothing is baked this session
 	void* lock = nullptr;                                ///< the lock file in the folder, held open
-	maxon::Int nextNumber = 1;
+	maxon::Int nextNumber = 1;                           ///< the number in the next file's name (NewBakedFileName)
 	maxon::Int checksOnChange = 0;                       ///< for tests: checks of the document list, by cause,
 	maxon::Int checksOnTimer = 0;
 	maxon::Int closedOnChange = 0;                       ///< and documents found closed by each
 	maxon::Int closedOnTimer = 0;
-	maxon::Int deleted = 0;
+	maxon::Int deleted = 0;                              ///< files deleted so far
 };
 
 // Guards g_store. Deleting a file is done while holding it, so that a file is never written
 // and deleted at the same time; that takes a fraction of a millisecond.
 static maxon::Spinlock g_lock;
 static BakedStore* g_store = nullptr;
-static maxon::Bool g_ended = false;
+static maxon::Bool g_ended = false;   // FreeBakedFiles() ran: no store is made any more
 
-// The store, made on first use; nullptr after the end of the session or without memory.
+// The store, made on first use; nullptr after the end of the session or without memory. g_lock is held.
 static BakedStore* GetStore()
 {
 	if (!g_store && !g_ended)
@@ -234,6 +239,7 @@ static void AddOwner(BakedStore& store, BakedFile& entry, const maxon::String& k
 	// render's Blender holds the files it needs.
 }
 
+// True when every document @p entry was made for has been closed (a file without an owner counts as such). g_lock is held.
 static maxon::Bool OwnersClosed(const BakedStore& store, const BakedFile& entry)
 {
 	for (const maxon::String& key : entry.owners)
@@ -410,6 +416,7 @@ void ReleaseBakedFiles(const maxon::BaseArray<maxon::String>& ids)
 	Sweep(*g_store, false);
 }
 
+// @p client no longer holds @p entry. g_lock is held.
 static void RemoveClient(BakedFile& entry, const BridgeClient* client)
 {
 	for (maxon::Int i = entry.clients.GetCount() - 1; i >= 0; --i)
@@ -460,6 +467,8 @@ void ForgetBakedFileClient(const BridgeClient* client)
 
 // --- the document list ----------------------------------------------------------------------
 
+// CheckOpenDocuments(); @p onTimer says which of the hook's two causes asked (counted apart for tests), and makes the
+// sweep try again the files whose deletion failed before. Does nothing off the main thread.
 static void CheckDocuments(maxon::Bool onTimer)
 {
 	if (!cinema::GeIsMainThread())
@@ -549,6 +558,7 @@ static maxon::Result<void> RemoveSessionFolder(const cinema::Filename& folder)
 	return maxon::OK;
 }
 
+// RemoveBakedFilesOfEarlierSessions(), with the error for its caller to print.
 static maxon::Result<void> RemoveEarlierSessions()
 {
 	iferr_scope;
@@ -672,7 +682,7 @@ maxon::String DescribeBakedFiles()
 // Watches the document list on Cinema 4D's main thread: on every change (a document closed
 // sends one), and once a second for whatever no change announced. The one message plugin the
 // renderer's id allows (ids.h) also follows the render view's camera through undo and redo of the
-// IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments. Since 0.4.0 (V2) it also drives the
+// IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments. Since 0.4.0 it also drives the
 // IPR while it shows in one of Cinema 4D's views (ipr/viewport_ipr.h): its timer then runs every 15 ms (Cinema 4D asks
 // GetTimer() again after each message), and the once-a-second look at the documents keeps its own clock.
 class BakedFilesWatch : public cinema::MessageData

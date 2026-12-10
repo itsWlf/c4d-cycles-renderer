@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The IPR's picture in one of Cinema 4D's views (0.4.0, V2): the bitmaps it is drawn from, filled on the frame thread and
+// The IPR's picture in one of Cinema 4D's views (0.4.0): the bitmaps it is drawn from, filled on the frame thread and
 // drawn by the IPR's scene hook on Cinema 4D's drawing thread. What starts and stops it, and which view, is
 // viewport_ipr.h's; this file only holds and draws the picture. docs/reference/c4d-sdk.md, "Drawing into a view".
 //
@@ -14,7 +14,7 @@
 // Three bitmaps take turns: the one shown, one that a redraw may still be drawing, and one to fill. A bitmap is freed only
 // once two redraws of the view have begun since it was last drawn ("The texture must live at least until the frame
 // redraw has completed", c4d_basedraw.h), and all of them at C4DPL_ENDACTIVITY: one drawn and still alive when Cinema 4D
-// 2027 quit crashed it in its drawport's thread (V1).
+// 2027 quit crashed it in its drawport's thread (measured).
 //
 // The colours: as floats with the view's own transform where the view does what the IPR window does (OCIO; Basic with
 // Linear Workflow), so that nothing is converted on the CPU; else (Basic with Linear Workflow off, Basic with Redshift's

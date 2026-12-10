@@ -66,7 +66,7 @@ public:
 		_spline = _splineData.GetCustomDataType<cinema::SplineData>();
 		if (!_switchedOff && (_mode == XP_TRAIL_THICKNESS_MODE_RADIUS || _mode == XP_TRAIL_THICKNESS_MODE_RADIUS_VARIABLE))
 		{
-			// The particles' radius: the emitter's (each particle's own is read from X-Particles' Python module only, X2).
+			// The particles' radius: the emitter's (each particle's own is read from X-Particles' Python module only).
 			const cinema::BaseList2D* const emitter = GetParameterData(trail, XP_TRAIL_EMITTER_LINK).GetLink(doc);
 			_value = GetFloatParameter(emitter, XP_EMITTER_RADIUS, _value);
 			if (!emitter || GetFloatParameter(emitter, XP_EMITTER_RADIUS_VAR, 0.0) > 0.0 || _mode == XP_TRAIL_THICKNESS_MODE_RADIUS_VARIABLE)
@@ -442,7 +442,7 @@ maxon::Bool XParticlesNotes::IsLinked(const cinema::BaseObject* emitter) const
 maxon::Result<void> XParticlesNotes::Append(maxon::BaseArray<maxon::String>& notes) const
 {
 	iferr_scope;
-	// Emitters whose own particles a tag switches off (0.4.0, X4). A Redshift Object tag in "Disabled" on an emitter that
+	// Emitters whose own particles a tag switches off (0.4.0). A Redshift Object tag in "Disabled" on an emitter that
 	// something links is not named: what is made of its particles renders, as before.
 	maxon::BaseArray<maxon::String> offByCycles;
 	maxon::BaseArray<maxon::String> offByRedshift;

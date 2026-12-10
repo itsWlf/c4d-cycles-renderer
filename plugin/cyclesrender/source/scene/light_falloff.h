@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The falloff and the photometric intensity of Cinema 4D's standard lights (0.3.0, F13 W29): what the
+// The falloff and the photometric intensity of Cinema 4D's standard lights (0.3.0): what the
 // Standard renderer does with them, as a light node tree for Cycles and an approximation for Eevee.
 
 #ifndef CYCLESRENDER_LIGHT_FALLOFF_H__

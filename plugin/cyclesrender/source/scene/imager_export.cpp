@@ -97,15 +97,15 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 	}
 	if (octane)
 	{
-		// The Octane Camera tag's Imager (0.4.0, P1): its exposure multiplies with the others, its corrections come after them.
+		// The Octane Camera tag's Imager (0.4.0): its exposure multiplies with the others, its corrections come after them.
 		const OctaneImager imager = ReadOctaneImager(camera);
 		chain.exposure += maxon::Log2(imager.exposure);
 		chain.octane = imager.color;
 	}
-	// Cycles 4D's cyCamera tag's Exposure (0.4.0, Y3): a factor, its stops added to the others.
+	// Cycles 4D's cyCamera tag's Exposure (0.4.0): a factor, its stops added to the others.
 	if (cycles4d)
 		chain.exposure += ReadCycles4DExposureStops(camera);
-	// The Octane Camera tag's post processing (0.4.0, P5): the first layers, built before the Octane Imager's corrections.
+	// The Octane Camera tag's post processing (0.4.0): the first layers, built before the Octane Imager's corrections.
 	if (octanePost)
 	{
 		ReadOctanePost(camera, chain) iferr_return;
@@ -334,7 +334,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 		return maxon::OK;
 	};
 
-	// The Octane Camera tag's post processing (0.4.0, P5): after the exposure, before the Imager's vignetting and corrections
+	// The Octane Camera tag's post processing (0.4.0): after the exposure, before the Imager's vignetting and corrections
 	// (measured: a bloom's cutoff counts the exposed picture, the vignetting darkens the bloom's halo, the highlight compression
 	// and the gamma act on it), in linear Rec.709 as Octane calculates.
 	if (chain.octaneLayers > 0)
@@ -353,7 +353,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 			convert("Linear Rec.709", colors.BlenderSpaceName()) iferr_return;
 		}
 	}
-	// The Octane Camera tag's Imager (0.4.0, P1 and P4): Octane's own corrections after its exposure, calculated in linear Rec.709
+	// The Octane Camera tag's Imager (0.4.0): Octane's own corrections after its exposure, calculated in linear Rec.709
 	// as Octane does (scene/octane_camera.h), before the Cycles Camera tag's Color tab acts on them. Only while one of them
 	// changes something.
 	if (!chain.octane.IsNeutral())

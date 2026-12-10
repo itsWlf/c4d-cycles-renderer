@@ -512,7 +512,7 @@ cinema::BaseObject* IprController::GetRenderCamera(cinema::BaseDocument* doc, ci
 	editorView = nullptr;
 	if (!doc)
 		return nullptr;
-	// In a view (0.4.0, V2): that view's camera, whatever the camera list says.
+	// In a view (0.4.0): that view's camera, whatever the camera list says.
 	cinema::BaseDraw* view = GetPlaceBaseDraw(doc);
 	if (_cameraMode == IPRCAMERA::OBJECT && !view)
 	{
@@ -960,7 +960,7 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 
 	const maxon::Float64 exportStart = platform::UnixTime();
 	SceneExporter exporter(doc, _exportSettings);
-	// Octane's auto focus (0.4.0, P2) of the camera SyncCamera sends, found among the meshes of this export and kept for the
+	// Octane's auto focus (0.4.0) of the camera SyncCamera sends, found among the meshes of this export and kept for the
 	// camera's updates until the next one (a camera that moves alone keeps the distance found here).
 	CameraValues focused = UsesLockedCamera() ? _lockedCamera : CameraValues();
 	if (!UsesLockedCamera() && _exportSettings.camera)
@@ -1048,8 +1048,8 @@ void IprController::SyncSize(cinema::BaseDocument* doc)
 	}
 	_frameAspect = maxon::Float64(width) * pixelAspect / maxon::Float64(height);
 
-	// In a view (0.4.0, V2): the view's size times the view's scale, the camera's picture fitted into it as the view
-	// fits it, so that the picture lies on the view's own drawing (measured in V1: the selection outline on the rendered cube).
+	// In a view (0.4.0): the view's size times the view's scale, the camera's picture fitted into it as the view
+	// fits it, so that the picture lies on the view's own drawing (measured: the selection outline on the rendered cube).
 	const maxon::Bool inView = _place == IPRPLACE::VIEW && _viewWidth > 0 && _viewHeight > 0;
 	const maxon::Bool fit = inView || (_fitWindow && _windowWidth > 0 && _windowHeight > 0);
 	if (inView)

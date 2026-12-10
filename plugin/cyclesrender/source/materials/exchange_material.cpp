@@ -40,7 +40,7 @@ static maxon::Float64 UndoSrgbCurve(maxon::Float64 value)
 
 //----------------------------------------------------------------------------------------
 // Whether this Cinema 4D's exchange hands a Standard node material's colours and pictures over with the sRGB curve applied.
-// Measured (0.4.0, N0.5; the test hook "exchange", internal/n0/probe_exchange_raw.py; 16 materials in an OCIO document, a Basic
+// Measured (0.4.0; with the test hook's "exchange", ipr/ipr_testhook.h; 16 materials in an OCIO document, a Basic
 // one with Linear Workflow and one without: the document's colour management changes nothing):
 //
 //                                        2024.5.1                2026.3.4 and 2027.0.0
@@ -54,7 +54,7 @@ static maxon::Float64 UndoSrgbCurve(maxon::Float64 value)
 // port. The description says nothing about it (no instruction, and none of its fields differs), so it is measured once per
 // session: a Standard node material with a diffuse colour of 0.5 grey is described, and 0.5 comes back as 0.5 or as 0.735. If that
 // fails, the Cinema 4D version decides (2024: no curve; later: the curve). 2025.3.3 has no c4dpy on the machine of the
-// measurements: its Commandline rendered the three cards of tests/c4d/node_materials.py, and this measurement said "the curve"
+// measurements: its Commandline rendered the three cards of the test `node_materials` of the local suite, and this measurement said "the curve"
 // there (the default colour 0.604 came back as 0.8).
 //----------------------------------------------------------------------------------------
 static maxon::Result<maxon::Bool> MeasureExchangeCurve()
@@ -116,7 +116,7 @@ static maxon::Result<maxon::Bool> MeasureExchangeCurve()
 	return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("a colour of 0.5 came back as @", grey));
 }
 
-static maxon::AtomicInt32 g_exchangeCurve;   // 0: not measured yet; 1: no curve; 2: the curve
+static maxon::AtomicInt32 g_exchangeCurve;   // 0: not measured yet; 1: no curve; 2: the curve; by the version, the measurement having failed: 3: no curve; 4: the curve
 
 maxon::Bool ExchangeAppliesSrgbCurve(maxon::Bool* measured)
 {
@@ -127,7 +127,7 @@ maxon::Bool ExchangeAppliesSrgbCurve(maxon::Bool* measured)
 		{
 			if (g_cyclesRenderLogCalls)
 				ApplicationOutput("Cycles Render: the material exchange's colours could not be measured: @", err);
-			// Not measured: by the version (sdk_compat.h). 2024.5.1 has none, 2026.3.4 and 2027.0.0 have it (the table above).
+			// Not measured: by the version (sdk_compat.h). 2024.5.1 has none, 2025.3.3, 2026.3.4 and 2027.0.0 have it (the table above).
 			state = CYCLESRENDER_EXCHANGE_CURVE_BY_VERSION ? 4 : 3;
 		}
 		else
@@ -141,6 +141,7 @@ maxon::Bool ExchangeAppliesSrgbCurve(maxon::Bool* measured)
 	return state == 2 || state == 4;
 }
 
+// Reads the entries of one exchange description: each value, and its texture as an Image Texture node added to the graph.
 class ExchangeReader
 {
 public:
@@ -150,6 +151,8 @@ public:
 	ExchangeReader(MaterialExporter& exporter, NodeGraph& graph, const maxon::material::MaterialExchangeData& data, maxon::Bool standard, maxon::Bool curve)
 		: _exporter(exporter), _graph(graph), _data(data), _standard(standard), _curve(standard && curve) { }
 
+	/// The entry @p id of the description; @p fallback when the description has none.
+	/// @param[in] colorData  The entry is a colour: a file it names is read as one (false: as data).
 	/// @param[in] encoded  The entry's picture carries the curve where the description's pictures do; false for the normal,
 	///                     whose picture arrives as it is in every version (measured: 0.169, 0.226, 0.245 in 2024 and 2027 alike).
 	template <typename TYPE, typename KEY> maxon::Result<Entry<TYPE>> Read(KEY&& id, const TYPE& fallback, maxon::Bool colorData, maxon::Bool encoded = true)
@@ -210,9 +213,9 @@ public:
 private:
 	// A picture of the description, as the values Blender is to calculate with ("Non-Color"): with the curve undone where the
 	// description carries it, on colours and data alike. A colour picture's values are then what the Standard renderer shows,
-	// with no conversion into the render space (measured, 0.4.0 N0.5, in an ACEScg document of 2024, 2026 and 2027: a card
+	// with no conversion into the render space (measured, 0.4.0, in an ACEScg document of 2024, 2026 and 2027: a card
 	// with a file of sRGB 40, 200, 60 in its diffuse colour renders 0.0212, 0.5776, 0.0452 under a white light, the file's
-	// numbers decoded and nothing else; tests/c4d/node_materials.py).
+	// numbers decoded and nothing else; the test `node_materials` of the local suite).
 	maxon::Result<maxon::String> PixelImage(const maxon::BaseArray<maxon::Vector4d32>& pixels, maxon::Int32 width, maxon::Int32 height, maxon::Bool encoded)
 	{
 		iferr_scope;
@@ -236,8 +239,8 @@ private:
 	maxon::Bool _curve;
 };
 
-// What a Standard node material's graph holds that its exchange description has no place for or describes wrongly (0.4.0,
-// N0.5; measured with the test hook "exchange", internal/n0/probe_exchange_raw.py): a displacement, a diffuse layer's roughness
+// What a Standard node material's graph holds that its exchange description has no place for or describes wrongly (0.4.0;
+// measured with the test hook's "exchange", ipr/ipr_testhook.h): a displacement, a diffuse layer's roughness
 // and a reflecting layer's anisotropy are not in the description at all; a reflecting layer without a Fresnel on top (a metal)
 // is described as a diffuse surface of the layer's colour with metalness 0 and specular 0.
 namespace
@@ -254,6 +257,7 @@ struct StandardGraphFacts
 };
 } // namespace
 
+// Whether anything is wired into the port; false for a port the node has not.
 static maxon::Result<maxon::Bool> IsWired(const maxon::GraphNode& port)
 {
 	iferr_scope;
@@ -268,6 +272,7 @@ static maxon::Result<maxon::Bool> IsWired(const maxon::GraphNode& port)
 	return wired;
 }
 
+// The node whose output is wired into the port; invalid when nothing is.
 static maxon::Result<maxon::GraphNode> WiredNode(const maxon::GraphNode& port)
 {
 	iferr_scope;
@@ -284,6 +289,7 @@ static maxon::Result<maxon::GraphNode> WiredNode(const maxon::GraphNode& port)
 	return output.GetAncestor(maxon::NODE_KIND::NODE);
 }
 
+// The number set on a port; @p fallback when the port is missing or holds none.
 static maxon::Float64 PortFloat(const maxon::GraphNode& port, maxon::Float64 fallback)
 {
 	if (!port.IsValid())
@@ -311,6 +317,7 @@ static maxon::String PortIdText(const maxon::GraphNode& port)
 	return maxon::String();
 }
 
+// The asset a node is an instance of ("net.maxon.render.node.bsdf").
 static maxon::Result<maxon::Id> AssetOf(const maxon::GraphNode& node)
 {
 	iferr_scope;
@@ -330,6 +337,8 @@ static maxon::Bool IsReflectingType(const maxon::String& type)
 	return false;
 }
 
+// The facts of a material's Standard node graph; all false when it has none. Reads the BSDF nodes that are wired into something
+// and the Material node's displacement, blurriness and layers.
 static maxon::Result<StandardGraphFacts> ReadStandardGraph(const cinema::BaseMaterial* material)
 {
 	iferr_scope;
@@ -493,7 +502,7 @@ maxon::Result<maxon::Bool> BuildExchangeSurface(MaterialExporter& exporter, Node
 	const Entry<maxon::Float> emission = reader.Read(surface::EMISSION, maxon::Float(0.0), false) iferr_return;
 	const Entry<maxon::Color> emissionColor = reader.Read(surface::EMISSION_COLOR, maxon::Color(1.0), true) iferr_return;
 	const Entry<maxon::Color> opacity = reader.Read(surface::OPACITY, maxon::Color(1.0), false) iferr_return;
-	// (0.4.0, N0.5) Read since then, each only where the material's exporter set it: the normal, and what the Principled BSDF has a
+	// Read since 0.4.0, each only where the material's exporter set it: the normal, and what the Principled BSDF has a
 	// socket for; and what it has none for, to name it.
 	const Entry<maxon::Vector> normal = reader.Read(surface::SURFACE_NORMAL, maxon::Vector(0.5, 0.5, 1.0), false, false) iferr_return;
 	const Entry<maxon::Float> normalWeight = reader.Read(surface::SURFACE_NORMAL_WEIGHT, maxon::Float(0.0), false) iferr_return;
@@ -600,7 +609,7 @@ maxon::Result<maxon::Bool> BuildExchangeSurface(MaterialExporter& exporter, Node
 	}
 	// A metal layer on top (a reflecting layer without a dielectric Fresnel at full strength) arrives as a diffuse surface of the
 	// layer's colour, with metalness 0 and specular 0 (measured, 2024 and 2027): read from the graph, it is a metal of that colour
-	// with the layer's roughness (0.4.0, N0.5; tests/c4d/node_materials.py, next to the Standard renderer).
+	// with the layer's roughness (0.4.0; the test `node_materials` of the local suite, next to the Standard renderer).
 	const maxon::Bool metal = standard && facts.metal && !metalness.texture.IsValid() && metalness.value == 0.0 && !specular.texture.IsValid() && specular.value == 0.0;
 	if (metal)
 	{
@@ -635,7 +644,7 @@ maxon::Result<maxon::Bool> BuildExchangeSurface(MaterialExporter& exporter, Node
 	{
 		graph.SetInput(bsdf, "Sheen Weight", 0.0);
 	}
-	// (0.4.0, N0.5) What the Principled BSDF has a socket for, where the material set it.
+	// (0.4.0) What the Principled BSDF has a socket for, where the material set it.
 	auto color = [&graph, &reader, bsdf](const maxon::Char* socket, const Entry<maxon::Color>& entry) -> maxon::Result<void>
 	{
 		iferr_scope;

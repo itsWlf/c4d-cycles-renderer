@@ -11,9 +11,9 @@
 // power, a clamp, a channel, a hue) is computed in Rec.709 by Octane and in the render space by Cycles, which differ where the render
 // space is not Rec.709 (ACEScg, the default): said once per material.
 //
-// A Cycles node that feeds several inputs of one material is made once and linked from each (the design's open question: Octane takes
-// one shader linked from several parameters and shaders, measured: tests/c4d/convert_to_octane.py, the there-and-back and the cases
-// whose nodes feed two inputs). Each material of a conversion (a Mix material's parts) has shaders of its own.
+// A Cycles node that feeds several inputs of one material is made once and linked from each (Octane takes
+// one shader linked from several parameters and shaders, measured by the test `convert_to_octane` of the local suite: the there-and-back
+// and the cases whose nodes feed two inputs). Each material of a conversion (a Mix material's parts) has shaders of its own.
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
@@ -194,7 +194,7 @@ maxon::Result<cinema::BaseShader*> OctaneWriter::Make(maxon::Int32 type, maxon::
 	cinema::BaseShader* const shader = cinema::BaseShader::Alloc(type);
 	if (!shader)
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("Octane's shader @ could not be made (is Octane loaded?)", type));
-	// Every shader into the material that uses it, a shader's shaders too (as the design's probes and Octane's own tests do; the
+	// Every shader into the material that uses it, a shader's shaders too (as the measurements from Python and Octane's own tests do; the
 	// forward walk reads either).
 	_target->InsertShader(shader);
 	if (_options.names && cyclesNode != NOTOK && _view.GetLabel(cyclesNode).IsPopulated())
@@ -217,8 +217,7 @@ void OctaneWriter::SetLink(cinema::BaseList2D* node, maxon::Int32 id, cinema::Ba
 }
 
 // OpenPBR's inputs: values in the sub-container 1001, links in 1002, by pin id (scene/octane_ids.h, "dynamic nodes"), through the
-// two-level DescID as the design's probes set them from Python; where SetParameter refuses one, the container is written (as O2's
-// third step did for a slot its description refused).
+// two-level DescID as measured from Python; where SetParameter refuses one, the container is written directly.
 maxon::Result<void> OctaneWriter::SetPin(cinema::BaseMaterial* material, maxon::Int32 pin, const cinema::GeData& data, maxon::Int32 dtype)
 {
 	const maxon::Int32 container = dtype == cinema::DTYPE_BASELISTLINK ? OCTANE_NODE_PIN_LINKS : OCTANE_NODE_PIN_VALUES;
@@ -682,7 +681,7 @@ maxon::Result<cinema::BaseShader*> OctaneWriter::Placement(const UvPlacement& pl
 	const maxon::Float64 ty = -s * ux + c * uy - centre;
 	cinema::BaseShader* const transform = Make(OCTANE_TRANSFORM) iferr_return;
 	Set(transform, TRANSFORM_TYPE, cinema::GeData(cinema::Int32(TRANSFORM_TYPE_2D)));
-	// "Lock Aspect Ratio" first: on (its default) S.Y set alone sets S.X too (the design's surprise 1).
+	// "Lock Aspect Ratio" first: on (its default) S.Y set alone sets S.X too (measured).
 	Set(transform, TRANSFORM_LOCK_ASPECT, cinema::GeData(cinema::Int32(0)));
 	Set(transform, TRANSFORM_SX, cinema::GeData(cinema::Float(1.0 / d0)));
 	Set(transform, TRANSFORM_SY, cinema::GeData(cinema::Float(1.0 / d1)));
@@ -734,11 +733,11 @@ maxon::Result<Value> OctaneWriter::Texture(const NodeOutput& from)
 				iferr_return;
 		}
 	}
-	// The file as text, as the design's probes set it from Python (a Filename set through SetParameter left the shader black in
+	// The file as text, as measured from Python (a Filename set through SetParameter left the shader black in
 	// Octane's render, measured).
 	Set(shader, IMAGETEX_FILE, cinema::GeData(path));
 
-	// The colour space (the design's section 6; forward: Non-Color and linear sRGB are the file's numbers, sRGB decoded, ACEScg and
+	// The colour space (forward: Non-Color and linear sRGB are the file's numbers, sRGB decoded, ACEScg and
 	// ACES2065-1 converted), and the legacy gamma at 1 (counted only by the space "linear sRGB + legacy gamma").
 	maxon::Int32 space = IMAGETEX_SPACE_SRGB;
 	if (image->colorspace == "Non-Color"_s)
@@ -873,7 +872,7 @@ maxon::Result<Value> OctaneWriter::Ramp(const NodeOutput& from, maxon::Int depth
 	return Value::Of(shader, false);
 }
 
-// The Noise Texture as Octane's Noise of the type Perlin, a look-alike (the design's 4.3; the inverse of octane_noise.cpp's Perlin
+// The Noise Texture as Octane's Noise of the type Perlin, a look-alike (the inverse of octane_noise.cpp's Perlin
 // look-alike: Blender's fBM noise at 10.45 per unit of the Noise's own coordinates, detail = octaves - 1, roughness = omega): on the UV
 // map through a Transform that gives Blender's scale. The same kind of pattern, not the same picture.
 maxon::Result<Value> OctaneWriter::Noise(const NodeOutput& from)
@@ -1596,7 +1595,7 @@ maxon::Result<Surface> OctaneWriter::OpenPbr(maxon::Int node, maxon::Int depth)
 	return surface;
 }
 
-// The plain BSDFs, Emission and Transparent (the design's 4.3): OpenPBR with that lobe alone; Transparent as the Null material.
+// The plain BSDFs, Emission and Transparent: OpenPBR with that lobe alone; Transparent as the Null material.
 maxon::Result<Surface> OctaneWriter::Lobe(maxon::Int node, maxon::Int depth)
 {
 	iferr_scope;

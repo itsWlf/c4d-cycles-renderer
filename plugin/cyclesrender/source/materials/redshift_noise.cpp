@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Maxon Noise node as a look-alike (redshift_nodes.h, MaxonNoise; 0.3.0, F13 W14). Redshift's Maxon Noise is Cinema 4D's
+// The Maxon Noise node as a look-alike (redshift_nodes.h, MaxonNoise; 0.3.0). Redshift's Maxon Noise is Cinema 4D's
 // family of noises, whose algorithms Blender does not have: each type the parity scenes use becomes Blender's Noise Texture
 // (fBM) or Voronoi Texture (the recipe Octane's Cinema 4D noise shares, noise_lookalike.h) with the type's mean, spread and
-// feature size as Redshift renders them (measured on planes, internal/f13/probe_w14.py and analyse_w14.py;
+// feature size as Redshift renders them (measured on planes;
 // docs/reference/c4d-sdk.md, "Look-alikes"), the same kind of picture, not the same pixels. The node's own settings that
 // change the picture as a whole (the overall and per-axis scale, the source, the clips, brightness, contrast, the two
 // colours) are translated as measured; what is not is named.
@@ -32,8 +32,7 @@ static const maxon::Float64 BLENDER_VORONOI_MEAN = 0.512;
 // features are than Blender's texture's at the frequency of the type "Noise", Redshift's mean and spread of the values (at the default
 // output settings), and the spread and mean of Blender's texture as set up here (so that the values are stretched to Redshift's spread).
 // Displaced Voronoi's distortion was measured as Redshift renders it but is not applied (its spread was fitted without it).
-// Measured with Redshift 2027.0.0 and fitted with Blender 5.2.3 at Overall Scale 5 (and 10) on the UV map
-// (internal/f13/probe_w14.py, sets "types" and "sizes"; analyse_w14.py).
+// Measured with Redshift 2027.0.0 and fitted with Blender 5.2.3 at Overall Scale 5 (and 10) on the UV map.
 static const NoiseLook NOISE_LOOKS[] =
 {
 	{ 13, "Noise", NOISE_BASE::FBM, false, 0.0, 1.65, 0.506, 0.145, 0.139, 0.5 },
@@ -48,7 +47,7 @@ static const NoiseLook NOISE_LOOKS[] =
 	{ 17, "Poxo", NOISE_BASE::FBM, true, 0.0, 3.38, 0.172, 0.080, 0.081, 0.5 },
 	{ 27, "Voronoi 1", NOISE_BASE::VORONOI_F1, false, 0.0, 1.32, 0.492, 0.169, 0.162, BLENDER_VORONOI_MEAN },
 	{ 25, "Displaced voronoi", NOISE_BASE::VORONOI_F1, false, 0.0, 1.26, 0.493, 0.168, 0.1625, BLENDER_VORONOI_MEAN },
-	// Voronoi 3 (0.4.0, N3a; Sweeps' "Dirt"): the distance to the cells' edges, dark lines between brighter cells.
+	// Voronoi 3 (0.4.0): the distance to the cells' edges, dark lines between brighter cells.
 	// (Redshift at Overall Scale 5 on the UV map: mean 0.185, spread 0.142, size 0.033 of the plane; fitted in two steps.)
 	{ 29, "Voronoi 3", NOISE_BASE::VORONOI_EDGE, false, 0.0, 1.39, 0.180, 0.130, 0.0941, 0.1247 },
 };

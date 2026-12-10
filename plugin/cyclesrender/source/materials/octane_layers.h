@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's materials made of other materials and of parts (0.4.0, O2 step 3): the Mix, Composite and Layered materials, the
+// Octane's materials made of other materials and of parts (0.4.0): the Mix, Composite and Layered materials, the
 // Material Layer shader laid over a surface (in a Layered material's slots and in a material's own "Material layer" link), and
 // the small material types (Null, Shadow Catcher, Portal), as Blender shader nodes. The surfaces of the parts are
 // octane_material.cpp's; how Octane combines them, measured, is in docs/reference/c4d-sdk.md, "Octane".
@@ -33,7 +33,7 @@ static const maxon::Int OCTANE_MATERIAL_DEPTH = 8;
 ///   through OBJECT_SHADOW_CATCHER, material_export.h) on a transparent surface; Portal: transparent;
 /// - a slot holding a Sub Material or a Material Link renders it; a RefShader or an Octane Material there renders as nothing in
 ///   Octane (measured), so transparent here;
-/// - OpenPBR, Physical Optics and Hair: octane_surfaces.h's (0.4.0, O8); MaterialX Surface: octane_materialx.h's (0.4.0, M);
+/// - OpenPBR, Physical Optics and Hair: octane_surfaces.h's; MaterialX Surface: octane_materialx.h's;
 /// - Clipping: named, in a plain grey.
 /// @p depth counts the materials around this one (0 for the material an object wears): OCTANE_MATERIAL_DEPTH bounds it.
 /// Never invalid.

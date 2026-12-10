@@ -14,6 +14,8 @@
 namespace cyclesrender
 {
 
+/// The parameter @p id of @p node as the Attribute Manager shows it; an empty GeData (DA_NIL) for nullptr and for a
+/// parameter the node does not have.
 inline cinema::GeData GetParameterData(const cinema::BaseList2D* node, maxon::Int32 id)
 {
 	cinema::GeData data;
@@ -22,6 +24,8 @@ inline cinema::GeData GetParameterData(const cinema::BaseList2D* node, maxon::In
 	return data;
 }
 
+/// The typed readers below: the parameter's value, or @p fallback when @p node is nullptr, lacks the parameter or holds
+/// a value of another type. Angles are radians, as Cinema 4D stores them.
 inline maxon::Float64 GetFloatParameter(const cinema::BaseList2D* node, maxon::Int32 id, maxon::Float64 fallback)
 {
 	const cinema::GeData data = GetParameterData(node, id);
@@ -47,12 +51,14 @@ inline cinema::Vector GetVectorParameter(const cinema::BaseList2D* node, maxon::
 	return data.GetType() == cinema::DA_VECTOR ? data.GetVector() : fallback;
 }
 
+/// The parameter's text; empty when it is missing or no string.
 inline maxon::String GetStringParameter(const cinema::BaseList2D* node, maxon::Int32 id)
 {
 	const cinema::GeData data = GetParameterData(node, id);
 	return data.GetType() == cinema::DA_STRING ? maxon::String(data.GetString()) : maxon::String();
 }
 
+/// The parameter's file name; empty when it is missing or no Filename.
 inline cinema::Filename GetFilenameParameter(const cinema::BaseList2D* node, maxon::Int32 id)
 {
 	const cinema::GeData data = GetParameterData(node, id);

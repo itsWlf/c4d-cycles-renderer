@@ -6,7 +6,7 @@ CONTAINER Ocyclesscatter
 
 	// Three tabs after the Octane Scatter's pages: the distribution (with where copies may go and the
 	// shaders that vary them, position, rotation and scale each in a section of its own), the effectors and
-	// fields (each in a section, open), the viewport. The layout of F11 step 3; ids never change with it.
+	// fields (each in a section, open), the viewport. The layout of 0.3.0; ids never change with it.
 	GROUP CYCLESSCATTER_GROUP_DISTRIBUTION
 	{
 		DEFAULT 1;

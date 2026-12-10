@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Octane's emissions, round edges and displacement for a material (octane_nodes.h): Blackbody and Texture Emission as the colour and
-// strength of Blender's emission, Round Edges as Blender's Bevel node, the Displacement node as Blender's Displacement node (0.4.0, O2
-// step 4). Measured against Octane's render (docs/reference/c4d-sdk.md, "Octane"; the probes are internal/o2/probe_emission.py,
-// probe_emission2.py and internal/o2m/probe_displace.py).
+// strength of Blender's emission, Round Edges as Blender's Bevel node, the Displacement node as Blender's Displacement node (0.4.0).
+// Measured against Octane's render (docs/reference/c4d-sdk.md, "Octane").
 
 #include "c4d.h"
 
@@ -51,7 +50,7 @@ cinema::Vector BlackbodyXyz(maxon::Float64 kelvin)
 }
 }
 
-// The colour of Octane's Blackbody Emission per unit of its power and efficiency, in linear Rec.709 (measured, 0.4.0 O2, at 2000
+// The colour of Octane's Blackbody Emission per unit of its power and efficiency, in linear Rec.709 (measured, 0.4.0, at 2000
 // to 15000 K with "Surface brightness" on): with Normalize on, the black body's chromaticity (Planck's law through the CIE
 // functions, within 1 to 3 % of Octane's per channel) at a luminance of 1.4143 + 123.4 / T (1.476 at 2000 K, 1.4315 at 6500 K,
 // 1.4225 at 15000 K, fitted); with it off the same times Planck's luminance relative to 6500 K's, over 3.863 (within 1 % from

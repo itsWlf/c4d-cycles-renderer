@@ -31,7 +31,7 @@ enum class ELEMENT
 	PARTICLE_RADIUS,          ///< metres
 	PARTICLE_DISTANCE,        ///< the way it has gone, metres
 	PARTICLE_VELOCITY,        ///< Blender's axes, metres per second
-	// What X-Particles' particles have beyond Cinema 4D's (0.4.0, X2; a particle group has none of them):
+	// What X-Particles' particles have beyond Cinema 4D's (0.4.0; a particle group has none of them):
 	PARTICLE_SPEED,           ///< metres per second
 	PARTICLE_MASS,            ///< as X-Particles holds it
 	PARTICLE_TEMPERATURE,     ///< as X-Particles holds it
@@ -76,7 +76,7 @@ struct ElementRef
 };
 
 //----------------------------------------------------------------------------------------
-/// Particles read elsewhere and held here (0.4.0, X2: an X-Particles emitter, xparticles_reader.h), in one block of
+/// Particles read elsewhere and held here (0.4.0: an X-Particles emitter, xparticles_reader.h), in one block of
 /// numbers: per particle its place, and for each kind of particle data it has a column. The units are those of
 /// Cinema 4D's particle groups: lengths in document units, velocities in Cinema 4D's axes, times in seconds; the
 /// reader (ElementReader) converts them as it does a group's.
@@ -129,7 +129,7 @@ public:
 	/// Number of elements of @p source (particles, or MoData entries); 0 when it has none.
 	maxon::Int GetCount(const cinema::BaseObject* source);
 
-	/// From now on the particles of @p object are those of @p table (0.4.0, X2: an X-Particles emitter's, read through
+	/// From now on the particles of @p object are those of @p table (0.4.0: an X-Particles emitter's, read through
 	/// Python), which must stay as it is while this reader is used. Replaces what was known of @p object.
 	maxon::Result<void> AddTable(const cinema::BaseObject* object, const ParticleTable* table);
 
@@ -169,7 +169,7 @@ private:
 static const maxon::Char* const OBJECT_COLOR_ATTRIBUTE = "object_color";
 
 //----------------------------------------------------------------------------------------
-/// The name of the attribute that says, with 1, that the attribute @p name is there (0.3.0, F13 W23): sent with
+/// The name of the attribute that says, with 1, that the attribute @p name is there (0.3.0): sent with
 /// what has @p name where a Redshift user data node reads it (MaterialExporter::IsAnnounced), as a number of the
 /// same kind of place (an object's or an instancer's `properties`, a point cloud's `attributes`). Where it reads
 /// 0 the node gives its own default, as Redshift does where the object has no such data (measured), and not the 0

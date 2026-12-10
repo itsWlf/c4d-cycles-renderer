@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // What else an OctaneRender scene has, named (octane_notes.h). Reading order: the helpers, an object's tags and Octane's objects,
-// then the document's camera tag and render settings. Nothing named here is translated (what P1 to P5 translate is left out: the
+// then the document's camera tag and render settings. Nothing named here is translated (what is translated is left out: the
 // Imager's exposure, gamma, saturation, clip to white, vignetting, white point and highlight compression, the post processing's
-// bloom, glare and chromatic aberration, the thin lens, the Object tag's camera and shadow visibility); every
-// default compared against is a new tag's or object's, read from c4dpy (internal/o7/probe_dump.py).
+// bloom, glare and chromatic aberration, the thin lens, the Object tag's camera and shadow visibility); every default compared
+// against is a new tag's or object's, read in c4dpy.
 
 #include "c4d.h"
 
@@ -16,6 +16,7 @@
 namespace cyclesrender
 {
 
+// Two numbers of a description closer than this are the same setting.
 static const maxon::Float64 SAME = 1e-6;
 
 // "a", "a and b", "a, b and c".
@@ -42,6 +43,7 @@ static maxon::Int32 SettingInt(const cinema::BaseList2D* node, maxon::Int32 id, 
 	return bc ? bc->GetInt32(id, fallback) : fallback;
 }
 
+// Whether a setting is away from the value that changes nothing.
 static maxon::Bool Differs(maxon::Float64 value, maxon::Float64 neutral)
 {
 	return maxon::Abs(value - neutral) > SAME;
@@ -52,6 +54,7 @@ static maxon::Bool Differs(const cinema::Vector& value, const cinema::Vector& ne
 	return Differs(value.x, neutral.x) || Differs(value.y, neutral.y) || Differs(value.z, neutral.z);
 }
 
+// The first tag of @p type on @p op, or nullptr.
 static const cinema::BaseTag* FindTag(const cinema::BaseObject* op, maxon::Int32 type)
 {
 	for (const cinema::BaseTag* tag = op ? op->GetFirstTag() : nullptr; tag; tag = tag->GetNext())
@@ -62,6 +65,7 @@ static const cinema::BaseTag* FindTag(const cinema::BaseObject* op, maxon::Int32
 	return nullptr;
 }
 
+// Whether @p op is Octane's Vectron or one of its operators (OCTANE_VECTRON_FAMILY, scene/octane_ids.h).
 static maxon::Bool IsVectronFamily(const cinema::BaseObject* op)
 {
 	if (!op)
@@ -191,7 +195,7 @@ maxon::Result<void> NoteOctaneObject(const cinema::BaseObject* op, maxon::BaseAr
 // --- The document -----------------------------------------------------------------------------------------------------------------
 
 // The Camera tag's Imager values that differ from a new tag's, while its Imager is on (off, none of them counts: measured). Exposure,
-// gamma, saturation, clip to white (0.4.0, P1), vignetting, white point and highlight compression (P4) are translated
+// gamma, saturation, clip to white, vignetting, white point and highlight compression are translated (0.4.0)
 // (scene/octane_camera.h): never named, as Redshift's effects are not while their switch leaves them out.
 static maxon::Result<void> ImagerItems(const cinema::BaseTag* tag, maxon::BaseArray<maxon::String>& items)
 {
@@ -247,7 +251,7 @@ static maxon::Result<void> CameraTagItems(const cinema::BaseObject* camera, cons
 	{
 		items.Append("lens shift"_s) iferr_return;
 	}
-	// The thin lens's depth of field is translated on a perspective camera (0.4.0, P2); another camera type's, an orthographic one's
+	// The thin lens's depth of field is translated on a perspective camera (0.4.0); another camera type's, an orthographic one's
 	// or one of a Cinema 4D camera of another projection is not.
 	if (GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > SAME && !IsOctaneThinLensTranslated(camera))
 	{
@@ -266,7 +270,7 @@ static maxon::Result<void> CameraTagItems(const cinema::BaseObject* camera, cons
 			items.Append(FormatString("Imager (@)", Listed(imager))) iferr_return;
 		}
 	}
-	// Post processing: bloom, glare and chromatic aberration are translated (0.4.0, P5: ReadOctanePost, which names what of them is
+	// Post processing: bloom, glare and chromatic aberration are translated (0.4.0: ReadOctanePost, which names what of them is
 	// not); the lens flare and the volume effects have no counterpart.
 	if (GetBoolParameter(tag, OCTCAM_POST, false))
 	{

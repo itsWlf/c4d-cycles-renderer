@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A material of Cycles nodes converted to another renderer's material (0.4.0, C4; the design: internal/c4/design.md). The
+// A material of Cycles nodes converted to another renderer's material (0.4.0). The
 // material is translated as a render translates it (MaterialExporter::Translate: the graph the bridge would be sent), read
 // once into a CyclesGraphView (cycles_graph_view.h), and handed to the writer of the target: Redshift's (redshift_writer.h),
 // Octane's (octane_writer.h), the Standard node space's (standard_node_writer.h; a look-alike). The writers make new materials that are not in

@@ -87,7 +87,7 @@ public:
 		data.SetInt32(CYCLESFOG_NOISE_RESOLUTION, FOG_DEFAULT_NOISE_RESOLUTION);
 		// No texture; one linked is the fog's own shader (inserted under it, as the Attribute Manager's
 		// shader menu does), which Cinema 4D copies, saves, loads and undoes with the object by itself
-		// (measured: internal/f11/probe_fog_texture.py).
+		// (measured).
 		data.SetInt32(CYCLESFOG_TEXTURE_PROJECTION, CYCLESFOG_TEXTURE_PROJECTION_FRONT);
 		return true;
 	}

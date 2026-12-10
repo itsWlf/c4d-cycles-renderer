@@ -85,7 +85,7 @@ enum
 	ID_MENU_ADD_PROXY,
 	ID_MENU_ADD_SPLAT,
 	ID_MENU_EXPORT_BLEND,
-	ID_MENU_IN_WINDOW,			// the menu "Viewport" (0.4.0, V2; viewport_ipr.h), beside the command "Viewport IPR"
+	ID_MENU_IN_WINDOW,			// the menu "Viewport" (0.4.0; viewport_ipr.h), beside the command "Viewport IPR"
 	ID_MENU_VIEW_SCALE_25,
 	ID_MENU_VIEW_SCALE_50,
 	ID_MENU_VIEW_SCALE_100,
@@ -449,9 +449,9 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuSubBegin("File"_s);
 	MenuAddString(ID_MENU_SNAPSHOT, "Send Snapshot to Picture Viewer"_s);
 	MenuAddString(ID_MENU_SAVE, "Save Image As..."_s);
-	// The scene the IPR's Blender holds, as a .blend file (0.4.0, E1; IprController::ExportBlendFile).
+	// The scene the IPR's Blender holds, as a .blend file (0.4.0; IprController::ExportBlendFile).
 	MenuAddString(ID_MENU_EXPORT_BLEND, "Export Blender File..."_s);
-	// The selection as a Blender file and a Cycles Proxy of it (0.4.0, E3): the command itself, run on the active document,
+	// The selection as a Blender file and a Cycles Proxy of it (0.4.0): the command itself, run on the active document,
 	// greyed while nothing is selected, with its cog (objects/proxy_command.h).
 	MenuAddCommand(ID_CREATE_PROXY_COMMAND);
 	MenuAddSeparator();
@@ -460,7 +460,7 @@ cinema::Bool IprDialog::CreateLayout()
 	// What the plugin offers, added to the active document (ipr_add.h), each with the icon its command or
 	// object type is registered with: a menu entry's text may start with "&i<icon id>&". The objects in
 	// the order of the plugin's submenu of the Extensions menu (plugin_menu.cpp). The tags on the selected
-	// objects are no entries since F11 (0.3.0); their ids stay for the test hook.
+	// objects are no entries since 0.3.0; their ids stay for the test hook.
 	MenuSubBegin("Objects"_s);
 	MenuAddString(ID_MENU_ADD_CAMERA, WithIcon(ID_CAMERA_COMMAND, IDS_CAMERA_COMMAND_NAME));
 	MenuAddString(ID_MENU_ADD_LIGHT, WithIcon(ID_LIGHT_OBJECT, IDS_LIGHT_OBJECT_NAME));
@@ -470,11 +470,11 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuAddString(ID_MENU_ADD_PROXY, WithIcon(ID_PROXY_OBJECT, IDS_PROXY_OBJECT_NAME));
 	MenuAddString(ID_MENU_ADD_SPLAT, WithIcon(ID_SPLAT_OBJECT, IDS_SPLAT_OBJECT_NAME));
 	MenuSubEnd();
-	// The material types; presets of a type will be listed below its entry (F9).
+	// The material types; presets of a type will be listed below its entry.
 	MenuSubBegin("Materials"_s);
 	MenuAddString(ID_MENU_ADD_MATERIAL, WithIcon(ID_CYCLES_MATERIAL, IDS_CYCLES_MATERIAL_NAME));
 	MenuAddString(ID_MENU_ADD_WORLD_MATERIAL, WithIcon(ID_CYCLES_WORLD_MATERIAL, IDS_CYCLES_WORLD_MATERIAL_NAME));
-	// The convert commands (0.4.0, C2) below a line, those registered (materials/convert_command.h), as commands: Cinema 4D
+	// The convert commands (0.4.0) below a line, those registered (materials/convert_command.h), as commands: Cinema 4D
 	// shows each with its name and icon, greys it by its state (no material selected) and runs it on the active document.
 	maxon::Bool line = false;
 	for (const cinema::Int32 command : GetConvertCommandIds())
@@ -500,17 +500,21 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuAddString(ID_MENU_SHOW_BLENDER, "Show Blender Window"_s);
 	MenuAddString(ID_MENU_RESTART_BLENDER, "Restart Blender"_s);
 	MenuSubEnd();
-	// The IPR in one of Cinema 4D's views (0.4.0, V2; viewport_ipr.h): the command "Viewport IPR" (the active view), the way
-	// back into this window without a restart, and the resolution in a view, a part of the view's size.
-	MenuSubBegin("Viewport"_s);
-	MenuAddCommand(ID_VIEWPORT_IPR_COMMAND);
-	MenuAddString(ID_MENU_IN_WINDOW, "Show in Window"_s);
-	MenuAddSeparator();
-	MenuAddString(ID_MENU_VIEW_SCALE_25, "25 % of the View"_s);
-	MenuAddString(ID_MENU_VIEW_SCALE_50, "50 % of the View"_s);
-	MenuAddString(ID_MENU_VIEW_SCALE_100, "100 % of the View"_s);
-	MenuAddString(ID_MENU_VIEW_SCALE_200, "200 % of the View"_s);
-	MenuSubEnd();
+	// The IPR in one of Cinema 4D's views (viewport_ipr.h), only while that is available (not in a released build:
+	// prefs/settings.h, IsViewportIprAvailable): the command "Viewport IPR" (the active view), the way back into this
+	// window without a restart, and the resolution in a view, a part of the view's size.
+	if (IsViewportIprAvailable())
+	{
+		MenuSubBegin("Viewport"_s);
+		MenuAddCommand(ID_VIEWPORT_IPR_COMMAND);
+		MenuAddString(ID_MENU_IN_WINDOW, "Show in Window"_s);
+		MenuAddSeparator();
+		MenuAddString(ID_MENU_VIEW_SCALE_25, "25 % of the View"_s);
+		MenuAddString(ID_MENU_VIEW_SCALE_50, "50 % of the View"_s);
+		MenuAddString(ID_MENU_VIEW_SCALE_100, "100 % of the View"_s);
+		MenuAddString(ID_MENU_VIEW_SCALE_200, "200 % of the View"_s);
+		MenuSubEnd();
+	}
 	MenuFinished();
 
 	GroupBegin(ID_GROUP_TOOLBAR, cinema::BFH_SCALEFIT, 0, 1, maxon::String(), 0);
@@ -587,6 +591,9 @@ void IprDialog::RefreshMenu()
 	MenuInitString(ID_MENU_SHOW_BLENDER, true, ipr.IsBlenderWindowShown());
 	// Greyed while the IPR holds no scene (stopped, starting, failed).
 	MenuInitString(ID_MENU_EXPORT_BLEND, ipr.CanExportBlendFile(), false);
+	// The menu "Viewport" is only there while the viewport IPR is available (CreateLayout).
+	if (!IsViewportIprAvailable())
+		return;
 	const maxon::Float64 viewScale = ipr.GetViewScale();
 	MenuInitString(ID_MENU_IN_WINDOW, IsIprInView(), false);
 	MenuInitString(ID_MENU_VIEW_SCALE_25, true, maxon::Abs(viewScale - 0.25) < 0.001);
@@ -680,7 +687,7 @@ void IprDialog::RefreshControls(maxon::Bool force)
 	// (SetMessage redraws only when the text differs).
 	if (IsIprInView())
 	{
-		// The session shows in a view (0.4.0, V2): its frames go there, and this window keeps its controls and menus.
+		// The session shows in a view (0.4.0): its frames go there, and this window keeps its controls and menus.
 		_image.SetMessage("The IPR renders in a view of Cinema 4D.\nViewport > Show in Window brings it back here."_s);
 	}
 	else
@@ -1167,7 +1174,7 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 cinema::Bool IprDialog::AskClose()
 {
 	// Closing the window ends the render; Blender stays for the next time the window opens. While the IPR shows in a view
-	// (0.4.0, V2) the window only goes: the view keeps rendering, driven by the plugin's message plugin.
+	// (0.4.0) the window only goes: the view keeps rendering, driven by the plugin's message plugin.
 	if (!IsIprInView())
 	{
 		IprFollowEnd();

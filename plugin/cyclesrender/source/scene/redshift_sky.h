@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Redshift's Sun & Sky object and its Physical Sun as Blender's Sky Texture and a sun light: a look-alike fitted to
-// Redshift's own renders (0.3.0, F13 W20; the numbers in docs/reference/c4d-sdk.md, "Redshift's Sun & Sky").
+// Redshift's own renders (0.3.0; the numbers in docs/reference/c4d-sdk.md, "Redshift's Sun & Sky"). The world and the sun
+// light themselves are written by environment_export.cpp and light_export.cpp, which call these; Octane's Daylight borrows
+// the lone sun's shape (octane_light.cpp).
 
 #ifndef CYCLESRENDER_REDSHIFT_SKY_H__
 #define CYCLESRENDER_REDSHIFT_SKY_H__
@@ -19,19 +21,20 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 struct RedshiftSkyFit
 {
-	const maxon::Char* blenderModel = "MULTIPLE_SCATTERING";
-	maxon::Float64 skyFactor = 0.0;
+	const maxon::Char* blenderModel = "MULTIPLE_SCATTERING";	///< the Sky Texture's sky_type; a literal, never freed
+	maxon::Float64 skyFactor = 0.0;														///< the factor on Blender's sky's radiance, for what it lights
 	/// What the camera sees of the sky against what lights: Redshift's sky looks other than Blender's lights alike, so
 	/// the camera's Blender sky is scaled apart (by the mean of five views above the horizon away from the sun).
 	maxon::Float64 cameraFactor = 1.0;
-	cinema::Vector skyTint = cinema::Vector(1.0);
+	cinema::Vector skyTint = cinema::Vector(1.0);							///< the colour Blender's sky is multiplied by (luminance 1), linear Rec.709
 	cinema::Vector sunIrradiance;          ///< W/m2 in Blender's terms, on a plane facing the sun, linear Rec.709
 };
 
 /// A colour of linear Rec.709 (the tables here) in the space Blender calculates in for a document of @p colors.
 cinema::Vector RedshiftSkyColor(const class DocumentColors& colors, const cinema::Vector& rec709);
 
-/// The Redshift sky models (REDSHIFT_SKY_MODEL): Hosek-Wilkie 0, Preetham 1, PRG Clear Sky 2.
+/// The fit for a Redshift sky model (REDSHIFT_SKY_MODEL: Hosek-Wilkie 0, Preetham 1, PRG Clear Sky 2; any other number is
+/// taken as PRG Clear Sky) with the sun @p elevationDegrees above the horizon (above 89 as at 89).
 RedshiftSkyFit GetRedshiftSkyFit(maxon::Int32 redshiftModel, maxon::Float64 elevationDegrees);
 
 /// The irradiance of a Physical Sun light that belongs to no Sun & Sky, at Intensity 1, on a plane facing it (linear

@@ -2,7 +2,7 @@
 """The `compositor` item: effects on the rendered picture, built as the scene's compositor tree.
 
 The plugin describes the tree as it describes a material: nodes and links in Blender's own names
-(protocol/protocol.md, "The compositor"). Two things go beyond a material's graph:
+(protocol/protocol.md, "The compositor"). Three things go beyond a material's graph:
 
 - A node may name a `group`: a node group of Blender's bundled asset library (its compositor
   "essentials", the effects Blender's own Add menu offers). It is appended from Blender's own file

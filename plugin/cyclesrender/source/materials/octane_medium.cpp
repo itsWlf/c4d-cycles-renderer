@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's Volume Medium as Blender's Volume Coefficients (octane_nodes.h, OctaneShaders::Medium; 0.4.0, O6), the medium of Octane's
+// Octane's Volume Medium as Blender's Volume Coefficients (octane_nodes.h, OctaneShaders::Medium; 0.4.0), the medium of Octane's
 // volume object (scene/octane_volume.h). Each rule was measured against Octane's render on a box seen through its middle, at a fine
-// "Volume step %" (docs/reference/c4d-sdk.md, "Octane", "Volumes"; the probes are internal/o5/probe_medium.py and probe_vdb.py).
+// "Volume step %" (docs/reference/c4d-sdk.md, "Octane", "Volumes").
 
 #include "c4d.h"
 
@@ -211,7 +211,7 @@ maxon::Result<NodeOutput> OctaneShaders::Medium(cinema::BaseShader* medium, cons
 }
 
 //----------------------------------------------------------------------------------------
-// Media inside a surface (0.4.0 O2 step 4)
+// Media inside a surface (0.4.0)
 //----------------------------------------------------------------------------------------
 
 

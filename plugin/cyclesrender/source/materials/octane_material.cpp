@@ -122,7 +122,7 @@ public:
 	ChannelReader(OctaneShaders& shaders, cinema::BaseList2D* node) : _shaders(shaders), _node(node) { }
 
 	//----------------------------------------------------------------------------------------
-	// A channel of the Octane Material's kind, as Octane combines it (measured against its render, 0.4.0 O2):
+	// A channel of the Octane Material's kind, as Octane combines it (measured against its render, 0.4.0):
 	// - its switch off: as if the channel were absent (@p absent: the diffuse black, the specular none, the opacity 1);
 	// - without a texture: the colour, or the float as a grey when the colour is black;
 	// - with a texture: the colour mixed with it by the mix (1: the texture alone); the float does not count then.
@@ -252,7 +252,7 @@ static maxon::Result<void> SetNumber(OctaneShaders& shaders, maxon::Int node, co
 	return maxon::OK;
 }
 
-// Octane's roughness as the Principled BSDF's (measured, 0.4.0 O2, white metal balls under a uniform white with a black floor,
+// Octane's roughness as the Principled BSDF's (measured, 0.4.0, white metal balls under a uniform white with a black floor,
 // the vertical profile of each fitted against Principled balls at roughness steps of 0.05): with the BRDF model "Octane" (0, the
 // default) a roughness r looks like the Principled BSDF's sqrt(r / 2) (0.05: 0.15, 0.1: 0.2, 0.2: 0.3, 0.3: 0.35, 0.5: 0.5,
 // 0.7: 0.5 to 0.55); with "GGX" (2) like r itself (0.05 to 0.3 within a step); Beckmann (1) and Ward (3) are taken as GGX

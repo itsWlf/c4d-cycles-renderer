@@ -56,7 +56,7 @@ public:
 		data.SetFloat(CYCLESOBJECT_INSTANCES_SCALE, 1.0);
 		data.SetBool(CYCLESOBJECT_INSTANCES_USE_RADIUS, false);
 		InitLineArt(data);
-		// The Particles tab (0.4.0, X4) has no switch of its own: its values are what a tag without them means.
+		// The Particles tab (0.4.0) has no switch of its own: its values are what a tag without them means.
 		data.SetBool(CYCLESOBJECT_PARTICLES_SPHERES, true);
 		data.SetFloat(CYCLESOBJECT_PARTICLES_SIZE, 1.0);
 		return true;
@@ -107,8 +107,8 @@ public:
 
 void InitLineArt(cinema::BaseContainer& data)
 {
-	// Ticked alone, a black outline two pixels wide with the creases and intersections of the objects (0.3.0,
-	// F14): visible at any scale of the scene. The crease angle is Blender's default.
+	// Ticked alone, a black outline two pixels wide with the creases and intersections of the objects
+	// (0.3.0): visible at any scale of the scene. The crease angle is Blender's default.
 	data.SetBool(CYCLESOBJECT_LINEART_ENABLE, false);
 	data.SetVector(CYCLESOBJECT_LINEART_COLOR, cinema::Vector(0.0));
 	data.SetFloat(CYCLESOBJECT_LINEART_OPACITY, 1.0);

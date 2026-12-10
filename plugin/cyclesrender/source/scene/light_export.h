@@ -37,7 +37,7 @@ enum class BLENDERLIGHT
 } MAXON_ENUM_LIST(BLENDERLIGHT);
 
 /// How a translated standard light of Cinema 4D falls off with the distance d from it (its Details tab's
-/// "Falloff", 0.3.0, F13 W29; scene/light_falloff.h). PHYSICAL is Blender's own inverse square, with
+/// "Falloff", 0.3.0; scene/light_falloff.h). PHYSICAL is Blender's own inverse square, with
 /// nothing added: every light that is not one of Cinema 4D's.
 enum class LIGHTFALLOFF
 {
@@ -149,7 +149,7 @@ struct BlenderLight
 /// lights always fall off with the square of the distance, so a light is given the power
 /// that reproduces Cinema 4D's brightness at one reference distance: the light's
 /// "Radius/Decay" value (500 cm by default), or 1 m for an inverse square with photometric
-/// intensity. Its falloff (since 0.3.0, F13 W29) is BlenderLight::falloff, which the item
+/// intensity. Its falloff (since 0.3.0) is BlenderLight::falloff, which the item
 /// turns into a light node tree for Cycles and an approximation for Eevee (scene/light_falloff.h);
 /// photometric intensity (candela, or lumen over the light's cone) multiplies the brightness.
 /// The constants are derived in docs/reference/c4d-sdk.md, section "Light conversion". A Redshift light
@@ -233,7 +233,7 @@ const cinema::BaseVideoPost* FindRedshiftRenderer(const cinema::BaseDocument* do
 /// @param[in] eevee       The frame is rendered by Eevee, which has no light node trees: a standard
 ///                        light's falloff is approximated by its power and a custom distance instead
 ///                        (scene/light_falloff.h), and the console says so.
-/// @param[in] cycles4d    The scene is set up for Cycles 4D and its lights are translated (0.4.0, Y2: IsSetUpForCycles4D and the
+/// @param[in] cycles4d    The scene is set up for Cycles 4D and its lights are translated (0.4.0: IsSetUpForCycles4D and the
 ///                        Render Settings' "Lights and World"): one of Cinema 4D's own lights renders as Cycles 4D renders it
 ///                        (TranslateCycles4DSceneLight, scene/cycles4d_lights.h) unless a Cycles Light tag's Light tab is on.
 /// @return  False when the light emits nothing or is switched off, and was skipped.

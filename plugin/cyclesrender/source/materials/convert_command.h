@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The convert commands (0.4.0, C2 and C4): "Convert to Cycles Material" converts the materials selected in the Material Manager,
+// The convert commands (0.4.0): "Convert to Cycles Material" converts the materials selected in the Material Manager,
 // each beside its original, in one undo step (materials/convert_material.h does one material); "Convert to Redshift Material"
 // converts the selected materials of Cycles nodes the other way (materials/convert_from_cycles.h). Each has the option "Replace
 // on Objects" (the command's options dialog, the cog beside its menu entry), which points the texture tags of each original at
 // its conversion, remembered for each command apart. Pictures a conversion made (baked shaders) are copied into the "tex"
 // folder beside the document, or a folder the user chooses for a document never saved. The commands that convert to Octane and
-// the Standard node space (C4) slot into the same frame and menus: the menus list every id of GetConvertCommandIds() that is
+// the Standard node space slot into the same frame and menus: the menus list every id of GetConvertCommandIds() that is
 // registered.
 
 #ifndef CYCLESRENDER_CONVERT_COMMAND_H__
@@ -26,8 +26,9 @@ namespace cyclesrender
 maxon::Block<const cinema::Int32> GetConvertCommandIds();
 
 /// Registers "Convert to Cycles Material" (ID_CONVERT_TO_CYCLES_MATERIAL), "Convert to Redshift Material"
-/// (ID_CONVERT_TO_REDSHIFT_MATERIAL) and "Convert to Octane Material" (ID_CONVERT_TO_OCTANE_MATERIAL), the last two greyed while
-/// their renderer is not loaded. Called once from PluginStart(). False when one could not be registered.
+/// (ID_CONVERT_TO_REDSHIFT_MATERIAL), "Convert to Octane Material" (ID_CONVERT_TO_OCTANE_MATERIAL) and the command that converts
+/// to a Standard node material (ID_CONVERT_TO_STANDARD_NODE_MATERIAL); those to Redshift and Octane are greyed while their
+/// renderer is not loaded. Called once from PluginStart(). False when one could not be registered.
 cinema::Bool RegisterConvertCommands();
 
 /// The option "Replace on Objects" of the command @p command, as its options dialog last left it: kept in Cinema 4D's

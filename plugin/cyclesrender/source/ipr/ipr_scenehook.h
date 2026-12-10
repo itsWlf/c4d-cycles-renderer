@@ -2,7 +2,7 @@
 // The IPR in Cinema 4D's modal loops: a scene hook that tells the IPR the active document was
 // evaluated, and the frame thread's way to the window, both for the time the window gets neither a
 // timer nor a message. "The window" is whichever place drives the IPR (ipr_follow.h): the IPR window, or
-// since 0.4.0 (V2) the view it shows in, whose picture the same hook draws (viewport_picture.h).
+// since 0.4.0 the view it shows in, whose picture the same hook draws (viewport_picture.h).
 //
 // Measured (2026-11-16; docs/reference/c4d-sdk.md, "Modal loops and the IPR window"): while a slider
 // of the Attribute Manager is dragged, Cinema 4D sets the value and evaluates and draws the document

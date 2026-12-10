@@ -131,7 +131,17 @@ cinema::Bool GetIprManualRefresh();
 void SetIprManualRefresh(cinema::Bool manual);
 
 //----------------------------------------------------------------------------------------
-/// Preferences > Renderer > Cycles Render > IPR, "Viewport IPR" (0.4.0, V2; on by default): whether the IPR may draw its
+/// Whether the viewport IPR (ipr/viewport_ipr.h: the IPR drawn into one of Cinema 4D's views) is available at all. It is
+/// not in a released build: the feature does not work reliably yet, so since 0.4.0 its command is not registered, its
+/// menu entries and its switch in the Preferences are not shown, and nothing is drawn into a view. The development
+/// setting g_cyclesRenderViewportIpr=true (docs/development.md) makes it available, for its test and for work on it.
+/// Fixed for the session; any thread.
+//----------------------------------------------------------------------------------------
+maxon::Bool IsViewportIprAvailable();
+
+//----------------------------------------------------------------------------------------
+/// Preferences > Renderer > Cycles Render > IPR, "Viewport IPR" (on by default; shown only while the viewport IPR is
+/// available, IsViewportIprAvailable, and always off while it is not): whether the IPR may draw its
 /// picture into one of Cinema 4D's views (ipr/viewport_ipr.h). A fault in a view's drawing can make Cinema 4D unusable, so
 /// off means that the IPR's scene hook draws nothing at all, whatever else is set (ipr/viewport_picture.h), that the
 /// command "Viewport IPR" refuses, and that an IPR in a view stops at the next tick. Main thread; each read and write also

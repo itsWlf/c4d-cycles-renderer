@@ -42,8 +42,8 @@ static maxon::Bool HasSubmenu(const cinema::BaseContainer& menu, const maxon::St
 }
 
 // The one list of the plugin's commands and objects, for the Extensions menu's submenu and the main menu's "Cycles", so that
-// the two cannot drift apart: the IPR window, the viewport IPR (0.4.0, V2), then the material types with the convert
-// commands, and the objects, in the order of the IPR window's menus, and below a line "Create Cycles Proxy" (0.4.0, E3).
+// the two cannot drift apart: the IPR window, the viewport IPR (0.4.0), then the material types with the convert
+// commands, and the objects, in the order of the IPR window's menus, and below a line "Create Cycles Proxy" (0.4.0).
 static cinema::BaseContainer PluginMenu(const maxon::String& title)
 {
 	cinema::BaseContainer materials;
@@ -54,7 +54,7 @@ static cinema::BaseContainer PluginMenu(const maxon::String& title)
 	if (cinema::FindPlugin(ID_NATIVE_MATERIAL, cinema::PLUGINTYPE::COMMAND))
 		AddCommand(materials, ID_NATIVE_MATERIAL);
 
-	// The convert commands (0.4.0, C2), below a line: those registered, in their order (convert_command.h), so that the
+	// The convert commands (0.4.0), below a line: those registered, in their order (convert_command.h), so that the
 	// commands converting the other way appear here once they are registered.
 	maxon::Bool line = false;
 	for (const cinema::Int32 id : GetConvertCommandIds())
@@ -81,7 +81,9 @@ static cinema::BaseContainer PluginMenu(const maxon::String& title)
 	cinema::BaseContainer menu;
 	menu.InsData(cinema::MENURESOURCE_SUBTITLE, title);
 	AddCommand(menu, ID_IPR_COMMAND);
-	AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
+	// Only there while the viewport IPR is available (not in a released build: prefs/settings.h, IsViewportIprAvailable).
+	if (cinema::FindPlugin(ID_VIEWPORT_IPR_COMMAND, cinema::PLUGINTYPE::COMMAND))
+		AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
 	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
 	menu.InsData(cinema::MENURESOURCE_SUBMENU, materials);
 	menu.InsData(cinema::MENURESOURCE_SUBMENU, objects);
@@ -141,10 +143,15 @@ cinema::Bool AddViewMenu()
 		return false;
 	cinema::BaseContainer menu;
 	menu.InsData(cinema::MENURESOURCE_SUBTITLE, title);
-	AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
-	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
+	// The viewport IPR first, with a line below it, while it is available (not in a released build: prefs/settings.h,
+	// IsViewportIprAvailable; its command is then not registered).
+	if (cinema::FindPlugin(ID_VIEWPORT_IPR_COMMAND, cinema::PLUGINTYPE::COMMAND))
+	{
+		AddCommand(menu, ID_VIEWPORT_IPR_COMMAND);
+		menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
+	}
 	AddCommand(menu, ID_IPR_COMMAND);
-	// The selection as a Cycles Proxy (0.4.0, E3), as in the main menu's "Cycles".
+	// The selection as a Cycles Proxy (0.4.0), as in the main menu's "Cycles".
 	menu.InsData(cinema::MENURESOURCE_SEPARATOR, true);
 	AddCommand(menu, ID_CREATE_PROXY_COMMAND);
 	bar->InsData(cinema::MENURESOURCE_SUBMENU, menu);

@@ -22,6 +22,12 @@ MAXON_CONFIGURATION_STRING(g_cyclesRenderBlender, "", maxon::CONFIGURATION_CATEG
 MAXON_CONFIGURATION_BOOL(g_cyclesRenderIprUnoptimized, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
 	"Cycles Render: the IPR exports without the optimizations of its live updates (every redraw exports the scene, generated meshes are hashed byte by byte, nothing but lights is sent alone), for comparing.");
 
+// The viewport IPR is switched off for users since 0.4.0 (settings.h, IsViewportIprAvailable). Its tests and whoever
+// works on it switch it on:
+//   g_cyclesRenderViewportIpr=true
+MAXON_CONFIGURATION_BOOL(g_cyclesRenderViewportIpr, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
+	"Cycles Render: the viewport IPR (the live render drawn into one of Cinema 4D's views) is available: its command, its menu entries and its switch in the Preferences. Unfinished; off, none of it is there.");
+
 namespace cyclesrender
 {
 
@@ -43,7 +49,7 @@ enum
 	SETTING_IPR_THREADS_FREE = 1023,	///< GetIprThreadsFree()
 	SETTING_IPR_OPTIMIZED_UPDATES = 1024,	///< GetIprOptimizedUpdates()
 	SETTING_IPR_MANUAL_REFRESH = 1025,	///< GetIprManualRefresh()
-	SETTING_IPR_VIEWPORT = 1026,	///< GetIprViewport() (0.4.0, V2)
+	SETTING_IPR_VIEWPORT = 1026,	///< GetIprViewport() (0.4.0)
 	SETTING_DEFAULT_ENGINE = 1030		///< GetDefaultEngine()
 };
 
@@ -311,10 +317,16 @@ void SetIprManualRefresh(cinema::Bool manual)
 // The switch "Viewport IPR" for the drawing thread, as the main thread last read or wrote it (IsIprViewportAllowed).
 static maxon::AtomicBool g_viewportAllowed;
 
+maxon::Bool IsViewportIprAvailable()
+{
+	return g_cyclesRenderViewportIpr;
+}
+
 cinema::Bool GetIprViewport()
 {
 	const cinema::BaseContainer* const stored = cinema::GetWorldPluginData(ID_CYCLES_VIDEOPOST);
-	const cinema::Bool allowed = stored ? stored->GetBool(SETTING_IPR_VIEWPORT, true) : true;
+	// Not available: off whatever is stored, so that nothing is ever drawn into a view.
+	const cinema::Bool allowed = IsViewportIprAvailable() && (stored ? stored->GetBool(SETTING_IPR_VIEWPORT, true) : true);
 	g_viewportAllowed.Set(allowed);
 	return allowed;
 }
@@ -322,7 +334,7 @@ cinema::Bool GetIprViewport()
 void SetIprViewport(cinema::Bool allowed)
 {
 	// The drawing stops at once, before anything else learns of it.
-	g_viewportAllowed.Set(allowed);
+	g_viewportAllowed.Set(allowed && IsViewportIprAvailable());
 	cinema::BaseContainer settings = ReadSettings();
 	settings.SetBool(SETTING_IPR_VIEWPORT, allowed);
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);

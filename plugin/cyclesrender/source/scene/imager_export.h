@@ -68,7 +68,7 @@ struct ImagerChain
 	/// Octane Camera tag's Imager's (ReadOctaneImager, log2 of its factor) plus Cycles 4D's cyCamera tag's (log2 of its Exposure). It
 	/// does not depend on the Imager tab's switch.
 	maxon::Float64 exposure = 0.0;
-	/// The Octane Camera tag's Imager after the exposure (0.4.0, P1): before the Color tab's corrections, so that the Cycles
+	/// The Octane Camera tag's Imager after the exposure (0.4.0): before the Color tab's corrections, so that the Cycles
 	/// Camera tag acts on Octane's look as Redshift's layers come before the tag's own (docs/architecture.md, decision 39).
 	OctaneImagerColor octane;
 	/// The Color tab's corrections after the exposure, before Redshift's layers and the tag's own; also independent of
@@ -76,12 +76,12 @@ struct ImagerChain
 	CameraColor color;
 	/// What of the camera's picture settings is not translated (a Redshift camera's tone mapping): a warning each.
 	maxon::BaseArray<maxon::String> notes;
-	/// How many of the first layers were made from the Octane Camera tag's post processing (ReadOctanePost, 0.4.0, P5): they are
+	/// How many of the first layers were made from the Octane Camera tag's post processing (ReadOctanePost, 0.4.0): they are
 	/// built after the exposure and before the Octane Imager's corrections (Octane's order, measured), in linear Rec.709.
 	maxon::Int octaneLayers = 0;
 	/// How many of the layers after those were made from Redshift's settings (ReadRedshiftEffects), and whether Redshift's
 	/// rendering space (its setting 1502) is ACEScg. In a document with Basic colour management, where Blender works in
-	/// linear Rec.709, those layers then calculate in ACEScg as Redshift does there (measured: 0.3.0, F13 W1; the
+	/// linear Rec.709, those layers then calculate in ACEScg as Redshift does there (measured: 0.3.0; the
 	/// tone mapping per channel, by luminance and its saturation, and the white point, ExportImager).
 	maxon::Int redshiftLayers = 0;
 	maxon::Bool redshiftAcescg = false;
@@ -113,7 +113,7 @@ struct ImagerChain
 	/// before the tag's own (scene/redshift_camera.h, ReadRedshiftEffects). So is the Octane Camera tag's Imager while
 	/// @p octane is on (the Render Settings' "Scene Translation" > "Octane", "Camera Imager"; scene/octane_camera.h) and its post
 	/// processing while @p octanePost is on ("Camera Post Processing"; ReadOctanePost), as the first layers. Cycles 4D's cyCamera tag's
-	/// Exposure while @p cycles4d is on ("Scene Translation" > "Cycles 4D", "Camera and Object Tags"; 0.4.0, Y3: log2 of its factor,
+	/// Exposure while @p cycles4d is on ("Scene Translation" > "Cycles 4D", "Camera and Object Tags"; 0.4.0: log2 of its factor,
 	/// scene/cycles4d_tags.h) adds its stops to the exposure.
 	static maxon::Result<ImagerChain> Read(const cinema::BaseObject* camera, const RedshiftTranslation& redshift = RedshiftTranslation(),
 		maxon::Bool octane = true, maxon::Bool octanePost = true, maxon::Bool cycles4d = true);

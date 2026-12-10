@@ -17,8 +17,8 @@
 namespace cyclesrender
 {
 
-// Measured with Octane 2027.1-2.0.5 (internal/o3/probe_radiance.py: lights facing the camera in the dark; probe_floor.py: the light
-// on a grey floor 1 m below, which agrees with a one-sided Lambertian emitter of that radiance to 1 %):
+// Measured with Octane 2027.1-2.0.5 (lights facing the camera in the dark; and the light on a grey floor 1 m below, which agrees
+// with a one-sided Lambertian emitter of that radiance to 1 %; docs/reference/c4d-sdk.md, "Octane", "Lights"):
 //
 // - The radiance of a light of power P with "Surface brightness" on is P times DEFAULT_EFFICIENCY times the black body's colour of
 //   luminance 1 at 6500 K (P 1: 0.701 in luminance, (0.732, 0.690, 0.722)); a constant "Texture" in its place multiplies the colour
@@ -90,6 +90,7 @@ maxon::Bool OctaneFollowsLightLists(const cinema::BaseDocument* doc)
 	return GetBoolParameter(post, id, false);
 }
 
+// The product channel by channel.
 static cinema::Vector Times(const cinema::Vector& a, const cinema::Vector& b)
 {
 	return cinema::Vector(a.x * b.x, a.y * b.y, a.z * b.z);
@@ -148,6 +149,8 @@ struct OctaneShape
 	maxon::Bool stand = false;          ///< a cylinder or a cube, which Blender renders as a sphere of the same surface
 };
 
+// Reads the Cinema 4D light's area shape into @p out (type, shape, sizes in metres with the object's @p scale) and gives its
+// surface; a shape rendered as another is added to @p left.
 static OctaneShape ReadShape(const cinema::BaseObject* light, const Coords& coords, const cinema::Vector& scale, BlenderLight& out, maxon::String& left)
 {
 	OctaneShape shape;
@@ -384,7 +387,7 @@ maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& 
 }
 
 // The Daylight tag's sun (its "Octane daylight model", the default, at power 1 and sun intensity 1), measured on a grey plane of 0.5
-// with the sun 30 degrees high (internal/o3/probe_daylight.py: the plane with sun intensity 1 and 0.5, the sky alone the rest):
+// with the sun 30 degrees high (the plane with sun intensity 1 and 0.5, the sky alone the rest; docs/reference/c4d-sdk.md, "Octane"):
 // irradiance facing the sun in linear Rec.709. Other elevations follow the shape of Redshift's measured lone sun (redshift_sky.h)
 // relative to its value at 30 degrees: assumed, not measured for Octane.
 static const cinema::Vector DAYLIGHT_SUN_30 = cinema::Vector(7.44, 6.18, 5.05);
@@ -413,6 +416,7 @@ maxon::Bool TranslateOctaneDaylightLight(const cinema::BaseObject* light, const 
 		multiplier;
 	out.type = BLENDERLIGHT::SUN;
 	SetEnergy(Times(DAYLIGHT_SUN_30, shape), power, colors, out);
+	// The sun's disc seen from the earth is about 0.53 degrees across; the tag's sun size is a factor on it (assumed, not measured).
 	out.angle = 0.53 * maxon::Max(0.0, GetFloatParameter(tag, DAYLIGHT_SUN_SIZE, 1.0)) * maxon::PI / 180.0;
 	out.rayVisibility = true;
 	out.visibleCamera = false;

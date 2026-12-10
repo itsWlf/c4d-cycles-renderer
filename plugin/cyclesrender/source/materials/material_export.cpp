@@ -56,7 +56,7 @@ static maxon::Bool CanHoldAlpha(const cinema::Filename& file)
 }
 
 // Sign of the turn around the Y axis along which U grows in spherical and cylindrical
-// projection; see ClassicMaterialGraph::Coordinates().
+// projection; see ProjectTextureTag().
 static const maxon::Float64 SPHERICAL_U_DIRECTION = -1.0;
 // U at the tag's +X axis.
 static const maxon::Float64 SPHERICAL_U_START = 0.5;
@@ -130,31 +130,38 @@ private:
 	// A normal for the BSDF made from a height map, the way Cinema 4D's bump channel does it.
 	maxon::Result<NodeOutput> Bump(const maxon::String& image, maxon::Float64 strength);
 
-	// The Diffusion channel (0.4.0, N0.5; before, left out without a word): its brightness, or its texture mixed with it as the
+	// The Diffusion channel (0.4.0; before, left out without a word): its brightness, or its texture mixed with it as the
 	// channel's mix mode says, darkens the colour channel. Read here, applied by ColorChannel() to the base colour.
 	maxon::Result<void> Diffusion();
 	// Names the channels that are not translated (Environment, Fog, Glow, the old Specular Color), each once.
 	void NameOtherChannels();
 	// How much of a reflectance layer there is: its strength (the layer's own opacity), its reflection strength and the
-	// textures of both, as one number and, with a texture, one output to multiply by (0.4.0, N0.5).
+	// textures of both, as one number and, with a texture, one output to multiply by (0.4.0).
 	struct LayerWeight
 	{
 		maxon::Float64 value = 1.0;
 		NodeOutput texture;   ///< times value; invalid without a texture
 	};
 	maxon::Result<LayerWeight> ReadLayerWeight(maxon::Int32 base, maxon::Bool specularOnly);
-	// Sets 	p socket of the BSDF to 	p factor times the weight, linking its texture through a Math node.
+	// Sets @p socket of the BSDF to @p factor times the weight, linking its texture through a Math node.
 	maxon::Result<void> SetWeighted(const maxon::Char* socket, maxon::Float64 factor, const LayerWeight& weight);
-	// Names what of the reflectance layer at 	p base is not translated: its bump, its Fresnel textures, a colour texture where
-	// the layer's colour is not used.
+	// Names what of the reflectance layer at @p base (the layer's data id, which its parameters' ids are added to) is not
+	// translated: its bump, its Fresnel textures, a colour texture where the layer's colour is not used.
 	void NameLayerDrops(maxon::Int32 base, maxon::Bool colorUsed);
+	// The Reflectance channel: one specular lobe and a clear coat from its first two layers (the comment at ReadLayerWeight).
 	maxon::Result<void> Reflectance();
+	// The Alpha channel: sets _alpha, which the caller applies (ApplyAlphaToSurface, or a Mix Shader over the layer below).
 	maxon::Result<void> Alpha();
+	// The Normal channel, or failing that the Bump channel (Bump), into the BSDF's Normal.
 	maxon::Result<void> BumpAndNormal();
+	// The Displacement channel: sets _displacement.
 	maxon::Result<void> Displacement();
+	// The texture tag's placement, handed to the shader translator before any channel is read.
 	maxon::Result<void> Coordinates();
 
+	// True when the channel with the switch @p channelSwitch (MATERIAL_USE_...) is on.
 	maxon::Bool Uses(maxon::Int32 channelSwitch) const { return GetBoolParameter(_material, channelSwitch, false); }
+	// Says in the console that @p what of this material is not translated.
 	void NotTranslated(const maxon::Char* what)
 	{
 		_exporter.GetWriter().Warn(FormatString("Material \"@\": @ is not translated yet.", _material->GetName(), what));
@@ -272,8 +279,8 @@ maxon::Result<void> ClassicMaterialGraph::Diffusion()
 	iferr_scope;
 	if (!Uses(MATERIAL_USE_DIFFUSION))
 		return maxon::OK;
-	// Measured next to the Standard renderer (tests/c4d/materials.py, "diffusion_..."): the colour channel times the brightness;
-	// with a texture, times the texture mixed with the brightness as the channel's mix mode and strength say (Normal at 100 %:
+	// Measured next to the Standard renderer (the cases "diffusion_..." of the test `materials` of the local suite): the colour
+	// channel times the brightness; with a texture, times the texture mixed with the brightness as the channel's mix mode and strength say (Normal at 100 %:
 	// the texture alone).
 	const maxon::Float64 brightness = GetFloatParameter(_material, MATERIAL_DIFFUSION_BRIGHTNESS, 1.0);
 	_diffusion = brightness;
@@ -336,7 +343,7 @@ void ClassicMaterialGraph::NameOtherChannels()
 // The reflectance channel is a stack of any number of layers; the Principled BSDF has one
 // specular lobe and one clear coat. This is an approximation for the usual one or two layers,
 // and is not meant to be complete. Diffuse layers (Lambertian, Oren-Nayar) are skipped, and named. Each layer's strength,
-// mask texture and reflection-strength texture scale it (0.4.0, N0.5: ReadLayerWeight). Of the
+// mask texture and reflection-strength texture scale it (0.4.0: ReadLayerWeight). Of the
 // others, the first two count:
 //
 // One layer decides the specular lobe:
@@ -356,7 +363,7 @@ maxon::Result<ClassicMaterialGraph::LayerWeight> ClassicMaterialGraph::ReadLayer
 	iferr_scope;
 	// The layer's strength (the amount of its "Layer Mask", the percentage beside the layer in the list), the mask's texture, and
 	// the texture of its reflection strength (of its specular strength for a layer that only has highlights): each multiplies how
-	// much of the layer there is. Measured next to the Standard renderer (tests/c4d/materials.py, "layer_...").
+	// much of the layer there is. Measured next to the Standard renderer (the cases "layer_..." of the test `materials` of the local suite).
 	LayerWeight weight;
 	weight.value = maxon::Clamp01(GetFloatParameter(_material, base + REFLECTION_LAYER_TRANS_BRIGHTNESS, 1.0));
 	const maxon::Int32 slots[2] = { base + REFLECTION_LAYER_TRANS_TEXTURE, base + (specularOnly ? REFLECTION_LAYER_MAIN_SHADER_SPECULAR : REFLECTION_LAYER_MAIN_SHADER_REFLECTION) };
@@ -433,7 +440,7 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 		const maxon::Int32 distribution = GetIntParameter(_material, layer->GetDataID() + REFLECTION_LAYER_MAIN_DISTRIBUTION, REFLECTION_DISTRIBUTION_GGX);
 		if (distribution == REFLECTION_DISTRIBUTION_LAMBERTIAN || distribution == REFLECTION_DISTRIBUTION_ORENNAYAR)
 		{
-			// (0.4.0, N0.5: said; such a layer is a diffuse surface of its own, which the one Principled BSDF has no place for.)
+			// (Said since 0.4.0; such a layer is a diffuse surface of its own, which the one Principled BSDF has no place for.)
 			NotTranslated("a Lambertian or Oren-Nayar reflectance layer (a diffuse layer; the Color channel is the diffuse surface)");
 			continue;
 		}
@@ -494,11 +501,13 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 			_graph.Link(NodeOutput { scale, "Value"_s }, _bsdf, "Roughness") iferr_return;
 		}
 
-		// (0.4.0, N0.5: the layer's strength, its mask and the texture of its reflection strength scale it; before, left out.)
+		// (0.4.0: the layer's strength, its mask and the texture of its reflection strength scale it; before, left out.)
 		const LayerWeight weight = ReadLayerWeight(base, isSpecularOnly(base)) iferr_return;
 		maxon::Bool colorUsed = false;
 		if (isSpecularOnly(base))
 		{
+			// 0.2 is the specular strength of a new material's "Default Specular", which gives the Principled BSDF's default
+			// level of 0.5 (the table above ReadLayerWeight).
 			SetWeighted("Specular IOR Level", maxon::Clamp01(0.5 * specular / 0.2), weight) iferr_return;
 		}
 		else if (isDielectric(base))
@@ -1369,7 +1378,7 @@ maxon::UInt64 ShaderFingerprint(cinema::BaseShader* shader, const cinema::BaseDo
 // out when baking the shader where it is fails: Cinema 4D 2024.5 could not bake a shader with a
 // bitmap inside it (Filter, Fusion, Layer over a bitmap) in the render document it had prepared
 // for its own renderer, while the same shaders without a bitmap baked (measured 2026-11-16,
-// tests/c4d/shaders.py; 2026 and 2027 bake them in place).
+/// the test `shaders` of the local suite; 2026 and 2027 bake them in place).
 //----------------------------------------------------------------------------------------
 static maxon::Bool BakeCopy(cinema::BaseShader* shader, const cinema::BaseDocument* doc, cinema::BaseBitmap& bitmap, maxon::Int32 colorProfile,
 	maxon::Bool linearWorkflow, maxon::Int32 resolution)
@@ -1444,7 +1453,7 @@ maxon::UInt64 ShaderSurroundings(cinema::BaseShader* shader, const cinema::BaseD
 	return hash;
 }
 
-// The plugin ids of shaders that are baked although they read more than the UV coordinates, and what each reads (0.4.0, N0.5).
+// The plugin ids of shaders that are baked although they read more than the UV coordinates, and what each reads (0.4.0).
 // Measured next to the Standard renderer on two cubes of different display colours and a ball under one light, the shader in
 // the colour channel, block difference of the pictures (a Checkerboard as the control: 0.08): Variation 0.24, Display Color
 // 0.75, Backlight (black in Cinema 4D, grey baked), ChanLum 0.38, Polygon Hair 0.61, Spots (of Sketch and Toon) 0.52. Not
@@ -1466,9 +1475,10 @@ static const BakedReader BAKED_READERS[] = {
 	{ 1017667, "the object's polygons" },                  // Xpolygonhair
 	{ 1012160, "the lights and the view" } };              // Xspots
 
-// Names what a baked picture of 	p shader, or of a shader inside it, cannot show (0.4.0, N0.5; before, without a word): a
+// Names what a baked picture of @p shader, or of a shader inside it, cannot show (0.4.0; before, without a word): a
 // Noise in a space other than UV (2D) and a Gradient of a 3D type are baked as their pattern over the UV square (measured: the
-// Noise's seven spaces bake to the same file), and the shaders of BAKED_READERS as one picture. One line per material and kind.
+// Noise's seven spaces bake to the same file), and the shaders of BAKED_READERS as one picture. One line per shader found, each
+// time the shader is baked for an image item (the scene writer says a repeated line once). @p depth ends a tree deeper than 16.
 static void NameBakeLimits(cinema::BaseShader* shader, const maxon::String& owner, SceneWriter& writer, maxon::Int depth = 0)
 {
 	if (!shader || depth > 16)
@@ -1479,7 +1489,7 @@ static void NameBakeLimits(cinema::BaseShader* shader, const maxon::String& owne
 		const maxon::Int32 space = GetIntParameter(shader, SLA_NOISE_SPACE, SLA_NOISE_SPACE_UV);
 		if (space != SLA_NOISE_SPACE_UV)
 		{
-			// Since 0.4.0 (N2b) a Noise in Texture, Object or World space is a look-alike in its space wherever a channel takes
+			// Since 0.4.0 a Noise in Texture, Object or World space is a look-alike in its space wherever a channel takes
 			// nodes (shader_noise.cpp); what is baked is the rest: a type without a look-alike, the spaces that follow the
 			// camera, and a channel that needs a picture (bump, a sky's texture).
 			const maxon::Char* const name = space == SLA_NOISE_SPACE_TEXTURE ? "Texture" : space == SLA_NOISE_SPACE_OBJECT ? "Object" : space == SLA_NOISE_SPACE_WORLD ? "World"
@@ -1674,7 +1684,7 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
 	NodeOutput surface;
 	NodeOutput displacement;
-	NodeOutput volume;   // inside the surface (an Octane material's medium, 0.4.0 O2 step 4)
+	NodeOutput volume;   // inside the surface (an Octane material's medium, 0.4.0)
 	for (maxon::Int i = 0; i < layers.GetCount(); ++i)
 	{
 		cinema::BaseMaterial* const material = layers[i].material;
@@ -1700,13 +1710,13 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 		{
 			// A Redshift material is read from its Standard Material node; any other node
 			// material, as Cinema 4D describes it to other programs.
-			// A material of Cycles nodes goes to Blender as it is; an Octane material (0.4.0, O2) channel by channel.
-			// The texture tag's placement is read for classic, Redshift and Octane materials (since 0.3.0, F13 W18:
+			// A material of Cycles nodes goes to Blender as it is; an Octane material (0.4.0) channel by channel.
+			// The texture tag's placement is read for classic, Redshift and Octane materials (since 0.3.0:
 			// Redshift's Texture node and the nodes that read UV coordinates take it, GetCurrentProjection; Octane's
 			// Image Texture and Cinema 4D shaders in its channels too).
 			NodeOutput layerDisplacement;
 			CyclesMaterialSettings layerSettings;
-			NodeOutput layerInside;   // a volume wired into its Material Output: inside the mesh, as in Blender (0.4.0, C1)
+			NodeOutput layerInside;   // a volume wired into its Material Output: inside the mesh, as in Blender (0.4.0)
 			maxon::Bool described = BuildCyclesNodeSurface(*this, graph, material, layerSurface, layerDisplacement, layerSettings, nullptr, nullptr,
 				&layerInside) iferr_return;
 			if (described)
@@ -1731,19 +1741,19 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 					_currentMapping = TextureMapping();
 					_projected = false;
 				};
-				// (A Redshift material's displacement, 0.4.0 N3a: its Displacement node at the Output.)
+				// (A Redshift material's displacement, 0.4.0: its Displacement node at the Output.)
 				described = BuildRedshiftSurface(*this, graph, material, layerSurface, &layerDisplacement) iferr_return;
 				if (!described)
 				{
-					// The legacy "RS Shader Graph" (0.3.0, F13 W17): its Xpresso graph read as a Redshift node graph.
+					// The legacy "RS Shader Graph" (0.3.0): its Xpresso graph read as a Redshift node graph.
 					described = BuildRedshiftShaderGraph(*this, graph, material, layerSurface, &layerDisplacement) iferr_return;
 				}
 				if (layerDisplacement.IsValid())
 					displacement = layerDisplacement;
 				if (!described)
 				{
-					// An OctaneRender material (0.4.0, O2): its channels and the Octane shaders linked into them, on the texture tag's
-					// placement as Redshift's are; its medium as the Material Output's Volume and its displacement (O2 step 4).
+					// An OctaneRender material (0.4.0): its channels and the Octane shaders linked into them, on the texture tag's
+					// placement as Redshift's are; its medium as the Material Output's Volume and its displacement.
 					NodeOutput layerVolume;
 					described = BuildOctaneSurface(*this, graph, material, layerSurface, layerVolume, layerDisplacement) iferr_return;
 					if (described && layerDisplacement.IsValid())

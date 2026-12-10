@@ -35,7 +35,7 @@ enum
 	CYCLESCAMERA_DOF_BLADES = 1004,            // 0: round; fewer than 3 is round in Blender
 	CYCLESCAMERA_DOF_ROTATION = 1005,          // radians
 	CYCLESCAMERA_DOF_RATIO = 1006,             // anamorphic bokeh
-	CYCLESCAMERA_DOF_TAKE_FOCUS = 1007,        // button (0.3.0, F11): the camera's own focus distance into 1002
+	CYCLESCAMERA_DOF_TAKE_FOCUS = 1007,        // button (0.3.0): the camera's own focus distance into 1002
 
 	// Lens (Blender's camera, Lens panel)
 	CYCLESCAMERA_LENS_TYPE = 1100,
@@ -69,7 +69,7 @@ enum
 	CYCLESCAMERA_LENS_CYLINDER_V_MAX = 1117,
 	CYCLESCAMERA_LENS_CYLINDER_RADIUS = 1118,
 
-	// The Color tab (0.3.0, F13 W6; the four after Exposure since 2026-12-01, after the Imager of
+	// The Color tab (0.3.0; the four after Exposure since 2026-12-01, after the Imager of
 	// OctaneRender's camera tag): the camera's base colour correction, applied to the scene-linear
 	// picture before the Imager's layers and before the view transform, whatever the Imager's switch
 	// says, in the order of these ids (docs/architecture.md, decision 48). 1300 to 1399 are kept for
@@ -112,13 +112,13 @@ enum
 			IMAGERLAYER_SOURCE_BLENDER = 0,        // a compositor node group of Blender's bundled asset library
 			IMAGERLAYER_SOURCE_FILE = 1,           // reserved: a node group of a .blend file (custom presets), named by IMAGERLAYER_FILE
 			IMAGERLAYER_SOURCE_NODE = 2,           // a plain compositor node, IMAGERLAYER_EFFECT its Blender type (0.3.0: "CompositorNodeExposure")
-			IMAGERLAYER_SOURCE_BUILT = 3,          // (0.3.0, F13) an effect the plugin builds of several of Blender's nodes, IMAGERLAYER_EFFECT its name in the table ("Edges")
+			IMAGERLAYER_SOURCE_BUILT = 3,          // (0.3.0) an effect the plugin builds of several of Blender's nodes, IMAGERLAYER_EFFECT its name in the table ("Edges")
 		IMAGERLAYER_NAME = 3,                    // text: the layer's name in the list
 		IMAGERLAYER_ENABLED = 4,                 // the layer's switch
 		IMAGERLAYER_OPACITY = 5,                 // 0 to 1: how much of the effect is mixed over what is below it
 		IMAGERLAYER_FILE = 6,                    // reserved: the .blend file of IMAGERLAYER_SOURCE_FILE
 		IMAGERLAYER_INFO = 7,                    // reserved: what a Blender said the group of a file takes (as the Cycles Proxy keeps its file's content)
-		IMAGERLAYER_ENGINE = 8,                  // (0.3.0, F13) which of Blender's engines the layer applies in; a layer without it (saved before) applies in both
+		IMAGERLAYER_ENGINE = 8,                  // (0.3.0) which of Blender's engines the layer applies in; a layer without it (saved before) applies in both
 			IMAGERLAYER_ENGINE_BOTH = 0,
 			IMAGERLAYER_ENGINE_CYCLES = 1,
 			IMAGERLAYER_ENGINE_EEVEE = 2,

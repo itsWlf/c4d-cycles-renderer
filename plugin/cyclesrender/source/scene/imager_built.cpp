@@ -334,7 +334,7 @@ static maxon::Result<NodeOutput> BuildLensVignetting(ImagerBuildContext& context
 
 //----------------------------------------------------------------------------------------
 // "Lens Glare": Blender's Glare node at its full Strength, and of what it adds Intensity times (a Mix whose factor
-// may pass 1: the picture plus Intensity times the glare's difference to it). With "Linear" (0.4.0, P5) the node works on the
+// may pass 1: the picture plus Intensity times the glare's difference to it). With "Linear" (0.4.0) the node works on the
 // picture times LINEAR_SCALE (its threshold too) and its result is divided by it again: Blender's bloom weights each pixel of
 // its first step down by 1 / (1 + its brightness), which then stays within 1 % of 1 up to a brightness of 100 (measured: a disc
 // of 20 at a radius of 8 pixels bloomed 2.1 times as much against a spot of 50 at 2 pixels as Octane's does, without it).
@@ -370,7 +370,7 @@ static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, con
 }
 
 //----------------------------------------------------------------------------------------
-// "Lens Chromatic Aberration" (0.4.0, P5): Blender's Lens Distortion (Radial) with the Dispersion d and a Distortion of -d / 4.
+// "Lens Chromatic Aberration" (0.4.0): Blender's Lens Distortion (Radial) with the Dispersion d and a Distortion of -d / 4.
 // The node distorts its red, green and blue by 4 x Distortion + d, 4 x Distortion, 4 x Distortion - d (each channel a spread
 // between its neighbours' distortions), and zooms by 1 / (1 + the largest over 4): so the picture is not zoomed, its middle
 // stays, and the channels are magnified towards the edges, red a third of green's way, blue about five thirds of it (measured
@@ -504,7 +504,7 @@ maxon::Result<NodeOutput> BuildCameraColor(NodeGraph& graph, const CameraColor& 
 }
 
 //----------------------------------------------------------------------------------------
-// The Octane Camera tag's Imager after its exposure (0.4.0, P1 and P4; the formulas and their measurements: OctaneImagerColor,
+// The Octane Camera tag's Imager after its exposure (0.4.0; the formulas and their measurements: OctaneImagerColor,
 // scene/octane_camera.h). Every step is made whatever its value, so that another value is another number of the same tree.
 //----------------------------------------------------------------------------------------
 
@@ -638,7 +638,7 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 	const maxon::Char* const space = colors.BlenderSpaceName();
 	const maxon::Char* const channelNames[3] = { "Red", "Green", "Blue" };
 
-	// Octane calculates in linear Rec.709 whatever the document says (0.4.0, O2): its luminance and channels are Rec.709's.
+	// Octane calculates in linear Rec.709 whatever the document says (0.4.0): its luminance and channels are Rec.709's.
 	NodeOutput input = picture;
 	if (!colors.IsRec709())
 	{
@@ -647,7 +647,7 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
 	graph.Link(input, separate, "Image") iferr_return;
 
-	// Vignetting (0.4.0, P4): every pixel times 1 - v |(u, v)| / sqrt 2, u and v from the middle in half the picture's width and
+	// Vignetting (0.4.0): every pixel times 1 - v |(u, v)| / sqrt 2, u and v from the middle in half the picture's width and
 	// height: with Blender's normalized coordinates N (0 to 1 across each side, pixel centres) 1 - v sqrt 2 |N - 0.5|.
 	const maxon::Int coordinates = graph.Add("CompositorNodeImageCoordinates") iferr_return;
 	graph.Link(input, coordinates, "Image") iferr_return;
@@ -666,7 +666,7 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 		vignetted[i] = Calculate(graph, "MULTIPLY", { NodeOutput{ separate, maxon::String(channelNames[i]) }, vignette }) iferr_return;
 	}
 
-	// White point (0.4.0, P4): a 3 x 3 matrix (WhitePointMatrix; the identity for a grey).
+	// White point (0.4.0): a 3 x 3 matrix (WhitePointMatrix; the identity for a grey).
 	Matrix3 whiteMatrix;
 	WhitePointMatrix(color.whitePoint, whiteMatrix);
 	NodeOutput balanced[3];
@@ -686,7 +686,7 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 		saturated[i] = Calculate(graph, "MULTIPLY_ADD", { balanced[i], saturation, grey }) iferr_return;
 	}
 
-	// Highlight compression (0.4.0, P4): every channel 1 - max(0, 1 - k c)^(1 / k), k = 1 - 0.9 h; at h = 0 the channel as it is
+	// Highlight compression (0.4.0): every channel 1 - max(0, 1 - k c)^(1 / k), k = 1 - 0.9 h; at h = 0 the channel as it is
 	// (a Mix by 0 or 1, so that another value is never another tree: the curve at k = 1 would hold the channel at 1).
 	const maxon::Float64 k = 1.0 - HC_SLOPE * highlightCompression;
 	const maxon::Float64 compressing = highlightCompression > 0.0 ? 1.0 : 0.0;

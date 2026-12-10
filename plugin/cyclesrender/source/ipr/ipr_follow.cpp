@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// What keeps the IPR following the document, for the place that shows it (ipr_follow.h). Moved here from the IPR
-// window (ipr_dialog.cpp) unchanged in 0.4.0 (V2), so that the view's driver does exactly what the window's does.
+// What keeps the IPR following the document, for the place that shows it (ipr_follow.h). Shared by the IPR
+// window (ipr_dialog.cpp) and the view's driver (viewport_ipr.cpp) since 0.4.0, so that the two do exactly the same.
 
 #include "c4d.h"
 #include "maxon/atomictypes.h"

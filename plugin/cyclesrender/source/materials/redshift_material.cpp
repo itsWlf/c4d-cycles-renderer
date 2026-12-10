@@ -95,7 +95,7 @@ public:
 	}
 
 	/// Names every input of @p node that has something wired into it and is not in @p read (the ids of the inputs whose
-	/// wires the translation follows): one line per input (0.4.0, N0.5: such a wire was left out without a word).
+	/// wires the translation follows): one line per input (0.4.0).
 	/// @p label names the node ("Standard Material").
 	maxon::Result<void> NameOtherWires(const maxon::BaseArray<maxon::Id>& read, const maxon::Char* label) const
 	{
@@ -528,7 +528,7 @@ struct SurfacePorts
 	const maxon::Char* emissionWeight; const maxon::Char* emissionColor;
 	const maxon::Char* opacity; const maxon::Char* overall; const maxon::Char* overallOnEmission;
 	const maxon::Char* bump; const maxon::Char* coatBump;
-	const maxon::Char* fresnelMode;   ///< the old Material's Fresnel type (0.3.0, F13 W17); nullptr for the others
+	const maxon::Char* fresnelMode;   ///< the old Material's Fresnel type (0.3.0); nullptr for the others
 };
 
 #define SM RS_NODE "standardmaterial."
@@ -574,7 +574,7 @@ static const SurfacePorts OPENPBR_PORTS =
 };
 #undef OP
 
-// The old Material (0.3.0, F13 W17): diffuse, one reflection, refraction, multi-SSS, sheen, coat, emission under its own names,
+// The old Material (0.3.0): diffuse, one reflection, refraction, multi-SSS, sheen, coat, emission under its own names,
 // read as the Standard Material's lobes (its first SSS layer as the subsurface). Its Fresnel type decides what Metalness means.
 #define OM RS_NODE "material."
 static const SurfacePorts OLD_MATERIAL_PORTS =
@@ -648,7 +648,7 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	const ColorInput reflColor = read.ColorWithTexture(PortId(ports.reflColor), cinema::Vector(1.0), "Reflection Color") iferr_return;
 	NumberInput reflRoughness = read.NumberWithTexture(PortId(ports.reflRoughness), 0.2, "Reflection Roughness") iferr_return;
 	const maxon::Bool reflGlossiness = read.Switch(PortId(ports.reflGlossiness), false) iferr_return;
-	// (0.4.0, N0.5: the inputs from here on that were read as their value only take what is wired into them too.)
+	// The inputs from here on take what is wired into them too (0.4.0).
 	NumberInput ior = read.NumberWithTexture(PortId(ports.reflIor), 1.5, "IOR") iferr_return;
 	NumberInput anisotropy = read.NumberWithTexture(PortId(ports.aniso), 0.0, "Anisotropy") iferr_return;
 	NumberInput anisotropyRotation = read.NumberWithTexture(PortId(ports.anisoRotation), 0.0, "Anisotropy Rotation") iferr_return;
@@ -1128,7 +1128,7 @@ static maxon::Result<maxon::Bool> BuildSprite(MaterialExporter& exporter, NodeGr
 	return true;
 }
 
-// The Material Blender (0.3.0, F13 W17): its base material, then each of its six layers mixed over what is below by the layer's
+// The Material Blender (0.3.0): its base material, then each of its six layers mixed over what is below by the layer's
 // blend colour (its mean as Blender's Mix Shader takes one number; a colour that is not grey is approximated so), or added
 // times the blend colour where the layer is additive. A layer or the base that is no material node this file reads is named
 // and left out.
@@ -1247,10 +1247,10 @@ static maxon::Result<NodeOutput> MixShaders(NodeGraph& graph, const NodeOutput& 
 	return NodeOutput { mix, "Shader"_s };
 }
 
-// The Material Layer node (0.4.0, N0.5; before, a material with one at its Output went through Cinema 4D's exchange without a
+// The Material Layer node (0.4.0; before, a material with one at its Output went through Cinema 4D's exchange without a
 // word and came out as one bare Principled BSDF): its base material with its layer material over it by the mask (a number or
 // what is wired into it), mixed (blend type 1, "Normal", the default) or added times the mask (0, "Additive"), as the Material
-// Blender's layers are. Measured against Redshift (tests/c4d/redshift_material.py, the cases "layer_...": a mix by 0.3 and by 1,
+// Blender's layers are. Measured against Redshift (the test `redshift_material` of the local suite, its cases "layer_...": a mix by 0.3 and by 1,
 // an addition by 0.5 and a Ray Switch's camera material each within 0.01 of Redshift's render, block difference). A base or a
 // layer that is no material node this file reads is named and left out.
 static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
@@ -1319,7 +1319,7 @@ static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter,
 	return true;
 }
 
-// A Ray Switch with materials wired into it (0.4.0, N0.5; before, such a material went through Cinema 4D's exchange without a
+// A Ray Switch with materials wired into it (0.4.0; before, such a material went through Cinema 4D's exchange without a
 // word and came out as one baked picture): the camera material (its back material on back faces when switched so), replaced
 // for reflection (glossy), refraction (transmission) and GI (diffuse) rays by their materials where their switch is on, by
 // Blender's Light Path, as the node between colours is (redshift_nodes.cpp). False when the camera input has no material
@@ -1460,7 +1460,7 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
 	if (!model)
 		return false;
-	// A Displacement node into the Output (0.4.0, N3a; before, named and not displaced): Blender's Displacement node, which
+	// A Displacement node into the Output (0.4.0; before, named and not displaced): Blender's Displacement node, which
 	// what wears the material scales or switches off (redshift_displacement.cpp). Any other node there is named.
 	const maxon::GraphNode displaced = OutputSurface(model, maxon::Id("com.redshift3d.redshift4c4d.node.output.displacement")) iferr_return;
 	if (displaced.IsValid())
@@ -1481,7 +1481,7 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	const maxon::GraphNode node = OutputSurface(model) iferr_return;
 	if (!node.IsValid())
 	{
-		// Nothing at the Output's Surface (0.4.0, N0.5: said; before, an empty Principled BSDF of the exchange without a word). A
+		// Nothing at the Output's Surface (0.4.0: said; before, an empty Principled BSDF of the exchange without a word). A
 		// light's node graph kept as a material is one of these: it has a Light node and no surface.
 		// (A volume material, with its Output's Volume wired, has no surface by design: MaterialExporter::GetVolumeMaterialId.)
 		const maxon::GraphNode volumeNode = OutputSurface(model, maxon::Id("com.redshift3d.redshift4c4d.node.output.volume")) iferr_return;
@@ -1503,7 +1503,7 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, node, surface, 0) iferr_return;
 	if (!built)
 	{
-		// (0.4.0, N0.5: said; before, such a material went through the exchange without a word.)
+		// (0.4.0: said; before, such a material went through the exchange without a word.)
 		const maxon::String kind = RedshiftNodes::ShortName(node) iferr_return;
 		exporter.Warn(FormatString("Material \"@\": the \"@\" node at its Output's Surface is not a material node this translation reads; a stand-in is rendered "
 			"(Cinema 4D's own description of the material, which is an approximation).", material->GetName(), kind));

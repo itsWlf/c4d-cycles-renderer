@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The two ways a Cycles Render Scene (.crs) becomes a Cinema 4D document (0.4.0, R2), both through crs_builder.h:
+// The two ways a Cycles Render Scene (.crs) becomes a Cinema 4D document (0.4.0), both through crs_builder.h:
 // the scene loader "Cycles Render Scene (*.crs)" of Cinema 4D's File > Open and Merge, and a command line for a Cinema 4D
 // without its window (Commandline.exe), which another program starts to have a file converted:
 //

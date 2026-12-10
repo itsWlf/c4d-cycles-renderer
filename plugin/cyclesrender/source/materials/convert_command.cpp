@@ -81,7 +81,7 @@ static const ConvertKind& KindOf(cinema::Int32 command)
 	return CONVERT_KINDS[0];
 }
 
-// Where a command's options are kept: each command its own (the choice made, to be confirmed by the maintainer): converting to
+// Where a command's options are kept: each command its own: converting to
 // Cycles is mostly done to render with Cycles Render (the objects should then wear the conversion), converting to Redshift mostly
 // to hand a material on (the objects should keep the original), so one remembered choice would be wrong for one of them half the
 // time. To share one choice, return ID_CONVERT_TO_CYCLES_MATERIAL here.
@@ -104,7 +104,7 @@ static void SetConvertReplaceOnObjects(cinema::Int32 command, maxon::Bool replac
 }
 
 //----------------------------------------------------------------------------------------
-// Where the pictures of a conversion go (design G6, D7): "tex" beside a saved document, which Cinema 4D searches for textures
+// Where the pictures of a conversion go (0.4.0): "tex" beside a saved document, which Cinema 4D searches for textures
 // by itself and the converted material names relatively; for a document never saved a folder the user chooses, asked once per
 // run and only when a picture is there to keep. A file of the suggested name already there is used again: the name ends in the
 // image id's hash, which follows from what the picture was made from (MaterialExporter::GetBakedImageId).
@@ -409,7 +409,7 @@ static cinema::BaseMaterial* ConvertOne(cinema::BaseDocument* doc, cinema::BaseM
 		return material;
 	}
 
-	// From Cycles nodes (C4): only materials of Cycles nodes with a surface.
+	// From Cycles nodes: only materials of Cycles nodes with a surface.
 	const CONVERT_FROM_REFUSAL refusal = GetConvertFromRefusal(original);
 	if (refusal != CONVERT_FROM_REFUSAL::NONE)
 	{

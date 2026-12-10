@@ -46,7 +46,7 @@ maxon::Result<maxon::Bool> ExportHair(SceneWriter& writer, const Coords& coords,
 	maxon::Bool* kept = nullptr);
 
 //----------------------------------------------------------------------------------------
-/// Writes a `curves` item from curves that are already made (0.4.0, X1: an X-Particles trail, xparticles_export.h):
+/// Writes a `curves` item from curves that are already made (0.4.0: an X-Particles trail, xparticles_export.h):
 /// @p points holds every curve's points one curve after the other, @p perCurve each (the item's `points_per_curve`),
 /// its first point the root; @p widths the whole width at each point. Both in the document's units and world axes.
 /// Nothing is written for fewer than one curve of two points.
@@ -66,7 +66,7 @@ maxon::Result<maxon::Bool> ExportCurves(SceneWriter& writer, const Coords& coord
 /// reads nothing is sent as before.
 ///
 /// @param[in] mg           Global matrix of the group.
-/// @param[in] radiusScale  What every particle's radius is multiplied by (0.4.0, X4: the Size Multiplier of the Cycles
+/// @param[in] radiusScale  What every particle's radius is multiplied by (0.4.0: the Size Multiplier of the Cycles
 ///                         Object tag on the group; 1 without one).
 /// @param[in] materialId   The material of the group's texture tag, or empty.
 /// @param[in] reads        The attributes that material reads (MaterialExporter::GetReads), or nullptr.
@@ -77,7 +77,7 @@ maxon::Result<maxon::Bool> ExportParticles(SceneWriter& writer, const Coords& co
 	maxon::Float64 radiusScale, const maxon::String& id, const maxon::String& materialId, const maxon::BaseArray<maxon::String>* reads, ElementReader& elements);
 
 //----------------------------------------------------------------------------------------
-/// Exports the particles of @p table (0.4.0, X2: an X-Particles emitter @p op, read by xparticles_reader.h) as
+/// Exports the particles of @p table (0.4.0: an X-Particles emitter @p op, read by xparticles_reader.h) as
 /// ExportParticles does a particle group's: the same `pointcloud` item, the same default material, the same attributes
 /// under the same names (and those of X-Particles' kinds a material reads), so every material that reads particle data
 /// works on both. The places are world places; each radius is the table's times @p radiusScale (document units).

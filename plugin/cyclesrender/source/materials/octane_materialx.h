@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's MaterialX Surface material (0.4.0, M): the material (OCTANE_MATERIALX_SURFACE) takes a graph of MaterialX BSDF nodes in
+// Octane's MaterialX Surface material (0.4.0): the material (OCTANE_MATERIALX_SURFACE) takes a graph of MaterialX BSDF nodes in
 // its BSDF pin, each a generic Octane Shader of a node type (scene/octane_ids.h, MXB_*) with its inputs by pin id (octane_pins.h).
 // The graph becomes Blender shader nodes, each rule measured against Octane's own render (docs/reference/c4d-sdk.md, "Octane",
 // "MaterialX Surface"). The MaterialX texture nodes linked into its pins are the shader walker's (octane_nodes.h,

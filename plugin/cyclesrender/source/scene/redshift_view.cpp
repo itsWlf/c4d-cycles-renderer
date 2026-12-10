@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Redshift's view in a document with Basic colour management (redshift_view.h). The measurements behind it are in
-// docs/reference/c4d-sdk.md, "Redshift's view in a document with Basic colour management" (internal/f13/probe_w1.py).
+// docs/reference/c4d-sdk.md, "Redshift's view in a document with Basic colour management".
 
 #include "c4d.h"
 #include "ddoc.h"
@@ -30,6 +30,7 @@ static maxon::String GetTextParameter(const cinema::BaseList2D* node, maxon::Int
 	return maxon::String();
 }
 
+// Whether @p path names a file that is there.
 static maxon::Bool FileExists(const maxon::String& path)
 {
 	return path.IsPopulated() && cinema::GeFExist(cinema::Filename(path));
@@ -37,8 +38,8 @@ static maxon::Bool FileExists(const maxon::String& path)
 
 // The OCIO configuration Redshift reads. Its setting "$OCIO" (the default) is the environment variable OCIO, and
 // without one Redshift's own configuration, res/core/Data/OCIO/config.ocio beside Redshift's module (measured: every
-// parity scene says "$OCIO", no OCIO variable is set, and the view Redshift bakes is that file's). Any other setting is
-// the file it names.
+// scene looked at says "$OCIO", no OCIO variable was set, and the view Redshift bakes is that file's). Any other setting
+// is the file it names. Empty, with @p problem said, when the file is not found.
 static maxon::String RedshiftConfigPath(const cinema::BaseVideoPost* post, maxon::String& problem)
 {
 	const maxon::String setting = GetTextParameter(post, REDSHIFT_RENDERER_OCIO_CONFIG);
@@ -108,8 +109,8 @@ RedshiftViewChoice GetRedshiftView(const cinema::BaseDocument* doc, const cinema
 	if (choice.view.IsEmpty())
 		choice.view = "ACES 1.0 SDR-video"_s;
 	// Measured: on, Redshift writes the display value sRGB-decoded, so that the Picture Viewer's sRGB curve shows it;
-	// off, as it is (the Picture Viewer then shows it through the curve once more). The survey saw no effect of it
-	// because it compared Multi-Pass on with "on" and Multi-Pass off with "off", which give the same numbers.
+	// off, as it is (the Picture Viewer then shows it through the curve once more). (Multi-Pass on with the switch on
+	// and Multi-Pass off with it off give the same numbers: all four combinations show its effect.)
 	choice.compensate = GetBoolParameter(post, REDSHIFT_RENDERER_OCIO_COMPENSATE, true);
 	choice.config = RedshiftConfigPath(post, choice.problem);
 	return choice;
@@ -179,7 +180,7 @@ maxon::Result<void> RedshiftView::Prepare(const RedshiftViewChoice& choice)
 		Release();
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, _problem);
 	}
-	// Linear Rec.709 into the rendering space: for ACEScg (Redshift's default and every parity scene's) by the matrix
+	// Linear Rec.709 into the rendering space: for ACEScg (Redshift's default) by the matrix
 	// OCIO's configurations use (the plugin's own, document_colors.h), measured equal to Cinema 4D 2027's
 	// OCIO_LINEAR_TO_RENDERING ((0.8, 0.3, 0.1) to (0.5971, 0.3324, 0.1363)); Cinema 4D 2024's OCIO_LINEAR_TO_RENDERING
 	// sRGB-decodes and clips instead (measured: 0.214 became 0.0377, 2 became 1), so it serves only for another space.

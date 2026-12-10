@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// A translated material written as a material of Cycles nodes (0.4.0, C1): the Blender node graph a material translator made
+// A translated material written as a material of Cycles nodes (0.4.0): the Blender node graph a material translator made
 // (materials/material_export.h, MaterialExporter::Translate) becomes a new Cinema 4D material whose graph in the "Cycles"
 // node space holds the same nodes, values and wires. The mirror of cycles_node_material.h, which reads such a material back
-// into a NodeGraph: a material translated, written and read again sends Blender the same graph (tests/c4d/convert_roundtrip.py,
-// docs/architecture.md, "Converting a material").
+// into a NodeGraph: a material translated, written and read again sends Blender the same graph (the test
+// `convert_roundtrip` of the local suite; docs/architecture.md, "Converting a material").
 //
 // The writer knows nothing of Standard, Redshift or Octane materials: it gets a NodeGraph. What the commands that convert do
 // around it (which material, its name, the document, undo, where kept files go) is theirs.
@@ -36,7 +36,7 @@ public:
 };
 
 //----------------------------------------------------------------------------------------
-/// Changes a colour on its way into a node's port (0.4.0, R2). The scene loader of a Cycles Render Scene needs it: Cinema 4D
+/// Changes a colour on its way into a node's port (0.4.0). The scene loader of a Cycles Render Scene needs it: Cinema 4D
 /// converts the colours of a document a loader hands it, node colours too, and the loader stores each colour so that the
 /// conversion gives the colour meant (scene/crs_loader.cpp).
 //----------------------------------------------------------------------------------------
@@ -54,7 +54,7 @@ struct CyclesGraphOptions
 	TextureKeeper* keeper = nullptr;   ///< for the files of the session; nullptr: they are named as they are, and reported
 	maxon::Bool places = true;         ///< place the nodes in columns (node_place.h); false: the Node Editor arranges them when it first shows them
 	maxon::Bool names = true;          ///< name the nodes after what they were made for (NodeGraph::GetNodeLabel)
-	/// The graph is a world's (0.4.0, R2: a Cycles Render Scene's `world` item): its output is a ShaderNodeOutputWorld, and the
+	/// The graph is a world's (0.4.0: a Cycles Render Scene's `world` item): its output is a ShaderNodeOutputWorld, and the
 	/// material is a Cycles World Material, for a Cycles Environment of the type Material (the Material Output every material of the
 	/// node space has is added beside it, unwired, as CreateCyclesWorldMaterial does).
 	maxon::Bool world = false;
@@ -62,7 +62,7 @@ struct CyclesGraphOptions
 };
 
 /// A number a conversion computed from a picture and wrote as a plain value: the size of one texel, which Blender computes
-/// when it loads the image (protocol.md, "Node graphs"; G5 of the design). It no longer follows the picture.
+/// when it loads the image (protocol.md, "Node graphs"). It no longer follows the picture.
 struct FrozenTexel
 {
 	maxon::String image;            ///< the image item's id
@@ -91,7 +91,7 @@ struct ConvertReport
 };
 
 /// The file of an image as a node of a converted material names it: relative to @p doc's folder where it lies under it (the
-/// readers join the two, MaterialExporter::ResolveImageUrl), else as it is. Shared by every writer (0.4.0, C1 and C4).
+/// readers join the two, MaterialExporter::ResolveImageUrl), else as it is. Shared by every writer (0.4.0).
 maxon::Result<maxon::Url> MakeImageUrl(const cinema::BaseDocument* doc, const maxon::String& path);
 
 /// The name a keeper is asked to copy a file of the session under (TextureKeeper::Keep): the material's name in plain

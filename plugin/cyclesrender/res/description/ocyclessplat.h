@@ -28,7 +28,7 @@ enum
 	CYCLESSPLAT_ALPHA_MIN = 1009,                // splats of a lower opacity are left out
 	CYCLESSPLAT_NOTE = 1010,                     // a line of text: which Blender renders splats; not stored
 
-	// A numbered file sequence (0.4.0, G2b; scene/splat_export.h, SplatSequence)
+	// A numbered file sequence (0.4.0; scene/splat_export.h, SplatSequence)
 	CYCLESSPLAT_SEQUENCE = 1011,                 // the file is one of a numbered sequence: each frame shows its own file
 	CYCLESSPLAT_SEQUENCE_FIRST = 1012,           // the number of the sequence's first file
 	CYCLESSPLAT_SEQUENCE_LAST = 1013,            // the number of its last file

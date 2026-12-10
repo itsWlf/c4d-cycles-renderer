@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Line Art tab of the Cycles Object tag as a `lines` item (0.3.0, F14).
+// The Line Art tab of the Cycles Object tag as a `lines` item (0.3.0).
 
 #ifndef CYCLESRENDER_LINES_EXPORT_H__
 #define CYCLESRENDER_LINES_EXPORT_H__

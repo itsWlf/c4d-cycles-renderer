@@ -2,7 +2,7 @@
 // Octane's materials made of parts (octane_layers.h). Reading order: small helpers (a factor, Octane's default material, mixing
 // two surfaces), the Material Layer and its types, a slot's part, the Mix, Composite and Layered materials, the small material
 // types, and at the end the dispatch over every Octane material type. The measurements behind each rule are in
-// docs/reference/c4d-sdk.md, "Octane" (probes internal/o2/probe_layers*.py, probe_layer_types.py, probe_small.py).
+// docs/reference/c4d-sdk.md, "Octane".
 
 #include "c4d.h"
 
@@ -483,7 +483,7 @@ static maxon::Result<NodeOutput> BuildNull(OctaneShaders& shaders, cinema::BaseM
 	cinema::BaseDocument* const doc = shaders.GetExporter().GetDocument();
 	// Measured: a Null material shows what lies behind it whatever its opacity (0, 0.5, 1) and its "Enabled". Its medium fills it
 	// (measured: an Absorption medium of 0.5 per metre leaves exp(-0.5) = 0.6065 of the white behind a cube of 1 m, with no surface of
-	// its own): the volume inside the transparent surface (0.4.0 O2 step 4).
+	// its own): the volume inside the transparent surface (0.4.0).
 	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, material, GetShaderParameter(material, NULLMAT_MEDIUM, doc), true, false, false) iferr_return;
 	if (medium.subsurface)
 		shaders.NotTranslated("a Random Walk in a Null material is not translated (Blender's subsurface belongs to a surface); the object renders as nothing."_s);

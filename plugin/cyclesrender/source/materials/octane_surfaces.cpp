@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Octane's newer material types (octane_surfaces.h). Reading order: small helpers (the pin reader of Octane's dynamic nodes is
-// octane_pins.h's), OpenPBR, Physical Optics, the Hair material. The measurements behind each rule are in docs/reference/c4d-sdk.md, "Octane"
-// (probes internal/o8/probe_read.py, probe_faceon.py, probe_more.py, probe_emission.py, probe_hair.py).
+// octane_pins.h's), OpenPBR, Physical Optics, the Hair material. The measurements behind each rule are in docs/reference/c4d-sdk.md, "Octane".
 
 #include "c4d.h"
 
@@ -70,7 +69,7 @@ static maxon::Result<NodeOutput> PinRoundEdges(OctaneShaders& shaders, const Pin
 	return rounded.IsValid() ? rounded : normal;
 }
 
-// @p surface with the Material Layer linked into @p pin laid over it (ApplyOctaneMaterialLayer).
+// @p surface with the Material Layer @p layer laid over it (ApplyOctaneMaterialLayer); nullptr: as it is.
 static maxon::Result<NodeOutput> WithMaterialLayer(OctaneShaders& shaders, cinema::BaseShader* layer, const NodeOutput& surface)
 {
 	if (!layer)
@@ -136,7 +135,7 @@ maxon::Result<NodeOutput> BuildOctaneOpenPbr(OctaneShaders& shaders, cinema::Bas
 	NodeGraph& graph = shaders.GetGraph();
 	Pins pins(shaders, material);
 
-	// --- read (defaults as the container of a new material holds them: probe_read.py)
+	// --- read (defaults as the container of a new material holds them)
 	PinInput base = pins.Input(PBR_BASE_COLOR, true, "Base color", cinema::Vector(0.8)) iferr_return;
 	const PinInput weight = pins.Input(PBR_BASE_WEIGHT, false, "Base weight", cinema::Vector(1.0)) iferr_return;
 	const PinInput metalness = pins.Input(PBR_METALNESS, false, "Metalness", cinema::Vector(0.0)) iferr_return;
@@ -145,7 +144,7 @@ maxon::Result<NodeOutput> BuildOctaneOpenPbr(OctaneShaders& shaders, cinema::Bas
 	const PinInput roughness = pins.Input(PBR_SPECULAR_ROUGHNESS, false, "Specular roughness", cinema::Vector(0.3)) iferr_return;
 	const PinInput transmission = pins.Input(PBR_TRANSMISSION_WEIGHT, false, "Transmission weight", cinema::Vector(0.0)) iferr_return;
 	const PinInput transmissionColor = pins.Input(PBR_TRANSMISSION_COLOR, true, "Transmission color", cinema::Vector(1.0)) iferr_return;
-	// Its medium and displacement as the Octane Material's (0.4.0 O2 step 4): a medium only where it transmits.
+	// Its medium and displacement as the Octane Material's (0.4.0): a medium only where it transmits.
 	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, material, pins.Link(PBR_MEDIUM), transmission.IsTextured() || transmission.Largest() > 0.0,
 		false, false) iferr_return;
 	if (medium.subsurface)
@@ -346,7 +345,7 @@ maxon::Result<NodeOutput> BuildOctanePhysicalOptics(OctaneShaders& shaders, cine
 	const PinInput opacity = pins.Input(PO_OPACITY, false, "Opacity", cinema::Vector(1.0)) iferr_return;
 	const cinema::Vector transmission = pins.VectorValue(PO_TRANSMISSION, cinema::Vector(0.0));
 	const maxon::Float64 ior = maxon::Max(1.0, pins.Number(PO_IOR, 1.5));
-	// Its medium and displacement as the Octane Material's (0.4.0 O2 step 4, untested against Octane): a medium only where it transmits.
+	// Its medium and displacement as the Octane Material's (0.4.0, untested against Octane): a medium only where it transmits.
 	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, material, pins.Link(PO_MEDIUM), transmission != cinema::Vector(0.0), false, false) iferr_return;
 	if (medium.subsurface)
 		shaders.NotTranslated("a Random Walk in its medium is not translated."_s);

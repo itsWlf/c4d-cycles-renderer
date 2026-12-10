@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // What of Cycles 4D (INSYDIUM's Cycles renderer inside Fused) a scene holds and the plugin does not translate, named in the console
-// once per kind (0.4.0, Y0; AGENTS.md, "Tell the user what is not translated"), and the one line that says when Cycles 4D's rule for
-// Cinema 4D's own lights is applied (Y2). Since Y2 and Y3 its soft box, ring and spot light, sky and environment (cycles4d_lights.h)
+// once per kind (0.4.0; AGENTS.md, "Tell the user what is not translated"), and the one line that says when Cycles 4D's rule for
+// Cinema 4D's own lights is applied. Its soft box, ring and spot light, sky and environment (cycles4d_lights.h)
 // and its camera and object tags (cycles4d_tags.h) are translated while the Render Settings' switches "Lights and World" and
-// "Camera and Object Tags" are on; switched off, they are named as before. Still named: its volume, its curve and attribute tags,
+// "Camera and Object Tags" are on; switched off, they are named. Still named: its volume, its curve and attribute tags,
 // its materials, what of its camera and object tags has no counterpart, its render settings. Its Instance tag on an X-Particles
 // emitter is xparticles_export.h's. The exporter's walk notes each object that is seen (scene_exporter.cpp, NoteUntranslated);
 // Collect() appends the lines. The ids are cycles4d_ids.h.

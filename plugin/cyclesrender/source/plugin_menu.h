@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The plugin's menus: the submenu "Cycles Render" of Cinema 4D's Extensions menu and, since 0.4.0, the menu "Cycles" of the
 // main menu bar, both with the same entries (the IPR window, the viewport IPR, a submenu of the material types and the
-// convert commands, a submenu of the objects, in the order of the IPR window's menus, and "Create Cycles Proxy", E3); and the
-// menu "Cycles" in every view's menu bar, with the viewport IPR, the IPR window (V2) and "Create Cycles Proxy".
+// convert commands, a submenu of the objects, in the order of the IPR window's menus, and "Create Cycles Proxy"); and the
+// menu "Cycles" in every view's menu bar, with the viewport IPR, the IPR window and "Create Cycles Proxy".
 //
 // Cinema 4D lists every command and object of a plugin by itself in a submenu named after the
 // plugin's folder ("cyclesrender"), in an order of its own. The plugin's commands and objects are

@@ -3,7 +3,7 @@
 // linear Rec.709, as Octane computes), the roughness (a MaterialX roughness is the microfacet's alpha), the normal, the lobes, the
 // combining nodes (layer, mix, add, multiply), the collapse of the common stack onto one Principled BSDF, the look-alike of a graph
 // that cannot be followed, the surface's own pins. Every rule and fitted number is measured against Octane's render:
-// docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface" (probes internal/m0; test tests/c4d/octane_materialx.py).
+// docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface" (the test `octane_materialx` of the local suite).
 
 #include "c4d.h"
 

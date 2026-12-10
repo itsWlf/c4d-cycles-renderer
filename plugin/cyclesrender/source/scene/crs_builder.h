@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A Cinema 4D document built from a Cycles Render Scene (0.4.0, R2): the items Blender's export wrote (protocol/protocol.md,
+// A Cinema 4D document built from a Cycles Render Scene (0.4.0): the items Blender's export wrote (protocol/protocol.md,
 // "A Cycles Render Scene file") become the plugin's own things, so that the document renders in Cycles Render as the scene
 // rendered in Blender. The mirror of the scene export (scene_exporter.h), and of the export of Blender files: there the
 // plugin describes Cinema 4D's scene in Blender's terms, here it reads such a description back.

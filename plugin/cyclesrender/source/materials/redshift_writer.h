@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// A material of Cycles nodes written as a Redshift node material (0.4.0, C4, the design's steps 2 and 3: internal/c4/design.md,
-// section 4.2). Every rule is the inverse of the forward translation's (redshift_material.cpp, redshift_nodes.cpp: Redshift's
-// nodes as Blender's, each measured against Redshift, docs/reference/c4d-sdk.md), so that the Redshift material renders in Cycles
-// Render as the original does (tests/c4d/convert_redshift.py).
+// A material of Cycles nodes written as a Redshift node material (0.4.0). Every rule is the inverse of the forward
+// translation's (redshift_material.cpp, redshift_nodes.cpp: Redshift's nodes as Blender's, each measured against Redshift,
+// docs/reference/c4d-sdk.md), so that the Redshift material renders in Cycles Render as the original does (the test
+// `convert_redshift` of the local suite).
 
 #ifndef CYCLESRENDER_REDSHIFT_WRITER_H__
 #define CYCLESRENDER_REDSHIFT_WRITER_H__
@@ -22,6 +22,8 @@ namespace cyclesrender
 /// would be empty: ConvertReport::empty, with the reason).
 ///
 /// @param[in] exporter  The exporter that translated the material: its document (relative paths) and its colour settings.
+/// @param[in] options   Whether names and comments are carried over, whether the nodes are placed, and the keeper of files.
+/// @param[out] report   The nodes, wires and files made and the notes of what was left out.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> WriteRedshiftMaterial(MaterialExporter& exporter, const CyclesGraphView& view, const ConvertFromCyclesOptions& options,
 	maxon::BaseArray<cinema::BaseMaterial*>& made, ConvertReport& report);

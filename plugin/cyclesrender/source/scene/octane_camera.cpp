@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Octane Camera tag's Imager, post processing and thin lens (octane_camera.h). The measurements behind every number here are
-// in docs/reference/c4d-sdk.md, "Octane", "The Camera tag's Imager and thin lens" and "The Camera tag's post processing"
-// (internal/p/probe_imager.py, probe_clip.py, probe_dof.py, probe_p4.py, probe_p5.py, probe_p5_fit.py).
+// in docs/reference/c4d-sdk.md, "Octane", "The Camera tag's Imager and thin lens" and "The Camera tag's post processing".
 
 #include "c4d.h"
 #include "drendersettings.h"
@@ -40,6 +39,7 @@ maxon::Float64 TagFloat(const cinema::BaseTag* tag, maxon::Int32 id, maxon::Floa
 	return bc ? bc->GetFloat(id, fallback) : fallback;
 }
 
+// The Octane Camera tag on @p camera, or nullptr (without the tag, without a camera, without Octane).
 const cinema::BaseTag* FindOctaneCameraTag(const cinema::BaseObject* camera)
 {
 	return camera ? camera->GetTag(OCTANE_CAMERA_TAG) : nullptr;
@@ -74,8 +74,8 @@ maxon::Bool HasThinLens(const cinema::BaseTag* tag)
 		GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > 0.0;
 }
 
-// The post processing's fit (0.4.0, P5; docs/reference/c4d-sdk.md, "The Camera tag's post processing"; internal/p/probe_p5.py and
-// probe_p5_fit.py). Octane's bloom and glare powers start at 0.001, which is taken as off.
+// The post processing's fit (0.4.0; docs/reference/c4d-sdk.md, "The Camera tag's post processing"). Octane's bloom and glare
+// powers start at 0.001, which is taken as off.
 const maxon::Float64 LEAST_POWER = 0.001 + 1e-9;
 // Bloom: the halo falls as 1 / r^2 in pixels to about 320 pixels times the spread's end (0.1: to 48 pixels, 0.03: to 16; the
 // picture's size changes nothing in pixels) and grows with the light (cutoff subtracted), Blender's linear bloom ("Linear") as far

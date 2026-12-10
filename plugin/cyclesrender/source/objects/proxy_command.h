@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The command "Create Cycles Proxy" (0.4.0, E3; ID_CREATE_PROXY_COMMAND): the objects selected in the Object Manager, each
+// The command "Create Cycles Proxy" (0.4.0; ID_CREATE_PROXY_COMMAND): the objects selected in the Object Manager, each
 // with what is below it and the materials they use, written into a .blend file by a Blender of its own (the export of
 // File > Export > "Blender (*.blend)", limited to those objects and without a camera: scene/blend_saver.h), and a Cycles Proxy
 // (objects/proxy_object.h) linked to that file put where the first of them is, so that it renders where they did; the

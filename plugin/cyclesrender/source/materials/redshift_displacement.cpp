@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Redshift's Displacement node at the Output's Displacement (RedshiftNodes::Displacement, redshift_nodes.h; 0.4.0, N3a) as
-// Blender's Displacement node. Before, it was named and the surface stayed flat.
+// Redshift's Displacement node at the Output's Displacement (RedshiftNodes::Displacement, redshift_nodes.h; 0.4.0) as
+// Blender's Displacement node.
 //
-// Measured on Redshift 2027.0.0's own render (internal/n2/probe_rs_displace.py: a plane of 100 cm, 50 x 50 polygons, seen
+// Measured on Redshift 2027.0.0's own render (a plane of 100 cm, 50 x 50 polygons, seen
 // nearly edge on, how far its band is lifted; docs/reference/c4d-sdk.md, "Redshift's Displacement node"):
 //   - a height field (Map Encoding 2, the default) moves the surface along its normal by
 //       Scale x (New Min + (value - Old Min) / (Old Max - Old Min) x (New Max - New Min)), not held to the new range,

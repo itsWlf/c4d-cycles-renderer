@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// The test hook's commands for converting a material (0.4.0, C1; ipr_testhook.h): "roundtrip" translates each material of
+// The test hook's commands for converting a material (0.4.0; ipr_testhook.h): "roundtrip" translates each material of
 // the active document, writes the translation as a material of Cycles nodes (materials/cycles_graph_writer.h) and translates
 // that again, without a Blender; "places" reads where the Node Editor keeps a node's place (nodespace/node_place.h). And the
-// command "Convert to Cycles Material" (0.4.0, C2; materials/convert_command.h): "convertfolder" answers its folder question
+// command "Convert to Cycles Material" (0.4.0; materials/convert_command.h): "convertfolder" answers its folder question
 // without a dialog, "convertlast" tells what its last run did, "convertkinds" the kind of every material, "convertoptions" shows its
-// options dialog for a screenshot. And the conversion from Cycles nodes (0.4.0, C4; materials/convert_from_cycles.h): "convertfrom"
+// options dialog for a screenshot. And the conversion from Cycles nodes (0.4.0; materials/convert_from_cycles.h): "convertfrom"
 // converts one material and inserts the result, "cyclesview" tells how the shared view reads a material of Cycles nodes.
 
 #include "c4d.h"
@@ -489,7 +489,7 @@ maxon::String CyclesViewAnswer(const maxon::String& name)
 }
 
 // "importsurface <name> <r> <g> <b> <metalness> <roughness> <specular>": Cinema 4D's own importer of a Standard Surface description
-// into the Standard node space (maxon::material::NodeMaterialImporter), the mirror of the exchange C3 reads, for C4's decision D3.
+// into the Standard node space (maxon::material::NodeMaterialImporter), the mirror of the exchange "Convert to Cycles Material" reads, for deciding how "Convert to Standard Node Material" writes.
 static maxon::Result<maxon::String> ImportSurface(const maxon::String& argument)
 {
 	iferr_scope;
@@ -530,7 +530,7 @@ maxon::String ImportSurfaceAnswer(const maxon::String& argument)
 	return answer;
 }
 
-// "exchange <name>": Cinema 4D's exchange description of the material as it arrives (0.4.0, N0.5; materials/exchange_material.h),
+// "exchange <name>": Cinema 4D's exchange description of the material as it arrives (0.4.0; materials/exchange_material.h),
 // before anything of the reader: every parameter with its value as text, every texture with its kind and, for a buffer, its mean
 // and corner pixel, every instruction.
 static maxon::Result<maxon::String> ExchangeDump(const maxon::String& name)

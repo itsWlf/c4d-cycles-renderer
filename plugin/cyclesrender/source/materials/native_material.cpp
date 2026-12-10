@@ -420,6 +420,7 @@ static maxon::Result<void> PostToEditor(const JsonWriter& request)
 	return maxon::OK;
 }
 
+// One material that is open in the editor's Blender.
 struct EditSession
 {
 	maxon::String itemId;
@@ -440,6 +441,7 @@ static maxon::Bool IsBeingEdited(const maxon::String& itemId)
 	return false;
 }
 
+// The Cycles Native Material with that item id in any open document, or nullptr.
 static cinema::BaseMaterial* FindMaterial(const maxon::String& itemId)
 {
 	for (cinema::BaseDocument* doc = cinema::GetFirstDocument(); doc; doc = doc->GetNext())
@@ -454,6 +456,7 @@ static cinema::BaseMaterial* FindMaterial(const maxon::String& itemId)
 	return nullptr;
 }
 
+// The whole number after "<key>=" in the text of a .state file; 0 when the key is not there.
 static maxon::Int32 StateValue(const maxon::String& state, const maxon::Char* key)
 {
 	maxon::Int position = 0;
@@ -472,6 +475,7 @@ static maxon::Int32 StateValue(const maxon::String& state, const maxon::Char* ke
 }
 
 /// Takes in what the bridge wrote for one material.
+/// @param[out] changed  Set when bytes or a picture were taken in (the caller then asks Cinema 4D to redraw).
 /// @param[out] gone  Set when the material is in no open document any more (deleted, or its document closed).
 /// @return  False when the session is over.
 static maxon::Bool TakeChanges(EditSession& session, maxon::Bool& changed, maxon::Bool& gone)
@@ -562,6 +566,7 @@ void NativeMaterialEditTick()
 		cinema::EventAdd();
 }
 
+// The timer that takes the edits in, four times a second (NativeMaterialEditTick).
 class NativeEditMessage : public cinema::MessageData
 {
 public:

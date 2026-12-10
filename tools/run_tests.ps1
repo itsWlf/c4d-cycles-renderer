@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 <#
 Runs the project's tests and prints one line per test: all of them (the baseline), the ones a
 change needs (-Changed), or the ones named (-Only).
@@ -26,7 +26,7 @@ after the other (never two at once: they share the output folder, the GPU and th
   .\tools\run_tests.ps1 -FreshBlender   a Blender of its own for every final render job, as a user's Cinema 4D has
                                      (without it the render jobs of a c4dpy start share one: g_cyclesRenderKeepBlender)
   .\tools\run_tests.ps1 -Tier smoke  a short set, one check per area; -Tier versions adds the tests that know a
-                                     version difference (the new baseline, T1: unfinished, see docs\development.md)
+                                     version difference (the new baseline: unfinished, see docs\development.md)
   .\tools\run_tests.ps1 -Blender 5.0 the baseline with another supported Blender (a version from the
                                      installer's usual place, or the path of a blender.exe)
   .\tools\run_tests.ps1 -C4D 2026    the baseline in another supported Cinema 4D (a version from the
@@ -56,13 +56,13 @@ $bridgeTests, field Covers; $coreFiles; $noTests), prints which tests it chose f
 and runs them together with the always-run set ($alwaysRun). A file the map does not know
 runs the core set ($coreSet) and is named as unmapped: add it to the map then. A change of
 documents only runs nothing. -Only adds tests to what -Changed chose; without -Changed it is
-the whole choice. When the sprint's full run finds a fault that a selected run missed, connect
+the whole choice. When the full run before a release finds a fault that a selected run missed, connect
 the file to the test here in the same piece of work.
 
-OctaneRender (0.4.0, O2): a test whose entry has the field Octane renders references with Octane, which the
+OctaneRender (0.4.0): a test whose entry has the field Octane renders references with Octane, which the
 runner loads from $octaneFolder beside the build, in starts of their own; on a machine without that folder, or
 without Octane's module for the Cinema 4D version, such a test is "skipped: Octane not found", neither passed nor
-failed (docs\development.md, "Tests"). X-Particles (0.4.0, X1) the same way, field XParticles: from the folder
+failed (docs\development.md, "Tests"). X-Particles (0.4.0) the same way, field XParticles: from the folder
 XParticles of the Cinema 4D installation under test ($xpFolder, where its installer puts it), in starts of their
 own, one at a time (X-Particles checks its licence online at every start); "skipped: X-Particles not found" where
 that folder is not. A test whose entry has the field Needs (a file from the repository root that is not
@@ -105,7 +105,7 @@ param(
   # Which tests: "release" (every test, the baseline), "smoke" (a few minutes: one check per area), "versions"
   # (the smoke tier and every test that knows a version difference: for the other Cinema 4D and Blender versions).
   [ValidateSet("release", "smoke", "versions")][string]$Tier = "release",
-  # The new baseline (T1) is unfinished and postponed (2026-12-02). What of it is not proven yet is off unless
+  # The new baseline is unfinished and postponed (2026-12-02). What of it is not proven yet is off unless
   # asked for: stored reference pictures and the window tests sharing one start. Proven and on: the kept Blender.
   # Use stored reference pictures (tests\c4d\lib\refstore.py): a reference whose key is stored is read instead of
   # rendered, a new one is stored. Not proven yet (a second run that reads them never ran; the test reference_store
@@ -143,12 +143,12 @@ if (-not (Test-Path "tests\c4d\run_c4d_test.ps1")) {
 $out = Join-Path $env:TEMP "cyclesrender_c4d_tests"
 New-Item -ItemType Directory -Force $out | Out-Null
 $plugins = if ($c4dYear -eq "2027") { "build\plugin\bin\Release\plugins" } else { "build\plugin-$c4dYear\bin\Release\plugins" }
-# OctaneRender (0.4.0, O2): its folder, in this one place. The tests that render against Octane (field Octane of the map) load it
-# beside the build through g_additionalModulePath, in starts of their own (it costs a c4dpy start 3.6 s, internal/o0); on a
+# OctaneRender (0.4.0): its folder, in this one place. The tests that render against Octane (field Octane of the map) load it
+# beside the build through g_additionalModulePath, in starts of their own (it costs a c4dpy start 3.6 s, measured); on a
 # machine without the folder, or without Octane's module for this Cinema 4D version, they are skipped: neither passed nor failed.
 $octaneFolder = "C:\Program Files\Maxon Cinema 4D 2026\Oct_2027"
 $octaneThere = @(Get-ChildItem $octaneFolder -Recurse -Filter "c4doctane-$c4dYear.xdl64" -ErrorAction SilentlyContinue).Count -gt 0
-# X-Particles (0.4.0, X1): its folder in the installation under test (installed for Cinema 4D 2027 only on the maintainer's machine).
+# X-Particles (0.4.0): its folder in the installation under test (installed for Cinema 4D 2027 only on the maintainer's machine).
 # The tests that need it (field XParticles of the map) load it beside the build through g_additionalModulePath, in starts of their
 # own; elsewhere they are skipped. It is read and loaded, never written.
 $xpFolder = Join-Path $C4D "XParticles"
@@ -194,51 +194,51 @@ $bridgeTests = @(
   @{ Name = "test_frame_rate"; Retry = "frames per second while the view is moved every 15 ms"; Covers = @("${B}viewport/*", "${B}render/devices.py", "${B}render/settings.py", "tests/bridge/frames.py") },
   @{ Name = "test_versions"; Tier = "smoke"; Covers = @("${B}render/settings.py", "${B}scene/materials.py", "${P}videopost/render_settings_table.h", "tools/make_settings.py",
                                         "tools/make_nodes.py") },
-  # The `proxy` item and `blend_info` (0.3.0, F7): a .blend linked, instanced, moved, removed, linked anew,
+  # The `proxy` item and `blend_info` (0.3.0): a .blend linked, instanced, moved, removed, linked anew,
   # the scene cleared, in a background and in a windowed Blender; no library left behind.
   @{ Name = "test_proxy"; Covers = @("${B}scene/proxies.py", "${B}scene/__init__.py", "${B}server.py", "tests/bridge/make_proxy_blend.py") },
-  # The `compositor` item (0.3.0, F10): effects on and off, opacity, two effects in both orders, Blender's
+  # The `compositor` item (0.3.0): effects on and off, opacity, two effects in both orders, Blender's
   # presets, the passes and the picture before the compositor, values set without another tree, removal and
   # nothing left behind, in final frames and in the viewport (which must agree), Cycles and Eevee.
   @{ Name = "test_compositor"; Tier = "versions"; Covers = @("${B}scene/compositor.py", "${B}scene/__init__.py", "${B}scene/materials.py", "${B}server.py", "${B}final/__init__.py",
                                           "${B}viewport/__init__.py") },
-  # The file Blender writes itself (0.3.0, F6): exactly the passes asked for, Cryptomatte with its
+  # The file Blender writes itself (0.3.0): exactly the passes asked for, Cryptomatte with its
   # manifest and the items' names, half and full float, the picture unchanged by it, the composite in
   # the file, the path taken literally, nothing left behind; Cycles and Eevee.
   @{ Name = "test_files"; Tier = "versions"; Covers = @("${B}final/files.py", "${B}final/__init__.py", "${B}scene/common.py", "${B}scene/objects.py", "${B}scene/instancers.py",
                                      "${B}scene/materials.py", "${B}render/settings.py", "tests/bridge/exr_info.py") },
-  # A node that names an object (0.3.0, F12): the `empty` item and a node's `object`, whatever the order of the items,
+  # A node that names an object (0.3.0): the `empty` item and a node's `object`, whatever the order of the items,
   # the empty moved alone, removed, a name not held; Cycles and Eevee.
   @{ Name = "test_node_objects"; Covers = @("${B}scene/objects.py", "${B}scene/materials.py", "${B}scene/__init__.py", "${B}scene/world.py", "${B}scene/common.py") },
-  # The `lines` item (0.3.0, F14): Line Art in a final frame and in the viewport, Cycles and Eevee, through the camera
+  # The `lines` item (0.3.0): Line Art in a final frame and in the viewport, Cycles and Eevee, through the camera
   # object, the viewport's own view and a custom camera; colour, edges, the width in metres and in pixels, objects left
   # out, two items on one camera, removal; in the viewport the wait for the rest of a change once a computation is dear.
   @{ Name = "test_lines"; Covers = @("${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py", "${B}server.py", "${B}viewport/__init__.py",
                                      "${B}final/__init__.py") },
-  # `save_blend` (0.4.0, E1): the session's scene as a .blend, in both modes; the session unchanged (picture, paths, the live
+  # `save_blend` (0.4.0): the session's scene as a .blend, in both modes; the session unchanged (picture, paths, the live
   # render not started over); the file in a plain Blender: names, camera, resolution, packed and copied files, renders as
-  # the session; a file without a camera (`camera` false, 0.4.0 E3); Blender writes the file, so this one also runs on the
+  # the session; a file without a camera (`camera` false, 0.4.0); Blender writes the file, so this one also runs on the
   # other Blender versions.
   @{ Name = "test_save_blend"; Covers = @("${B}export/*", "${B}server.py", "${B}scene/lines.py", "${B}scene/__init__.py", "${B}scene/cameras.py",
                                           "${B}scene/instancers.py", "${B}scene/volumes.py", "${B}scene/materials.py", "tests/bridge/blend_check.py") },
-  # The way back (0.4.0, R1): a scene built in Blender exported as a Cycles Render Scene (.crs); the file read by a reader of
+  # The way back (0.4.0): a scene built in Blender exported as a Cycles Render Scene (.crs); the file read by a reader of
   # the test's own and compared item by item with what was put in; the items fed to the bridge's scene builders and
   # rendered against Blender's own render of the scene; the report names what the items cannot say.
   @{ Name = "test_export_crs"; Tier = "versions"; Covers = @("${B}export_crs/*", "${B}protocol.py", "${B}scene/*", "${B}render/settings.py", "${B}final/__init__.py",
                                           "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py", "tests/bridge/crs_export.py", "tests/bridge/blend_check.py") },
-  # The extension's File > Export > "Cycles Render Scene (.crs)" (0.4.0, R1): packed as the release packs it, validated,
+  # The extension's File > Export > "Cycles Render Scene (.crs)" (0.4.0): packed as the release packs it, validated,
   # installed into a throw-away user folder; registered, in the menu, the package imported only by an export; the whole
   # scene and the selection exported. What a person's Blender loads, so it runs on every Blender version.
   @{ Name = "test_export_operator"; Tier = "versions"; Covers = @("bridge/__init__.py", "bridge/blender_manifest.toml", "${B}export_crs/*",
                                           "tests/bridge/crs_operator_check.py", "tests/bridge/crs_scene.py", "tests/bridge/crs_reader.py") },
-  # The extension's File > Export > "Cinema 4D (.c4d)" (0.4.0, R3): the operator, its Preferences and the conversion's command
+  # The extension's File > Export > "Cinema 4D (.c4d)" (0.4.0): the operator, its Preferences and the conversion's command
   # line against a stand-in program (the documented arguments, no OCIO in the child, every exit code, the result file, cancel,
   # timeout, the kept and the temporary .crs), in background and in a window (simulated events); and a real conversion by the
   # Cinema 4D under test with the build's plugin (field C4D). What a person's Blender loads, so on every Blender version.
   @{ Name = "test_export_c4d"; Tier = "versions"; C4D = $true
      Covers = @("bridge/__init__.py", "bridge/blender_manifest.toml", "${B}export_crs/*", "${P}scene/crs_loader.*", "tests/bridge/c4d_operator_check.py",
                 "tests/bridge/c4d_modal_check.py", "tests/bridge/c4d_stub.py", "tests/bridge/crs_scene.py") },
-  # The `splats` item (0.4.0, G1): a Gaussian splat file (.ply, .spz, .splat, written by the test) as Blender 5.3's own splat
+  # The `splats` item (0.4.0): a Gaussian splat file (.ply, .spz, .splat, written by the test) as Blender 5.3's own splat
   # point cloud, against Blender's importer and against the file's numbers; matrix, harmonics, tint, lit, the file read once,
   # another path, removal, unreadable files; final frames and the viewport, Cycles and Eevee. Blender 5.0 to 5.2: nothing
   # built and the reply says so, so it runs on every Blender version.
@@ -265,7 +265,7 @@ $c4dTests = @(
   @{ Name = "sky_orientation"; Covers = @("${P}scene/environment_export.*", "${B}scene/world.py", "${P}scene/document_colors.*") },
   @{ Name = "settings"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "${R}strings_en-US/description/vpcyclesrender.str", "${B}render/*", "${B}scene/world.py", "tools/make_settings.py") },
-  # The render presets (0.3.0, F9): the menu below the Device, "Custom" derived from the settings, a preset in one
+  # The render presets (0.3.0): the menu below the Device, "Custom" derived from the settings, a preset in one
   # undo step leaving the settings outside it, saved and loaded, scenes stored before presets, the generator's checks.
   @{ Name = "render_presets"; Tier = "smoke"; Covers = @("${P}videopost/render_settings_*", "${P}videopost/cycles_videopost.*", "${R}description/vpcyclesrender.*",
                                          "${R}strings_en-US/description/vpcyclesrender.str", "tools/make_settings.py") },
@@ -281,13 +281,13 @@ $c4dTests = @(
   @{ Name = "motion_blur"; Covers = @("${P}scene/mesh_export.*", "${P}scene/camera_export.*", "${P}videopost/*", "${B}render/settings.py", "${B}scene/objects.py") },
   @{ Name = "passes"; Covers = @("${P}scene/light_export.*", "${P}videopost/*","${B}final/__init__.py", "${B}render/settings.py", "${B}scene/objects.py", "tools/make_settings.py", "${R}description/vpcyclesrender.*") },
   @{ Name = "region"; Covers = @("${P}videopost/cycles_videopost.*", "${B}final/__init__.py") },
-  # The Output tab's "Files Written by Blender" (0.3.0, F6): the settings, a still from a saved document
+  # The Output tab's "Files Written by Blender" (0.3.0): the settings, a still from a saved document
   # (tokens, a relative path, Cryptomatte named as in Cinema 4D, the passes chosen for the file, the
   # picture unchanged), no file for other renders, an animation through Commandline.exe named per frame.
   @{ Name = "file_output"; Settings = @{ g_cyclesRenderLogCalls = "true" }; Covers = @("${P}videopost/file_output.*", "${P}videopost/cycles_videopost.*", "${P}videopost/render_settings_map.*",
                                       "${P}scene/scene_exporter.*", "${P}materials/material_export.*", "${R}description/vpcyclesrender.*",
                                       "${R}strings_en-US/description/vpcyclesrender.str", "tools/make_settings.py", "${B}final/*", "tests/bridge/exr_info.py") },
-  # The key of a stored reference picture (T1): the walk of a document the same for the same scene and different for each
+  # The key of a stored reference picture (the new baseline): the walk of a document the same for the same scene and different for each
   # single change, every other part of the key, the plugin's bytes with a Cycles Scatter, our video post not called by a
   # Standard render, a stored picture back to the bit.
   @{ Name = "reference_store"; OnHold = "the new baseline (T1) is postponed: its control check that a Cycles render calls our video post failed on 2026-12-02, and stored references are off unless -StoredReferences"
@@ -300,7 +300,7 @@ $c4dTests = @(
                 "${P}materials/material_export.*", "tests/c4d/data/volume_box.vdb") },
   @{ Name = "hair_particles"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/curves_export.*", "${B}scene/curves.py", "${B}scene/pointclouds.py", "${P}scene/document_colors.*") },
-  # Hair (0.3.0, F2): the hair material's shape against the hairs Cinema 4D generates, a texture tag's material
+  # Hair (0.3.0): the hair material's shape against the hairs Cinema 4D generates, a texture tag's material
   # for the colour, and which changes make the IPR generate a hair again.
   @{ Name = "hair"; Settings = @{ g_cyclesRenderCapture = "<file>"; g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/curves_export.*", "${P}scene/scene_writer.*", "${B}scene/curves.py") },
@@ -322,32 +322,32 @@ $c4dTests = @(
   @{ Name = "redshift_lookalikes"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/redshift_lookalikes.*", "${P}materials/redshift_nodes.*", "${P}materials/redshift_material.*", "${P}materials/material_export.*",
                 "${P}scene/scene_exporter.*", "${B}scene/objects.py", "${B}scene/instancers.py", "${B}scene/materials.py", "${P}scene/redshift_ids.h") },
-  # Data of the scene a material reads by name (0.3.0, F12 and F13): per particle on a point cloud and on instances, per
+  # Data of the scene a material reads by name (0.3.0): per particle on a point cloud and on instances, per
   # MoGraph clone, an object's user data, vertex maps and vertex colours, through Redshift's user data and attribute
   # nodes and a Cycles graph's Attribute node, each next to Redshift's own render.
   @{ Name = "scene_data"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/element_data.*", "${P}materials/redshift_scene_data.*", "${P}materials/redshift_nodes.*", "${P}materials/redshift_lookalikes.*",
                 "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}scene/curves_export.*", "${P}scene/scene_exporter.*",
                 "${B}scene/pointclouds.py", "${B}scene/instancers.py", "${B}scene/objects.py", "${B}scene/common.py") },
-  # A Redshift dome light against Redshift: its map and colour, Intensity, Basic colours, no environment, and (0.3.0, F13 W21) its
+  # A Redshift dome light against Redshift: its map and colour, Intensity, Basic colours, no environment, and (0.3.0) its
   # ray contributions and several domes on a diffuse, a mirror and a glass ball, Cycles and Eevee.
   @{ Name = "redshift_dome"; Tier = "versions"; Covers = @("${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${B}scene/world.py",
                                        "${P}scene/scene_exporter.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
-  # Redshift's volume material, the Standard Volume (0.3.0, F13 W25), against Redshift: its extinction, scattering and phase, emission
+  # Redshift's volume material, the Standard Volume (0.3.0), against Redshift: its extinction, scattering and phase, emission
   # and black body on a box of constant density, a smoke and a fire column with the parity scenes' graphs, on Redshift's Volume
   # object, a Volume Loader and a Volume Builder, Cycles and Eevee; what is not translated named.
   @{ Name = "redshift_volume"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/redshift_volume.*", "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*",
                 "${P}materials/redshift_scene_data.*", "${P}materials/material_export.*", "${P}scene/volume_export.*",
                 "${P}scene/scene_exporter.*", "${P}scene/redshift_ids.h", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb") },
-  # Octane materials (0.4.0, O2 step 1), against OctaneRender itself: the Octane Material's Diffuse, Glossy, Specular, Metallic and
+  # Octane materials (0.4.0), against OctaneRender itself: the Octane Material's Diffuse, Glossy, Specular, Metallic and
   # Universal types and Standard Surface, the channel rule (colour, float, texture, mix, switch), RGB Spectrum, Float and Image
   # Texture (colour spaces, legacy gamma, power, invert, border modes, Transform), the texture tag's tiles and offset, OCIO and
   # Basic documents; what is not translated named. Field Octane: loads Octane (skipped where it is not installed).
   @{ Name = "octane_materials"; Octane = $true
      Covers = @("${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "${P}scene/document_colors.*",
                 "tests/c4d/lib/octane.py") },
-  # Octane's shader kinds and emissions (0.4.0, O2 step 2), against OctaneRender itself: Mix, Cosine Mix, Multiply, Add, Subtract,
+  # Octane's shader kinds and emissions (0.4.0), against OctaneRender itself: Mix, Cosine Mix, Multiply, Add, Subtract,
   # Invert, Clamp, Comparison, the channel nodes, Color Correction, Gradient, Checks, Falloff, Transform and UVW Transform, the
   # Image Texture's border modes per direction and its invert before decoding, the references and reroutes; Blackbody and Texture
   # Emission (power per area, surface brightness, normalize, temperature, double sided, opacity) and the light they throw; what is
@@ -355,21 +355,21 @@ $c4dTests = @(
   @{ Name = "octane_nodes"; Octane = $true
      Covers = @("${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "${P}scene/scene_exporter.*",
                 "tests/c4d/lib/octane.py") },
-  # Octane's Mix, Composite and Layered materials (0.4.0, O2 step 3), against OctaneRender itself: the amount and masks (a texture's
+  # Octane's Mix, Composite and Layered materials (0.4.0), against OctaneRender itself: the amount and masks (a texture's
   # red channel), slot order, nesting, the Sub Material shader of each type and both layouts, the Material Layer's types in a Layered
   # material's slots and in a material's own link (face on and on balls), the parts' emission, the Null and Shadow Catcher materials;
   # what is not translated named. Field Octane.
   @{ Name = "octane_layers"; Octane = $true
      Covers = @("${P}materials/octane_layers.*", "${P}materials/octane_material.*", "${P}materials/octane_nodes.*", "${P}scene/octane_ids.h",
                 "${P}materials/material_export.*", "${P}scene/scene_exporter.*", "${B}scene/objects.py", "tests/c4d/lib/octane.py") },
-  # Octane's OpenPBR and Physical Optics materials (0.4.0, O8), against OctaneRender itself: their inputs read by pin id from the
+  # Octane's OpenPBR and Physical Optics materials (0.4.0), against OctaneRender itself: their inputs read by pin id from the
   # dynamic node's sub-containers, OpenPBR input by input as a Principled BSDF (face on, glass and coat on balls, roughness balls on a
   # black floor, its one-sided emission in the dark), Physical Optics as a look-alike; MaterialX Surface and what else is not
   # translated named. Field Octane.
   @{ Name = "octane_openpbr"; Octane = $true
      Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*", "${P}materials/octane_material.*",
                 "${P}materials/octane_nodes.*", "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
-  # Octane's MaterialX Surface material (0.4.0, M), against OctaneRender itself: its graph of MaterialX BSDF nodes (generic Octane
+  # Octane's MaterialX Surface material (0.4.0), against OctaneRender itself: its graph of MaterialX BSDF nodes (generic Octane
   # Shaders of a node type, inputs by pin id) as Blender shaders: each lobe's inputs on planes, layer, mix, add and multiply, the
   # lobes and stacks on balls each alone in its picture, the roughness (alpha) on mirror balls over a black floor, the normalmap
   # node, the MaterialX texture nodes (values, placement on 8 x 8 points a plane, the noises by their statistics), what is not
@@ -377,40 +377,40 @@ $c4dTests = @(
   @{ Name = "octane_materialx"; Octane = $true
      Covers = @("${P}materials/octane_materialx.*", "${P}materials/octane_materialx_nodes.cpp", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*",
                 "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
-  # A scene whose materials came from real .mtlx files through Octane's own "Import MaterialX" (0.4.0, M), against OctaneRender
+  # A scene whose materials came from real .mtlx files through Octane's own "Import MaterialX" (0.4.0), against OctaneRender
   # itself: which node kinds, pins and links the import made, and each material alone on a ball and on a plane; what is not
   # translated fails. The import is a menu entry with a file dialog, so the scene is made by hand and kept with the local
   # scenes: field Needs, skipped while it is missing. Field Octane.
   @{ Name = "octane_materialx_import"; Octane = $true; Needs = "internal\Test Scenes\materialx\materialx_imported.c4d"
      Covers = @("${P}materials/octane_materialx.*", "${P}materials/octane_materialx_nodes.cpp", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*",
                 "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
-  # Octane's Hair material (0.4.0, O8), against OctaneRender itself: as Blender's Principled Hair BSDF on a mesh (albedo, roughness,
+  # Octane's Hair material (0.4.0), against OctaneRender itself: as Blender's Principled Hair BSDF on a mesh (albedo, roughness,
   # IOR, opacity, offset, melanin) and on Cinema 4D hair (curtains of strands, their coverage); what is not translated named.
   # Field Octane.
   @{ Name = "octane_hair"; Octane = $true
      Covers = @("${P}materials/octane_surfaces.*", "${P}materials/octane_layers.*", "${P}scene/octane_ids.h", "${P}scene/curves_export.*",
                 "${B}scene/curves.py", "tests/c4d/lib/octane.py") },
-  # Octane's media inside a surface (0.4.0, O2 step 4), against OctaneRender itself: Absorption and Scattering in glass, Universal,
+  # Octane's media inside a surface (0.4.0), against OctaneRender itself: Absorption and Scattering in glass, Universal,
   # Diffuse and Null materials as a volume inside (per metre, colours, inversion, units, the step, emission), opaque types unchanged;
   # Random Walk and a dense Scattering medium as the surface's subsurface (a look-alike on balls); what is not translated named.
   # Field Octane.
   @{ Name = "octane_media"; Octane = $true
      Covers = @("${P}materials/octane_medium.cpp", "${P}materials/octane_material.*", "${P}materials/octane_layers.*", "${P}materials/octane_nodes.h",
                 "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
-  # Octane's Displacement node (0.4.0, O2 step 4), against OctaneRender itself: a plane lifted by height x (red channel - mid level)
+  # Octane's Displacement node (0.4.0), against OctaneRender itself: a plane lifted by height x (red channel - mid level)
   # in document units, scaled, in the Octane Material, Standard Surface and a Mix material; a step's profile; vertex displacement;
   # what is not translated named. Field Octane.
   @{ Name = "octane_displacement"; Octane = $true
      Covers = @("${P}materials/octane_emission.cpp", "${P}materials/octane_material.*", "${P}materials/octane_layers.*", "${P}materials/octane_nodes.h",
                 "${P}scene/octane_ids.h", "${P}materials/material_export.*", "tests/c4d/lib/octane.py") },
-  # Octane's procedural textures (0.4.0, O2 step 5), against OctaneRender itself: Noise (five types), Turbulence, Marble, Ridged fractal
+  # Octane's procedural textures (0.4.0), against OctaneRender itself: Noise (five types), Turbulence, Marble, Ridged fractal
   # and the Cinema 4D noise node's 31 types as look-alikes (mean, spread and feature size per cell, the margins of redshift_noise); the
   # Sine, Triangle and Saw waves, W coordinate and Polygon side exact; Dirt and Curvature on a cube on a floor as look-alikes (profiles);
   # what is not translated named. Field Octane.
   @{ Name = "octane_procedurals"; Octane = $true
      Covers = @("${P}materials/octane_noise.cpp", "${P}materials/octane_geometry.cpp", "${P}materials/noise_lookalike.*", "${P}materials/octane_nodes.*",
                 "${P}materials/octane_placement.cpp", "${P}materials/octane_color.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
-  # Octane's lights (0.4.0, O3), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
+  # Octane's lights (0.4.0), against OctaneRender itself: a Cinema 4D light with the Octane Light tag read as Octane's light
   # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
   # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,
   # analytic, cylinder and cube as look-alikes); light linking through "C4D Light Linking"; a Cycles Light tag winning; what is not
@@ -418,19 +418,19 @@ $c4dTests = @(
   @{ Name = "octane_lights"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/octane_light.*", "${P}scene/octane_ids.h", "${P}scene/light_export.*", "${P}lights/light_tag.*", "${P}scene/scene_exporter.*",
                 "${P}materials/octane_emission.cpp", "${B}scene/lights.py", "tests/c4d/lib/octane.py") },
-  # Octane's environments (0.4.0, O4), against OctaneRender itself: the Environment tag's colour, power and texture seen and lighting,
+  # Octane's environments (0.4.0), against OctaneRender itself: the Environment tag's colour, power and texture seen and lighting,
   # an HDRI's orientation with RotX, RotY and the Sky turned, the primary and the visible environment, which environment counts,
   # Octane's default white for a scene without one, the Daylight tag as a look-alike. Field Octane.
   @{ Name = "octane_environment"; Octane = $true
      Covers = @("${P}scene/octane_environment.*", "${P}scene/environment_export.*", "${P}scene/octane_ids.h", "${P}scene/scene_exporter.*",
                 "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${B}scene/world.py", "tests/c4d/lib/octane.py") },
-  # Octane's Scatter (0.4.0, O5), against OctaneRender itself: its copies read from its MoGraph data (their number and places against
+  # Octane's Scatter (0.4.0), against OctaneRender itself: its copies read from its MoGraph data (their number and places against
   # the data, the picture against Octane's), one, two and three children, a group, the distributions, effectors, the ranges, moved,
   # in a Null, switched off, the display type, per-copy data for materials; what the data does not carry named. Field Octane.
   @{ Name = "octane_scatter"; Octane = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
      Covers = @("${P}scene/octane_scatter.*", "${P}scene/octane_ids.h", "${P}scene/scene_exporter.*", "${P}scene/element_data.*",
                 "${B}scene/instancers.py", "tests/c4d/lib/octane.py") },
-  # Octane's volume object and its Volume Medium (0.4.0, O6), against OctaneRender itself at a fine "Volume step %": the fog volume's
+  # Octane's volume object and its Volume Medium (0.4.0), against OctaneRender itself at a fine "Volume step %": the fog volume's
   # absorption, scattering and phase, the units, the texture (Octane's, and Cinema 4D's sampled into a grid), gamma and edge feather;
   # the VDB type's units, grid mappings, scales, emission and its ramp, a file's depth seen from the side; switched off, in a Null,
   # cloned; what is not translated named. Field Octane.
@@ -438,20 +438,20 @@ $c4dTests = @(
      Covers = @("${P}scene/octane_volume.*", "${P}materials/octane_medium.cpp", "${P}materials/octane_color.cpp", "${P}scene/octane_ids.h",
                 "${P}scene/volume_export.*", "${P}scene/fog_export.*", "${P}scene/scene_exporter.*", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb",
                 "tests/c4d/lib/octane.py") },
-  # Octane's Gaussian Splat object (0.4.0, G1) as a `splats` item, against OctaneRender itself on Blender 5.3: the markers of a
+  # Octane's Gaussian Splat object (0.4.0) as a `splats` item, against OctaneRender itself on Blender 5.3: the markers of a
   # file of the test's own where Octane renders them, with each coordinate conversion and the object moved and turned; the tint
   # and intensity; the settings without a counterpart named; its numbered file sequence at several frames with each playback, an
-  # offset and a missing file (G2b); on Blender 5.0 to 5.2 the console's line. Field Octane.
+  # offset and a missing file; on Blender 5.0 to 5.2 the console's line. Field Octane.
   @{ Name = "octane_splat"; Octane = $true; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/octane_splat.*", "${P}scene/splat_export.*", "${P}scene/octane_ids.h", "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*",
                 "${B}scene/splats.py", "${B}scene/splat_files.py", "tests/bridge/splat_data.py", "tests/c4d/lib/octane.py") },
-  # What else an Octane scene has, named in the console and not translated (0.4.0, O7): the render camera's Octane Camera tag, the
+  # What else an Octane scene has, named in the console and not translated (0.4.0): the render camera's Octane Camera tag, the
   # Object and Rest Position tags, Vectron, the ORBX Loader, Decal and Unit Volume, Octane's render settings (kernel,
   # clay, render layers, passes, AOVs), each once per render; none for a scene without them or with them switched off. Field Octane.
   @{ Name = "octane_notes"; Octane = $true
      Covers = @("${P}scene/octane_notes.*", "${P}scene/octane_ids.h", "${P}scene/octane_environment.*", "${P}scene/scene_exporter.*",
                 "${P}scene/scene_writer.*", "tests/c4d/lib/octane.py") },
-  # Octane's camera and object settings (0.4.0, P1 to P4), against OctaneRender itself: the Camera tag's Imager (exposure, gamma,
+  # Octane's camera and object settings (0.4.0), against OctaneRender itself: the Camera tag's Imager (exposure, gamma,
   # saturation, clip to white, highlight compression, white point, vignetting; off), its thin lens's blur (two apertures, two focal
   # depths, auto focus, a hexagon, the aspect), the Object tag's camera and shadow visibility (gone, in the mirror, the shadow, through
   # glass, a Null above, a tag below); the Cycles tags winning, the Render Settings' switch; what is not translated named. Field Octane.
@@ -459,14 +459,14 @@ $c4dTests = @(
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/camera_export.*", "${P}scene/scene_exporter.*", "${P}scene/octane_notes.*", "${P}scene/document_colors.h",
                 "${P}videopost/render_settings_*", "tools/make_settings.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
-  # The Octane Camera tag's post processing (0.4.0, P5), against OctaneRender itself: bloom (power, film switch, spread's end, cutoff,
+  # The Octane Camera tag's post processing (0.4.0), against OctaneRender itself: bloom (power, film switch, spread's end, cutoff,
   # exposure) and glare (rays, angle) as "Lens Glare", chromatic aberration as "Lens Chromatic Aberration" (each channel across an
   # edge), the Render Settings' switch; lens flare, light beams, fog and the parts not translated named. Field Octane.
   @{ Name = "octane_post"; Octane = $true
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*", "${P}tags/imager_effects*", "${P}videopost/render_settings_*",
                 "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
-  # What X-Particles makes as geometry (0.4.0, X1): its generator in the four modes, sprites and the planar mesher next to the
+  # What X-Particles makes as geometry (0.4.0): its generator in the four modes, sprites and the planar mesher next to the
   # Standard renderer (copies against the particles, per colour); trails as curves as sent (saved as a .blend and read in Blender:
   # count, points, radius by each thickness mode and the Redshift Object tag) and next to Redshift; what is not translated named
   # once per kind. Field XParticles: loads X-Particles (skipped where it is not installed).
@@ -474,27 +474,27 @@ $c4dTests = @(
      Covers = @("${P}scene/xparticles_*", "${P}scene/curves_export.*", "${P}scene/redshift_ids.h", "${P}scene/scene_dump.*",
                 "${B}scene/curves.py", "${P}scene/blend_saver.*", "tests/bridge/curves_check.py") },
   # What of Cycles 4D (INSYDIUM's Cycles renderer, inside X-Particles' Fused) a scene holds, named in the console once per kind
-  # (0.4.0, Y0): its light objects, sky, environment, volume, its object, light, curve and attribute tags, its materials, the
+  # (0.4.0): its light objects, sky, environment, volume, its object, light, curve and attribute tags, its materials, the
   # camera tag on the render camera, its render settings; none where they are switched off or absent. Field XParticles.
   @{ Name = "cycles4d_notes"; XParticles = $true; Settings = @{ g_cyclesRenderDumpFile = "<file>" }
      Covers = @("${P}scene/cycles4d_*", "${P}scene/scene_exporter.*", "${P}scene/scene_dump.*") },
-  # Cycles 4D's lights and world (0.4.0, Y2), next to Cycles 4D itself: soft box and ring light on a card (strengths, colours), the
+  # Cycles 4D's lights and world (0.4.0), next to Cycles 4D itself: soft box and ring light on a card (strengths, colours), the
   # soft box's screen seen; the spot light on its own (Cycles 4D renders no light from it); Cinema 4D's lights in a scene set up for
   # Cycles 4D (omni, spot, area, disc, a sun and the cyLight tag) and outside one; the black world, the cySky; the switch "Lights and
   # World" off; the console lines. Field XParticles.
   @{ Name = "cycles4d_lights"; XParticles = $true
      Covers = @("${P}scene/cycles4d_*", "${P}scene/light_export.*", "${P}scene/environment_export.*", "${P}scene/scene_exporter.*",
                 "${P}materials/material_export.*", "${P}videopost/render_settings_*", "tools/make_settings.py") },
-  # Cycles 4D's camera and object tags (0.4.0, Y3), next to Cycles 4D itself: the cyCamera tag's exposure and depth of field (blur
+  # Cycles 4D's camera and object tags (0.4.0), next to Cycles 4D itself: the cyCamera tag's exposure and depth of field (blur
   # sizes, ratio, blades; F-Stop against the thin lens), the Cycles Camera tag winning; the cyObject tag's visibility as inherited,
   # shadow and shadow catcher; the switch "Camera and Object Tags" off; the console lines. Field XParticles.
   @{ Name = "cycles4d_camera"; XParticles = $true
      Covers = @("${P}scene/cycles4d_*", "${P}scene/camera_export.*", "${P}scene/imager_export.*", "${P}scene/scene_exporter.*",
                 "${P}ipr/ipr_controller.*", "${P}videopost/render_settings_*", "tools/make_settings.py") },
-  # The particles of an X-Particles emitter (0.4.0, X2), read through X-Particles' Python module from the plugin, next to Redshift
+  # The particles of an X-Particles emitter (0.4.0), read through X-Particles' Python module from the plugin, next to Redshift
   # with its Object tag (geometry, the Scale Multiplier, Redshift's user data nodes and a Cycles graph's Attribute node reading
   # colour, age, id, size, life, velocity, distance, group, mass, temperature; the default material); as sent (a .blend read in
-  # Blender); a bare emitter (0.4.0, X4: its sizes and colours, as sent), which tag decides (the Cycles Object tag's
+  # Blender); a bare emitter (0.4.0: its sizes and colours, as sent), which tag decides (the Cycles Object tag's
   # "Render Particles as Spheres" and Size Multiplier, Redshift's "Disabled", Cycles 4D's tag), an emitter a generator or trail
   # links; no module; 100 000 particles timed; the IPR; frame by frame on the command-line renderer. Field XParticles.
   @{ Name = "xparticles_particles"; XParticles = $true
@@ -502,7 +502,7 @@ $c4dTests = @(
      Covers = @("${P}scene/xparticles_*", "${P}scene/curves_export.*", "${P}scene/element_data.*", "${P}scene/redshift_ids.h",
                 "${P}tags/object_tag.*", "${R}description/tcyclesobject.*",
                 "${P}materials/redshift_scene_data.*", "${B}scene/pointclouds.py", "${P}scene/blend_saver.*", "tests/bridge/pointcloud_check.py") },
-  # Redshift's Sun & Sky as a look-alike (0.3.0, F13 W20): the sky's and the sun's light, colour and what the camera sees by sun
+  # Redshift's Sun & Sky as a look-alike (0.3.0): the sky's and the sun's light, colour and what the camera sees by sun
   # elevation and sky model, "Background" off, the multiplier, a lone Physical Sun, Cycles and Eevee.
   @{ Name = "redshift_sky"; Tier = "versions"; Covers = @("${P}scene/redshift_sky.*", "${P}scene/environment_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
                                       "${P}scene/scene_exporter.*", "${B}scene/world.py", "${B}scene/lights.py", "tests/c4d/data/redshift_sun_sky.c4d") },
@@ -511,20 +511,20 @@ $c4dTests = @(
   @{ Name = "redshift_lights"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/light_export.*", "${P}scene/redshift_ids.h", "${P}scene/document_colors.*", "${P}lights/light_tag.*", "${P}lights/light_settings.*", "${B}scene/lights.py",
                 "${P}scene/scene_exporter.*", "${P}scene/coords.*", "tests/c4d/lib/redshift_basic.py") },
-  # An object without a material in its display colour (0.3.0, F13 W26), against Redshift and the Standard renderer, OCIO and Basic.
+  # An object without a material in its display colour (0.3.0), against Redshift and the Standard renderer, OCIO and Basic.
   @{ Name = "display_colour"; Tier = "versions"; Covers = @("${P}scene/scene_exporter.*", "${P}materials/material_export.*", "${P}scene/document_colors.*", "tests/c4d/lib/redshift_basic.py") },
-  # Cinema 4D's Background object (0.3.0, F13 W31): what the camera sees, against the Standard renderer; it lights nothing.
+  # Cinema 4D's Background object (0.3.0): what the camera sees, against the Standard renderer; it lights nothing.
   @{ Name = "background_object"; Covers = @("${P}scene/environment_export.*", "${P}scene/scene_exporter.*", "${B}scene/world.py") },
-  # The Falloff shader and every blend mode of the Fusion and Layer shaders as nodes, against the Standard renderer (0.3.0, F13 W30, W32).
   @{ Name = "noise_shader"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}materials/shader_noise.*", "${P}materials/noise_lookalike.*", "${P}materials/shader_translate.*") },
+  # The Falloff shader and every blend mode of the Fusion and Layer shaders as nodes, against the Standard renderer (0.3.0).
   @{ Name = "shader_layers"; Covers = @("${P}materials/shader_translate.*", "${P}materials/shader_blend.*", "${P}materials/shader_layer.*", "${B}scene/materials.py") },
-  # The Cel shader (Eevee exactly through Shader to RGB, a look-alike in Cycles) and the Lumas shader, against the Standard renderer (0.3.0, F13 W33).
-  # The fog of Cinema 4D's Environment object as a world volume, against the Standard renderer (0.3.0, F13 W28).
+  # The fog of Cinema 4D's Environment object as a world volume, against the Standard renderer (0.3.0).
   @{ Name = "environment_fog"; Covers = @("${P}scene/environment_export.*", "${P}scene/scene_exporter.*", "${B}scene/world.py") },
+  # The Cel shader (Eevee exactly through Shader to RGB, a look-alike in Cycles) and the Lumas shader, against the Standard renderer (0.3.0).
   @{ Name = "toon"; Covers = @("${P}materials/shader_lighting.*", "${P}materials/shader_translate.*", "${P}materials/shader_layer.*", "${P}scene/light_falloff.*", "${B}scene/materials.py") },
-  # What renders in Redshift or the Standard renderer and is not translated is named in the console (0.3.0, F13 W0).
+  # What renders in Redshift or the Standard renderer and is not translated is named in the console (0.3.0).
   @{ Name = "untranslated_notes"; Tier = "versions"; Covers = @("${P}scene/scene_exporter.*", "${P}materials/redshift_material.*", "${P}scene/redshift_ids.h") },
-  # Objects as sources (0.3.0, F12): the Texture Coordinate node's link to an object of the scene, its axes in the picture
+  # Objects as sources (0.3.0): the Texture Coordinate node's link to an object of the scene, its axes in the picture
   # (a null, moved, turned, through its parent, a camera, a hidden cube, named twice, deleted, saved and loaded, Eevee),
   # nothing more sent without one, and the IPR sending the `empty` alone while the object moves, Cycles and Eevee.
   @{ Name = "node_objects"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
@@ -533,7 +533,7 @@ $c4dTests = @(
                 "tools/make_nodes.py", "${B}scene/objects.py", "${B}scene/materials.py", "${B}scene/__init__.py") },
   @{ Name = "cycles_nodes"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}nodespace/*", "${P}materials/cycles_*", "${R}nodes/*", "tools/make_nodes.py", "tools/dump_blender_nodes.py", "${B}scene/materials.py", "${P}ipr/ipr_testhook.*") },
-  # Converting a material (0.4.0, C1): a material of each kind and of each gap of the design translated, written as a material of
+  # Converting a material (0.4.0): a material of each kind and of each gap of the design translated, written as a material of
   # Cycles nodes and translated again is the same graph after the normal form of tests/c4d/lib/graph_normal.py (Color Ramps of 20 and
   # 32 stops, a Float Curve, texel sizes, a baked file kept, a named colour space in a Basic document, a presence flag announced, a
   # volume inside a mesh); the places written are the Node Editor's own type; each original and its conversion render alike.
@@ -541,7 +541,7 @@ $c4dTests = @(
      Covers = @("${P}materials/cycles_graph_writer.*", "${P}nodespace/node_place.*", "${P}session/json_reader.*", "${P}ipr/ipr_testhook_convert.cpp",
                 "${P}materials/material_export.*", "${P}materials/cycles_node_material.*", "${P}materials/node_graph.*", "${P}nodespace/cycles_nodes.*",
                 "${P}nodespace/cycles_nodes_table.h", "${R}nodes/*", "tools/make_nodes.py", "tests/c4d/lib/graph_normal.py") },
-  # The command "Convert to Cycles Material" (0.4.0, C2 and C3): greyed without a selection; a mixed selection converted beside the
+  # The command "Convert to Cycles Material" (0.4.0): greyed without a selection; a mixed selection converted beside the
   # originals (Standard, Redshift, Standard node material), the others passed over and counted (Cycles nodes, Hair, an Octane material
   # saved with Octane and opened without it, tests/c4d/data/octane_material.c4d); one undo step and redo; each original and its
   # conversion rendered alike; "Replace on Objects" and its undo; the pictures kept in "tex" and used again; a document never saved
@@ -549,14 +549,14 @@ $c4dTests = @(
   @{ Name = "convert_command"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/convert_command.*", "${P}materials/convert_material.*", "${P}materials/cycles_graph_writer.*", "${P}materials/material_export.*",
                 "${P}materials/exchange_material.*", "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h", "tests/c4d/data/octane_material.c4d") },
-  # Octane materials converted by "Convert to Cycles Material" (0.4.0, C3): every material type the exporter translates (the Octane
+  # Octane materials converted by "Convert to Cycles Material" (0.4.0): every material type the exporter translates (the Octane
   # Material's six types, with an Image Texture, a Noise and Checks, Standard Surface, Mix, Composite, Layered, Null, Shadow Catcher,
   # Portal, OpenPBR, Physical Optics, Hair; Clipping and MaterialX Surface in their grey) each rendered in Cycles Render next to its
   # original there. Field Octane: Octane is loaded (nothing is rendered with it).
   @{ Name = "convert_octane"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}materials/convert_command.*", "${P}materials/convert_material.*", "${P}materials/cycles_graph_writer.*", "${P}materials/octane_*",
                 "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
-  # A material of Cycles nodes converted to a Redshift material (0.4.0, C4; "Convert to Redshift Material"): per node kind the
+  # A material of Cycles nodes converted to a Redshift material (0.4.0; "Convert to Redshift Material"): per node kind the
   # original in Cycles Render (A), the conversion in Redshift (B) and in Cycles Render (C), A-B within 0.05 and A-C within 0.005
   # (the forward translation's inverse; its known differences with their own limits); the lines of what is left out, the refusals of
   # an empty surface and of a world material, the names and places; the command with its pass-overs, undo and "Replace on Objects"
@@ -565,7 +565,7 @@ $c4dTests = @(
      Covers = @("${P}materials/redshift_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
                 "${P}materials/redshift_material.*", "${P}materials/redshift_nodes.*", "${P}materials/cycles_node_material.*", "${P}nodespace/node_place.*",
                 "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h") },
-  # A material of Cycles nodes converted to Octane materials (0.4.0, C4; "Convert to Octane Material"): per node kind on balls under a
+  # A material of Cycles nodes converted to Octane materials (0.4.0; "Convert to Octane Material"): per node kind on balls under a
   # uniform white the original in Cycles Render (A), the conversion in Octane (B) and in Cycles Render (C), A-B within 0.07 and A-C
   # within 0.01 (the forward translation's inverse; its known differences and the steps per channel in ACEScg with their own limits),
   # the colour nodes again in a Basic document; the Transform and OpenPBR's pins read back, a Mix material's parts, the lines and
@@ -575,7 +575,7 @@ $c4dTests = @(
      Covers = @("${P}materials/octane_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
                 "${P}materials/octane_*", "${P}scene/octane_ids.h", "${P}scene/document_colors.*", "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h",
                 "tests/c4d/lib/octane.py") },
-  # A material of Cycles nodes converted to a node material of the Standard node space (0.4.0, C4; "Convert to Standard Node Material",
+  # A material of Cycles nodes converted to a node material of the Standard node space (0.4.0; "Convert to Standard Node Material",
   # a look-alike of BSDF layers): per node kind the original in Cycles Render (A) and the conversion in the Standard renderer (B),
   # compared on the ball (the floor differs between the two renderers whatever the ball wears): within 0.2, 0.07 for an exact rule,
   # the look-alikes' own limits with their reasons; the lines and refusals, the names and places; the command with its pass-overs,
@@ -589,7 +589,7 @@ $c4dTests = @(
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
                 "${B}scene/cameras.py", "${P}ipr/ipr_controller.*", "${R}icons/*", "tools/make_icons.py") },
-  # The Imager tab of the Cycles Camera tag (0.3.0, F10): the layers set as the Attribute Manager sets them,
+  # The Imager tab of the Cycles Camera tag (0.3.0): the layers set as the Attribute Manager sets them,
   # the item sent, the picture with and without effects, opacity, order, Eevee, an effect the Blender in use
   # lacks, another camera, saving, copying, undo, and the IPR (its picture the final frame's, a value alone).
   @{ Name = "imager"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
@@ -597,34 +597,34 @@ $c4dTests = @(
                 "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}sdk_compat.h",
                 "${B}scene/compositor.py", "${B}final/__init__.py",
                 "${B}viewport/__init__.py", "${B}server.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
-  # The camera's exposure in its two places (0.3.0, F13 W6): the Imager layer "Exposure" and the Color tab, each
+  # The camera's exposure in its two places (0.3.0): the Imager layer "Exposure" and the Color tab, each
   # doubling the picture per stop and agreeing with the other, Cycles and Eevee, final frames and the IPR.
   @{ Name = "camera_exposure"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/imager_*", "${P}tags/camera_tag.*", "${P}scene/imager_export.*", "${P}scene/redshift_camera.*", "${R}description/tcyclescamera.*",
                 "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${B}scene/compositor.py", "${B}final/__init__.py",
                 "${B}viewport/__init__.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
-  # The engine of an Imager layer (0.3.0, F13): a layer for the other engine changes nothing, final frames and the IPR.
+  # The engine of an Imager layer (0.3.0): a layer for the other engine changes nothing, final frames and the IPR.
   @{ Name = "imager_engine"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/imager_*", "${P}scene/imager_export.*", "${R}description/tcyclescamera.*", "${P}ipr/ipr_controller.*",
                 "${P}scene/scene_exporter.*") },
-  # The Imager effect "Edges" (0.3.0, F13): lines on the outline and creases of a known cube from depth, normals and the
+  # The Imager effect "Edges" (0.3.0): lines on the outline and creases of a known cube from depth, normals and the
   # picture, Cycles and Eevee, final frames and the IPR (the picture's edges in the IPR with Cycles).
   @{ Name = "imager_edges"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*", "${B}scene/compositor.py", "${B}server.py",
                 "${B}final/__init__.py", "${B}viewport/__init__.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
-  # Line Art on the Cycles Object tag (0.3.0, F14): the tab, lines on a cube's outline and creases and nowhere else, the
+  # Line Art on the Cycles Object tag (0.3.0): the tab, lines on a cube's outline and creases and nowhere else, the
   # width in pixels and in document units at two distances, a custom camera, two tags, a Cloner's clones, a fog left
   # out and named, Cycles and Eevee, final frames and the IPR (the lines following the IPR's own view, off, deleted).
   @{ Name = "line_art"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/lines_export.*", "${P}tags/object_tag.*", "${R}description/tcyclesobject.*", "${R}strings_en-US/description/tcyclesobject.str",
                 "${P}scene/scene_exporter.*", "${P}scene/camera_export.*", "${P}ipr/ipr_controller.*", "${B}scene/lines.py", "${B}scene/cameras.py",
                 "${B}server.py", "${B}viewport/__init__.py", "${B}final/__init__.py") },
-  # Redshift's camera effects and RS Post-Effects translated into Imager layers, against Redshift (0.3.0, F13 W7, W8): tone
+  # Redshift's camera effects and RS Post-Effects translated into Imager layers, against Redshift (0.3.0): tone
   # mapping, white point, vignetting, colour controls' exposure, bloom, streak, the order, by hand = translated, the switch.
   @{ Name = "redshift_effects"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*",
                 "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py") },
-  # Redshift's view in a Basic document by the switch "View in Basic Color Management" (0.3.0, F13 W1), against Redshift: the
+  # Redshift's view in a Basic document by the switch "View in Basic Color Management" (0.3.0), against Redshift: the
   # dome curve and coloured domes, Multi-Pass on and off, "Compensate for View Transform" off, Cycles and Eevee, final frames and
   # the IPR (window, snapshot); the switch off, an OCIO document and a Basic one without a Redshift light unchanged; the order
   # with the Imager; the console.
@@ -632,12 +632,12 @@ $c4dTests = @(
      Covers = @("${P}scene/redshift_view.*", "${P}scene/document_colors.*", "${P}videopost/cycles_videopost.*", "${P}ipr/ipr_image_area.*",
                 "${P}scene/environment_export.*", "${P}sdk_compat.h", "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*",
                 "tools/make_settings.py", "tests/c4d/lib/redshift_basic.py") },
-  # A Redshift camera's exposure ("EV Only", "Filmic", the shutter type "Movie", the Units Mode), against Redshift (0.3.0, F13 W6).
+  # A Redshift camera's exposure ("EV Only", "Filmic", the shutter type "Movie", the Units Mode), against Redshift (0.3.0).
   @{ Name = "redshift_camera"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_export.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
                 "${B}scene/compositor.py") },
-  # The Redshift camera's depth of field (and the RS Camera tag's) and Redshift lights' Softness, against Redshift (0.3.0, F13
-  # W12, W11): blur radii before and behind the focus, blades, aspect, a focus object, the Cycles Camera tag's precedence, Eevee,
+  # The Redshift camera's depth of field (and the RS Camera tag's) and Redshift lights' Softness, against Redshift (0.3.0):
+  # blur radii before and behind the focus, blades, aspect, a focus object, the Cycles Camera tag's precedence, Eevee,
   # the IPR; the shadow edge's width of point, spot and infinite lights.
   @{ Name = "redshift_blur"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
@@ -685,39 +685,39 @@ $c4dTests = @(
      Covers = @("${P}lights/*", "${R}description/ocycleslight.*", "${R}description/tcycleslight.*", "${R}strings_en-US/description/ocycleslight.str",
                 "${R}strings_en-US/description/tcycleslight.str", "${P}scene/light_export.*", "${B}scene/lights.py", "${R}icons/*", "tools/make_icons.py",
                 "${P}ipr/ipr_testhook.*") },
-  # The Cycles Fog object (0.3.0, F5): Beer-Lambert, colours, emission, shape against a Cube of the
-  # Standard renderer, the check, the IPR's move and value alone, the Add menu; the noise; the texture (F11
-  # step 2), which shares the shader fingerprint of the material exporter.
+  # The Cycles Fog object (0.3.0): Beer-Lambert, colours, emission, shape against a Cube of the
+  # Standard renderer, the check, the IPR's move and value alone, the Add menu; the noise; the texture,
+  # which shares the shader fingerprint of the material exporter.
   @{ Name = "fog_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/fog_object.*", "${P}scene/fog_export.*", "${R}description/ocyclesfog.*", "${R}strings_en-US/description/ocyclesfog.str",
                 "${P}ipr/ipr_add.*", "${P}scene/volume_export.*", "${B}scene/volumes.py", "${B}scene/meshes.py", "${R}icons/*", "tools/make_icons.py",
                 "${P}materials/material_export.*") },
-  # The Cycles Environment object (0.3.0, F4): colour, HDRI against the Sky in 22 directions, Blender's Sky
+  # The Cycles Environment object (0.3.0): colour, HDRI against the Sky in 22 directions, Blender's Sky
   # Texture and its sun, which environment is used, the world written alone in the IPR.
   @{ Name = "environment_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/environment_object.*", "${P}scene/environment_export.*", "${R}description/ocyclesenvironment.*",
                 "${R}strings_en-US/description/ocyclesenvironment.str", "${P}ipr/ipr_add.*", "${P}ipr/ipr_controller.*", "${B}scene/world.py",
                 "${R}icons/*", "tools/make_icons.py", "${P}nodespace/cycles_nodes_table.h",
                 "${P}materials/cycles_material.*", "${P}materials/cycles_node_material.*", "${P}nodespace/path_commands.*") },
-  # The Cycles Scatter object (0.3.0, F8): the four distributions and their determinism, the restrictions,
+  # The Cycles Scatter object (0.3.0): the four distributions and their determinism, the restrictions,
   # Normal Align, MoGraph effectors and fields (through effectors and on the object), the copies rendered against
   # the Standard renderer (places; a Cloner's clone colour), a surface below it, the IPR, 100,000 copies.
   @{ Name = "scatter_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/scatter_*", "${R}description/ocyclesscatter.*", "${R}strings_en-US/description/ocyclesscatter.str",
                 "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${B}scene/instancers.py",
                 "${R}icons/*", "tools/make_icons.py") },
-  # The Cycles Proxy object (0.3.0, F7): the file read by a Blender (the menu, the box, stale content), the
+  # The Cycles Proxy object (0.3.0): the file read by a Blender (the menu, the box, stale content), the
   # proxy's place against the same boxes built natively, two proxies of one file, a named collection, what is
   # not there, the frame offset, the file's lamp, the IPR (a move alone), a Cloner's and a Scatter's copies.
   @{ Name = "proxy_object"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/proxy_object.*", "${P}scene/proxy_export.*", "${R}description/ocyclesproxy.*", "${R}strings_en-US/description/ocyclesproxy.str",
                 "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${P}nodespace/path_commands.*",
                 "${B}scene/proxies.py", "${B}scene/__init__.py", "${B}server.py", "${R}icons/*", "tools/make_icons.py", "tests/bridge/make_proxy_blend.py") },
-  # The Cycles Splat object (0.4.0, G2): what it reads of a .ply, an .spz and a .splat for the viewport (once), and on Blender 5.3
+  # The Cycles Splat object (0.4.0): what it reads of a .ply, an .spz and a .splat for the viewport (once), and on Blender 5.3
   # the markers of a file of the test's own against balls built where the rule puts them (each format, each coordinate
   # conversion, moved, turned and scaled; the matrix sent), tint, lit, Alpha Min, visibility, a material of Cycles nodes, what
   # is missing named, the IPR (a move alone, a tint, another file, switched off); on Blender 5.0 to 5.2 the console's line
-  # that splats need 5.3, no item, the rest rendered. Its numbered file sequence (G2b): the range detected, the file of a frame
+  # that splats need 5.3, no item, the rest rendered. Its numbered file sequence: the range detected, the file of a frame
   # inside and outside the range with each setting, a missing file held or nothing and named, each file read once for the
   # viewport; rendered at several frames, followed by the IPR when the time changes, an animation through Commandline.exe.
   # Run it with -Blender 5.3 and with the default.
@@ -749,7 +749,7 @@ $c4dTests = @(
   @{ Name = "denoise"; Settings = @{ g_cyclesRenderIprTest = "true" }; Covers = @("${P}videopost/render_settings_*", "${P}ipr/ipr_controller.*", "${B}render/settings.py", "${B}viewport/*") },
   @{ Name = "baked_files"; Settings = @{ g_cyclesRenderIprTest = "true" }; GoneAfter = $true
      Covers = @("${P}materials/baked_files.*", "${P}platform/file_lock*", "${P}materials/shader_translate.*") },
-  # The scene saver "Blender (*.blend)" of File > Export (0.4.0, E2), through SaveDocument: listed, its option, the file in a
+  # The scene saver "Blender (*.blend)" of File > Export (0.4.0), through SaveDocument: listed, its option, the file in a
   # plain Blender (names, camera, settings, packed and copied files) rendered as the plugin renders the document, with Cycles
   # Render (Cycles, Eevee) and the Standard renderer (the defaults, the Preferences' engine), packing, a folder made, a path
   # refused, the changed flag, no Blender left. Blender writes the file, so it also runs on the other Blender versions, and a
@@ -758,7 +758,7 @@ $c4dTests = @(
      Covers = @("${P}scene/blend_saver.*", "${P}scene/blend_export.*", "${P}scene/scene_writer.*", "${P}videopost/cycles_videopost.*",
                 "${P}videopost/render_settings_map.*", "${R}description/fcyclesblendexport.*", "${R}strings_en-US/description/fcyclesblendexport.str",
                 "${P}main.cpp", "${B}export/*", "tests/bridge/blend_check.py") },
-  # A Cycles Render Scene opened (0.4.0, R2): Blender builds a scene and exports it as a .crs (R1's export); the scene loader
+  # A Cycles Render Scene opened (0.4.0): Blender builds a scene and exports it as a .crs (File > Export in Blender); the scene loader
   # (LoadDocument) builds the document, checked item by item against the file; the document rendered in Cycles Render against
   # Blender's own render of the scene; exported again as a .blend and rendered by Blender; Commandline.exe -cyclesrender-convert
   # writes the .c4d, with its exit codes and result files; a cut and a newer file refused. A loader's interface is the SDK's and
@@ -771,7 +771,7 @@ $c4dTests = @(
   # "Create Cycles Proxy" refused the same way before it asks for a file (read through the test hook).
   @{ Name = "export_blend_missing"; Settings = @{ g_cyclesRenderBlender = (Join-Path $out "no_blender_here\blender.exe"); g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/blend_saver.*", "${P}prefs/settings.*", "${P}objects/proxy_command.*") },
-  # "Create Cycles Proxy" (0.4.0, E3; CallCommand, the file question answered through the test hook): the selection's file (in a
+  # "Create Cycles Proxy" (0.4.0; CallCommand, the file question answered through the test hook): the selection's file (in a
   # plain Blender: those objects and their materials only, no camera, the baked picture packed), the proxy at the first object's
   # place, read, selected, the originals switched off; the scene rendered with the proxy as before, a proxy of a proxy too; one
   # undo per run; "Hide Originals" off; refused, failing, only a camera; the IPR running meanwhile ("verify"); no Blender left.
@@ -818,7 +818,7 @@ $c4dTests = @(
   @{ Name = "ipr_threads_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/ipr_controller.*", "${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_worker.*", "${P}ipr/ipr_trace.*",
                 "${P}ipr/ipr_testhook.*", "${P}session/frame_watcher.*", "${P}scene/camera_export.*", "${P}main.cpp", "tests/c4d/harness/*") },
-  # The Cycles Scatter read on the main thread while the drawing thread computes its copies (0.3.0, F11 step 3,
+  # The Cycles Scatter read on the main thread while the drawing thread computes its copies (0.3.0,
   # the fault behind the maintainer's freeze): every read whole, a stop of the threads ends a long Poisson build.
   # (No Blender is started; the Blender setting only lets it share the window tests' start.)
   @{ Name = "scatter_threads_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
@@ -832,7 +832,7 @@ $c4dTests = @(
      Covers = @("${P}ipr/ipr_add.*", "${P}lights/light_object.*", "tests/c4d/harness/*") },
   @{ Name = "baked_files_window"; Window = $true; CleanPrefs = $true; GoneAfter = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}materials/baked_files.*", "${P}materials/material_preview.*", "tests/c4d/harness/*") },
-  # File > "Export Blender File..." (0.4.0, E1): refused without a scene, the document's camera while the IPR looks through
+  # File > "Export Blender File..." (0.4.0): refused without a scene, the document's camera while the IPR looks through
   # another, Cinema 4D's names, the baked picture packed, the file rendered in a plain Blender as the IPR shows it, the
   # status line, a paused IPR's older scene said.
   @{ Name = "export_blend_window"; Window = $true; CleanPrefs = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
@@ -846,12 +846,13 @@ $c4dTests = @(
      Covers = @("${P}prefs/settings.*", "${P}prefs/prefs_page.*", "${P}session/blender_install.*", "${P}session/blender_process.*", "${P}ipr/ipr_controller.*",
                 "${P}ipr/ipr_worker.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_image_area.*", "${P}materials/material_preview.*", "${P}nodespace/cycles_nodespace.*",
                 "${P}videopost/cycles_videopost.*", "${B}main.py", "tests/c4d/harness/*") },
-  # The viewport IPR (0.4.0, V2): the menus "Cycles" (main menu bar, views' menu bar), the command "Viewport IPR" started and
+  # The viewport IPR (0.4.0): the menus "Cycles" (main menu bar, views' menu bar), the command "Viewport IPR" started and
   # stopped by CallCommand, the picture in the view (read as presented and captured with PrintWindow, no input) against the
   # window's picture of the same frame, the camera, a scene change, the view's size and scale, pause, engine and pass, window
   # and view without a restart, stop leaving the view as it was, the Preferences' switch off drawing nothing, the cost per
   # frame; it ends rendering in the view, and a crash at the quit fails it (QuitClean).
-  @{ Name = "viewport_ipr_window"; Window = $true; CleanPrefs = $true; QuitClean = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderBlender = $Blender }
+  # The viewport IPR is switched off in a released build since 0.4.0: the test switches it on (g_cyclesRenderViewportIpr).
+  @{ Name = "viewport_ipr_window"; Window = $true; CleanPrefs = $true; QuitClean = $true; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderViewportIpr = "true"; g_cyclesRenderBlender = $Blender }
      Covers = @("${P}ipr/viewport_*", "${P}ipr/ipr_follow.*", "${P}ipr/ipr_scenehook.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_controller.*",
                 "${P}session/frame_watcher.*", "${P}plugin_menu.*", "${P}materials/baked_files.*", "${P}prefs/*", "${P}sdk_compat.h", "${P}main.cpp",
                 "${R}description/prefscyclesrender.*", "${R}strings_en-US/description/prefscyclesrender.str", "tests/c4d/lib/capture_window.ps1", "tests/c4d/harness/*") },
@@ -876,9 +877,9 @@ $c4dTests = @(
 # geometry, a light and a material, against the Standard renderer (cycles_videopost, coords,
 # parameters.h, material_export, prefs/settings: the Blender path); sequence one Blender for a
 # sequence and only the changes sent; golden whole saved scenes against stored pictures. What it
-# does not reach is left to the sprint's full run. sdk_compat.h and the build script hold what
+# does not reach is left to the full run before a release. sdk_compat.h and the build script hold what
 # differs between the Cinema 4D versions: run the core set in each version the change concerns
-# (-C4D), and the whole baseline in all of them at the end of the sprint.
+# (-C4D), and the whole baseline in all of them before a major release.
 $coreFiles = @(
   "${P}main.cpp", "${P}ids.h", "${P}version.h", "${P}sdk_compat.h","${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}scene/parameters.h",
   "${P}scene/coords.*", "${P}session/*", "${P}platform/socket*", "${P}platform/shared_memory*", "${P}platform/environment*",
@@ -1118,7 +1119,7 @@ if (-not $SkipBuild) {
 # One bridge test; $extra is added to its line (a second run says so).
 function Invoke-BridgeTest($test, $extra = "") {
   $watch = [Diagnostics.Stopwatch]::StartNew()
-  # A bridge test that also starts Cinema 4D (field C4D; 0.4.0, R3: Blender's export to a .c4d): the installation under test,
+  # A bridge test that also starts Cinema 4D (field C4D; 0.4.0: Blender's export to a .c4d): the installation under test,
   # the build's plugin folder, a preferences folder of its own and what every Cinema 4D of the runner is started with.
   if ($test.C4D) {
     $prefs = Join-Path $out "prefs_$($test.Name)_$c4dYear"
@@ -1152,7 +1153,7 @@ function Invoke-C4DStart($start, $extra = "") {
   # The stored reference pictures (tests\c4d\lib\refstore.py): replaced, or not used at all.
   if ($RefreshReferences) { $settings.CYCLESRENDER_REFRESH_REFERENCES = "1" }
   elseif (-not $StoredReferences) { $settings.CYCLESRENDER_NO_STORED_REFERENCES = "1" }
-  # Never handed to a Cinema 4D of the same version that is already open (the user's): c4dpy too (0.4.0, X1; the window tests
+  # Never handed to a Cinema 4D of the same version that is already open (the user's): c4dpy too (0.4.0; the window tests
   # had it from tests\c4d\run_c4d_test.ps1 before).
   if (-not $settings.ContainsKey("g_allowParallelInstance")) { $settings.g_allowParallelInstance = "true" }
   foreach ($key in @($settings.Keys)) {

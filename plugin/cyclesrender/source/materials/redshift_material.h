@@ -19,7 +19,7 @@ class MaterialExporter;
 /// Material" and "Redshift nodes"): the Standard Material and the OpenPBR Material as
 /// Principled BSDFs, Incandescent as an Emission shader, a Sprite as a cut-out of the material
 /// wired into it, and a Store Color/Scalar/Integer To AOV node as the material wired into its
-/// beauty input; the old Material, the Material Blender (0.3.0), and since 0.4.0 (N0.5) a Material
+/// beauty input; the old Material, the Material Blender (0.3.0), and since 0.4.0 a Material
 /// Layer (its base and its layer by the mask) and a Ray Switch between materials. Reading them directly keeps what Cinema 4D's neutral description
 /// (exchange_material.h) loses: transmission colour, subsurface, sheen and coat colours, thin
 /// film, anisotropy, bump and normal maps, and the nodes wired into the inputs.
@@ -31,18 +31,18 @@ class MaterialExporter;
 /// @param[out] surface  The surface output of the nodes added to @p graph.
 /// @return              False, with nothing added, when the material's surface is none of these
 ///                      nodes; the caller then falls back to the neutral description. Said in the
-///                      console (0.4.0, N0.5): the node at the Output, an Output with no surface, a
+///                      console (0.4.0): the node at the Output, an Output with no surface, a
 ///                      light's graph kept as a material.
 //----------------------------------------------------------------------------------------
 /// @param[out] displacement  Where given: the output for the Material Output's Displacement, when a Displacement node is wired
-///                           into the Redshift Output's Displacement (0.4.0, N3a: RedshiftNodes::Displacement); set also when
+///                           into the Redshift Output's Displacement (0.4.0: RedshiftNodes::Displacement); set also when
 ///                           the function returns false.
 maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
 	NodeOutput* displacement = nullptr);
 
 //----------------------------------------------------------------------------------------
 /// True when @p material is a Redshift node material with something wired into its Output's Volume: a volume material
-/// (0.3.0, F13 W25), which Redshift uses on a Pyro Output, a Redshift Volume object and other volumes.
+/// (0.3.0), which Redshift uses on a Pyro Output, a Redshift Volume object and other volumes.
 //----------------------------------------------------------------------------------------
 maxon::Bool IsRedshiftVolumeMaterial(const cinema::BaseMaterial* material);
 

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Octane's procedural textures (octane_nodes.h): Noise (its types Perlin, Turbulence, Circular, Chips, Voronoi), Turbulence, Marble,
-// Ridged fractal, the Cinema 4D noise node and the Sine, Triangle and Saw waves. Measured against Octane's render (0.4.0, O2 step 5;
-// docs/reference/c4d-sdk.md, "Octane", "Procedural textures"; the probes are internal/o2n/probe_space.py, probe_params.py and
-// probe_cheap.py, Blender's side fitted with internal/o2n/fit_blender.py). The noises are look-alikes: Blender's textures with Octane's
+// Ridged fractal, the Cinema 4D noise node and the Sine, Triangle and Saw waves. Measured against Octane's render (0.4.0;
+// docs/reference/c4d-sdk.md, "Octane", "Procedural textures"). The noises are look-alikes: Blender's textures with Octane's
 // mean, spread and feature size, not Octane's pattern; the waves are exact.
 
 #include "c4d.h"
@@ -16,7 +15,7 @@
 namespace cyclesrender
 {
 
-// Measured (internal/o2n/probe_space.py): Octane's noises lie on the UV map (the texture tag's tiles of 2 halve their features, a plane
+// Measured: Octane's noises lie on the UV map (the texture tag's tiles of 2 halve their features, a plane
 // of half the size shows the same pattern half as large, the object's scale, its place and the document's unit change nothing). Its
 // Perlin noise has the statistics of Blender's Noise Texture at 10 per unit of the UV map (one octave: spread 0.123 against Blender's
 // 0.1276, the distance at which the picture is half as alike 0.0383 against 0.039 of a unit), its octaves Blender's fBM with a
@@ -34,8 +33,8 @@ static const maxon::Float64 MARBLE_TURBULENCE = 10.0;
 // Manual octave sums stop here (an octave of omega 0.5 to the 8th weighs 0.4 %).
 static const maxon::Int MAX_OCTAVES = 8;
 
-// Octane's Noise contrast as the S-curve of SCurve: k at contrast c, fitted to the transfer of every pixel of a noise (probe_params.py,
-// contrast 0.1: unchanged, 0.5: 0.485, 2: 1.66, 10: 5.5; the contrast of 0.01 by default changes nothing). A look-alike: at contrast 10
+// Octane's Noise contrast as the S-curve of SCurve: k at contrast c, fitted to the transfer of every pixel of a noise (contrast
+// 0.1: unchanged, 0.5: 0.485, 2: 1.66, 10: 5.5; the contrast of 0.01 by default changes nothing). A look-alike: at contrast 10
 // Octane's curve is softer at its ends than one k gives (within 0.02).
 static maxon::Float64 NoiseContrastK(maxon::Float64 contrast)
 {
@@ -121,7 +120,7 @@ maxon::Result<OctaneValue> OctaneShaders::Octave(maxon::Int32 kind, const NodeOu
 	iferr_scope;
 	if (kind == NOISE_TYPE_TURBULENCE)
 	{
-		// Measured on every pixel of one octave against Octane's Perlin noise of the same place (probe_params.py): t = 4.2 n^2 / (1 + 2.2 n^2),
+		// Measured on every pixel of one octave against Octane's Perlin noise of the same place: t = 4.2 n^2 / (1 + 2.2 n^2),
 		// n = 2 (perlin - 0.5) (within 0.005).
 		const NodeOutput fac = PerlinNoise(_graph, at, 0.0, 0.5) iferr_return;
 		const OctaneValue n = ScalarMath("MULTIPLY_ADD", OctaneValue::Of(fac), OctaneValue::Of(2.0 * PERLIN_AMPLITUDE), OctaneValue::Of(-PERLIN_AMPLITUDE)) iferr_return;
@@ -395,8 +394,8 @@ maxon::Result<OctaneValue> OctaneShaders::RidgedFractal(cinema::BaseShader* shad
 }
 
 // Octane's Cinema 4D noise types (its own numbering, 0 Box to 30 Gaseous) as look-alikes (noise_lookalike.h): measured with Octane
-// 2027.1-2.0.5 on planes of 96 cm at the defaults (5 octaves, lacunarity 2.1, gain 0.5, global scale 1; internal/o2n/probe_params.py,
-// document "c4d"), fitted with Blender 5.2.3 (fit_blender.py). "finer" is the frequency per unit of the UV map at a global scale of 1:
+// 2027.1-2.0.5 on planes of 96 cm at the defaults (5 octaves, lacunarity 2.1, gain 0.5, global scale 1),
+// fitted with Blender 5.2.3. "finer" is the frequency per unit of the UV map at a global scale of 1:
 // Blender's feature size over Octane's. The base is chosen by the look of each type (clouds, dark patches, bright lines, cells, squares).
 // An fBM that takes the octaves is Blender's raw sum (mean 0, its spread 3.875 x the normalised one's at 5 octaves of roughness 0.5).
 static const NoiseLook OCTANE_C4D_NOISES[] =
@@ -478,7 +477,7 @@ maxon::Result<OctaneValue> OctaneShaders::CinemaNoise(cinema::BaseShader* shader
 maxon::Result<OctaneValue> OctaneShaders::SineWave(cinema::BaseShader* shader, const Walk& walk, maxon::Int32 type)
 {
 	iferr_scope;
-	// Measured (probe_cheap.py): one period across the UV map along U: the sine 0.5 + 0.5 sin(2 pi (u + offset)), the triangle |1 - 2 frac(u +
+	// Measured: one period across the UV map along U: the sine 0.5 + 0.5 sin(2 pi (u + offset)), the triangle |1 - 2 frac(u +
 	// offset)| (1 at the left edge, 0 in the middle), the saw frac(u + offset); the offset a texture linked in, in turns (0.25 moves the
 	// sine's peak to u = 0). Its Transform as Checks' about the origin: a scale of 0.5 gives two periods, a turn of 90 degrees runs the
 	// wave along V (every sampled point within 0.01).

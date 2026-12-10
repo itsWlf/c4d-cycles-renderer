@@ -46,7 +46,7 @@ def describe(node):
             continue
         described = {"identifier": socket.identifier, "name": socket.name, "kind": socket.bl_idname, "enabled": socket.enabled,
                      "default": plain(socket.default_value) if hasattr(socket, "default_value") else None}
-        # Numbers (0.3.0, F11 step 2): how Blender steps them and their range (make_nodes.py, number_plan). Only
+        # Numbers (0.3.0): how Blender steps them and their range (make_nodes.py, number_plan). Only
         # the socket class's range can be read: a socket's own range (its declaration's min and max, which
         # Blender's field uses through rna_NodeSocketStandard_float_range) is not in bl_rna, and assigning a value
         # beyond it from Python is not clamped (measured on 5.2.3: a Principled BSDF's Roughness took 5.0). So a

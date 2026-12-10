@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's colour shaders (octane_nodes.h): Color Correction and the Gradient map, each measured against Octane's render (0.4.0,
-// O2; docs/reference/c4d-sdk.md, "Octane"; the probes are internal/o2/probe_kinds.py and probe_kinds2.py).
+// Octane's colour shaders (octane_nodes.h): Color Correction and the Gradient map, each measured against Octane's render (0.4.0;
+// docs/reference/c4d-sdk.md, "Octane").
 
 #include "c4d.h"
 #include "customgui_gradient.h"
@@ -19,7 +19,7 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 
 // The contrast's S-curve: 0.5 + 0.5 tanh(k (2x - 1)) / tanh(k), symmetric about 0.5 (measured: x and 1 - x go to y and 1 - y).
-// Its k at contrast c, fitted to Octane's render at x = 0.25 (internal/o2, probe_kinds2.py): 0.25: 0.248, 0.5: 0.479, 1: 0.905,
+// Its k at contrast c, fitted to Octane's render at x = 0.25: 0.25: 0.248, 0.5: 0.479, 1: 0.905,
 // 2: 1.54, 4: 2.305, 10: 3.335. A look-alike: the fit leaves 0.01 up to a contrast of 1; above that Octane's curve is steeper
 // near 0.5 and flatter near 0 and 1 than one k gives (contrast 10: 0.124 at x = 0.4 against 0.15).
 static maxon::Float64 ContrastK(maxon::Float64 contrast)
@@ -55,7 +55,7 @@ maxon::Result<OctaneValue> OctaneShaders::SCurve(const OctaneValue& x, maxon::Fl
 maxon::Result<OctaneValue> OctaneShaders::ColorCorrection(cinema::BaseShader* shader, const Walk& walk)
 {
 	iferr_scope;
-	// Measured (0.4.0, O2) on (0.6, 0.3, 0.15) and others, each setting alone and in pairs: invert is 1 - x; hue turns the HSV hue
+	// Measured (0.4.0) on (0.6, 0.3, 0.15) and others, each setting alone and in pairs: invert is 1 - x; hue turns the HSV hue
 	// by hue x 180 degrees (0.25: +45); saturation moves towards the Rec.709 luminance (0: (0.8, 0.1, 0.1) gives 0.2488, the
 	// luminance; 0.5 and 2 lerp and extrapolate); brightness, gain and 2^exposure multiply; gamma is x^gamma (2.2: 0.6 gives 0.325);
 	// contrast is an S-curve about 0.5 (ContrastK). Their order, from the pairs: invert, hue, saturation, brightness, gamma,
@@ -151,7 +151,7 @@ struct Knot
 };
 }
 
-// The gradient's colour at t as Octane interpolates (measured on three knots, 0.4.0 O2): 0 constant (the knot on the left),
+// The gradient's colour at t as Octane interpolates (measured on three knots, 0.4.0): 0 constant (the knot on the left),
 // 1 linear, 2 smooth step (3f^2 - 2f^3 within a segment), 3 Hermite with the finite-difference tangents (p[k+1] - p[k-1]) /
 // (t[k+1] - t[k-1]), one-sided at the ends (0.125 between knots at 0 and 0.5: 0.234 measured, 0.234 computed); held at the ends.
 static cinema::Vector GradientAt(const maxon::BaseArray<Knot>& knots, maxon::Int32 interpolation, maxon::Float64 t)

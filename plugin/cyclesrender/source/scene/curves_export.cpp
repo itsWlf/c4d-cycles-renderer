@@ -42,7 +42,7 @@ static void WriteWorldMatrix(JsonWriter& json, const Coords& coords)
 // Everything a Hair object's `curves` item is made from, as one number (ExportHair, @p reuse).
 //
 // Not the Hair object's own change counters: every evaluation of the document moves them (measured in
-// Cinema 4D 2027, internal/f2/probe_dirty.py: its data and cache counts and its hierarchy count went up
+// Cinema 4D 2027: its data and cache counts and its hierarchy count went up
 // at each ExecutePasses with nothing changed, while generating the hairs moved none), so with them a
 // hair would never be kept. What it is made from is read instead: the object's settings (its container's
 // own count, less what an evaluation adds to it: below), its guides' points (and the guides dynamics moved, when it has them), its tags, its
@@ -84,7 +84,7 @@ static maxon::UInt64 HairSignature(cinema::BaseDocument* doc, cinema::BaseObject
 	cinema::HairObject* const hair = static_cast<cinema::HairObject*>(op);
 	// The settings: the container's count goes up with every value set. An evaluation of the document sets
 	// one too, a count of its own under HAIR_EVALUATION_COUNT that goes up by one each time while the
-	// container's count goes up by two (measured, Cinema 4D 2027, internal/f2/probe_container.py: no
+	// container's count goes up by two (measured, Cinema 4D 2027: no
 	// other plain value of the container changed). Taken off, what is left moves only when a setting does.
 	// (Where Cinema 4D counts differently the number moves with every evaluation and the hairs are
 	// generated every time, as before 0.3.0: never kept wrongly.)
@@ -196,7 +196,7 @@ maxon::Result<maxon::Bool> ExportHair(SceneWriter& writer, const Coords& coords,
 	}
 
 	// The hairs as Cinema 4D renders them: with the hair material's shape (bend, curl, frizz, kink and the
-	// rest change the points; measured, tests/c4d/hair.py).
+	// rest change the points; measured: the test hair, of the local suite).
 	cinema::HairObject* const hair = static_cast<cinema::HairObject*>(op);
 	const maxon::Bool locked = hair->Lock(doc, nullptr, false, 0);
 	cinema::HairGuides* guides = hair->GenerateHair(HAIR_GENERATE_FLAGS_NONE);

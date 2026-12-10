@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Octane's textures that read where they are (octane_nodes.h): the Image Texture with its placement, the Transform and UVW
-// Transform, the Texture Projection's kinds, Triplanar, Checks and Falloff. Measured against Octane's render (0.4.0, O2;
-// docs/reference/c4d-sdk.md, "Octane"; the probes are internal/o2/probe_placement.py and probe_geometry.py).
+// Transform, the Texture Projection's kinds, Triplanar, Checks and Falloff. Measured against Octane's render (0.4.0;
+// docs/reference/c4d-sdk.md, "Octane").
 
 #include "c4d.h"
 
@@ -65,7 +65,7 @@ maxon::Result<NodeOutput> OctaneShaders::ApplyTransform(const NodeOutput& uv, ci
 		const maxon::Int coordinates = _graph.Add("ShaderNodeTexCoord") iferr_return;
 		at = NodeOutput { coordinates, "UV"_s };
 	}
-	// Measured (0.4.0, O2): in Blender's UV convention the picture is looked up at R(-r) (uv - 0.5 - t) / s + 0.5: moved by t,
+	// Measured (0.4.0): in Blender's UV convention the picture is looked up at R(-r) (uv - 0.5 - t) / s + 0.5: moved by t,
 	// turned by r degrees and scaled by s about the middle of the UV square (r.z 90 turns the picture a quarter turn
 	// counter-clockwise, s 0.5 shows it twice across, t 0.25 moves it a quarter to the right). Blender's Mapping node of type
 	// Texture computes R^-1 (v - t) / s.
@@ -363,7 +363,7 @@ maxon::Result<OctaneValue> OctaneShaders::ImageTexture(cinema::BaseShader* shade
 	if (path.IsEmpty())
 		return OctaneValue();
 
-	// The colour space (measured against Octane's render, 0.4.0 O2): Octane computes in linear Rec.709 and reads a file as its
+	// The colour space (measured against Octane's render, 0.4.0): Octane computes in linear Rec.709 and reads a file as its
 	// colour space says, the document's colour settings aside. "sRGB" is decoded (the legacy gamma does not count there),
 	// "Linear sRGB" and "Non-color data" are the file's numbers as linear Rec.709, "Linear sRGB + legacy gamma" those numbers
 	// raised to the gamma, ACEScg and ACES2065-1 are converted. Blender converts a file of colours into its working space on
@@ -670,7 +670,7 @@ maxon::Result<OctaneValue> OctaneShaders::Triplanar(cinema::BaseShader* shader, 
 maxon::Result<OctaneValue> OctaneShaders::Checks(cinema::BaseShader* shader, const Walk& walk)
 {
 	iferr_scope;
-	// Measured on planes (0.4.0, O2, internal/o2/probe_geometry.py and probe_checks.py): squares one unit wide with their edges
+	// Measured on planes (0.4.0): squares one unit wide with their edges
 	// where x + 0.5 is whole, white where floor(x + 0.5) + floor(y + 0.5) is even (Blender's UV convention): two squares across
 	// the UV square, black at its top left. x, y are the UV coordinates through its Transform about the origin, R(-rz) (uv - t) / s,
 	// not about the middle as an Image Texture's (T.X 0.1 puts the edge at 0.6, a scale of 0.5 the edges at 0.25 and 0.75, a scale
@@ -708,7 +708,7 @@ maxon::Result<OctaneValue> OctaneShaders::Checks(cinema::BaseShader* shader, con
 maxon::Result<OctaneValue> OctaneShaders::Falloff(cinema::BaseShader* shader, const Walk& walk)
 {
 	iferr_scope;
-	// Measured on balls under a nearly parallel camera (0.4.0, O2, internal/o2/probe_geometry.py): min + (max - min) (a / 90)^skew,
+	// Measured on balls under a nearly parallel camera (0.4.0): min + (max - min) (a / 90)^skew,
 	// a the angle in degrees between the normal and the eye ray ("normal vs. eye ray"; skew 1: 21 degrees gives 0.233, 49 gives
 	// 0.547), or between the normal and the direction over 90 degrees ("vs. vector 90", held at 1 beyond) or over 180 ("vs.
 	// vector 180"). The direction is taken in world space (untested in another).

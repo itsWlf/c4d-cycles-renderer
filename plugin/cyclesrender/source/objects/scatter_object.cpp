@@ -127,7 +127,7 @@ public:
 		data.SetFloat(CYCLESSCATTER_DENSITY_MIN, 0.0);
 		data.SetFloat(CYCLESSCATTER_DENSITY_MAX, 1.0);
 		data.SetFloat(CYCLESSCATTER_NORMAL_THRESHOLD, maxon::PI);
-		// Vary by shader: what came in 0.3.0 (F11 step 3) starts at 0, or uniform for the scale, so that a scene saved
+		// Vary by shader: what came in 0.3.0 starts at 0, or uniform for the scale, so that a scene saved
 		// before, which reads these defaults, keeps its copies: along Y from 0 to the distance, the pitch from 0 to
 		// the angle, one scale for the three axes.
 		data.SetFloat(CYCLESSCATTER_POSITION_Y_MIN, 0.0);

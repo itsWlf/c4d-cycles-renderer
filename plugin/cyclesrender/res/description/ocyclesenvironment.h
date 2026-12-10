@@ -10,7 +10,7 @@
 // The Sky Texture's and the HDRI's settings are Blender's own: their names, options and defaults come
 // from the generated node table at run time (scene/environment_export.h, GetEnvironmentNodeSettings),
 // in the order of Blender's nodes. An option is stored as its position in the table's list of that
-// setting's options. The layout is to be redesigned (internal roadmap, F11): a parameter keeps its number.
+// setting's options. The layout may be redesigned: a parameter keeps its number.
 enum
 {
 	// Tabs and groups

@@ -119,7 +119,7 @@ public:
 		// ... and a comment under it that names the version it needs ("Needs Blender 5.3 or later"):
 		// true whichever Blender is chosen, so it may be set once. It is the node's own value, made
 		// here with the node and again when a scene is loaded, not a change of the document (no undo
-		// step, the document stays saved: tests/c4d/cycles_nodes.py section 9); a comment the user
+		// step, the document stays saved: the test `cycles_nodes` of the local suite); a comment the user
 		// writes, or a comment the user empties, is stored with the scene and wins over it.
 		if (_node->since > OldestSupportedBlenderVersion())
 		{

@@ -15,7 +15,7 @@ namespace cyclesrender
 class MaterialExporter;
 
 //----------------------------------------------------------------------------------------
-/// Builds Blender shaders for a legacy "RS Shader Graph" material (REDSHIFT_SHADER_GRAPH_MATERIAL, 0.3.0 F13 W17). Its graph is
+/// Builds Blender shaders for a legacy "RS Shader Graph" material (REDSHIFT_SHADER_GRAPH_MATERIAL, 0.3.0). Its graph is
 /// an Xpresso graph under the material's "Node" branch: Redshift shader nodes (REDSHIFT_GV_SHADER, their "Shader Class" the
 /// same name as a node of Redshift's node space, their parameters the same names as its ports), an Output node, and nodes
 /// that hold a Cinema 4D shader. The graph is copied into a Redshift node graph of a material made for the purpose (each
@@ -25,6 +25,7 @@ class MaterialExporter;
 /// another kind, a class the node space lacks) is named in the console.
 ///
 /// @param[out] surface  The surface output of the nodes added to @p graph.
+/// @param[out] displacement  Where given: the output for the Material Output's Displacement, as BuildRedshiftSurface gives it.
 /// @return              False, with nothing added, for any other material or when its graph gives no surface.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,

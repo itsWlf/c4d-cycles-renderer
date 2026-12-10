@@ -14,7 +14,7 @@ did into the plan's result file: {"warnings": [...], "packed": [paths of the pic
     volumes                  [volume name, new path]: volumes pointed at their copies beside the file
     pack_images              names of the pictures to pack into the file
     camera                   {"fields", "id", "name"} or None: the scene's camera, built as the bridge builds a `camera` item
-    renames                  [collection, name, new name]: Cinema 4D's names (objects, materials, node groups)
+    renames                  [{"collection", "name", "new", "follows", "suffix"}]: the names the items get (objects, materials, node groups)
     lines                    [{"object", "modifier", "render_camera", "radius"}]: Line Art as the file needs it
     resolution               [width, height, pixel aspect] or None
     motion_blur_shutter      the shutter in frames, centred on the frame, as the session renders motion blur

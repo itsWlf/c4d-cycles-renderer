@@ -21,14 +21,14 @@ class MaterialExporter;
 maxon::Bool IsOctaneMaterial(const cinema::BaseMaterial* material);
 
 //----------------------------------------------------------------------------------------
-/// Builds Blender shaders for an Octane material (0.4.0, O2), channel by channel, as measured against Octane's render
+/// Builds Blender shaders for an Octane material (0.4.0), channel by channel, as measured against Octane's render
 /// (docs/reference/c4d-sdk.md, "Octane"): the Octane Material's types Diffuse, Glossy, Specular (glass), Metallic and
 /// Universal, and Standard Surface, each as a Principled BSDF (with a second BSDF for a transmission); the Toon type as
 /// Diffuse. Its textures are placed as the texture tag it sits on says (MaterialExporter::GetCurrentMapping). Every
 /// channel, switch and shader it does not read is named in the console, once per material. Octane's Mix, Composite and
-/// Layered materials, Null and Shadow Catcher are octane_layers.h's (0.4.0, O2 step 3); OpenPBR, Physical Optics and Hair
-/// octane_surfaces.h's (0.4.0, O8); MaterialX Surface octane_materialx.h's (0.4.0, M); Clipping is named and renders in a plain grey. The medium and
-/// displacement of the material itself (0.4.0, O2 step 4) come back for the Material Output: a medium inside a surface
+/// Layered materials, Null and Shadow Catcher are octane_layers.h's; OpenPBR, Physical Optics and Hair
+/// octane_surfaces.h's; MaterialX Surface octane_materialx.h's; Clipping is named and renders in a plain grey. The medium and
+/// displacement of the material itself come back for the Material Output: a medium inside a surface
 /// that transmits as a volume (OctaneShaders::SurfaceMedium; a Random Walk becomes the surface's subsurface instead), a
 /// Displacement node as Blender's Displacement node (OctaneShaders::Displacement).
 ///
@@ -61,7 +61,7 @@ maxon::Result<NodeOutput> OctaneBumpAndNormal(OctaneShaders& shaders, cinema::Ba
 	maxon::Int32 normalLink);
 
 //----------------------------------------------------------------------------------------
-/// The medium @p medium linked into @p node (a material, or a Sub Material shader), as Octane renders it (0.4.0, O2 step 4): nothing
+/// The medium @p medium linked into @p node (a material, or a Sub Material shader), as Octane renders it: nothing
 /// unless the surface @p transmits (measured: a medium changes nothing inside an opaque surface); else OctaneShaders::SurfaceMedium,
 /// whose volume becomes the material's (OctaneShaders::SetVolume) when @p node is the material an object wears, and is named otherwise.
 /// @p diffuseTransmission: the surface transmits diffusely (a Scattering medium then reads as subsurface scattering); @p subsurface false:

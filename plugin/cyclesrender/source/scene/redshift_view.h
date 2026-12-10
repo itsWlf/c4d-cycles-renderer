@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Redshift's view in a document with Basic colour management (0.3.0, F13 W1): when it is applied, and applying it.
+// Redshift's view in a document with Basic colour management (0.3.0): when it is applied (RedshiftViewChoice,
+// GetRedshiftView), and applying it to a picture (RedshiftView). The final render and the IPR's window use it on the
+// pictures Blender returns.
 
 #ifndef CYCLESRENDER_REDSHIFT_VIEW_H__
 #define CYCLESRENDER_REDSHIFT_VIEW_H__
@@ -70,18 +72,20 @@ public:
 	const maxon::String& GetKey() const { return _key; }
 
 	/// In place: linear Rec.709 to the view's display value, sRGB-decoded unless the choice does not compensate.
-	/// Prepare() first.
+	/// Prepare() first: without a converter nothing is changed. Spreads the work over the cores itself; not to be
+	/// called while Prepare() runs on another thread.
 	void Apply(cinema::Vector32* colors, maxon::Int count) const;
 
 	/// The line the console gets when the view is applied (names the view, the configuration and the switch).
 	static maxon::String Announcement(const RedshiftViewChoice& choice);
 
 private:
+	/// Frees the converter and its document; the key and the problem stay.
 	void Release();
 
-	cinema::BaseDocument* _doc = nullptr;
-	cinema::OcioConverter* _converter = nullptr;
-	maxon::String _key;
+	cinema::BaseDocument* _doc = nullptr;						///< owned: the OCIO document the converter is made from, kept while the converter lives
+	cinema::OcioConverter* _converter = nullptr;		///< owned; nullptr until a Prepare succeeds
+	maxon::String _key;															///< RedshiftViewChoice::Key() of the choice Prepare saw last
 	maxon::String _problem;		///< why the choice of _key cannot be prepared
 	maxon::Bool _decode = true;	///< RedshiftViewChoice::compensate of the choice prepared
 	maxon::Bool _acescg = true;	///< the rendering space is ACEScg: the colours go into it by the plugin's matrix

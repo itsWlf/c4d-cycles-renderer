@@ -17,6 +17,7 @@
 namespace cyclesrender
 {
 
+// The command "Cycles Material": a new material with the node space's default graph, inserted and selected in one undo step.
 class CyclesMaterialCommand : public cinema::CommandData
 {
 public:
@@ -99,6 +100,7 @@ maxon::Result<cinema::BaseMaterial*> CreateCyclesWorldMaterial()
 	return made;
 }
 
+// The command "Cycles World Material": CreateCyclesWorldMaterial(), inserted and selected in one undo step.
 class CyclesWorldMaterialCommand : public cinema::CommandData
 {
 public:

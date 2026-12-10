@@ -110,6 +110,7 @@ JsonWriter& SceneWriter::BeginItem(const maxon::Char* kind, const maxon::String&
 	item.firstBlob = _itemFirstBlob;
 	iferr (Item& stored = _items.Append(std::move(item)))
 	{
+		// Out of memory: the caller's fields go to a writer that is thrown away.
 		_discarded = JsonWriter();
 		_discarded.BeginObject();
 		return _discarded;

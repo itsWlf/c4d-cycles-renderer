@@ -128,7 +128,7 @@ maxon::Result<cinema::BaseMaterial*> ConvertToCyclesMaterial(cinema::BaseDocumen
 		return nullptr;
 
 	// The render's translation (scene/scene_exporter.cpp sets up its exporter the same way), on the plain UVW mapping: a texture
-	// tag's placement is the tag's, not the material's (design D5). No Blender version, so that nothing is left out: the
+	// tag's placement is the tag's, not the material's. No Blender version, so that nothing is left out: the
 	// converted material is read for whatever Blender renders it, as any material of Cycles nodes.
 	SceneWriter writer(true);
 	MaterialExporter exporter(writer, doc, options.bakeResolution);
@@ -173,7 +173,7 @@ maxon::Result<cinema::BaseMaterial*> ConvertToCyclesMaterial(cinema::BaseDocumen
 	}
 	if (converted && exporter.HasReadShadingLights())
 	{
-		// Design, section 5: the lights a Cel or Lumas shader reads become numbers of the graph.
+		// The lights a Cel or Lumas shader reads become numbers of the graph.
 		report.lines.Append(FormatString("Material \"@\": it reads the document's lights (a Cel or Lumas shader); the converted material holds them as they stood "
 			"at conversion, and a light moved, added or changed later changes nothing in it.", material->GetName())) iferr_return;
 	}
@@ -183,7 +183,7 @@ maxon::Result<cinema::BaseMaterial*> ConvertToCyclesMaterial(cinema::BaseDocumen
 			"that wears the converted material renders as before; on a mesh Cycles Render now fills the mesh with it, as Blender does.", material->GetName())) iferr_return;
 	}
 
-	// The engine (design D4): converted for the engine of the render settings; said when the other engine translates otherwise
+	// The engine: converted for the engine of the render settings; said when the other engine translates otherwise
 	// (the Cel and Lumas shaders, Octane's Dirt and Curvature and a few more differ by engine).
 	if (converted && options.compareEngines)
 	{

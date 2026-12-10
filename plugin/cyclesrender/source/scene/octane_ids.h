@@ -3,7 +3,7 @@
 // scene/redshift_ids.h is Redshift's. They are Octane's, not this plugin's: never change one. No SDK
 // lists them. Each says where it was found: the plugin ids in Octane's res/c4d_symbols.h, the parameter
 // ids in its res/description/<file>.h (an enum, counted as C counts it), read from OctaneRender for
-// Cinema 4D 2027.1-2.0.5; types and defaults were dumped from c4dpy (internal/o2/dump, 2026-12-03).
+// Cinema 4D 2027.1-2.0.5; types and defaults were dumped from c4dpy (2026-12-03).
 // Only the numbers are kept here, no file of Octane's.
 
 #ifndef CYCLESRENDER_OCTANE_IDS_H__
@@ -22,10 +22,10 @@ static const maxon::Int32 OCTANE_MATERIAL = 1029501;
 /// Standard Surface (ID_OCTANE_STANDARD_SURFACE).
 static const maxon::Int32 OCTANE_STANDARD_SURFACE = 1058763;
 /// The other material plugins: Mix (ID_OCTANE_MIX_MATERIAL), Portal, Composite (ID_OCTANE_COMPOSITE_MATERIAL), Layered,
-/// Hair, Clipping, Shadow Catcher, Null, OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material",
-/// which settles O1's guess), Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are
-/// translated (0.4.0, O2 step 3: materials/octane_layers.cpp), OpenPBR, Physical Optics and Hair too (0.4.0, O8:
-/// materials/octane_surfaces.cpp) and MaterialX Surface (0.4.0, M: materials/octane_materialx.cpp); Clipping is named. Their names in the console come from the
+/// Hair, Clipping, Shadow Catcher, Null, OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material"),
+/// Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are
+/// translated (0.4.0: materials/octane_layers.cpp), OpenPBR, Physical Optics and Hair too (0.4.0:
+/// materials/octane_surfaces.cpp) and MaterialX Surface (0.4.0: materials/octane_materialx.cpp); Clipping is named. Their names in the console come from the
 /// plugin (GetTypeName).
 static const maxon::Int32 OCTANE_OTHER_MATERIALS[] = { 1029622, 1029623, 1040075, 1052933, 1054119, 1056989, 1057003, 1061767, 1066802,
 	1069247, 1069248 };
@@ -33,7 +33,7 @@ static const maxon::Int32 OCTANE_MIX_MATERIAL = 1029622, OCTANE_PORTAL_MATERIAL 
 static const maxon::Int32 OCTANE_LAYERED_MATERIAL = 1052933, OCTANE_CLIPPING_MATERIAL = 1056989, OCTANE_SHADOW_CATCHER = 1057003;
 static const maxon::Int32 OCTANE_NULL_MATERIAL = 1061767;
 /// Hair (ID_OCTANE_HAIR_MATERIAL), OpenPBR (ID_OCTANE_PBR_MATERIAL), Physical Optics and MaterialX Surface (ID_OCTANE_MX_SURFACE):
-/// 0.4.0, O8 (materials/octane_surfaces.cpp) and M (materials/octane_materialx.cpp).
+/// 0.4.0 (materials/octane_surfaces.cpp; MaterialX Surface in materials/octane_materialx.cpp).
 static const maxon::Int32 OCTANE_HAIR_MATERIAL = 1054119, OCTANE_OPENPBR_MATERIAL = 1066802, OCTANE_PHYSICAL_OPTICS = 1069247;
 static const maxon::Int32 OCTANE_MATERIALX_SURFACE = 1069248;
 
@@ -126,7 +126,7 @@ static const maxon::Int32 OCTMAT_TOON_DIFFUSE_RAMP = 2593;
 /// SUBMAT_MAT1_TYPE (1 Diffuse, 2 Glossy, 4 Specular, 8 Metallic, 16 Toon, 32 Universal, 64 Standard Surface) and the
 /// channels of its Octane Material part, a value and a link each (SUBMAT_MAT1_<channel>_VALUE, _LINK): no float, no mix.
 /// Its Standard Surface part has the ids of Standard Surface itself (SUBMAT_STD_*). Composite and Layered materials hold
-/// Sub Materials (0.4.0, O2 step 3); the colour channels hold a vector, the others a number.
+/// Sub Materials (0.4.0); the colour channels hold a vector, the others a number.
 static const maxon::Int32 SUBMAT_TYPE = 1400;
 static const maxon::Int32 SUBMAT_DIFFUSE_VALUE = 1437, SUBMAT_DIFFUSE_LINK = 1406, SUBMAT_SPECULAR_VALUE = 1438, SUBMAT_SPECULAR_LINK = 1407;
 static const maxon::Int32 SUBMAT_ROUGHNESS_VALUE = 1439, SUBMAT_ROUGHNESS_LINK = 1408, SUBMAT_METALLIC_VALUE = 1441, SUBMAT_METALLIC_LINK = 1410;
@@ -142,8 +142,8 @@ static const maxon::Int32 SUBMAT_BRDF_MODEL = 1405, SUBMAT_DIFFUSE_BRDF_MODEL = 
 /// measured on the Octane Material's own switch).
 static const maxon::Int32 SUBMAT_USE_MATERIAL_LAYER = 1489;
 
-// --- The Mix, Composite and Layered materials and their parts (0.4.0, O2 step 3) ------------------------------------------------
-// Types and defaults dumped (internal/o2/dump, internal/o2/probe_layers_dump.py); what each does measured (docs/reference/c4d-sdk.md,
+// --- The Mix, Composite and Layered materials and their parts (0.4.0) ------------------------------------------------
+// Types and defaults dumped from c4dpy; what each does measured (docs/reference/c4d-sdk.md,
 // "Octane").
 
 /// Mix material (OctaneMixMaterial.h): MIXMATERIAL_AMOUNT_FLOAT (0.5) and _AMOUNT_LNK, the two materials (MIXMATERIAL_TEXTURE1,
@@ -179,12 +179,12 @@ static const maxon::Int32 NULLMAT_MEDIUM = 1097, NULLMAT_AFFECT_ALPHA = 1100, NU
 /// Shadow Catcher material (ShadowCatcherMaterial.h): enabled, opacity.
 static const maxon::Int32 SHADOWCATCHER_ENABLED = 1200, SHADOWCATCHER_OPACITY = 1201;
 
-// --- Octane's "dynamic" nodes (description/OctaneNode.h; 0.4.0, O8) ----------------------------------------------------------
+// --- Octane's "dynamic" nodes (description/OctaneNode.h; 0.4.0) ----------------------------------------------------------
 // OpenPBR, Physical Optics and MaterialX Surface have no parameters of their own in their description files: the node type is in
 // OCTANE_NODE_TYPE (1000, Octane's raw NodeType), each input's value in the sub-container OCTANE_NODE_PIN_VALUES (1001) and what is
 // linked into it (a BaseLink to a shader inserted into the material) in OCTANE_NODE_PIN_LINKS (1002), both keyed by the pin's id
 // (OCTANE_P_*: Octane's pin id plus OCTANE_NODE_IDS_START, 10000). Their run-time descriptions name each as the DescID (1001, pin);
-// the containers' entries and defaults were read in c4dpy (internal/o8/probe_read.py, 2026-12-07). The generic Octane Shader
+// the containers' entries and defaults were read in c4dpy (2026-12-07). The generic Octane Shader
 // (ID_OCTANE_SHADER, 1064614) is any Octane node by its type: a MaterialX BSDF (NT_MAT_MX_*, 50145 to 50161) or texture (NT_TEX_MX_*).
 static const maxon::Int32 OCTANE_NODE_TYPE = 1000, OCTANE_NODE_PIN_VALUES = 1001, OCTANE_NODE_PIN_LINKS = 1002;
 
@@ -227,9 +227,9 @@ static const maxon::Int32 PO_ROUND_EDGES = 10467, PO_MATERIAL_LAYER = 10474;
 /// MaterialX Surface's BSDF (OCTANE_P_BSDF, a link to a MaterialX BSDF node) and EDF (a colour); the rest below, "MaterialX".
 static const maxon::Int32 MX_BSDF = 12738, MX_EDF = 12739;
 
-// --- MaterialX (0.4.0, M): the MaterialX Surface material and its nodes -------------------------------------------------------
-// Read from the installed res/description/OctaneNode.h (OCTANE_NT_MAT_MX_*, OCTANE_NT_TEX_MX_*, OCTANE_P_*) and measured in
-// internal/m0 (probe_inventory.py: every node type made as a generic Octane Shader, its containers and run-time description dumped;
+// --- MaterialX (0.4.0): the MaterialX Surface material and its nodes -------------------------------------------------------
+// Read from the installed res/description/OctaneNode.h (OCTANE_NT_MAT_MX_*, OCTANE_NT_TEX_MX_*, OCTANE_P_*) and measured
+// in c4dpy (every node type made as a generic Octane Shader, its containers and run-time description dumped;
 // 2026-12-09, OctaneRender 2027.1-2.0.5). What each node becomes: docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface".
 
 /// The generic Octane Shader (ID_OCTANE_SHADER): any Octane node by its type in OCTANE_NODE_TYPE; here a MaterialX BSDF or texture.
@@ -430,7 +430,7 @@ static const maxon::Int32 PROJECTION_SPACE = 1361, PROJECTION_TRANSFORM_LINK = 1
 static const maxon::Int32 PROJECTION_RX = 1369, PROJECTION_RY = 1370, PROJECTION_RZ = 1371, PROJECTION_SX = 1372, PROJECTION_SY = 1373, PROJECTION_SZ = 1374;
 static const maxon::Int32 PROJECTION_TX = 1375, PROJECTION_TY = 1376, PROJECTION_TZ = 1377;
 
-// --- The shaders of step 2 (0.4.0, O2): plugin ids (c4d_symbols.h) and parameters (description/<file>.h) ----------------
+// --- The other shaders translated (0.4.0): plugin ids (c4d_symbols.h) and parameters (description/<file>.h) ----------------
 
 /// Mix texture (ID_OCTANE_MIXTEXTURE, MixTexture.h): MIXTEXTURE_AMOUNT_FLOAT, _AMOUNT_LNK, _TEXTURE1, _TEXTURE2. Cosine mix
 /// (ID_OCTANE_COSINEMIX_TEXTURE, CosineMixTexture.h) the same with its own ids.
@@ -486,8 +486,8 @@ static const maxon::Int32 OCTANE_UVW_TRANSFORM = 1039678, UVW_TRANSFORM_TEXTURE 
 /// Transform's rotation order (TRANSFORM_ROTATION_ORDER: 0 XYZ ... 5 ZYX) and the types it can have.
 static const maxon::Int32 TRANSFORM_ORDER = 1265, TRANSFORM_TYPE_2D = 0, TRANSFORM_TYPE_3D_ROTATION = 1, TRANSFORM_TYPE_3D_SCALE = 2;
 /// The Transform's "Lock Aspect Ratio" (TRANSFORM_SCL_LOCK, Transform.h): on by default, and then setting S.Y alone sets S.X and
-/// S.Z too (measured in c4dpy, internal/c4/probe_octane_transform.py: S.X 1/3 and S.Y 0.5 read back as 0.5, 0.5, 0.5). A converted
-/// material switches it off before it scales (0.4.0, C4: materials/octane_writer.cpp).
+/// S.Z too (measured in c4dpy: S.X 1/3 and S.Y 0.5 read back as 0.5, 0.5, 0.5). A converted
+/// material switches it off before it scales (0.4.0: materials/octane_writer.cpp).
 static const maxon::Int32 TRANSFORM_LOCK_ASPECT = 1275;
 static const maxon::Int32 TRANSFORM_TYPE_3D = 3, TRANSFORM_TYPE_VALUE = 4;
 
@@ -508,7 +508,7 @@ static const maxon::Int32 TE_TRANSPARENT = 2179, TE_CAST_SHADOWS = 2181, TE_VISI
 static const maxon::Int32 OCTANE_ROUND_EDGES = 1053013, ROUND_MODE = 2603, ROUND_RADIUS = 2600, ROUND_ROUNDNESS = 2604, ROUND_SAMPLES = 2606;
 static const maxon::Int32 ROUND_OTHERS = 2605;
 
-// --- The procedural textures and the kinds of step 5 (0.4.0, O2): plugin ids (c4d_symbols.h) and parameters ----------------
+// --- The procedural textures and the textures that read the geometry (0.4.0): plugin ids (c4d_symbols.h) and parameters ----------------
 
 /// Noise texture (ID_OCTANE_NOISE_TEXTURE, NoiseTexture.h): NOISE_POWER_LNK, NOISE_OMEGA_LNK, NOISE_TRANSFORM_LINK, _PROJECTION_LINK,
 /// NOISE_OCTAVES (an int, 1..16), NOISE_TYPE (0 Perlin, 1 Turbulence, 2 Circular, 3 Chips, 4 Voronoi), NOISE_INVERT, NOISE_POWER_FLOAT,
@@ -562,8 +562,8 @@ static const maxon::Int32 CURVATURE_INVERT_NORMAL = 1248, CURVATURE_INCLUDE = 12
 /// SIDE_INVERT).
 static const maxon::Int32 OCTANE_W_COORDINATE = 1038090, OCTANE_POLYGON_SIDE = 1034143, POLYGON_SIDE_INVERT = 3020;
 
-// --- Lights and environments (0.4.0, O3 and O4) -----------------------------------------------------------------
-// Types and defaults read from the tags' run-time descriptions and containers (internal/o3/probe_dump.py, 2026-12-03).
+// --- Lights and environments (0.4.0) -----------------------------------------------------------------
+// Types and defaults read from the tags' run-time descriptions and containers (c4dpy, 2026-12-03).
 
 /// The Octane Light tag (ID_OCTANE_LIGHT_TAG) on a Cinema 4D light, and its parameters (octaneLightTag.h, an enum from 1150):
 /// LIGHTTAG_POWER (W), _BB_TEMPERATURE (K), _NORMALIZE, _DISTRIBUTION (a link: an IES file's Image Texture, a spotlight
@@ -618,12 +618,12 @@ static const maxon::Int32 DAYLIGHT_MODEL_PREETHAM = 0, DAYLIGHT_MODEL_OCTANE = 1
 static const maxon::Int32 OCTANE_KERNEL = 3001, OCTANE_KERNEL_DIRECT = 1, OCTANE_KERNEL_PMC = 3, OCTANE_KERNEL_PHOTON = 4;
 static const maxon::Int32 OCTANE_DIRECT_LIGHT_LINKING = 3801, OCTANE_PATH_LIGHT_LINKING = 3802, OCTANE_PHOTON_LIGHT_LINKING = 3803;
 static const maxon::Int32 OCTANE_PMC_LIGHT_LINKING = 3804;
-/// The document's container of Octane's own settings (O1: Octane's example script reads its kernel there).
+/// The document's container of Octane's own settings (Octane's example script reads its kernel there).
 static const maxon::Int32 OCTANE_DOCUMENT_SETTINGS = 1029499;
 
-// --- The Scatter and the volume object (0.4.0, O5 and O6) ------------------------------------------------------
+// --- The Scatter and the volume object (0.4.0) ------------------------------------------------------
 // Read from ScatterObject.h, volumeobject.h, VolumeMedium.h and VolumeGradient.res; the media's descriptions are made at run time
-// and were dumped (internal/o2/dump/1036940_Volume_medium.json, 1036942_Volume_gradient.json).
+// and were dumped (Volume Medium 1036940, Volume Gradient 1036942).
 
 /// The Octane Scatter (ID_SCATTER_OBJECT, ScatterObject.h, an enum from 10000): its surface, the distribution (0 Vertex,
 /// 1 Surface, 3 CSV file in the menu; 2 Poisson, 4 Particle and 5 UV only in the .h), the count, the display (viewport only; with
@@ -668,8 +668,8 @@ static const maxon::Int32 VOLMED_EMISSION = 2327, VOLMED_EMISSION_RAMP = 2328, V
 static const maxon::Int32 VOLMED_STEP_INCREASE = 2336;
 static const maxon::Int32 VOLGRAD_GRADIENT = 1131, VOLGRAD_INTERPOLATION = 1138, VOLGRAD_MAX = 1139, VOLGRAD_SPACE = 1141;
 
-// --- The media of a surface and displacement (0.4.0, O2 step 4) ------------------------------------------------------------------
-// Their descriptions are made at run time (dumped: internal/o2/dump); the ids are the enums of the description files named.
+// --- The media of a surface and displacement (0.4.0) ------------------------------------------------------------------
+// Their descriptions are made at run time (dumped); the ids are the enums of the description files named.
 
 /// Absorption medium (AbsorptionMedium.h): ABSORPTION_ABS (2000, the colour's link), _DENSITY (100), _INVERT (on), _ABS_VALUE (the
 /// colour, 0.5), _DENSITY_LINK. Its step lengths change nothing inside a surface (measured) and are not read.
@@ -698,9 +698,9 @@ static const maxon::Int32 DISPLACEMENT_FILTER_RADIUS = 2058, DISPLACEMENT_MAP_TY
 static const maxon::Int32 DISPLACEMENT_SUBD_LEVEL = 2062, DISPLACEMENT_INPUT_AXES = 2063, DISPLACEMENT_CLAMP = 2067;
 static const maxon::Int32 DISPLACEMENT_TYPE_TEXTURE = 0, DISPLACEMENT_TYPE_VERTEX = 1;
 
-// --- What else an Octane scene has (0.4.0, O7: scene/octane_notes.h; the Camera tag's Imager and thin lens and the Object tag's camera
-// and shadow visibility translated since P1 to P3: scene/octane_camera.h, the walk) ------------------------------------------------
-// What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (c4dpy, internal/o7/probe_dump.py, 2026-12-07): 18 objects, 6 tags, one
+// --- What else an Octane scene has (0.4.0: scene/octane_notes.h; the Camera tag's Imager and thin lens and the Object tag's camera
+// and shadow visibility are translated: scene/octane_camera.h, the walk) ------------------------------------------------
+// What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (c4dpy, 2026-12-07): 18 objects, 6 tags, one
 // video post (the renderer) and one scene hook (1030798, Octane's own bookkeeping). Defaults and types are the run-time descriptions
 // of a new tag or object, dumped there; the parameter ids are the enums of the description files named.
 
@@ -722,15 +722,15 @@ static const maxon::Int32 OCTCAM_SATURATION = 1430, OCTCAM_WHITE_POINT = 1436, O
 static const maxon::Int32 OCTCAM_NEUTRAL_RESPONSE = 1469, OCTCAM_CUSTOM_LUT = 1478, OCTCAM_LUT_PRESET = 1489, OCTCAM_OCIO_OVERRIDE = 1588;
 static const maxon::Int32 OCTCAM_ACES_TONEMAP = 1558, OCTCAM_DENOISER = 1482, OCTCAM_UPSAMPLER = 1586;
 static const maxon::Int32 OCTCAM_RESPONSE_SRGB = 5401, OCTCAM_TYPE_THINLENS = 0;
-/// The thin lens's depth of field, translated (0.4.0, P2: scene/octane_camera.h): OCTANECAMERA_FOCALDEPTH (a length, the focus while
+/// The thin lens's depth of field, translated (0.4.0: scene/octane_camera.h): OCTANECAMERA_FOCALDEPTH (a length, the focus while
 /// auto focus is off or finds nothing), OCTANECAMERA_AUTOFOCUS (on), OCT_CAMERA_APERTUREEDGE (1, 0 to 3), OCT_CAMERA_BOKEH_SIDE_CNT (6),
 /// _ROT (0 to 1: turns), _ROUNDNESS (1: round), OCTANECAMERA_APERTURE_ASPECTRATIO (1), OCTANECAMERA_FSTOP (the f-number, what renders;
 /// Octane keeps the aperture, a radius in centimetres, in step with it: written, the aperture is turned into an f-number with the tag's
 /// hidden OCTANECAMERA_FOCALLENGTH (1542, 35), evaluated, into the camera's focal length over twice the f-number; measured).
 static const maxon::Int32 OCTCAM_FOCAL_DEPTH = 1418, OCTCAM_AUTO_FOCUS = 1419, OCTCAM_APERTURE_EDGE = 1444, OCTCAM_BOKEH_SIDES = 1474;
 static const maxon::Int32 OCTCAM_BOKEH_ROTATION = 1475, OCTCAM_BOKEH_ROUNDNESS = 1476, OCTCAM_APERTURE_ASPECT = 1459, OCTCAM_FSTOP = 1457;
-/// The post processing, under CAM_POSTENABLED (OCTCAM_POST; 0.4.0, P5: scene/octane_camera.h, ReadOctanePost), the enum of
-/// OctaneCameraexp.h from 1520, defaults of a new tag dumped (internal/p/probe_p5.py, "describe"): CAM_BOOMPOWER ("Bloom power", 1,
+/// The post processing, under CAM_POSTENABLED (OCTCAM_POST; 0.4.0: scene/octane_camera.h, ReadOctanePost), the enum of
+/// OctaneCameraexp.h from 1520, defaults of a new tag dumped: CAM_BOOMPOWER ("Bloom power", 1,
 /// 0.001 to 100000), CAM_GLAREPOWER (0.1), CAM_GLARE_RAY_AMOUNT (3), CAM_GLARE_ANGLE (15, degrees, -90 to 90), CAM_GLARE_BLUR (0.001,
 /// 0.001 to 0.2), CAM_SPECTRAL_INT (0, 0 to 1), CAM_SPECTRAL_SHIFT (2, 0 to 6), CAM_POST_CUTOFF (0), CAM_POST_SPREAD_START (0.0001,
 /// 0.00005 to 0.001) and _END (1, 0.001 to 1), CAM_POST_SCALE_WITH_FILM (on), the group "Lens effects": CAM_POST_CHROMA_AB_INTENS
@@ -767,15 +767,15 @@ static const maxon::Int32 OCTANE_GAUSSIAN_SPLAT = 1065727, OCTANE_UNIT_VOLUME = 
 static const maxon::Int32 OCTANE_VECTRON_FAMILY[] = { 1050417, 1059119, 1065206, 1065207, 1065729, 1065730, 1065731, 1065732, 1065733, 1065734,
 	1065735, 1070648 };
 
-/// The Gaussian Splat object (OctaneGaussianSplat.h; 0.4.0, G1: scene/octane_splat.h). Its own parameters: the file (GAUSSIANSPLAT_FILE,
+/// The Gaussian Splat object (OctaneGaussianSplat.h; 0.4.0: scene/octane_splat.h). Its own parameters: the file (GAUSSIANSPLAT_FILE,
 /// a .ply or .spz), the coordinate conversion (0 none, 1 "Rotate X 180", 2 "Rotate Z 180", the default), the numbered file sequence
 /// ("Enable Animation" 3003, off; "Start Frame" 3004 and "End Frame" 3005, 0 and 100 in a new object and set to the numbers of the
-/// files there are when a file is chosen; "Playback" 3006: 0 single, 1 loop, the default, 2 ping-pong; "Offset" 3007; G2b,
+/// files there are when a file is chosen; "Playback" 3006: 0 single, 1 loop, the default, 2 ping-pong; "Offset" 3007;
 /// measured against Octane's render: the file shown at frame f has the number f + offset in place of the digits in the named
 /// file's name, held at start and end with "single", wrapped into start..end with "loop", and with "ping-pong" forwards and
 /// backwards with each end shown twice; a file that is missing shows nothing), and a viewport group (3008 to 3016, SH
-/// level 3011: the view only). Its render settings are the pins of its dynamic node (OCTANE_NODE_PIN_VALUES; read in c4dpy,
-/// internal/g0/probe_octane.py): tint colour ((1, 1, 1)), alpha min (0.01), covariance bias (0) and scale (1), intensity (1), colour
+/// level 3011: the view only). Its render settings are the pins of its dynamic node (OCTANE_NODE_PIN_VALUES; read in
+/// c4dpy): tint colour ((1, 1, 1)), alpha min (0.01), covariance bias (0) and scale (1), intensity (1), colour
 /// space (1), shadow strength (0), shadow ray offset (0), lighting mode (0), light pass id (1), clipping mode (0). A texture linked
 /// into the tint lies in OCTANE_NODE_PIN_LINKS.
 static const maxon::Int32 OCTSPLAT_FILE = 3024, OCTSPLAT_CONVERSION = 3025, OCTSPLAT_ANIMATION = 3003;

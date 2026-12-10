@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The viewport IPR (0.4.0, V2): the IPR's session shown in one of Cinema 4D's views instead of its window, and the command
+// The viewport IPR: the IPR's session shown in one of Cinema 4D's views instead of its window, and the command
 // "Viewport IPR" (ids.h, ID_VIEWPORT_IPR_COMMAND) that starts and stops it.
+//
+// NOT AVAILABLE IN A RELEASED BUILD. The feature does not work reliably yet, so since 0.4.0 it is switched off unless
+// Cinema 4D is started with the development setting g_cyclesRenderViewportIpr=true (prefs/settings.h,
+// IsViewportIprAvailable): the command is not registered, the menus and the Preferences do not show it, StartViewportIpr()
+// refuses and the scene hook draws nothing. The IPR window is not affected. What follows describes it switched on.
 //
 // One session, two places (IprController::SetPlace): the IPR shows either in its window or in one view, and moves between
 // them without a restart. In a view it renders at the view's size (times the view's scale, "Viewport" in the IPR window's
@@ -62,7 +67,8 @@ void ViewportIprCoreMessage(cinema::Int32 id, const cinema::BaseContainer& msg);
 /// C4DPL_ENDACTIVITY: the picture goes and its bitmaps are freed (viewport_picture.h, FreeViewportPictures).
 void FreeViewportIpr();
 
-/// Registers the command "Viewport IPR" (ID_VIEWPORT_IPR_COMMAND). Called once from PluginStart().
+/// Registers the command "Viewport IPR" (ID_VIEWPORT_IPR_COMMAND). Called once from PluginStart(), and only while the
+/// viewport IPR is available (IsViewportIprAvailable).
 cinema::Bool RegisterViewportIprCommand();
 
 //----------------------------------------------------------------------------------------

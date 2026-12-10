@@ -55,7 +55,7 @@ static const RedshiftAttribute REDSHIFT_ATTRIBUTES[] =
 	{ "RSPSize", "particle_radius", 1, false, true, CONVERT::LENGTH, nullptr, NOTOK },
 	{ "RSPTransparency", "particle_alpha", 1, false, true, CONVERT::ONE_MINUS, nullptr, NOTOK },
 	{ "RSPVelocity", "particle_velocity", 3, true, true, CONVERT::VELOCITY, nullptr, NOTOK },
-	// X-Particles' own (0.4.0, X2; measured on an X-Particles emitter rendered as spheres: what Redshift gives is what the
+	// X-Particles' own (0.4.0; measured on an X-Particles emitter rendered as spheres: what Redshift gives is what the
 	// module gives; a particle group has none of them, where both give the node's default).
 	{ "RSPGroupID", "particle_group", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
 	{ "RSPMass", "particle_mass", 1, false, true, CONVERT::NONE, nullptr, NOTOK },
@@ -245,7 +245,7 @@ maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, co
 		if (!read.found)
 			return Output(fallback, scalar || integer);
 		// Where the object has no such data, Redshift gives the node's default too (measured, 0.3.0: user data, RSP and
-		// RSMG names on an object that has none); Blender's Attribute node would read 0 there (before 0.3.0 it did).
+		// RSMG names on an object that has none); Blender's Attribute node would read 0 there.
 		if (integer)
 		{
 			// (Measured: a whole-number node reading a number gives the nearest whole number.)
@@ -282,7 +282,7 @@ maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, co
 		return NodeOutput { node, source.output == "outscalar"_s ? "Fac"_s : "Color"_s };
 	}
 
-	// The grids of a volume (0.3.0, F13 W25; redshift_volume.cpp).
+	// The grids of a volume (0.3.0; redshift_volume.cpp).
 	if (name == "volumescalarattribute"_s || name == "volumecolorattribute"_s)
 		return VolumeAttribute(source, name, what);
 

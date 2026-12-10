@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // OctaneRender's environments as Blender's world: the Environment tag on a Sky object (a colour, a texture, an HDRI with its
 // power and offsets, the primary and the visible environment), Octane's default environment for a scene set up for Octane, and
-// what tells such a scene. Measured against Octane's own render (0.4.0, O4; docs/reference/c4d-sdk.md, "Octane", "Environments";
-// the probe is internal/o3/probe_env.py). The world itself is written by environment_export.cpp, which calls these.
+// what tells such a scene. Measured against Octane's own render (0.4.0; docs/reference/c4d-sdk.md, "Octane", "Environments").
+// The world itself is written by environment_export.cpp, which calls these.
 
 #ifndef CYCLESRENDER_OCTANE_ENVIRONMENT_H__
 #define CYCLESRENDER_OCTANE_ENVIRONMENT_H__
@@ -17,7 +17,7 @@ namespace cyclesrender
 {
 
 /// Octane's renderer in the document's active render data (its video post, which holds Octane's render settings and which a scene
-/// set up for Octane keeps when Cycles Render is chosen), or nullptr. A new document has none, with Octane loaded too (O0).
+/// set up for Octane keeps when Cycles Render is chosen), or nullptr. A new document has none, with Octane loaded too (measured).
 const cinema::BaseVideoPost* FindOctaneRenderer(const cinema::BaseDocument* doc);
 
 /// Whether @p doc is set up for Octane: Octane's renderer in its render data (FindOctaneRenderer), or Octane's own settings on the
@@ -39,7 +39,9 @@ const cinema::BaseTag* FindOctaneDaylight(const cinema::BaseObject* light);
 /// The roles the Sky @p sky with an Octane Environment tag asks for: a primary environment (the tag's type) lights the scene and is
 /// what the camera sees; a visible environment is what the camera sees while its "Backplate" is on (and reflections and
 /// refractions with their switches, which ExportWorldItem gives it), and lights nothing. Measured: a visible environment's colour
-/// is seen and the primary's lights a white plane.
+/// is seen and the primary's lights a white plane. @p sky may also be a light with Octane's Daylight tag (FindOctaneDaylight),
+/// which keeps the same choices under ids of its own; this holds for IsOctaneBackplate and GetOctaneVisibleRays too. An object
+/// that is neither has no role.
 //----------------------------------------------------------------------------------------
 EnvironmentRoles GetOctaneEnvironmentRoles(const cinema::BaseObject* sky);
 
@@ -51,9 +53,10 @@ maxon::Bool IsOctaneBackplate(const cinema::BaseObject* sky);
 /// mirror could not tell them apart), as Blender's glossy and transmission rays.
 struct OctaneVisibleRays
 {
-	maxon::Bool glossy = false;
-	maxon::Bool transmission = false;
+	maxon::Bool glossy = false;				///< "Reflections": Blender's glossy rays see it
+	maxon::Bool transmission = false;	///< "Refractions": Blender's transmission rays see it
 };
+/// The rays of the visible environment @p sky; both false for a primary environment and for an object that is no Octane environment.
 OctaneVisibleRays GetOctaneVisibleRays(const cinema::BaseObject* sky);
 
 //----------------------------------------------------------------------------------------
@@ -65,7 +68,14 @@ OctaneVisibleRays GetOctaneVisibleRays(const cinema::BaseObject* sky);
 /// a Cinema 4D Sky's material: measured with the Sky turned by H 90), U = 0.5 + atan2(d.x, d.z) / 2 pi - RotX and V (from the
 /// bottom) = 0.5 + asin(d.y) / pi - RotY: +Z sees the picture's middle, +X its three-quarter point, up its top row; RotX and RotY
 /// are offsets in turns along U and V (measured: RotX 0.25 shows at +Z what +X showed, RotY 0.25 shows at the horizon what lay 45
-/// degrees below). Named once: the medium, the AO texture, the exclusion list, a texture that cannot be translated.
+/// degrees below). Named once: the medium, the AO texture, the exclusion list, a texture that cannot be translated. For a light
+/// with Octane's Daylight tag the world is its sky instead: Blender's Sky Texture without the sun disc, a look-alike that is named.
+/// A Sky without the tag gives a black world.
+/// @param[in] materials					The material exporter: its document, colour conversion and warnings.
+/// @param[in] graph							The world's graph, which gets the nodes.
+/// @param[in] sky								The Sky with the Environment tag, or the light with the Daylight tag.
+/// @param[in] mg									Its global matrix.
+/// @return												The Background shader's output.
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> AddOctaneEnvironment(MaterialExporter& materials, NodeGraph& graph, const cinema::BaseObject* sky, const cinema::Matrix& mg);
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// What a Gaussian splat object shows, as the protocol's `splats` item says it (0.4.0, G1 and G2; protocol/protocol.md,
+// What a Gaussian splat object shows, as the protocol's `splats` item says it (0.4.0; protocol/protocol.md,
 // "Gaussian splats"): the file found on disk, the matrix that places the file's own axes and units, the harmonics'
 // degree, the tint, lit or as captured, the lowest opacity. Read from a Cycles Splat object here (objects/splat_object.h)
 // and from OctaneRender's Gaussian Splat object in octane_splat.h; the exporter writes both the same way
 // (scene_exporter.h). The plugin sends the file's path and never the splats: Blender 5.3 and newer read and render the
 // file, an older Blender renders none of it, which the exporter says in the console.
 //
-// A numbered file sequence (G2b) is the plugin's alone: the item has no field for one. The file of the document's frame
+// A numbered file sequence is the plugin's alone: the item has no field for one. The file of the document's frame
 // is found here (SplatSequence, FindSplatFrameFile) and its path is the item's `path`; every whole export, which a
 // change of the document's time is in the live render and every frame is in a final one, names the frame's file.
 

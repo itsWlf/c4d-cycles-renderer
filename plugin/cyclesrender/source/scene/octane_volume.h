@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// OctaneRender's volume object (0.4.0, O6): the generator type (the "fog volume") as a box whose volume material is its Volume
+// OctaneRender's volume object (0.4.0): the generator type (the "fog volume") as a box whose volume material is its Volume
 // Medium, or as a grid sampled from a Cinema 4D shader in its texture; the VDB type as its .vdb file. The walk adds its leaf
 // (SceneExporter::AddOctaneVolumeLeaf, in octane_volume.cpp), the whole export writes it (ExportOctaneVolume). Each rule was measured
-// against Octane's render (docs/reference/c4d-sdk.md, "Octane", "Volumes"; the probes are internal/o5/probe_medium.py, probe_texture.py,
-// probe_vdb.py and probe_emission.py).
+// against Octane's render (docs/reference/c4d-sdk.md, "Octane", "Volumes").
 
 #ifndef CYCLESRENDER_OCTANE_VOLUME_H__
 #define CYCLESRENDER_OCTANE_VOLUME_H__
@@ -24,7 +23,7 @@ maxon::Bool IsOctaneVolume(const cinema::BaseObject* op);
 /// What ExportOctaneVolume() wrote.
 struct OctaneVolumeWritten
 {
-	maxon::Bool written = false;
+	maxon::Bool written = false;	///< an item was written: a `volume`, or the box's `mesh` below
 	/// A box `mesh` (and its points) the caller shows with an `object` item at the volume's place, with the material @p materialId:
 	/// a fog volume whose texture is none or Octane's. Empty when a `volume` item was written, or nothing.
 	maxon::String meshId;
@@ -53,7 +52,15 @@ struct OctaneVolumeWritten
 ///   file lacks, none).
 /// - The SDF type is named and left out; a material tag on the object is named as unused (measured: Octane ignores it).
 ///
-/// @return  What was written; nothing (with a warning) for a box of no volume, a file that is not found, an SDF.
+/// @param[in] writer     Gets the items and the warnings.
+/// @param[in] materials  The material exporter, whose Octane walker reads the medium and the texture.
+/// @param[in] coords     The document's units and axes to Blender's.
+/// @param[in] doc        The document: its frame, and where a file is looked for.
+/// @param[in] volume     The volume object; not nullptr.
+/// @param[in] mg         Its global matrix.
+/// @param[in] id         The id of the item (the `volume`, or the box's `mesh`); the material's is `<id>.material`.
+/// @return  What was written; nothing (with a warning) for a box of no volume, a file that is not found, an SDF, a medium that
+///          is no Volume Medium, a texture that cannot be sampled.
 //----------------------------------------------------------------------------------------
 maxon::Result<OctaneVolumeWritten> ExportOctaneVolume(SceneWriter& writer, MaterialExporter& materials, const Coords& coords, cinema::BaseDocument* doc,
 	const cinema::BaseObject* volume, const cinema::Matrix& mg, const maxon::String& id);

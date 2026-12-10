@@ -25,18 +25,17 @@ static const maxon::Int32 REDSHIFT_RENDERER = 1036219;
 /// res/description/vprsrenderer.h, in no SDK).
 static const maxon::Int32 REDSHIFT_RENDERER_IMAGE_UNITS_SCALE = 1803;
 /// Its render setting "Global Illumination" on (7005; Redshift's res/description/vprsrenderer.h, in no SDK): off in
-/// RS_Parity_PyroSmoke and RS_Parity_PyroFire, on in a new document. A Sun & Sky lights diffuse surfaces only through it
-/// (measured, 0.3.0, F13 W20).
+/// some saved scenes, on in a new document. A Sun & Sky lights diffuse surfaces only through it (measured, 0.3.0).
 static const maxon::Int32 REDSHIFT_RENDERER_GI_ENABLED = 7005;
 /// Its "Displacement" switch among the global overrides (REDSHIFT_RENDERER_DISPLACEMENT_ENABLE, on by default; Redshift's
-/// res/description/vprsrenderer.h, 2027): off, nothing is displaced, whatever a Redshift Object tag says (measured, 0.4.0 N3a).
+/// res/description/vprsrenderer.h, 2027): off, nothing is displaced, whatever a Redshift Object tag says (measured, 0.4.0).
 static const maxon::Int32 REDSHIFT_RENDERER_DISPLACEMENT_ENABLE = 5510;
 /// The same in the Redshift of Cinema 4D 2024, where one switch stands for tessellation and displacement
 /// (REDSHIFT_RENDERER_TESSELLATION_DISPLACEMENT_ENABLE; deprecated later).
 static const maxon::Int32 REDSHIFT_RENDERER_DISPLACEMENT_ENABLE_OLD = 5504;
 
 /// Its colour settings (Redshift's res/description/vprsrenderer.h, in no SDK; read from the description of Redshift
-/// 2027.0, 0.3.0, F13 W1): the OCIO configuration (a file name, "$OCIO" by default), Rendering Color Space, Display
+/// 2027.0, 0.3.0): the OCIO configuration (a file name, "$OCIO" by default), Rendering Color Space, Display
 /// and View (strings: "ACEScg", "sRGB", "ACES 1.0 SDR-video" by default), "Compensate for View Transform" (on), and,
 /// hidden, the configuration Redshift resolved (Redshift's own in a Basic document, the document's in an OCIO one).
 static const maxon::Int32 REDSHIFT_RENDERER_OCIO_CONFIG = 1501;
@@ -66,7 +65,7 @@ static const maxon::Int32 REDSHIFT_OBJECT_OBJECTID_OVERRIDE = 1999;
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE = 5014;
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_OFF = 0;
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_ON = 2;
-/// The tag's other geometry settings that count for a displacement (0.4.0, N3a; the same file): the switch that makes the
+/// The tag's other geometry settings that count for a displacement (0.4.0; the same file): the switch that makes the
 /// tag's Geometry tab count at all (REDSHIFT_OBJECT_GEOMETRY_OVERRIDE), Tessellation (..._SUBDIVISIONENABLED), the
 /// Displacement Scale (..._DISPLACEMENTSCALE), the Maximum Displacement in document units (..._MAXDISPLACEMENT) and its
 /// "Auto" (..._DISPLACEMENT_AUTOMAXDISPLACEMENT_ENABLED).
@@ -82,7 +81,7 @@ static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_ENABLED_OLD = 5007;
 /// The tag's Curves group, which makes Redshift render a spline (an X-Particles trail's line) as curves: its Mode
 /// (REDSHIFT_OBJECT_CURVE_MODE: None 0, Hair 1, the meshes Box 32, Cylinder 33, Capsule 34, Cone 35, Strip 36), Thickness
 /// (a whole width in document units, 1 in a new tag) and Scale (a SplineData along the curve, 0 at its first point). Read
-/// from c4dpy 2027 with Redshift 2027.0 (the module's REDSHIFT_OBJECT_CURVE_* constants; internal/x1/probe_trail.py).
+/// from c4dpy 2027 with Redshift 2027.0 (the module's REDSHIFT_OBJECT_CURVE_* constants).
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE = 9000;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_NONE = 0;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_HAIR = 1;
@@ -95,7 +94,7 @@ static const maxon::Int32 REDSHIFT_OBJECT_CURVE_THICKNESS = 9001;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_SCALE = 9002;
 /// The tag's Particles group (Redshift's res/description/trsobject.h and .res, 2027): its Mode (REDSHIFT_OBJECT_PARTICLE_MODE:
 /// Disabled 0, a new tag's; Point Instances 1, Sphere Instances 2, Quad Instances 3, Custom Objects 4, Optimized Spheres 5)
-/// and its "Scale Multiplier" of the particles' radius (1 in a new tag). Read for an X-Particles emitter (0.4.0, X2), whose
+/// and its "Scale Multiplier" of the particles' radius (1 in a new tag). Read for an X-Particles emitter (0.4.0), whose
 /// particles Redshift renders only through this tag; a particle group (Ofpgroup) renders whatever it says.
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE = 3000;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_NONE = 0;
@@ -122,11 +121,11 @@ static const maxon::Int32 REDSHIFT_UNITS_LUMINOUS_EXITANCE = 6;
 /// orslight.h from the 2025 SDK on; not in the 2024 SDK).
 static const maxon::Int32 REDSHIFT_CAMERA_CONTRIBUTION = 10042;
 /// A Redshift dome light's "Map Source" (Texture 0, Shader 1) and its "Map Shader": from Redshift 2026 on, in no SDK
-/// (read from the dome light's description in Cinema 4D 2027, internal/f13/probe_env.py, "describe").
+/// (read from the dome light's description in Cinema 4D 2027).
 static const maxon::Int32 REDSHIFT_LIGHT_DOME_MAP_SOURCE = 12027;
 static const maxon::Int32 REDSHIFT_LIGHT_DOME_MAP_SOURCE_SHADER = 1;
 /// Redshift's Sun & Sky object (Orssky, ge_prepass.h): its parameters, read from its description in Cinema 4D 2027
-/// (internal/f13/probe_env.py, "describe"; Redshift's res/description/orssky.h, in no SDK). The sun is a Physical Sun
+/// (Redshift's res/description/orssky.h, in no SDK). The sun is a Physical Sun
 /// light linked in REDSHIFT_SKY_SUN; without one the sky's own direction counts.
 static const maxon::Int32 REDSHIFT_SKY_MULTIPLIER = 10001;          ///< "Intensity Multiplier", 1
 static const maxon::Int32 REDSHIFT_SKY_NONPHYSICAL = 10002;         ///< "Non-Physical Intensity", off
@@ -168,8 +167,8 @@ static const maxon::Int32 REDSHIFT_SKY_GI_CONTRIBUTION = 40025;
 /// The legacy Redshift material "RS Shader Graph" (Redshift's Mrsgraph; the redshift Python module lists it) and the nodes
 /// of its Xpresso graph: a Redshift shader node (GVrsshader), whose parameter REDSHIFT_GV_SHADER_CLASS names its class
 /// ("StandardMaterial", "TextureSampler", ...), the Output node (GVrsoutput), and a node that holds a Cinema 4D shader in its
-/// parameter REDSHIFT_GV_C4D_SHADER_LINK. Measured in RS_Parity_Realism and RS_Parity_Sweeps with Cinema 4D 2027 (0.3.0, F13
-/// W17, internal/f13/probe_w17.py); in no SDK.
+/// parameter REDSHIFT_GV_C4D_SHADER_LINK. Measured in scenes saved with such materials, with Cinema 4D 2027 (0.3.0); in no
+/// SDK.
 static const maxon::Int32 REDSHIFT_SHADER_GRAPH_MATERIAL = 1036224;
 static const maxon::Int32 REDSHIFT_GV_SHADER = 1036227;
 static const maxon::Int32 REDSHIFT_GV_SHADER_CLASS = 1001;
@@ -178,19 +177,18 @@ static const maxon::Int32 REDSHIFT_GV_C4D_SHADER = 1036762;
 static const maxon::Int32 REDSHIFT_GV_C4D_SHADER_LINK = 1000;
 
 /// The Redshift camera's "Auto Focus Distance" (RSCAMERAOBJECT_FOCUS_AUTO_DISTANCE of the 2027 SDK's orscamera.h; Redshift 2026
-/// has it too, Redshift 3.6.04 of Cinema 4D 2024 not; read since 0.3.0, F13 W12).
+/// has it too, Redshift 3.6.04 of Cinema 4D 2024 not; read since 0.3.0).
 static const maxon::Int32 REDSHIFT_CAMERA_AUTO_FOCUS = 1011;
 
 /// Redshift's scene hook and its switch that makes Redshift use its own camera objects' depth of field only: on in every
 /// document Cinema 4D 2027 makes, where the RS Camera tag's and RS Post-Effects' bokeh do nothing; off in scenes saved before
-/// (RS_Parity_Realism, saved by 2025), where they act and a Redshift camera's own Bokeh does nothing. Found by comparing the scene
-/// hooks of such documents and measured (0.3.0, F13 W12, internal/f13/probe_w12.py "diff" and "measure"); in no SDK.
+/// (one saved by Redshift 2025), where they act and a Redshift camera's own Bokeh does nothing. Found by comparing the scene
+/// hooks of such documents and measured (0.3.0); in no SDK.
 static const maxon::Int32 REDSHIFT_SCENE_HOOK = 1036748;
 static const maxon::Int32 REDSHIFT_HOOK_NATIVE_CAMERAS = 1000;
 
 /// Redshift's Volume object (Orsvolume, ge_prepass.h): its "File", a parameter of REDSHIFT_FILE_TYPE whose REDSHIFT_FILE_PATH is
-/// the .vdb file it loads. Read from the object's description in Cinema 4D 2027 (0.3.0, F13 W25, internal/f13/probe_w25_units.py,
-/// "describe"); in no SDK.
+/// the .vdb file it loads. Read from the object's description in Cinema 4D 2027 (0.3.0); in no SDK.
 static const maxon::Int32 REDSHIFT_VOLUME_FILE = 10000;
 
 } // namespace cyclesrender

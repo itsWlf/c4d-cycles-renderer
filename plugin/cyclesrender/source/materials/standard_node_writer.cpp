@@ -3,7 +3,7 @@
 // node and port ids, the terms (a constant or an output of a node made) and the stacks of layers a shader becomes, making nodes and
 // feeding their ports, the walk over the Cycles graph from the Material Output's Surface (Shader: the BSDFs and the shader mixes;
 // Value: everything that gives a colour or a number), then Write. Every rule names its measurement (docs/reference/c4d-sdk.md,
-// "Converting to a Standard node material"; the probes of the local internal/c4/).
+// "Converting to a Standard node material").
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
@@ -22,8 +22,8 @@
 namespace cyclesrender
 {
 
-// The Standard node space and its nodes (the Python SDK's node pages, net_maxon_nodespace_standard/*.md; read in c4dpy 2027 by
-// internal/c4/probe_std_nodes_inventory.py).
+// The Standard node space and its nodes (the Python SDK's node pages, net_maxon_nodespace_standard/*.md; the ports read from the
+// nodes themselves in c4dpy 2027).
 static const maxon::Char* const STD_SPACE = "net.maxon.nodespace.standard";
 static const maxon::Char* const STD_MATERIAL = "net.maxon.render.node.material";
 static const maxon::Char* const STD_BSDF = "net.maxon.render.node.bsdf";
@@ -52,6 +52,7 @@ static const maxon::Char* const BLEND_MODE = "net.maxon.render.blendmode.";
 // The generic nodes' data type (Arithmetic, Dot, Pow, Clamp, Map Range): "float" by default.
 static const maxon::Char* const DATATYPE_COLOR = "net.maxon.parametrictype.col<3,float>";
 static const maxon::Char* const DATATYPE_VECTOR = "net.maxon.parametrictype.vec<3,float>";
+// How deep the walk follows wires before it calls the graph nested too deeply (or looped).
 static const maxon::Int MAX_DEPTH = 64;
 
 // The writer's enumerations carry names of their own (a MAXON_ENUM_LIST cannot stand in an unnamed namespace: warning C5046).
@@ -140,15 +141,19 @@ static maxon::Result<maxon::InternedId> MakeInterned(const maxon::String& text)
 	return id;
 }
 
+// The writer of one material: walks the Cycles graph from the Material Output and makes the Standard node graph.
 class StandardWriter
 {
 public:
 	StandardWriter(MaterialExporter& exporter, const CyclesGraphView& view, const ConvertFromCyclesOptions& options, ConvertReport& report)
 		: _exporter(exporter), _view(view), _options(options), _report(report), _notes(view.GetName(), report) { }
 
+	/// The new material, owned by the caller and in no document; nullptr (ConvertReport::empty, with the reason) when nothing
+	/// that can be converted reaches the Surface.
 	maxon::Result<cinema::BaseMaterial*> Write();
 
 private:
+	/// A node of the new graph, by its index in _made.
 	struct Made
 	{
 		maxon::GraphNode node;
@@ -208,15 +213,17 @@ private:
 	ConvertNotes _notes;
 	maxon::nodes::NodesGraphModelRef _model;
 	maxon::BaseArray<Made> _made;
-	maxon::BaseArray<ColumnWire> _wires;
-	maxon::Int _material = NOTOK;
-	maxon::HashMap<maxon::String, Term> _values;
+	maxon::BaseArray<ColumnWire> _wires;                 ///< the wires made, for placing the nodes in columns
+	maxon::Int _material = NOTOK;                        ///< the Material node, in _made
+	maxon::HashMap<maxon::String, Term> _values;         ///< what was made for an output of a Cycles node, so that it is made once
 	maxon::HashMap<maxon::Int, maxon::Int> _splitters;   ///< a Separate Color node -> the Split Color made for it
 	maxon::String _problem;                              ///< why the last Value or Shader gave nothing; empty: already said
 };
 
 // ---- Nodes, ports and terms ------------------------------------------------------------------------------------------
 
+// A new node of the asset, named after the Cycles node it stands for (where that has a label and names are kept) and with a
+// comment shown on it; returns its index in _made.
 maxon::Result<maxon::Int> StandardWriter::Add(const maxon::Char* asset, maxon::Int cyclesNode, const maxon::String& comment)
 {
 	iferr_scope;
@@ -342,6 +349,7 @@ maxon::Result<void> StandardWriter::Connect(const Term& from, maxon::Int made, c
 	return maxon::OK;
 }
 
+// A term into a port: a constant set on it, an output wired into it (converted to what the port holds, Coerce).
 maxon::Result<void> StandardWriter::Feed(maxon::Int made, const maxon::String& port, STANDARD_PORT type, const Term& term)
 {
 	iferr_scope;
@@ -436,6 +444,8 @@ maxon::Result<Term> StandardWriter::Input(maxon::Int node, const maxon::Char* in
 	return Coerce(constant, kind);
 }
 
+// What an output of a Cycles node gives, as a term: made once per output. Not given (and _problem says why) when the node has
+// no counterpart.
 maxon::Result<Term> StandardWriter::Value(const NodeOutput& from, maxon::Int depth)
 {
 	iferr_scope;
@@ -526,6 +536,7 @@ maxon::Result<Term> StandardWriter::Lerp(const Term& a, const Term& b, const Ter
 	return Arithmetic("add", scaled, a, STANDARD_KIND::FLOAT);
 }
 
+// x held between two constants: folded for a constant, else a Clamp node.
 maxon::Result<Term> StandardWriter::ClampTerm(const Term& x, maxon::Float64 low, maxon::Float64 high, maxon::Int cyclesNode)
 {
 	iferr_scope;
@@ -582,6 +593,7 @@ maxon::Result<Layer> StandardWriter::MakeLayer(maxon::Int cyclesNode, const maxo
 
 // ---- Shaders ---------------------------------------------------------------------------------------------------------
 
+// The shader an output of a Cycles node gives, as a stack; not valid (and _problem says why) when it has no counterpart.
 maxon::Result<Stack> StandardWriter::Shader(const NodeOutput& from, maxon::Int depth)
 {
 	iferr_scope;
@@ -628,7 +640,7 @@ maxon::Result<void> StandardWriter::NormalOf(maxon::Int node, maxon::Int depth, 
 	return maxon::OK;
 }
 
-// The Principled BSDF as layers (the design's 4.4, measured by internal/c4/probe_std_measure.py against the Standard renderer): from
+// The Principled BSDF as layers (docs/architecture.md, decision 58; measured against the Standard renderer): from
 // the top a coat (GGX, dielectric Fresnel at the Coat IOR, strength the Coat Weight), a metal (Beckmann without Fresnel in the base
 // colour, strength the Metallic: covering the layers below as Blender's Metallic mixes its metal over the dielectric), a dielectric
 // reflection (GGX at the IOR in the Specular Tint, strength 2 x Specular IOR Level as a classic material's), a diffuse layer in the
@@ -1757,7 +1769,7 @@ maxon::Result<Term> StandardWriter::Checker(const NodeOutput& from, maxon::Int d
 
 // The Displacement node into the Material's displacement: the Displacement node of the type Intensity (Centered) for a midlevel
 // of 0.5, Intensity for 0, its height Blender's Scale in centimetres on the Material. Untested in effect: the Standard renderer in
-// c4dpy displaced nothing in the test, not even a classic material's Displacement channel (internal/c4/probe_std_displacement.py).
+// c4dpy displaced nothing in the test, not even a classic material's Displacement channel.
 maxon::Result<void> StandardWriter::Displacement(const NodeOutput& from)
 {
 	iferr_scope;
@@ -1859,7 +1871,7 @@ maxon::Result<cinema::BaseMaterial*> StandardWriter::Write()
 	cinema::NodeMaterial* const nodes = static_cast<cinema::NodeMaterial*>(material);
 	const maxon::Id space(STD_SPACE);
 	// From the space's default graph (its Material node and a diffuse BSDF in the layer "1"): a graph made from nothing renders, but
-	// Cinema 4D's material exchange (the viewport, FBX and USD, Cycles Render) reads it as black (the design's surprise 3). The
+	// Cinema 4D's material exchange (the viewport, FBX and USD, Cycles Render) reads it as black (measured). The
 	// default BSDF is taken out; the layers go into the Material's Surface.
 	nodes->CreateDefaultGraph(space) iferr_return;
 	_model = nodes->GetGraph(space) iferr_return;
@@ -1903,7 +1915,7 @@ maxon::Result<cinema::BaseMaterial*> StandardWriter::Write()
 		_report.wires = 0;
 		return nullptr;
 	}
-	// Every conversion to this space says first that it is a look-alike (the design's section 8).
+	// Every conversion to this space says first that it is a look-alike.
 	const maxon::String first = FormatString("Material \"@\": it is converted to a look-alike: the Standard node space has no Principled BSDF; its material is a "
 		"stack of BSDF layers.", _view.GetName());
 	_report.lines.Insert(firstLine, first) iferr_return;

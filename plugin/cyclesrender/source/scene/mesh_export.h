@@ -16,7 +16,7 @@ namespace cyclesrender
 struct MeshMaterials
 {
 	const maxon::Int32* polygonSlots = nullptr;   ///< material slot of every polygon; nullptr: all use slot 0
-	maxon::Int32 slotCount = 1;
+	maxon::Int32 slotCount = 1;                   ///< material slots of the mesh (the item's `slots`)
 	const cinema::UVWTag* renderUv = nullptr;     ///< the UVW tag textures use; nullptr: the object's first
 };
 

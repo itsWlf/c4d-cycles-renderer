@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Redshift's Sun & Sky as Blender's Sky Texture and a sun light (redshift_sky.h). The tables are fitted by
-// internal/f13/fit_sky.py from Redshift 2027.0.0's renders (internal/f13/probe_env.py, "sky": a Sun & Sky with its
-// Physical Sun as Redshift joins them, the sky's irradiance on a horizontal plane in the shadow of a ball that hides the
-// sun, the sun's as the rest, GI on) and Blender 5.2.3's (internal/f13/probe_sky_blender.py: the Sky Texture without its
-// sun disc, at strength 1).
+// Redshift's Sun & Sky as Blender's Sky Texture and a sun light (redshift_sky.h). The tables are fitted from Redshift
+// 2027.0.0's renders (a Sun & Sky with its Physical Sun as Redshift joins them, the sky's irradiance on a horizontal plane
+// in the shadow of a ball that hides the sun, the sun's as the rest, GI on) and Blender 5.2.3's (the Sky Texture without
+// its sun disc, at strength 1); docs/reference/c4d-sdk.md, "Redshift's Sun & Sky", has how.
 
 #include "redshift_sky.h"
 
@@ -20,23 +19,23 @@ namespace
 {
 
 // Per Redshift sky model, by sun elevation in degrees: the factor on Blender's sky, the camera's factor on top of it, the
-// sun's irradiance facing it (linear Rec.709 r, g, b). First fitted from Blender alone (internal/f13/fit_sky.py), then
-// corrected by Cycles Render's render of the same scene against Redshift's on a plane of albedo 0.5 (fit_sky2.py; a
-// first correction from renders with Blender's denoiser was 25 % off and was undone by a second one without it).
+// sun's irradiance facing it (linear Rec.709 r, g, b). First fitted from Blender alone, then corrected by Cycles Render's
+// render of the same scene against Redshift's on a plane of albedo 0.5 (without Blender's denoiser: a first correction
+// from denoised renders was 25 % off).
 // Redshift's Normalization Mode, Disk Intensity, Disk Scale, Glow Intensity, Ozone and the sun light's own Intensity
 // changed neither (measured at 10 and 35 degrees).
 struct SkyRow
 {
-	maxon::Float64 elevation;
-	maxon::Float64 factor;
-	maxon::Float64 camera;
-	maxon::Float64 r, g, b;
+	maxon::Float64 elevation;		// the sun's, degrees above the horizon
+	maxon::Float64 factor;			// on Blender's sky (RedshiftSkyFit::skyFactor)
+	maxon::Float64 camera;			// on top of it for what the camera sees (RedshiftSkyFit::cameraFactor)
+	maxon::Float64 r, g, b;			// the sun's irradiance facing it, linear Rec.709
 };
 
 struct SkyModel
 {
-	maxon::Int32 redshift;
-	const maxon::Char* blender;
+	maxon::Int32 redshift;				// REDSHIFT_SKY_MODEL's number
+	const maxon::Char* blender;		// the Sky Texture's sky_type
 	maxon::Float64 tint[3];       ///< the colour Blender's sky is multiplied by (luminance 1)
 	SkyRow rows[7];
 };

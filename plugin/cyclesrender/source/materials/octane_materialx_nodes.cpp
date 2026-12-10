@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// The MaterialX texture nodes of Octane (octane_nodes.h, OctaneShaders::MaterialXTexture; 0.4.0, M): generic Octane Shaders of a
+// The MaterialX texture nodes of Octane (octane_nodes.h, OctaneShaders::MaterialXTexture; 0.4.0): generic Octane Shaders of a
 // node type (scene/octane_ids.h, MXT_*), their inputs by pin id (octane_pins.h). Octane computes them as MaterialX defines them
 // (measured: of 67 value cases every one renders the definition's number within 0.001), so each kind is the definition written in
 // the walker's values: linear Rec.709 numbers, a float a grey, a vector2 (x, y, 0), constants folded. Reading order: the node's
 // inputs, the small helpers, then the kinds by group: the arithmetic table, shaping (clamp, remap, range, smoothstep), channels and
 // colours, compositing, conditionals, coordinates and placement, constants and images, ramps, noises, the roughness helpers, and
 // the dispatch. 95 of Octane's 145 kinds are translated; the others are named. The measurements: docs/reference/c4d-sdk.md,
-// "Octane", "MaterialX Surface" (probes internal/m0/probe_tex.py; test tests/c4d/octane_materialx.py).
+// "Octane", "MaterialX Surface" (the test `octane_materialx` of the local suite).
 
 #include "c4d.h"
 
@@ -911,7 +911,7 @@ maxon::Result<OctaneValue> MaterialXNode::Image(maxon::Bool tiled)
 		case IMAGETEX_SPACE_LINEAR: colorspace = "Non-Color"; read.managed = false; break;
 		case IMAGETEX_SPACE_ACESCG: colorspace = "ACEScg"; break;
 		case IMAGETEX_SPACE_ACES2065: colorspace = "ACES2065-1"; break;
-		default: break;   // sRGB; an OCIO space of its own was named by FromSpace
+		default: break;   // sRGB; an OCIO space of its own is read as sRGB too
 	}
 	read.image = _shaders._exporter.GetFileImageIdAs(path, colorspace) iferr_return;
 	if (read.image.IsEmpty())

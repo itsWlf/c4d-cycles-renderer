@@ -12,7 +12,7 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 /// Runs the IPR command a test left in the plugin's preferences container and stores the
 /// answer there. Only active with g_cyclesRenderIprTest=true. Returns false when there was
-/// no command. Protocol, from Python (see tests/c4d/lib/crtest.py, ipr()):
+/// no command. Protocol, from Python (the function ipr() of the local test suite's library):
 ///
 ///   bc = c4d.BaseContainer(); bc[9000] = "start"
 ///   c4d.plugins.SetWorldPluginData(1073816, bc)
@@ -135,16 +135,16 @@ namespace cyclesrender
 /// postponed (steps left out since the IPR started, by that guard or for want of readable caches),
 /// whole_reason (why the last step could not go alone: IprController::WHOLE, 0 when it could) and
 /// mesh_quiet_ms (for how long from now the guard leaves out steps that collect).
-/// The export of a Blender file (0.4.0, E1): exportblend <file> asks for it as File > "Export Blender File..."
+/// The export of a Blender file (0.4.0): exportblend <file> asks for it as File > "Export Blender File..."
 /// does once the file is chosen (IprController::ExportBlendFile; a refusal is the status's problem; "tick" until
 /// it ends), and the window's own export_blend <file> and click export_blend (ipr_dialog.h). The status has
 /// export_state (none, running, done, failed), export_path, export_message, export_text (what the status line
 /// says of it now), export_stale, export_possible (CanExportBlendFile: the entry is not greyed), export_bytes,
 /// export_seconds (Blender's), export_round_trip (from the request to the answer), export_packed, export_files,
 /// export_warnings.
-/// "Create Cycles Proxy" (0.4.0, E3; objects/proxy_command.h): proxyfile ask|refuse|<file> answers its file question without
+/// "Create Cycles Proxy" (0.4.0; objects/proxy_command.h): proxyfile ask|refuse|<file> answers its file question without
 /// a dialog (CreateProxyFileAnswer), proxylast tells what its last run did (CreateProxyLastAnswer).
-/// The viewport IPR (0.4.0, V2): viewport start [<view index>]|toggle|stop|window|scale <factor>|status|image <file>|redraw|reset
+/// The viewport IPR (0.4.0): viewport start [<view index>]|toggle|stop|window|scale <factor>|status|image <file>|redraw|reset
 /// answers as ipr/viewport_ipr.h, ViewportIprAnswer, says; while the IPR shows in a view the status's frame is the view
 /// driver's newest (no frame is taken here then).
 /// With the window open the status also has image_rect (where the picture is on the screen: left,
@@ -154,7 +154,7 @@ namespace cyclesrender
 maxon::Bool RunIprTestCommand();
 
 //----------------------------------------------------------------------------------------
-/// "roundtrip [eevee] [insert] [noplaces] [nonames] [keep <folder>]" (0.4.0, C1; ipr_testhook_convert.cpp): every material of
+/// "roundtrip [eevee] [insert] [noplaces] [nonames] [keep <folder>]" (0.4.0; ipr_testhook_convert.cpp): every material of
 /// the active document translated (A: MaterialExporter::Translate, Cycles or with "eevee" Eevee, Blender version 0), written as
 /// a material of Cycles nodes (materials/cycles_graph_writer.h; "keep": files of the session copied into that folder; "noplaces",
 /// "nonames": without places or names) and that material translated again (B), without a Blender. Answers {"materials": [{"name",
@@ -169,7 +169,7 @@ maxon::String RoundTripAnswer(const maxon::String& argument);
 /// (nodespace/node_place.h, DescribeNodePlace): {"nodes": [{"id", "place"}]}.
 maxon::String PlacesAnswer(const maxon::String& name);
 
-/// "convertfolder ask|refuse|<folder>" (0.4.0, C2): what the folder question of "Convert to Cycles Material" answers for a
+/// "convertfolder ask|refuse|<folder>" (0.4.0): what the folder question of "Convert to Cycles Material" answers for a
 /// document never saved, without a dialog (materials/convert_command.h, SetConvertFolderAnswer); "ask" opens the dialog again.
 maxon::String ConvertFolderAnswer(const maxon::String& argument);
 /// "convertlast": what a convert command's last run did (ConvertRun): {"command", "made", "converted", "with_notes", "passed_cycles",
@@ -182,21 +182,21 @@ maxon::String ConvertKindsAnswer();
 /// "convertoptions show [<command id>]|close": a convert command's options dialog (by default "Convert to Cycles Material"'s) as
 /// a window that does not wait, for a screenshot: {"open"}.
 maxon::String ConvertOptionsAnswer(const maxon::String& argument);
-/// "convertfrom redshift|octane|standard <material name>" (0.4.0, C4): that material of Cycles nodes of the active document
+/// "convertfrom redshift|octane|standard <material name>" (0.4.0): that material of Cycles nodes of the active document
 /// converted (materials/convert_from_cycles.h, ConvertFromCyclesMaterial, for the engine of the render settings, no keeper) and the
 /// result inserted after it, named "<name> (Redshift)", without an undo step: {"made" (the names), "report" ({"nodes", "wires",
 /// "files", "empty", "lines"}), "problem"}.
 maxon::String ConvertFromAnswer(const maxon::String& argument);
-/// "cyclesview <material name>" (0.4.0, C4): how the shared view reads that material (materials/cycles_graph_view.h): {"surface",
+/// "cyclesview <material name>" (0.4.0): how the shared view reads that material (materials/cycles_graph_view.h): {"surface",
 /// "volume", "displacement" ({"node", "socket"}), "output", "refusal" ("", "world", "not_cycles"), "nodes": [{"type", "label",
 /// "inputs" (a wire as "<node>.<socket>", else the value), "settings", "image", "colorspace", "placement" ({"m_t": M by rows then
 /// t, "known", "problem"}) for an Image Texture}], "problem"}.
 maxon::String CyclesViewAnswer(const maxon::String& name);
-/// "importsurface <name> <r> <g> <b> <metalness> <roughness> <specular>" (0.4.0, C4, decision D3): a node material of the Standard
+/// "importsurface <name> <r> <g> <b> <metalness> <roughness> <specular>" (0.4.0): a node material of the Standard
 /// node space made by Cinema 4D's own importer (maxon::material::NodeMaterialImporter) from a Standard Surface description with
 /// those values, inserted into the active document under that name: {"problem"}.
 maxon::String ImportSurfaceAnswer(const maxon::String& argument);
-/// "exchange <name>" (0.4.0, N0.5): Cinema 4D's exchange description of the material of that name in the active document as it
+/// "exchange <name>" (0.4.0): Cinema 4D's exchange description of the material of that name in the active document as it
 /// arrives, before the reader (materials/exchange_material.h), at 16 x 16 pixels: {"type", "space", "curve" and
 /// "curve_measured" (ExchangeAppliesSrgbCurve), "parameters": [{"id", "value"
 /// (as text; "textured " before it where a texture stands for it), "stamp" (its _dynamicTimestamp)}], "textures": [{"id", "file" or "width", "height", "mean" (RGBA),

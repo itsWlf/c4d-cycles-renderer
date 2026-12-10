@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// What keeps the IPR following the document, for the place that shows its picture (0.4.0, V2): a timer that ticks the
+// What keeps the IPR following the document, for the place that shows its picture (0.4.0): a timer that ticks the
 // controller, Cinema 4D's core messages, and the evaluations the scene hook reports in a modal loop. Until 0.4.0 this was
 // the IPR window's own code (ipr_dialog.cpp); the window drives it while the IPR shows in the window, and the plugin's
 // message plugin while it shows in one of Cinema 4D's views (ipr/viewport_ipr.h), so that one session follows the

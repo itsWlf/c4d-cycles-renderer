@@ -78,11 +78,11 @@ public:
 	};
 	Mark GetMark() const { return Mark { _nodes.GetCount(), _links.GetCount() }; }
 	/// Takes away every node and link added since @p mark: a translation that gave up half way leaves nothing behind
-	/// (0.4.0, N2a: ShaderTranslator::Any tries nodes first and a baked picture after). Values set since on nodes that
+	/// (0.4.0: ShaderTranslator::Any tries nodes first and a baked picture after). Values set since on nodes that
 	/// were there before stay.
 	void Rollback(const Mark& mark);
 
-	// ---- Reading the graph back (0.4.0, C1: materials/cycles_graph_writer.h writes it as a material of Cycles nodes).
+	// ---- Reading the graph back (0.4.0: materials/cycles_graph_writer.h writes it as a material of Cycles nodes).
 	// What is read is what Write() sends, one representation; nothing here changes what is sent.
 
 	/// The parts of a node that hold values, each as the JSON object Write() sends.
@@ -103,6 +103,7 @@ public:
 		maxon::Int toSocketIndex = NOTOK;   ///< used instead of the name when set
 	};
 
+	/// How many nodes Add() made; a node's index is below it.
 	maxon::Int GetNodeCount() const { return _nodes.GetCount(); }
 	/// Blender's node type ("ShaderNodeTexImage").
 	const maxon::String& GetNodeType(maxon::Int node) const { return _nodes[node].type; }
@@ -110,6 +111,7 @@ public:
 	const maxon::String& GetNodeGroup(maxon::Int node) const { return _nodes[node].group; }
 	/// The closed JSON object of @p part, as sent (a name set twice appears twice; the last counts, as for the bridge).
 	maxon::String GetNodeJson(maxon::Int node, PART part) const;
+	/// The links in the order Link() made them.
 	maxon::Int GetLinkCount() const { return _links.GetCount(); }
 	const Connection& GetLink(maxon::Int index) const { return _links[index]; }
 
@@ -149,6 +151,7 @@ private:
 		JsonWriter outputs;
 	};
 
+	/// The name a node is sent under, which the links refer to ("n3").
 	static maxon::String NodeName(maxon::Int index) { return FormatString("n@", index); }
 
 	maxon::BaseArray<Node> _nodes;

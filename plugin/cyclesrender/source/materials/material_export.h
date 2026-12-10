@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Translates Cinema 4D materials into Blender node graphs and writes them as scene items.
+// Translates Cinema 4D materials into Blender node graphs and writes them as scene items: the texture tag's
+// placement (TextureMapping, ProjectTextureTag), the `image` items, and MaterialExporter, which hands out the material
+// ids and sends each material to its translator (the classic material in material_export.cpp, the others in the files
+// named at the class). An export runs on the thread of whoever asked for it (a render thread for a final frame, the
+// main thread for the IPR and the conversions): one MaterialExporter belongs to one export and is not shared.
 
 #ifndef CYCLESRENDER_MATERIAL_EXPORT_H__
 #define CYCLESRENDER_MATERIAL_EXPORT_H__
@@ -69,7 +73,7 @@ struct ProjectedUv
 /// The nodes for @p mapping's projection in @p graph: flat, cylindrical, spherical, cubic (measured against the
 /// Standard renderer, docs/reference/c4d-sdk.md, "Texture tags"); the other projections fall back to the UV map
 /// and say so in ProjectedUv::untranslated. Used by classic materials and by Redshift's (redshift_nodes.cpp). @p redshift:
-/// Redshift's spherical and cylindrical U, which runs the other way round (measured, 0.3.0 F13 W18: 0 at the tag's +X,
+/// Redshift's spherical and cylindrical U, which runs the other way round (measured, 0.3.0: 0 at the tag's +X,
 /// growing towards +Z, where Cinema 4D's is 0.5 at +X and grows towards -Z).
 maxon::Result<ProjectedUv> ProjectTextureTag(NodeGraph& graph, const TextureMapping& mapping, cinema::BaseDocument* doc, maxon::Bool redshift = false);
 
@@ -87,10 +91,10 @@ maxon::Result<NodeOutput> TileTextureTag(NodeGraph& graph, const NodeOutput& uv,
 static const maxon::Char* const OBJECT_NAME_KEY = "cr_name_key";
 static const maxon::Char* const OBJECT_ID_KEY = "cr_object_id";
 /// The object property holding the surface area of the object's own polygons, in square metres, its scale left out: an
-/// Octane emission spreads its power over it when its "Surface brightness" is off (measured, 0.4.0 O2: an object's scale
+/// Octane emission spreads its power over it when its "Surface brightness" is off (measured, 0.4.0: an object's scale
 /// changes nothing; octane_emission.cpp). Sent, like the keys, only for objects whose material reads it (UseAttribute).
 static const maxon::Char* const OBJECT_SURFACE_AREA = "cr_surface_area";
-/// The object properties a Redshift material's displacement reads (0.4.0, N3a: redshift_displacement.cpp), sent like the others
+/// The object properties a Redshift material's displacement reads (0.4.0; redshift_displacement.cpp), sent like the others
 /// only for what wears such a material: a factor on the distance (1; the Redshift Object tag's Displacement Scale where its
 /// geometry override is on; 0 where that tag's mode is Off or Redshift's render settings switch displacement off), and the
 /// most the surface moves, in document units (the tag's Maximum Displacement with "Auto" off; else a number no scene reaches).
@@ -98,7 +102,7 @@ static const maxon::Char* const OBJECT_RS_DISPLACEMENT = "cr_rs_displacement";
 static const maxon::Char* const OBJECT_RS_DISPLACEMENT_MAX = "cr_rs_displacement_max";
 /// Not an attribute but an object setting a material asks for in the same way (UseAttribute): what wears the material is made
 /// Blender's shadow catcher (the `visibility` of its `object` or `instancer` item, scene_exporter.cpp), as Octane's Shadow Catcher
-/// material asks (0.4.0, O2 step 3: octane_layers.cpp). No property of this name is sent.
+/// material asks (0.4.0; octane_layers.cpp). No property of this name is sent.
 static const maxon::Char* const OBJECT_SHADOW_CATCHER = "cr_shadow_catcher";
 
 /// An object of the document that a node of a material names (the Texture Coordinate node's "Object",
@@ -106,15 +110,26 @@ static const maxon::Char* const OBJECT_SHADOW_CATCHER = "cr_shadow_catcher";
 /// scene/scene_exporter.h). The scene export writes that item at the object's place.
 struct NamedObject
 {
-	cinema::BaseObject* object = nullptr;
-	maxon::String id;
+	cinema::BaseObject* object = nullptr;   ///< not owned: an object of the exporter's document
+	maxon::String id;                       ///< the id of its `empty` item
 };
 
 /// One material of a stack on an object, with the mapping of its texture tag.
 struct MaterialLayer
 {
-	cinema::BaseMaterial* material = nullptr;
+	cinema::BaseMaterial* material = nullptr;   ///< not owned; never nullptr in a stack handed to MaterialExporter
 	TextureMapping mapping;
+};
+
+/// One of the document's lights as a shader that reads the lighting itself sees it (the Cel and Lumas shaders,
+/// shader_lighting.cpp): Cinema 4D's standard lights that are switched on, in Blender's axes and metres.
+struct ShadingLight
+{
+	maxon::Bool infinite = true;                 ///< a light at infinity: @p direction counts, else @p position
+	cinema::Vector direction;                    ///< towards the light (an infinite light's)
+	cinema::Vector position;                     ///< the light's place (the others')
+	maxon::Float64 brightness = 1.0;             ///< with its photometric intensity
+	cinema::Vector color = cinema::Vector(1.0);  ///< in the render space
 };
 
 //----------------------------------------------------------------------------------------
@@ -123,17 +138,6 @@ struct MaterialLayer
 /// (MaterialExporter::SetKnownIds; the IPR's update of single objects). The ids count up in
 /// the order materials are first asked for, so only the export that made them can name them.
 //----------------------------------------------------------------------------------------
-/// One of the document's lights as a shader that reads the lighting itself sees it (the Cel and Lumas shaders,
-/// shader_lighting.cpp): Cinema 4D's standard lights that are switched on, in Blender's axes and metres.
-struct ShadingLight
-{
-	maxon::Bool infinite = true;
-	cinema::Vector direction;                    ///< towards the light (an infinite light's)
-	cinema::Vector position;                     ///< the light's place (the others')
-	maxon::Float64 brightness = 1.0;             ///< with its photometric intensity
-	cinema::Vector color = cinema::Vector(1.0);  ///< in the render space
-};
-
 struct MaterialIdTable
 {
 	maxon::HashMap<maxon::String, maxon::String> ids;      ///< what a material item was made from -> its id
@@ -142,7 +146,7 @@ struct MaterialIdTable
 };
 
 //----------------------------------------------------------------------------------------
-/// An `image` item the exporter wrote, and where its file came from (MaterialExporter::FindImage; 0.4.0, C1: a
+/// An `image` item the exporter wrote, and where its file came from (MaterialExporter::FindImage; since 0.4.0 a
 /// conversion writes the file into an Image Texture node, materials/cycles_graph_writer.h).
 //----------------------------------------------------------------------------------------
 struct ImageInfo
@@ -154,7 +158,7 @@ struct ImageInfo
 		BAKED,    ///< a shader baked into a file of this session's folder (GetBakedImageId)
 		PIXELS    ///< pixels written into a file of this session's folder (GetPixelImageId)
 	} MAXON_ENUM_LIST_CLASS(ORIGIN);
-	maxon::String id;
+	maxon::String id;             ///< the item's id
 	maxon::String path;           ///< the file Blender opens
 	maxon::String colorspace;     ///< Blender's name of the colour space it is read in ("sRGB", "Non-Color", ...)
 	ORIGIN origin = ORIGIN::FILE;
@@ -165,7 +169,7 @@ struct ImageInfo
 };
 
 //----------------------------------------------------------------------------------------
-/// One material as its translator made it, before it is written as an item (MaterialExporter::Translate; 0.4.0, C1): what a
+/// One material as its translator made it, before it is written as an item (MaterialExporter::Translate; 0.4.0): what a
 /// render sends, and what a conversion writes as a material of Cycles nodes (materials/cycles_graph_writer.h).
 //----------------------------------------------------------------------------------------
 struct TranslatedMaterial
@@ -205,6 +209,8 @@ class MaterialExporter
 	MAXON_DISALLOW_COPY_AND_ASSIGN(MaterialExporter);
 
 public:
+	/// @param[in] writer          Receives the items and the warnings; must outlive this.
+	/// @param[in] doc             The document the materials are in (for a final frame the render's copy); not owned.
 	/// @param[in] bakeResolution  Side, in pixels, of the texture a shader is baked into.
 	MaterialExporter(SceneWriter& writer, cinema::BaseDocument* doc, maxon::Int32 bakeResolution = 1024)
 		: _writer(writer), _doc(doc), _colors(doc), _bakeResolution(bakeResolution) { }
@@ -221,7 +227,7 @@ public:
 	maxon::Result<maxon::String> GetMaterialId(const maxon::BaseArray<MaterialLayer>& layers);
 
 	//----------------------------------------------------------------------------------------
-	/// The id of the material an object without one renders in when it shows its display colour (0.3.0, F13 W26):
+	/// The id of the material an object without one renders in when it shows its display colour (0.3.0):
 	/// the default material in @p color, a colour parameter as stored (converted here like any, DocumentColors::Input;
 	/// measured with the Standard renderer and Redshift 2027.0.0: decoded in a Basic document, as it is with OCIO).
 	/// One material per colour.
@@ -231,12 +237,12 @@ public:
 	//----------------------------------------------------------------------------------------
 	/// The id of a material that only emits @p radiance (in the space Blender calculates in; an Emission shader of that colour
 	/// over its largest channel at the strength of that channel, seen as that radiance and lighting the scene from both sides of the mesh): the screen of a Cycles 4D light
-	/// object (0.4.0, Y2: scene/cycles4d_lights.h). One material per radiance.
+	/// object (0.4.0; scene/cycles4d_lights.h). One material per radiance.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetEmissionMaterialId(const cinema::Vector& radiance);
 
 	//----------------------------------------------------------------------------------------
-	/// The id of the material a volume renders in when it wears @p material: a Redshift volume material (0.3.0, F13 W25;
+	/// The id of the material a volume renders in when it wears @p material: a Redshift volume material (0.3.0;
 	/// IsRedshiftVolumeMaterial, redshift_material.h) translated into a shader on the Material Output's Volume socket and nothing
 	/// on its Surface, or a material of Cycles nodes (0.3.0; IsCyclesNodeMaterial, cycles_node_material.h) with what its graph
 	/// wires into the Volume input of the Material Output that counts for the engine, its material settings, and nothing on its
@@ -247,9 +253,9 @@ public:
 	maxon::Result<maxon::String> GetVolumeMaterialId(cinema::BaseMaterial* material);
 
 	//----------------------------------------------------------------------------------------
-	/// What GetMaterialId() writes for @p layers, without writing the material item (0.4.0, C1): the same graph, settings
+	/// What GetMaterialId() writes for @p layers, without writing the material item (0.4.0): the same graph, settings
 	/// and name, and what the material asks of the scene. Image items and warnings are written to the writer as for a render.
-	/// GetMaterialId() is this and WriteTranslated().
+	/// GetMaterialId() is this and WriteTranslated(). @p layers must hold at least one layer, and no layer without a material.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<void> Translate(const maxon::BaseArray<MaterialLayer>& layers, TranslatedMaterial& result);
 	/// The same for a volume that wears @p material (GetVolumeMaterialId): false, with what is missing said, when it gives
@@ -287,7 +293,7 @@ public:
 	/// only for a shader that changes over time by itself. A file baked for the same id before,
 	/// in this session and not deleted since (baked_files.h), is used again: by final renders
 	/// and the IPR alike (GetBakeCount() tells how often baking really happened). Empty when
-	/// baking failed. What the picture cannot show is named (0.4.0, N0.5): a Noise in a space other
+	/// baking failed. What the picture cannot show is named (0.4.0): a Noise in a space other
 	/// than UV (2D), a Gradient of a 3D type, and the shaders that read the object or the lights.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> GetBakedImageId(cinema::BaseShader* shader);
@@ -324,8 +330,10 @@ public:
 	//----------------------------------------------------------------------------------------
 	maxon::Result<maxon::String> ResolveImagePath(const maxon::String& path, maxon::String& problem);
 	/// The id of the `image` item for pixels in memory (RGBA, top row first, values as they
-	/// are to be used). They are written to a file kept like a baked shader's (baked_files.h).
+	/// are to be used; the alpha is not written). They are written to a file kept like a baked shader's
+	/// (baked_files.h). Empty when @p pixels holds fewer than @p width times @p height or the file could not be written.
 	maxon::Result<maxon::String> GetPixelImageId(const maxon::BaseArray<maxon::Vector4d32>& pixels, maxon::Int32 width, maxon::Int32 height);
+	/// Side, in pixels, of the texture a shader is baked into (the constructor's).
 	maxon::Int32 GetBakeResolution() const { return _bakeResolution; }
 	/// Send each translated material with its name in Cinema 4D (the names of a stack joined by
 	/// " + "), for Cryptomatte's manifest (ExportSettings::itemNames). Off by default.
@@ -335,6 +343,7 @@ public:
 
 	/// A warning for the console, through the writer.
 	void Warn(const maxon::String& message);
+	/// The writer the items and warnings go to.
 	SceneWriter& GetWriter() { return _writer; }
 
 	//----------------------------------------------------------------------------------------
@@ -343,10 +352,10 @@ public:
 	/// what wears the material is sent with it where it has such data: per particle and per clone
 	/// (the names of scene/element_data.h), the object keys, or user data of that name on the object.
 	/// A name told twice counts once.
-	//----------------------------------------------------------------------------------------
 	/// @param[in] announce  Name in the console an object that wears the material and has no such data (a
 	///                      Redshift user data node, whose default Redshift would use there; not an
 	///                      Attribute node of a Cycles graph, which may name anything Blender has).
+	//----------------------------------------------------------------------------------------
 	void UseAttribute(const maxon::String& name, maxon::Bool announce = false);
 	/// True for a name some material of this export read with @p announce.
 	maxon::Bool IsAnnounced(const maxon::String& name) const { return _announced.Contains(name); }
@@ -377,6 +386,7 @@ public:
 	/// outlive this.
 	//----------------------------------------------------------------------------------------
 	void SetKnownIds(const MaterialIdTable* known) { _known = known; }
+	/// True once a material was asked for that the export of SetKnownIds() did not write.
 	maxon::Bool HasUnknown() const { return _unknown; }
 
 	/// The Blender that will render what is written, as BlenderVersionCode() (503 for 5.3) and as
@@ -391,23 +401,24 @@ public:
 	void SetEevee(maxon::Bool eevee) { _eevee = eevee; }
 	maxon::Bool IsEevee() const { return _eevee; }
 	/// A scene set up for Redshift (IsSetUpForRedshift, scene/environment_export.h): an object without a material, in the
-	/// default grey or its display colour, is then plainly diffuse, as Redshift renders it (0.3.0, F13: measured, no
+	/// default grey or its display colour, is then plainly diffuse, as Redshift renders it (0.3.0: measured, no
 	/// reflection of the dome even at a grazing angle); elsewhere it keeps the soft highlight of Cinema 4D's default
 	/// material. False by default.
 	void SetRedshiftScene(maxon::Bool redshift) { _redshiftScene = redshift; }
+	/// The document the materials are read from (the constructor's).
 	cinema::BaseDocument* GetDocument() const { return _doc; }
 	/// The document's lights as a shader that reads the lighting sees them (ShadingLight), read once per export.
 	maxon::Result<const maxon::BaseArray<ShadingLight>*> GetShadingLights();
 	/// True once a translation of this exporter asked for them (GetShadingLights): a conversion then says that the lights are frozen
-	/// in the converted material (0.4.0, C3; convert_material.cpp).
+	/// in the converted material (0.4.0; convert_material.cpp).
 	maxon::Bool HasReadShadingLights() const { return _shadingLightsRead; }
 	/// The document's colour settings: every colour parameter goes through Input() on its way out.
 	const DocumentColors& GetColors() const { return _colors; }
 
 	//----------------------------------------------------------------------------------------
 	/// While a Redshift or Octane material is written (WriteLayers): the mapping of the texture tag it sits on, which its Texture
-	/// nodes and the nodes that read UV coordinates follow (0.3.0, F13 W18; Octane's Image Texture and the Cinema 4D shaders in
-	/// its channels, 0.4.0 O2); the plain UVW mapping at any other time.
+	/// nodes and the nodes that read UV coordinates follow (0.3.0; Octane's Image Texture and the Cinema 4D shaders in
+	/// its channels, 0.4.0); the plain UVW mapping at any other time.
 	//----------------------------------------------------------------------------------------
 	const TextureMapping& GetCurrentMapping() const { return _currentMapping; }
 	/// That mapping's projection in @p graph (ProjectTextureTag), made on the first call while the material is written and
@@ -415,35 +426,40 @@ public:
 	maxon::Result<ProjectedUv> GetCurrentProjection(NodeGraph& graph, const maxon::String& materialName);
 
 private:
+	/// Translate() and WriteTranslated(): the `material` item @p id for @p layers.
 	maxon::Result<void> WriteLayers(const maxon::BaseArray<MaterialLayer>& layers, const maxon::String& id);
+	/// Keeps what FindImage() answers for the image item @p id; a file that is this session's copy of an asset
+	/// (_assetCopies) is remembered as ORIGIN::ASSET with its URL, whatever @p origin says.
 	maxon::Result<void> RememberImage(const maxon::String& id, const maxon::String& path, const maxon::String& colorspace, ImageInfo::ORIGIN origin,
 		maxon::Int32 width, maxon::Int32 height, const maxon::String& what);
+	/// Writes the `material` item @p id as one Principled BSDF of @p color (as Blender calculates with it), roughness 0.5
+	/// and the Specular IOR Level @p specular: the default and the display colour materials.
 	maxon::Result<void> WritePlainMaterial(const maxon::String& id, const cinema::Vector& color, maxon::Float64 specular);
 
 	SceneWriter& _writer;
-	cinema::BaseDocument* _doc;
-	DocumentColors _colors;
-	maxon::Int32 _bakeResolution;
-	maxon::Bool _itemNames = false;
-	maxon::Int32 _blenderVersion = 0;
+	cinema::BaseDocument* _doc;                                ///< not owned
+	DocumentColors _colors;                                    ///< GetColors()
+	maxon::Int32 _bakeResolution;                              ///< GetBakeResolution()
+	maxon::Bool _itemNames = false;                            ///< SetItemNames()
+	maxon::Int32 _blenderVersion = 0;                          ///< SetBlenderVersion()
 	maxon::String _blenderVersionText;
-	maxon::Bool _eevee = false;
-	maxon::Bool _redshiftScene = false;
+	maxon::Bool _eevee = false;                                ///< SetEevee()
+	maxon::Bool _redshiftScene = false;                        ///< SetRedshiftScene()
 	maxon::HashMap<maxon::String, maxon::String> _materials;   ///< what a material item was made from -> its id
-	maxon::HashMap<maxon::String, maxon::String> _images;
+	maxon::HashMap<maxon::String, maxon::String> _images;      ///< what an image item was made from (file and colour space, or the id itself) -> its id
 	maxon::HashMap<maxon::String, ImageInfo> _imageInfo;         ///< image id -> FindImage()
 	maxon::HashMap<maxon::String, maxon::Url> _assetCopies;      ///< the session's copy of a file -> the URL it was copied from (ResolveImageUrl)
 	maxon::HashMap<maxon::String, maxon::Bool> _imageAlpha;      ///< image file -> has an alpha channel
-	maxon::String _defaultId;
+	maxon::String _defaultId;                                    ///< the default material's id once it is written, else empty
 	maxon::BaseArray<maxon::String> _currentReads;               ///< UseAttribute() while a material is written
 	maxon::BaseArray<maxon::String> _currentAnnounced;           ///< those of them with announce
 	maxon::BaseArray<maxon::String> _announced;                  ///< IsAnnounced()
 	maxon::HashMap<maxon::String, maxon::BaseArray<maxon::String>> _reads;   ///< ids of materials that read attributes -> their names
 	const MaterialIdTable* _known = nullptr;   ///< SetKnownIds()
-	maxon::Bool _unknown = false;
+	maxon::Bool _unknown = false;              ///< HasUnknown()
 	maxon::BaseArray<NamedObject> _namedObjects;               ///< UseObject()
 	maxon::BaseArray<ShadingLight> _shadingLights;             ///< GetShadingLights()
-	maxon::Bool _shadingLightsRead = false;
+	maxon::Bool _shadingLightsRead = false;                    ///< HasReadShadingLights()
 	TextureMapping _currentMapping;                            ///< GetCurrentMapping()
 	ProjectedUv _currentProjection;                            ///< GetCurrentProjection(), once _projected
 	maxon::Bool _projected = false;

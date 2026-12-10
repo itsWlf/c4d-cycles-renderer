@@ -47,7 +47,7 @@ public:
 	void SetArrivalCallback(void (*callback)()) { _onArrival = callback; }
 
 	/// A function the watcher thread calls with each frame it fetched (hashed, before it is handed over), on this thread:
-	/// the IPR's picture in a view is filled there (0.4.0, V2; ipr/viewport_picture.h). Set it before Start(); it must be
+	/// the IPR's picture in a view is filled there (0.4.0; ipr/viewport_picture.h). Set it before Start(); it must be
 	/// safe on this thread, keep nothing of the frame, and do nothing when it is not wanted.
 	void SetFrameSink(void (*sink)(const Frame& frame)) { _sink = sink; }
 

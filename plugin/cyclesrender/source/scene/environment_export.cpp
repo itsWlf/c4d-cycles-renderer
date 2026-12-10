@@ -175,7 +175,7 @@ static maxon::Result<NodeOutput> AddSkyObject(MaterialExporter& materials, NodeG
 
 // A Redshift dome light: its map as a spherical panorama turned with the light, times its Intensity and
 // 2^exposure; without a map, its colour times its Intensity. Measured with Redshift 2027.0.0, seen by the camera
-// (internal/f13/probe_batch1.py, "dome"): the Intensity (REDSHIFT_LIGHT_DOME_MULTIPLIER, 12024) multiplies the map and
+// (a probe render of a dome): the Intensity (REDSHIFT_LIGHT_DOME_MULTIPLIER, 12024) multiplies the map and
 // the colour alike (2: 2.000, 0.3: 0.300), the exposure only the map (a colour of 0.5 at Intensity 2 and exposure 1
 // shows 1.0); before 0.3.0 neither the Intensity was read nor the exposure kept off the colour. In a document with
 // Basic colour management Redshift decodes the colour as a colour parameter (0.5 shows 0.214, 2 shows 4.95: the curve
@@ -216,7 +216,7 @@ static maxon::Float64 SkySunElevation(const cinema::BaseObject* sky, const cinem
 	return maxon::ASin(maxon::ClampValue(sun.y, -1.0, 1.0)) * 180.0 / maxon::PI;
 }
 
-// A Redshift Sun & Sky (0.3.0, F13 W20): Blender's Sky Texture of the model fitted to Redshift's, without its sun disc,
+// A Redshift Sun & Sky (0.3.0): Blender's Sky Texture of the model fitted to Redshift's, without its sun disc,
 // times the fitted factor and colour and the sky's Intensity Multiplier (redshift_sky.h); its sun is a light of its own
 // (AddSkySun).
 static maxon::Result<DomeLook> AddRedshiftSkyLook(MaterialExporter& materials, NodeGraph& graph, const cinema::BaseObject* sky, const cinema::Matrix& mg)
@@ -345,7 +345,7 @@ static maxon::Result<DomeLook> AddDomeLook(MaterialExporter& materials, NodeGrap
 	}
 	// With a texture the colour is not used by Redshift; the exposure scales the image.
 	// A dome map runs the other way round than a Sky object's panorama (measured against Redshift:
-	// tests/c4d/redshift_dome.py); "Flip Horizontal" turns it back.
+	// the test `redshift_dome` of the local suite); "Flip Horizontal" turns it back.
 	look.color = AddPanoramaColor(graph, image, domeMg, cinema::Vector(1.0), !GetBoolParameter(dome, REDSHIFT_LIGHT_DOME_FLIP_HORIZONTAL, false),
 		"EQUIRECTANGULAR"_s, maxon::String()) iferr_return;
 	look.strength = intensity * maxon::Pow(2.0, GetFloatParameter(dome, REDSHIFT_LIGHT_DOME_EXPOSURE0, 0.0));
@@ -431,7 +431,7 @@ static NodeNumber Constant(maxon::Float64 value)
 }
 
 // The scale of a dome's light for a ray that is no camera ray (measured in Redshift 2027.0.0 and, for what Light Path
-// tells, in Blender 5.2.3: internal/f13/probe_env.py, probe_env_blender.py). Redshift scales the light by the surface
+// tells, in Blender 5.2.3, with probe renders of both). Redshift scales the light by the surface
 // that receives it: Diffuse on a diffuse surface, Reflection in a reflection, Transmission through a refraction, and
 // Diffuse times Global Illumination for the light a diffuse surface gets by anything but its own direct ray (another
 // diffuse surface, also a mirror: a floor beside a mirror ball loses that light with GI 0). In Light Path's terms:
@@ -710,7 +710,7 @@ static WorldVisibility DomeVisibility(const maxon::Block<const WorldPart>& domes
 }
 
 // Cinema 4D's Background object (0.3.0): what the camera sees where nothing else is, unlit. Measured with the Standard
-// renderer in an OCIO document (internal/f13/probe_batch1.py, "background"): its material's colour channel (the colour
+// renderer in an OCIO document (a probe render of a Background object): its material's colour channel (the colour
 // times its brightness: 2 gives twice) and its luminance channel added ((0.8, 0.2, 0.1) and (0.1, 0.7, 0.2) show
 // (0.9, 0.9, 0.3)), the same under a light; without a material the grey of an object without one (0.604 in 2027). A
 // shader in either channel is not translated (named); its plain colour counts.
@@ -1112,7 +1112,7 @@ static maxon::Result<NodeOutput> AddEnvironment(MaterialExporter& materials, Nod
 				writer.Warn(FormatString("Environment \"@\": the HDRI file \"@\" was not found.", environment->GetName(), file.GetString()));
 			}
 			const maxon::String colorSpace = HdriOption(environment, CYCLESENV_HDRI_COLORSPACE) iferr_return;
-			// "Color", "Non-Color", or (the table's options since 0.4.0, C1) one of Blender's colour spaces by name: its label.
+			// "Color", "Non-Color", or (the table's options since 0.4.0) one of Blender's colour spaces by name: its label.
 			const maxon::String namedSpace = colorSpace != "COLOR"_s && colorSpace != "DATA"_s ? HdriOptionLabel(colorSpace) : maxon::String();
 			maxon::String image;
 			if (namedSpace.IsPopulated())
@@ -1182,7 +1182,7 @@ static maxon::Result<NodeOutput> AddWorldFog(MaterialExporter& materials, NodeGr
 	return NodeOutput { shader, "Volume"_s };
 }
 
-// Cinema 4D's Environment object's fog (0.3.0, F13 W28). Measured with the Standard renderer (internal/f13/probe_w28.py,
+// Cinema 4D's Environment object's fog (0.3.0). Measured with the Standard renderer (a probe render of
 // a plane glowing with a colour 1 to 300 m from the camera): a pixel whose surface lies at the distance d from the
 // camera (along the ray: a corner of a wide view counts its own distance) shows surface x (1 - t) + strength x fog x t,
 // t = min(1, d / Distance); the strength scales the fog's colour only, the surface fades by t alone (a black plane at
@@ -1251,7 +1251,7 @@ static maxon::Bool HasRedshiftLight(const cinema::BaseObject* op)
 }
 
 // Camera rays see @p seen, every other ray @p lights (the Light Path node's "Is Camera Ray"); with @p rays (an Octane visible
-// environment's "Reflections" and "Refractions", 0.4.0 O4) glossy and transmission rays see @p seen as well.
+// environment's "Reflections" and "Refractions", 0.4.0) glossy and transmission rays see @p seen as well.
 static maxon::Result<NodeOutput> AddCameraSplit(NodeGraph& graph, const NodeOutput& seen, const NodeOutput& lights, const OctaneVisibleRays& rays = OctaneVisibleRays())
 {
 	iferr_scope;
@@ -1275,7 +1275,7 @@ static maxon::Result<NodeOutput> AddCameraSplit(NodeGraph& graph, const NodeOutp
 	return NodeOutput { mix, "Shader"_s };
 }
 
-// The world when Redshift dome lights fill one role or both (0.3.0, F13 W21): per role every dome that asks for it.
+// The world when Redshift dome lights fill one role or both (0.3.0): per role every dome that asks for it.
 static maxon::Result<NodeOutput> AddDomeWorld(MaterialExporter& materials, NodeGraph& graph, const WorldPart& camera, const WorldPart& lighting,
 	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String& read)
 {
@@ -1336,9 +1336,9 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	}
 	else if (camera.kind == WORLDPART::NONE && lighting.kind == WORLDPART::NONE)
 	{
-		// (Set up for Octane, 0.4.0 O4: Octane's default environment, a uniform white, unless the Render Settings' world is set.)
+		// (Set up for Octane, 0.4.0: Octane's default environment, a uniform white, unless the Render Settings' world is set.)
 		// No environment for either role: the Render Settings' world (a colour parameter, read as any). A scene set up
-		// for Redshift is black there, as Redshift renders it (0.3.0, F13 W24, for the maintainer to confirm: measured on
+		// for Redshift is black there, as Redshift renders it (0.3.0, for the maintainer to confirm: measured on
 		// RS_Parity_PyroSmoke, Redshift's background 0 where the default world gave 0.0039 and lit the scene), while the
 		// Render Settings' world is untouched; one set there counts. Set up for Redshift: Redshift's renderer in the
 		// render data and a Redshift light switched on (the renderer alone does not tell: every new document of Cinema
@@ -1366,7 +1366,7 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	else
 	{
 		// Two environments: the camera's for camera rays, the other one for every other ray. In a scene set up for Octane a role
-		// nothing fills is Octane's default white (an Octane visible environment without a primary one: 0.4.0 O4), else black.
+		// nothing fills is Octane's default white (an Octane visible environment without a primary one: 0.4.0), else black.
 		const maxon::Bool octaneDefault = defaultColor == RENDER_SETTINGS_WORLD_COLOR && defaultStrength == 1.0 && !IsSetUpForRedshift(materials.GetDocument()) &&
 			IsSetUpForOctane(materials.GetDocument());
 		const auto part = [&](const WorldPart& one) -> maxon::Result<NodeOutput>

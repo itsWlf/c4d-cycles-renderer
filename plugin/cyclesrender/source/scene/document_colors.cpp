@@ -124,7 +124,7 @@ cinema::Vector DocumentColors::ToRec709(const cinema::Vector& value) const
 		case RENDERSPACE::ACESCG:
 			return AcescgToRec709(value);
 		case RENDERSPACE::REC2020:
-			// ITU-R BT.2087, linear Rec.2020 to linear Rec.709 (the inverse of FromXyz's matrix).
+			// ITU-R BT.2087, linear Rec.2020 to linear Rec.709 (the inverse of FromRec709's matrix).
 			return cinema::Vector(
 				1.6604910021 * value.x - 0.5876411388 * value.y - 0.0728498633 * value.z,
 				-0.1245504745 * value.x + 1.1328998971 * value.y - 0.0083494226 * value.z,
@@ -145,7 +145,7 @@ cinema::Vector Rec709ToAcescg(const cinema::Vector& rec709)
 
 cinema::Vector AcescgToRec709(const cinema::Vector& acescg)
 {
-	// The inverse of FromXyz's "Linear Rec.709 (sRGB)" to ACEScg matrix, to ten digits.
+	// The inverse of FromRec709's "Linear Rec.709 (sRGB)" to ACEScg matrix, to ten digits.
 	return cinema::Vector(
 		1.7050509927 * acescg.x - 0.6217921207 * acescg.y - 0.0832588720 * acescg.z,
 		-0.1302564176 * acescg.x + 1.1408047365 * acescg.y - 0.0105483191 * acescg.z,

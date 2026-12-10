@@ -196,6 +196,8 @@ maxon::Bool IsIprInView()
 
 maxon::String StartViewportIpr(cinema::BaseDocument* doc, cinema::BaseDraw* view)
 {
+	if (!IsViewportIprAvailable())
+		return "The Viewport IPR is not available in this version."_s;
 	if (!GetIprViewport())
 		return "The Viewport IPR is switched off in the Preferences (Renderer > Cycles Render > IPR)."_s;
 	if (!doc)
@@ -509,7 +511,7 @@ cinema::Bool RegisterViewportIprCommand()
 namespace
 {
 
-// The view as presented (BaseDraw::GetViewportImage: the picture with the HUD over it, measured in V1), as a PNG.
+// The view as presented (BaseDraw::GetViewportImage: the picture with the HUD over it, measured), as a PNG.
 maxon::Result<void> SaveViewImage(cinema::BaseDraw* view, const maxon::String& path, JsonWriter& json)
 {
 	iferr_scope;

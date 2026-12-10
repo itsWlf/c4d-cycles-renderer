@@ -24,7 +24,7 @@ enum class RENDERSPACE
 /// The colour settings of a document, read once, and what they mean for the export, so that
 /// Blender calculates with the numbers Cinema 4D's own renderers calculate with. Every rule
 /// here is measured against the Standard renderer (docs/reference/c4d-sdk.md, "Colour
-/// management"; tests/c4d/colour.py).
+/// management"; the test colour, of the local suite).
 ///
 /// OCIO (the default): colour parameters are stored in the render space, which Blender is
 /// told to work in (render_settings_map.cpp, BlenderWorkingSpace); Blender converts images
@@ -59,10 +59,10 @@ public:
 	//----------------------------------------------------------------------------------------
 	cinema::Vector FromXyz(const cinema::Vector& xyz) const;
 	/// A colour of linear Rec.709 in the space Blender calculates in, with the same matrices: OctaneRender's colours, which it
-	/// takes as linear Rec.709 whatever the document's colour settings (measured, 0.4.0 O2: docs/reference/c4d-sdk.md, "Octane").
+	/// takes as linear Rec.709 whatever the document's colour settings (measured, 0.4.0: docs/reference/c4d-sdk.md, "Octane").
 	cinema::Vector FromRec709(const cinema::Vector& rec709) const;
 	/// The other way: a colour of the space Blender calculates in as linear Rec.709 (what an Octane colour is given as when a
-	/// material of Cycles nodes is converted to Octane, 0.4.0 C4).
+	/// material of Cycles nodes is converted to Octane, 0.4.0).
 	cinema::Vector ToRec709(const cinema::Vector& value) const;
 	/// True when the space Blender calculates in is linear Rec.709 itself (Basic colour management, or an OCIO render space of it).
 	maxon::Bool IsRec709() const { return _space == RENDERSPACE::REC709; }
@@ -91,7 +91,7 @@ public:
 	/// as stored.
 	//----------------------------------------------------------------------------------------
 	cinema::Vector Input(const cinema::Vector& color) const;
-	/// The colour to store so that Input() gives @p color: its inverse (a Gradient knot a conversion writes, 0.4.0 C4; with
+	/// The colour to store so that Input() gives @p color: its inverse (a Gradient knot a conversion writes, 0.4.0; with
 	/// "Basic" untested).
 	cinema::Vector Uninput(const cinema::Vector& color) const;
 

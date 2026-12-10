@@ -2,7 +2,8 @@
 // The Layer shader as Blender nodes (ShaderTranslator::Layer, shader_translate.h): its layers from the bottom up,
 // each shader layer blended onto what is below it (shader_blend.cpp), each effect layer applied to it.
 //
-// Measured with the Standard renderer of Cinema 4D 2027.0.0 (internal/f13/probe_w32_layers.py: a base gradient
+// Measured with the Standard renderer of Cinema 4D 2027.0.0 (docs/reference/c4d-sdk.md, "Materials and shaders",
+// "The Layer shader's layers": a base gradient
 // with one effect layer on top, render-space values of an OCIO document, the antialiased border left out):
 //   Brightness/Contrast  brightness b: a + b, held at 0 below but not at 1 above; contrast c: (a - 0.5)(1 + c) + 0.5,
 //                        held at 0 below; gamma g: a^(1/g) (each alone, exact)
@@ -32,19 +33,21 @@ void ShaderTranslator::NoteLayer(const maxon::String& what)
 	_exporter.GetWriter().Warn(FormatString("Material \"@\": in the Layer shader of the @ channel, @; that layer is left out.", _materialName, _channel, what));
 }
 
+// A float setting of a layer (LAYER_S_PARAM_...), or @p fallback when the layer does not have it.
 static maxon::Float64 LayerFloat(cinema::LayerShaderLayer* layer, maxon::Int32 id, maxon::Float64 fallback)
 {
 	cinema::GeData data;
 	return layer->GetParameter(id, data) ? data.GetFloat() : fallback;
 }
 
+// The same for an integer setting.
 static maxon::Int32 LayerInt(cinema::LayerShaderLayer* layer, maxon::Int32 id, maxon::Int32 fallback)
 {
 	cinema::GeData data;
 	return layer->GetParameter(id, data) ? data.GetInt32() : fallback;
 }
 
-// A Vector Math node of @p operation on @p a and a constant vector (or a scale).
+// A Vector Math node of @p operation on @p a and the constant vector @p b (and @p c, which MULTIPLY_ADD adds).
 static maxon::Result<NodeOutput> VectorWith(NodeGraph& graph, const maxon::Char* operation, const NodeOutput& a, const cinema::Vector& b,
 	const cinema::Vector& c = cinema::Vector(0.0))
 {
@@ -184,7 +187,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 {
 	iferr_scope;
 
-	// A stack that can be baked is built as nodes only when every layer of it can be (0.4.0, N2a: before, it was always one
+	// A stack that can be baked is built as nodes only when every layer of it can be (0.4.0: before, it was always one
 	// picture); with a layer that cannot, the one picture covers every layer type and blend mode exactly, where nodes would
 	// leave the layer out (the caller takes away what was built, ShaderTranslator::Any). A stack that cannot be baked is
 	// built as far as it goes, and what is left out is named.
@@ -228,7 +231,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 	{
 		const maxon::String name = layer->GetName(_exporter.GetDocument());
 		// A layer's "Alpha" makes its shader's alpha its opacity over what is below; at the bottom of the stack
-		// nothing is below, and the colour is the layer's whatever its alpha (the Toon scene's fur bitmaps).
+		// nothing is below, and the colour is the layer's whatever its alpha (met in a Sketch and Toon scene's fur bitmaps).
 		const maxon::Int32 flags = LayerInt(layer, LAYER_S_PARAM_ALL_FLAGS, 0);
 		if (flags != 0 && !(flags == cinema::LAYER_ALPHA && !result.IsValid()))
 		{

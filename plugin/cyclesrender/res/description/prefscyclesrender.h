@@ -43,7 +43,7 @@ enum
 	PREF_CYCLES_IPR_THREADS_FREE = 1011,	// GetIprThreadsFree
 	PREF_CYCLES_IPR_OPTIMIZED_UPDATES = 1012,	// GetIprOptimizedUpdates
 	PREF_CYCLES_IPR_MANUAL_REFRESH = 1013,	// GetIprManualRefresh
-	PREF_CYCLES_IPR_VIEWPORT = 1014	// GetIprViewport (0.4.0, V2; 1015 to 1099 have never been used)
+	PREF_CYCLES_IPR_VIEWPORT = 1014	// GetIprViewport (0.4.0; 1015 to 1099 have never been used)
 };
 
 #endif // PREFSCYCLESRENDER_H__

@@ -27,7 +27,7 @@ The one default that is not Blender's: the Device (1001), which new render setti
 2026-11-17), where Blender starts with the CPU. Its value is set in source/videopost/render_settings_map.cpp
 (InitRenderSettings); a scene saved with CPU (0) or GPU (1) keeps that.
 
-Render presets (0.3.0, F9): the menu "Preset" (1003) below the Device sets the settings a preset names to
+Render presets (0.3.0): the menu "Preset" (1003) below the Device sets the settings a preset names to
 the preset's values. The presets are PRESETS below; how to add one is said there and in
 docs/development.md, "Generated files". This script checks every preset against the page.
 
@@ -124,7 +124,7 @@ def passes(entries):
             for entry in entries]
 
 
-# The same passes for the file Blender writes (the Output tab, F6 of 0.3.0): the id of a pass's
+# The same passes for the file Blender writes (the Output tab, 0.3.0): the id of a pass's
 # switch for the file is its Picture Viewer switch's plus FILE_PASS_OFFSET (1700 + n -> 1870 + n).
 FILE_PASS_OFFSET = 170
 
@@ -459,7 +459,7 @@ PAGE = [
         ]),
     ]),
 
-    # How scenes made for other renderers are translated (0.3.0, F13; the maintainer, 2026-11-25: a tab of its own
+    # How scenes made for other renderers are translated (0.3.0; the maintainer, 2026-11-25: a tab of its own
     # for settings of this kind, one section per renderer). Read by the plugin, never sent: path None. Ids 1512 to
     # 1519 stay kept for the Redshift section (1511 is its view, 1520 to 1527 the effects' own switches below).
     group(2210, "CYCLES_TAB_TRANSLATION", "Scene Translation", [
@@ -467,7 +467,7 @@ PAGE = [
             # On: in a document with Basic colour management that is set up for Redshift (Redshift's renderer in the
             # render data and a Redshift light switched on), the picture gets Redshift's own view (its settings
             # 1502 to 1504 and OCIO configuration), as Redshift bakes it into such a document's picture: final frames,
-            # the IPR, its snapshots (scene/redshift_view.cpp; W1 of internal/f13/parity-report.md). It cannot act
+            # the IPR, its snapshots (scene/redshift_view.cpp). It cannot act
             # elsewhere and is greyed out there (CyclesVideoPost::GetDEnabling). On by default, so a scene saved
             # before 0.3.0 gets it.
             B(1511, "CYCLES_REDSHIFT_VIEW", "View in Basic Color Management", True, None),
@@ -489,19 +489,19 @@ PAGE = [
                     B(1527, "CYCLES_REDSHIFT_COLOR_CONTROLS", "Color Controls", True, None, enable=("CYCLES_REDSHIFT_EFFECTS", 1))),
             ], open=False),
         ]),
-        # 0.4.0, P1: OctaneRender's section. Ids from 1530 (1528 and 1529 are left free; 1512 to 1519 stay the Redshift section's).
+        # 0.4.0: OctaneRender's section. Ids from 1530 (1528 and 1529 are left free; 1512 to 1519 stay the Redshift section's).
         group(2213, "CYCLES_GROUP_OCTANE", "Octane", [
             # On: the Imager of the Octane Camera tag on the camera the render looks through, while its "Enable Imager" is on:
             # its exposure, saturation, clip to white and gamma, after the camera's exposure and before the Cycles Camera tag's
             # Color tab (scene/octane_camera.cpp, scene/imager_built.cpp). Off: none of it, and no console line about it. Depth of
             # field is how the camera sees and stays translated (as Redshift's, docs/architecture.md, decision 43).
             B(1530, "CYCLES_OCTANE_IMAGER", "Camera Imager", True, None),
-            # 0.4.0, P5. On: the Octane Camera tag's post processing, while its "Enable" is on: bloom and glare as layers "Lens Glare",
+            # 0.4.0. On: the Octane Camera tag's post processing, while its "Enable" is on: bloom and glare as layers "Lens Glare",
             # chromatic aberration as a layer "Lens Chromatic Aberration", before the Imager's vignetting and colour corrections
             # (scene/octane_camera.cpp, ReadOctanePost). Off: none of it, and no console line about what of it is translated.
             B(1531, "CYCLES_OCTANE_POST", "Camera Post Processing", True, None),
         ]),
-        # 0.4.0, Y2 and Y3: INSYDIUM's Cycles 4D (inside X-Particles' Fused). Group 2214 and ids 1532, 1533, the next free ones
+        # 0.4.0: INSYDIUM's Cycles 4D (inside X-Particles' Fused). Group 2214 and ids 1532, 1533, the next free ones
         # after Octane's. Read by the plugin, never sent (path None).
         group(2214, "CYCLES_GROUP_CYCLES4D", "Cycles 4D", [
             # On: Cycles 4D's soft boxes and ring lights light the scene (their screen's mesh emits Strength x Color), a cySky's or
@@ -537,7 +537,7 @@ PAGE = [
             text(1856, "CYCLES_OUTPUT_NOTE", "Width, Height and Pixel Aspect of Cinema 4D's Output page, in Blender's terms."),
         ]),
         # A file Blender writes itself from the render it just made, beside the picture and the passes
-        # the Picture Viewer gets (0.3.0, F6; the maintainer: "an option to export directly from the
+        # the Picture Viewer gets (0.3.0; the maintainer: "an option to export directly from the
         # Blender render ... that aren't completely supported going through the cinema picture viewer
         # like the cryptomatte passes. You can select which passes are exported"). Read by the plugin
         # (videopost/file_output.cpp), never sent as properties: path None. A multilayer OpenEXR, by
@@ -573,7 +573,7 @@ def walk(entries):
 
 
 # ------------------------------------------------------------------------------------------------
-# Render presets (0.3.0, F9; the maintainer, 2026-11-30: "a dropdown below the render engine CPU/GPU
+# Render presets (0.3.0; the maintainer, 2026-11-30: "a dropdown below the render engine CPU/GPU
 # dropdown. It consists of multiple premade presets that you can choose to set and then they override
 # the render settings when selected. They are meant for optimized defaults you can choose for certain
 # scenarios."). Choosing a preset in the menu "Preset" sets every setting it names to its value, in

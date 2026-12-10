@@ -35,7 +35,9 @@ class SceneWriter;
 ///   client is destroyed.
 /// At the end of the session every file goes, with the folder (FreeBakedFiles). Folders of
 /// sessions that ended without that (a crash) are emptied at the next start: a running
-/// session holds a lock file in its folder that no other process can open meanwhile.
+/// session holds a lock file in its folder that no other process can open meanwhile. (That
+/// clean-up deletes by name, "image_baked_..." and "image_pixels_..." with the suffix .exr: an
+/// asset's copy, "image_copy_..." with the asset's suffix, is not among them and keeps its folder.)
 ///
 /// Nothing else is ever deleted: only files this module named, in the plugin's own folder.
 /// Thread-safe; exports run on the main thread (IPR) and on render threads.
@@ -46,7 +48,8 @@ class SceneWriter;
 maxon::Result<maxon::String> FindBakedFile(const maxon::String& id, const cinema::BaseDocument* doc, SceneWriter& writer);
 
 /// A file name in this session's folder that was never used, for a new file of image item
-/// @p id. Makes the folder on first use; an empty name when that failed.
+/// @p id ("<id>-<number>.exr"; the caller may change the suffix). Makes the folder on first use;
+/// an empty name when that failed.
 cinema::Filename NewBakedFileName(const maxon::String& id);
 
 //----------------------------------------------------------------------------------------
@@ -89,7 +92,7 @@ cinema::Filename GetBakedFilesRoot();
 maxon::String DescribeBakedFiles();
 
 /// Registers the message hook that calls CheckOpenDocuments(), follows the added cameras (ipr/ipr_add.h) and, while the IPR
-/// shows in a view, drives it (ipr/viewport_ipr.h): the plugin's one message plugin.
+/// shows in a view, drives it (ipr/viewport_ipr.h): the one message plugin registered under the renderer's id (ids.h).
 cinema::Bool RegisterBakedFilesWatch();
 
 } // namespace cyclesrender

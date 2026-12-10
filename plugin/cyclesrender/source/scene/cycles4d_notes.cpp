@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // What of Cycles 4D a scene holds, named (cycles4d_notes.h). Reading order: the helpers, an object and its tags, then the lines.
 // What each line says renders instead was measured in c4dpy 2027 with INSYDIUM Fused 2025.4.2 (Cycles 4D build 563) and Cycles
-// Render (internal/y0, internal/y2; docs/reference/c4d-sdk.md, "Cycles 4D").
+// Render (docs/reference/c4d-sdk.md, "Cycles 4D").
 
 #include "c4d.h"
 #include "olight.h"

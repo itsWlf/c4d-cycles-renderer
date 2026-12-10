@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The way back (0.4.0, R1): the scene Blender has open, read into the protocol's scene items and written as a
+"""The way back (0.4.0): the scene Blender has open, read into the protocol's scene items and written as a
 Cycles Render Scene file (.crs), which the Cinema 4D plugin opens.
 
 The file and its fields are defined in protocol/protocol.md, "A Cycles Render Scene file": the same items a

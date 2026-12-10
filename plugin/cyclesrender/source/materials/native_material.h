@@ -19,11 +19,14 @@
 namespace cyclesrender
 {
 
+/// The data of one Cycles Native Material: the .blend bytes, the picture Blender rendered of it, and the key it is
+/// named by in a scene request and in the editor's files. All of it is saved with the scene.
 class NativeMaterial : public cinema::MaterialData
 {
 	INSTANCEOF(NativeMaterial, cinema::MaterialData)
 
 public:
+	/// For RegisterMaterialPlugin.
 	static cinema::NodeData* Alloc();
 	/// The data of @p material, or nullptr when it is not a Cycles Native Material.
 	static NativeMaterial* Get(cinema::BaseMaterial* material);
@@ -33,12 +36,15 @@ public:
 	const maxon::BaseArray<maxon::Char>& GetBlend() const { return _blend; }
 	/// The id of the material's item in a scene request, and the name of its files while it is edited.
 	maxon::String GetItemId() const;
+	/// The key GetItemId() is made of: never 0; a copy has its original's until NewKey().
 	maxon::UInt64 GetKey() const { return _key; }
 	/// For tests: the change Blender is to make after the next "open" (see CYCLESNATIVE_TEST_CHANGE); asked once.
 	maxon::String TakeTestChange() { maxon::String change = _testChange; _testChange = maxon::String(); return change; }
 	/// Gives the material a key of its own; a copy starts with the key of its original.
 	void NewKey();
 
+	/// Replaces the .blend bytes by a copy of @p data (@p count bytes) and marks @p material (the material this is the data
+	/// of, or nullptr) as changed.
 	maxon::Result<void> SetBlend(cinema::BaseMaterial* material, const maxon::Char* data, maxon::Int count);
 	/// The picture of a ball wearing the material: 8-bit RGB as displayed, top row first.
 	maxon::Result<void> SetPreview(cinema::BaseMaterial* material, maxon::Int32 width, maxon::Int32 height, const maxon::UChar* rgb);
@@ -58,11 +64,11 @@ public:
 	virtual void CalcSurface(cinema::BaseMaterial* mat, cinema::VolumeData* vd) override;
 
 private:
-	maxon::BaseArray<maxon::Char> _blend;
+	maxon::BaseArray<maxon::Char> _blend;           ///< GetBlend()
 	maxon::BaseArray<maxon::UChar> _preview;        ///< _previewWidth x _previewHeight x 3
 	maxon::Int32 _previewWidth = 0;
 	maxon::Int32 _previewHeight = 0;
-	maxon::UInt64 _key = 0;
+	maxon::UInt64 _key = 0;                         ///< GetKey()
 	maxon::String _testChange;                      ///< for tests: handed to the bridge with the next "open"
 
 	// A copy for the renderer: the preview may be replaced while Cinema 4D renders with it.
@@ -71,6 +77,8 @@ private:
 	maxon::Int32 _renderHeight = 0;
 };
 
+/// Registers the material type, the timer that takes in edits and, where the release offers the material
+/// (g_cyclesRenderNativeMaterial), the command that makes one. Called once from PluginStart().
 cinema::Bool RegisterNativeMaterial();
 
 /// Opens Blender's Shader Editor on @p material, in a Blender kept for editing (started if it is not running).

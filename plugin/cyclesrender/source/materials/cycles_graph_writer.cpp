@@ -479,7 +479,7 @@ maxon::Result<maxon::Bool> GraphPlan::FitSocket(PlannedNode& node, maxon::Char k
 }
 
 // The numbers of a value: one for a number or a switch, each item's for a list; a number Blender fills in ({"image": id, "is":
-// "texel_width"}) is resolved now from the picture's size (G5 of the design), and frozen.
+// "texel_width"}) is resolved now from the picture's size, and frozen.
 maxon::Result<maxon::Bool> GraphPlan::Numbers(PlannedNode& node, const JsonValue& value, maxon::BaseArray<maxon::Float64>& numbers, maxon::Bool& isList)
 {
 	iferr_scope;
@@ -781,7 +781,7 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 	{
 		if (image->origin == ImageInfo::ORIGIN::BAKED || image->origin == ImageInfo::ORIGIN::PIXELS)
 		{
-			// A file of this session (G6 of the design): to the keeper, which answers where it lasts.
+			// A file of this session: to the keeper, which answers where it lasts.
 			maxon::String kept;
 			if (_options.keeper)
 			{
@@ -813,7 +813,7 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 
 	// The colour space: "Non-Color" is DATA; "Color" stands for what the reader chooses for this file and the document
 	// (MaterialExporter::GetFileColorSpace), where that is the space the image is read in; any other space by its name
-	// (G2 of the design: the option labelled with Blender's name).
+	// (the option labelled with Blender's name).
 	const CyclesProperty* const space = FindProperty(*node.definition, "image.colorspace"_s);
 	if (!space)
 		return maxon::OK;
@@ -834,7 +834,7 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 	return Set(node, "image.colorspace", option);
 }
 
-// A Color Ramp's stops (G1 of the design): "ramp:stops" says how many count, each has a position, colour and alpha.
+// A Color Ramp's stops: "ramp:stops" says how many count, each has a position, colour and alpha.
 maxon::Result<void> GraphPlan::Ramp(PlannedNode& node, const JsonValue& value)
 {
 	iferr_scope;
@@ -925,7 +925,7 @@ maxon::Result<void> GraphPlan::Ramp(PlannedNode& node, const JsonValue& value)
 	return maxon::OK;
 }
 
-// The curves of a curve node (the design, 2.7): each curve's points joined by straight lines (the reader samples the spline
+// The curves of a curve node: each curve's points joined by straight lines (the reader samples the spline
 // and sends the points again), in the control's square, whose range is widened to the points (the reader widens the
 // clipping rectangle to them too).
 maxon::Result<void> GraphPlan::Curves(PlannedNode& node, const JsonValue& value)
@@ -1036,7 +1036,7 @@ static maxon::Result<maxon::Id> MakeId(const maxon::String& text)
 	return id;
 }
 
-// The places of the nodes (D3 of the design; node_place.h, PlaceNodesInColumns): the heights from the sockets the node shows.
+// The places of the nodes (node_place.h, PlaceNodesInColumns): the heights from the sockets the node shows.
 static maxon::Result<void> PlaceNodes(maxon::BaseArray<PlannedNode>& nodes, const maxon::BaseArray<PlannedWire>& wires, maxon::Int output)
 {
 	iferr_scope;

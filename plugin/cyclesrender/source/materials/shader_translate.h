@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Turns a Cinema 4D shader (what sits in a material channel's Texture field) into Blender nodes.
+// Turns a Cinema 4D shader (what sits in a material channel's Texture field) into Blender nodes. The class is
+// implemented in five files: shader_translate.cpp (the ways and the plain shaders), shader_blend.cpp (the blend modes),
+// shader_layer.cpp (the Layer shader), shader_lighting.cpp (Cel, Lumas, Ambient Occlusion) and shader_noise.cpp (the
+// Noise as a look-alike). Used by the classic material (material_export.cpp) and by every translator that meets a
+// Cinema 4D shader in a channel.
 
 #ifndef CYCLESRENDER_SHADER_TRANSLATE_H__
 #define CYCLESRENDER_SHADER_TRANSLATE_H__
@@ -27,14 +31,20 @@ class MaterialExporter;
 ///    again only when it changes (MaterialExporter::GetBakedImageId).
 /// 3. Neither: the caller falls back to the channel's plain value, and the user is told.
 ///
-/// The ways are tried per shader of a tree, not per channel (0.4.0, N2a): a Fusion, Layer or Colorizer
+/// The ways are tried per shader of a tree, not per channel (0.4.0): a Fusion, Layer or Colorizer
 /// stays nodes, and only the shader inside it that has no counterpart is baked, where it stands.
 /// A translator that cannot do what a shader's settings ask returns an invalid output; what it built
-/// is taken away again and way 2 is tried for that shader, with everything inside it. Add shaders in Native().
+/// is taken away again and way 2 is tried for that shader, with everything inside it (the nodes and links are taken
+/// away; an image item written and a line said for the attempt stay). Add shaders in Native().
+///
+/// One translator serves one material's graph, on the thread of the export.
 //----------------------------------------------------------------------------------------
 class ShaderTranslator
 {
 public:
+	/// @param[in] exporter      Gives the document, its colours, the image items and the console; must outlive this.
+	/// @param[in] graph         The nodes are added here; must outlive this.
+	/// @param[in] materialName  For the console's lines.
 	ShaderTranslator(MaterialExporter& exporter, NodeGraph& graph, const maxon::String& materialName)
 		: _exporter(exporter), _graph(graph), _materialName(materialName) { }
 
@@ -49,6 +59,7 @@ public:
 		_box = box;
 		_clip = clip;
 	}
+	/// SetCoordinates()'s output; invalid for the mesh's UV map.
 	const NodeOutput& GetCoordinates() const { return _uv; }
 
 	/// The axes of the texture tag the material sits on, in the object's space (TextureMapping::ml), for a tag with a
@@ -75,10 +86,17 @@ public:
 	static maxon::Bool IsNoiseLookAlike(cinema::BaseShader* shader);
 
 private:
+	/// Way 1: @p shader as nodes, by its type; invalid for a type without a translator and for settings its translator
+	/// cannot follow (what it added to the graph is then the caller's to take away, Any()).
 	maxon::Result<NodeOutput> Native(cinema::BaseShader* shader, maxon::Bool colorData);
+	/// Ways 1 and 2 for one shader of a tree: Native(), else the shader baked (CanBake). Invalid for nullptr and when
+	/// neither works; says nothing itself (Translate() does, for the channel).
 	maxon::Result<NodeOutput> Any(cinema::BaseShader* shader, maxon::Bool colorData);
+	/// An Image Texture node of the image item @p imageId at the coordinates of SetCoordinates(), and its output
+	/// @p output ("Color" or "Alpha"). @p closest: no interpolation between texels.
 	maxon::Result<NodeOutput> Image(const maxon::String& imageId, maxon::Bool closest, const maxon::Char* output);
 
+	/// The translators of Native(), one per shader type; each returns an invalid output for what it cannot follow.
 	maxon::Result<NodeOutput> Bitmap(cinema::BaseShader* shader, maxon::Bool colorData);
 	maxon::Result<NodeOutput> PlainColor(cinema::BaseShader* shader);
 	maxon::Result<NodeOutput> Checkerboard(cinema::BaseShader* shader);
@@ -96,12 +114,13 @@ private:
 	/// through Shader to RGB, the lights' shadows included; otherwise (and always in Cycles, which has no
 	/// Shader to RGB) from the lights' directions, without shadows.
 	maxon::Result<NodeOutput> LightTerm(maxon::Bool cel, maxon::Bool shadows);
-	/// The Noise shader in Texture, Object or World space as a look-alike (shader_noise.cpp; 0.4.0, N2b); invalid in the
+	/// The Noise shader in Texture, Object or World space as a look-alike (shader_noise.cpp; 0.4.0); invalid in the
 	/// other spaces and for a type without a look-alike (then it is baked).
 	maxon::Result<NodeOutput> NoiseShader(cinema::BaseShader* shader);
 	/// The point the Noise shader reads in @p space (SLA_NOISE_SPACE_...), in Cinema 4D's document units along Cinema 4D's
 	/// axes, times @p frequency and moved by @p shift per axis, as a vector for Blender's textures.
 	maxon::Result<NodeOutput> NoisePoint(maxon::Int32 space, const cinema::Vector& frequency, const cinema::Vector& shift);
+	/// The Fusion shader: its base and blend channels (each as nodes or baked by itself) through Blend(), with its mask.
 	maxon::Result<NodeOutput> Fusion(cinema::BaseShader* shader, maxon::Bool colorData);
 	/// The Layer shader as nodes (shader_layer.cpp): its shader layers with their blend modes, and the effect
 	/// layers Brightness/Contrast, HSL, Posterize, Clamp and Clip; a layer that cannot be translated is left out
@@ -111,6 +130,7 @@ private:
 	maxon::Result<NodeOutput> EffectLayer(cinema::LayerShaderLayer* layer, const NodeOutput& below, maxon::String& what);
 	/// Names a layer of a Layer shader that is left out.
 	void NoteLayer(const maxon::String& what);
+	/// The Vertex Map shader and the MoGraph Color shader: an Attribute node reading the mesh's or the clone's data by name.
 	maxon::Result<NodeOutput> MeshAttribute(cinema::BaseShader* shader);
 
 	/// A Color Ramp node set up like the gradient in parameter @p id, fed by @p factor.
@@ -137,14 +157,16 @@ private:
 	maxon::Result<NodeOutput> ByMean(const NodeOutput& a, const NodeOutput& b, maxon::Bool darker);
 	/// A colour output of black.
 	maxon::Result<NodeOutput> Black();
+	/// 1 - @p color, per channel.
 	maxon::Result<NodeOutput> Invert(const NodeOutput& color);
+	/// The mean of @p color's three channels as a number: what Cinema 4D's shaders take where they need one value.
 	maxon::Result<NodeOutput> Brightness(const NodeOutput& color);
 
 	MaterialExporter& _exporter;
 	NodeGraph& _graph;
 	maxon::String _materialName;
-	const maxon::Char* _channel = "";      ///< the channel being translated, for the warnings of a Layer shader
-	NodeOutput _uv;
+	const maxon::Char* _channel = "";      ///< the channel being translated (Translate), for the console's lines; not owned
+	NodeOutput _uv;                        ///< SetCoordinates()
 	maxon::Bool _box = false;
 	maxon::Bool _clip = false;
 	cinema::Matrix _textureAxes;           ///< SetTextureAxes()

@@ -142,7 +142,7 @@ public:
 		return cinema::DRAWRESULT::OK;
 	}
 
-	// Handles (0.3.0, F11 step 4), drawn by the base class's DRAWPASS::HANDLES and moved by Cinema 4D's
+	// Handles (0.3.0), drawn by the base class's DRAWPASS::HANDLES and moved by Cinema 4D's
 	// own handle dragging (undo and the Attribute Manager included), each on the shape as Draw() draws it
 	// and moving along its axis (LightHandles):
 	// - area: the size on the +X edge; for a Rectangle and an Ellipse the size Y on the +Y edge;

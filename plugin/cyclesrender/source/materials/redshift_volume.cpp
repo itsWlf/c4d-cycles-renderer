@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Redshift's Standard Volume as Blender's Volume Coefficients (redshift_nodes.h, StandardVolume; 0.3.0, F13 W25), and the
+// Redshift's Standard Volume as Blender's Volume Coefficients (redshift_nodes.h, StandardVolume; 0.3.0), and the
 // Volume Scalar and Color Attribute nodes that read a volume's grids by name. Measured against Redshift 2027.0.0 on a box
-// of constant density lit and seen in known ways (internal/f13/probe_w25_units.py; the numbers are in
-// docs/reference/c4d-sdk.md, "Redshift volume materials"):
+// of constant density lit and seen in known ways (the numbers are in docs/reference/c4d-sdk.md, "Redshift volume
+// materials"):
 //
 // - Extinction, per centimetre of the scene's length whatever the document's unit and Redshift's Units Mode: D k, with
 //   k = -ln(Transparency Color) / Depth (cm) per channel and D the density (the Channel's grid times Density).
@@ -255,7 +255,7 @@ maxon::Result<NodeOutput> RedshiftNodes::StandardVolume(const maxon::GraphNode& 
 	// Scattering: extinction x (1 - Transparency Color) x Scale x Color; Blender's extinction is scattering plus absorption, so
 	// the absorption is what is left of Redshift's extinction. Where Redshift scatters more than it extinguishes (which Blender
 	// cannot) the scattering is held to the extinction: the extinction stays exact and the volume is a little darker there
-	// (measured on RS_Parity_PyroSmoke's colours, blue 1.17: 0.85 of Redshift's light in blue, where a scattering kept whole and an
+	// (measured on the colours of a pyro smoke scene, blue 1.17: 0.85 of Redshift's light in blue, where a scattering kept whole and an
 	// extinction grown with it gave 0.77 and a volume 3 % more opaque).
 	const Term color = Input(node, "scatter_color", true, what, 0) iferr_return;
 	const Term scale = Input(node, "scatter_scale", false, what, 0) iferr_return;

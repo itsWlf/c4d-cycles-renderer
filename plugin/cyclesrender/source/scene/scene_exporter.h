@@ -48,18 +48,18 @@ struct ExportSettings
 	maxon::Float64 shutterCentre = 0.0;                ///< middle of that time relative to the frame, in frames (motion blur "Position")
 	cinema::BaseObject* camera = nullptr;              ///< render through this camera; nullptr: the render view's
 	RedshiftTranslation redshiftEffects;               ///< which of a Redshift camera's and RS Post-Effects' effects are translated (Render Settings, Scene Translation)
-	maxon::Bool octaneImager = true;                   ///< the Octane Camera tag's Imager is translated (Render Settings, Scene Translation, Octane; 0.4.0, P1)
-	maxon::Bool octanePost = true;                     ///< the Octane Camera tag's post processing is translated (the same section; 0.4.0, P5)
-	/// Cycles 4D's lights and world are translated (Render Settings, Scene Translation, Cycles 4D, "Lights and World"; 0.4.0, Y2):
+	maxon::Bool octaneImager = true;                   ///< the Octane Camera tag's Imager is translated (Render Settings, Scene Translation, Octane; 0.4.0)
+	maxon::Bool octanePost = true;                     ///< the Octane Camera tag's post processing is translated (the same section; 0.4.0)
+	/// Cycles 4D's lights and world are translated (Render Settings, Scene Translation, Cycles 4D, "Lights and World"; 0.4.0):
 	/// its soft boxes and ring lights emit, a cySky's world, and in a scene set up for Cycles 4D the black world and Cinema 4D's
 	/// lights at Cycles 4D's brightness (scene/cycles4d_lights.h).
 	maxon::Bool cycles4dLights = true;
-	/// Cycles 4D's camera and object tags are translated (the same section, "Camera and Object Tags"; 0.4.0, Y3): the cyCamera
+	/// Cycles 4D's camera and object tags are translated (the same section, "Camera and Object Tags"; 0.4.0): the cyCamera
 	/// tag's exposure and depth of field, the cyObject tag's visibility (scene/cycles4d_tags.h).
 	maxon::Bool cycles4dTags = true;
 	maxon::Bool writeCamera = true;                    ///< false: leave the camera item out (the IPR sends it separately)
-	/// Only what these objects of the document and the objects below them show is written (a Cycles Proxy's file, 0.4.0,
-	/// E3: objects/proxy_command.h); everything else is walked as always, for what it hands down and for what the objects
+	/// Only what these objects of the document and the objects below them show is written (a Cycles Proxy's file, 0.4.0:
+	/// objects/proxy_command.h); everything else is walked as always, for what it hands down and for what the objects
 	/// shown refer to (an Instance object's reference renders where the instance is), and treated as switched off for the
 	/// render. nullptr: the whole document.
 	const maxon::HashSet<const cinema::BaseObject*>* only = nullptr;
@@ -97,7 +97,7 @@ struct ExportStats
 	maxon::Float64 meshMilliseconds = 0.0;   ///< spent deciding about and exporting meshes
 	maxon::Int hairsGenerated = 0;     ///< Hair objects whose hairs were generated and written
 	maxon::Int hairsKept = 0;          ///< Hair objects left as Blender holds them (ExportHair, reuse)
-	maxon::Int xparticles = 0;         ///< particles of X-Particles emitters written (0.4.0, X2)
+	maxon::Int xparticles = 0;         ///< particles of X-Particles emitters written (0.4.0)
 	maxon::Float64 xparticlesSeconds = 0.0;   ///< spent reading them through Python (ReadXParticles)
 };
 
@@ -211,7 +211,7 @@ struct MotionSample
 ///   multi-instance or below a Cycles Scatter it is one `proxy` item with a matrix per copy.
 /// - A Cycles Splat object, and OctaneRender's Gaussian Splat object, becomes a `splats` item: its file's path, the matrix
 ///   that places the file, and its look (splat_export.h, octane_splat.h); it moves alone in the IPR like a mesh's object.
-///   With a numbered file sequence the path is that of the file of the document's frame (G2b).
+///   With a numbered file sequence the path is that of the file of the document's frame.
 ///   Blender 5.3 and newer render it: for an older Blender nothing is written and the console says so.
 /// - OctaneRender's Scatter becomes one `instancer` per mesh of each child, the copies read from its MoGraph data
 ///   (octane_scatter.h); its volume object a box `mesh` and `object` in its Volume Medium, or a sampled grid or its .vdb
@@ -227,6 +227,8 @@ class SceneExporter
 	MAXON_DISALLOW_COPY_AND_ASSIGN(SceneExporter);
 
 public:
+	/// @p settings is copied. The exporter keeps pointers into @p doc (its objects, tags and materials, an Instance
+	/// object's arrays): the document must outlive it and must not be changed or evaluated again while it is used.
 	SceneExporter(cinema::BaseDocument* doc, const ExportSettings& settings);
 	~SceneExporter();
 
@@ -404,7 +406,7 @@ public:
 		const maxon::Delegate<maxon::Bool(const cinema::BaseObject*)>& accept, maxon::Float64& distance) const;
 
 	//----------------------------------------------------------------------------------------
-	/// After Collect(): Octane's auto focus for @p camera (CameraValues::autoFocus, 0.4.0, P2): the focus distance becomes the
+	/// After Collect(): Octane's auto focus for @p camera (CameraValues::autoFocus, 0.4.0): the focus distance becomes the
 	/// distance along the view axis to the first mesh the camera sees through the picture's middle (FindNearestHit), as Octane
 	/// focuses (measured: on a plane 300 cm ahead whatever the tag's focal depth). Where none is hit, or auto focus is off, the
 	/// camera is left as it is (Octane then focuses at the tag's focal depth, measured).
@@ -431,7 +433,7 @@ private:
 		OCTANE_VOLUME,    ///< OctaneRender's volume object: a box in its medium, or a `volume` (octane_volume.h)
 		SPLATS,           ///< a Cycles Splat object or OctaneRender's Gaussian Splat object: a `splats` item naming its file (splat_export.h)
 		TRAIL,            ///< an X-Particles trail: `object` is the trail, its cache's line a `curves` item (xparticles_export.h)
-		XPARTICLES        ///< an X-Particles emitter that renders its particles: `object` is the emitter, its particles a `pointcloud` item (0.4.0, X2)
+		XPARTICLES        ///< an X-Particles emitter that renders its particles: `object` is the emitter, its particles a `pointcloud` item (0.4.0)
 	} MAXON_ENUM_LIST_CLASS(LEAF);
 
 	using Visibility = ObjectVisibility;
@@ -477,6 +479,8 @@ private:
 		const cinema::BaseObject* generator = nullptr;
 	};
 
+	/// One thing the walk found that renders, with what it inherited from the objects above it (Collect); Write() turns
+	/// the leaves into scene items.
 	struct Leaf
 	{
 		LEAF kind = LEAF::MESH;
@@ -497,9 +501,9 @@ private:
 		const cinema::BaseObject* volumeSet = nullptr;     ///< volumes: the Volume Set (a loaded file) around it
 		const cinema::BaseTag* linkTag = nullptr;          ///< the Cycles Object tag whose light list counts for it
 		const cinema::BaseTag* shadowLinkTag = nullptr;    ///< the Cycles Object tag whose shadow list counts for it (none: its shadows follow linkTag)
-		const cinema::BaseTag* lineTag = nullptr;          ///< the Cycles Object tag whose Line Art draws its lines (0.3.0, F14)
+		const cinema::BaseTag* lineTag = nullptr;          ///< the Cycles Object tag whose Line Art draws its lines (0.3.0)
 		maxon::UInt64 lineKey = 0;                         ///< which `lines` item that is (Walk)
-		/// The Cycles 4D light object whose screen this mesh is (0.4.0, Y2: IsCycles4DLightScreen): it emits that light's radiance
+		/// The Cycles 4D light object whose screen this mesh is (0.4.0: IsCycles4DLightScreen): it emits that light's radiance
 		/// whatever it wears (Resolve); nullptr for any other mesh.
 		const cinema::BaseObject* cycles4dLight = nullptr;
 		Visibility visibility;
@@ -509,7 +513,7 @@ private:
 		/// Object tag that overrides it (0 without one).
 		maxon::Float64 nameKey = 0.0;
 		maxon::Int32 objectId = 0;
-		/// What the nearest Redshift Object tag with its geometry override says of a displacement (0.4.0, N3a; the object
+		/// What the nearest Redshift Object tag with its geometry override says of a displacement (0.4.0; the object
 		/// properties OBJECT_RS_DISPLACEMENT and OBJECT_RS_DISPLACEMENT_MAX, material_export.h): the factor on the distance
 		/// (the tag's scale; 0 for its mode Off; 1 without such a tag) and the most the surface moves, in document units
 		/// (negative: no limit).
@@ -542,7 +546,7 @@ private:
 		maxon::UInt64 lineKey = 0;
 		maxon::Bool forceVisible = false;    ///< the next object is shown whatever its render dot says (instanced by a Cycles Object tag)
 		maxon::Bool deformed = false;        ///< inside a deform cache
-		/// Inside the cache of a Cycles 4D light object that is switched on (0.4.0, Y2), with "Lights and World" on: that object.
+		/// Inside the cache of a Cycles 4D light object that is switched on (0.4.0), with "Lights and World" on: that object.
 		const cinema::BaseObject* cycles4dLight = nullptr;
 		/// The next object is the cache of a Sphere that is not itself the input of a generator. A
 		/// render document that Cinema 4D prepared for its own renderer (before 2026.2, sdk_compat.h,
@@ -618,7 +622,7 @@ private:
 	/// copies' indices for what a material reads). Its children are not walked as objects of their own, nor its cache. Noted fixed.
 	maxon::Result<void> WalkOctaneScatter(cinema::BaseObject* op, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
 	/// A render instance or multi-instance @p op that renders (@p renders, @p layerVisible as Walk found them): what it refers to is
-	/// walked at its place, or once with an instance set of its copies (a multi-instance). Moved out of Walk (0.4.0, Y2).
+	/// walked at its place, or once with an instance set of its copies (a multi-instance).
 	maxon::Result<void> WalkRenderInstance(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool layerVisible, maxon::Bool renders);
 	/// The leaf of OctaneRender's volume object (@p op, an object that renders and is switched on), written by ExportOctaneVolume
@@ -631,10 +635,12 @@ private:
 		maxon::UInt64 key, maxon::Bool inCache);
 	/// The leaf of a volume object (`Ovolume`, its grids) or of Redshift's Volume object (its file), with its owner and material.
 	maxon::Result<void> AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
-	/// The leaf of an X-Particles emitter whose particles render (LEAF::XPARTICLES, 0.4.0 X2 and X4; GetEmitterSpheres), written
+	/// The leaf of an X-Particles emitter whose particles render (LEAF::XPARTICLES, 0.4.0; GetEmitterSpheres), written
 	/// by WriteXParticles; inside a multi-instance it is named as not exported instead.
 	maxon::Result<void> AddXParticlesLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool inCache);
+	/// The leaf of a polygon object that renders (LEAF::MESH). With ExportSettings::noteFollowed the owner of a deformed
+	/// one is noted (GetDeformedOwners).
 	maxon::Result<void> AddMeshLeaf(cinema::BaseObject* object, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool generated);
 	/// The stack for @p op: @p parent extended by the object's own texture tags.
@@ -643,10 +649,10 @@ private:
 	cinema::BaseMaterial* GetStackMaterial(maxon::Int stack) const;
 	/// Notes (as warnings) what @p op, an object that is seen (its render dot and layer; a generator carries the "used by
 	/// a generator" mark itself, so what it makes is what @p renders), holds that Cinema 4D's or Redshift's renderers would
-	/// render and the export does not translate (0.3.0, F13 W0): a Redshift light's material (a light graph) and a dome
+	/// render and the export does not translate (0.3.0): a Redshift light's material (a light graph) and a dome
 	/// light's list, the displacement of a Redshift Object tag, Redshift's Volume object, the fog of Cinema 4D's
 	/// Environment object (in Eevee), a material on a volume that renders (@p inherited: its texture tags); and what of
-	/// X-Particles is not translated (0.4.0, X1: _xparticles, named once per kind at the end of Collect()).
+	/// X-Particles is not translated (0.4.0: _xparticles, named once per kind at the end of Collect()).
 	maxon::Result<void> NoteUntranslated(const cinema::BaseObject* op, const Inherited& inherited, maxon::Bool renders);
 	/// A Sky object (camera and light), a Background object (camera only), an Environment object with fog (the fog
 	/// only, since 0.3.0), or a Redshift dome light or Sun & Sky (kind DOME: the roles of GetDomeRoles, since 0.3.0) as a
@@ -657,14 +663,14 @@ private:
 	maxon::Bool GetDisplayColor(const cinema::BaseObject* op, const cinema::BaseObject* owner, cinema::Vector& color) const;
 
 	class WriteState;
-	/// Writes the leaf of an X-Particles trail (LEAF::TRAIL, 0.4.0 X1): its material and its `curves` item (ExportTrail).
+	/// Writes the leaf of an X-Particles trail (LEAF::TRAIL, 0.4.0): its material and its `curves` item (ExportTrail).
 	maxon::Result<void> WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf);
-	/// Writes the leaf of an X-Particles emitter (LEAF::XPARTICLES, 0.4.0 X2): its particles read through Python (ReadXParticles,
+	/// Writes the leaf of an X-Particles emitter (LEAF::XPARTICLES, 0.4.0): its particles read through Python (ReadXParticles,
 	/// xparticles_reader.h) with what its material reads, as a `pointcloud` item (ExportParticleTable) sized by the tag that
 	/// decides (GetEmitterParticleScale); where they cannot be read, a line in the console. The table stays in _tables for _elements.
 	maxon::Result<void> WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// Writes the leaf of a particle group (LEAF::PARTICLES): its material and its `pointcloud` item (ExportParticles), each
-	/// particle's radius times the Size Multiplier of the Cycles Object tag on the group (0.4.0, X4); with that tag's "Render
+	/// particle's radius times the Size Multiplier of the Cycles Object tag on the group (0.4.0); with that tag's "Render
 	/// Particles as Spheres" off nothing, and a line in the console.
 	maxon::Result<void> WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// What a whole Write() does last, once every material and the world are written: the `empty` items of the
@@ -678,10 +684,13 @@ private:
 	/// tag's Volume tab is switched on (then the material is named as unused), else in its own material (ExportVolume).
 	maxon::Result<void> WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
 		const maxon::BaseArray<maxon::UInt64>& owners);
-	/// Writes the `lines` items of a whole Write() (0.3.0, F14): per Line Art tab that counts, the items its leaves became
+	/// Writes the `lines` items of a whole Write() (0.3.0): per Line Art tab that counts, the items its leaves became
 	/// (@p itemIds, per leaf), and with every one the items Line Art leaves out (a Cycles Fog's box, what the camera does not
 	/// see). What draws no lines (hair, particles, volumes, fog) is named in the console.
 	maxon::Result<void> WriteLines(SceneWriter& writer, const maxon::BaseArray<maxon::String>& itemIds);
+	/// What the mesh leaf @p leaf needs in Blender (@p resolved): its material slots from the texture tags that apply, its
+	/// `mesh` and `points` items (written unless an equal mesh was written already or Blender holds it unchanged), and its
+	/// material items. @p resolved has no mesh id when the object has no polygons.
 	maxon::Result<void> Resolve(const Leaf& leaf, WriteState& state, Resolved& resolved);
 	/// Everything the mesh items of @p leaf are made from (ExportSettings::reuse), as one hash.
 	/// @param[in] count  Count the leaf in the statistics (false for the second reading after its export).
@@ -693,7 +702,7 @@ private:
 	/// it is in), with the same notes. A proxy without a file that is found is named in a warning and left out.
 	/// @return  The item's id, or an empty string when nothing was written.
 	maxon::Result<maxon::String> WriteProxy(SceneWriter& writer, const Leaf& leaf);
-	/// Writes the `splats` item of a Gaussian splat leaf (0.4.0, G1 and G2), with the notes WriteProxy makes. Nothing is written,
+	/// Writes the `splats` item of a Gaussian splat leaf (0.4.0), with the notes WriteProxy makes. Nothing is written,
 	/// and the console says why, for a Blender older than 5.3 (ExportSettings::blenderVersion; an unknown version is sent the
 	/// item, and the bridge answers), for an object without a file that is found (of a file sequence: the file of the document's
 	/// frame; a frame outside a range that is to show nothing writes nothing and says nothing). A material of Cycles nodes on the object
@@ -751,9 +760,9 @@ private:
 	DocumentColors _colors;                    ///< the document's colour settings, for colours written here (lights, MoGraph)
 	ExportSettings _settings;
 	Coords _coords;
-	maxon::BaseArray<Leaf> _leaves;
-	maxon::BaseArray<TextureStack> _stacks;
-	maxon::BaseArray<InstanceSet> _instanceSets;
+	maxon::BaseArray<Leaf> _leaves;            ///< what renders, in the walk's order
+	maxon::BaseArray<TextureStack> _stacks;    ///< Leaf::stack and Inherited::stack index into it
+	maxon::BaseArray<InstanceSet> _instanceSets;   ///< Leaf::instanceSet indexes into it
 	maxon::BaseArray<maxon::BaseArray<cinema::Matrix>*> _ownedMatrices;   ///< matrices of the instance sets made here (WalkTagInstances, WalkScatter)
 	maxon::BaseArray<maxon::BaseArray<maxon::Color64>*> _ownedColors;     ///< colours of the instance sets made here (WalkScatter)
 	maxon::BaseArray<maxon::BaseArray<maxon::Int32>*> _ownedIndices;      ///< InstanceSet::indices of the sets made here (WalkTagInstances)
@@ -762,8 +771,8 @@ private:
 	maxon::BaseArray<maxon::String> _unserved; ///< attribute names already noted as read where there is no data (NoteUnserved)
 	maxon::BaseArray<maxon::String> _notes;   ///< things skipped on purpose, reported as warnings
 	XParticlesNotes _xparticles;               ///< what of X-Particles is not translated, named once per kind at the end of Collect()
-	Cycles4DNotes _cycles4d;                   ///< what of Cycles 4D is not translated, named once per kind at the end of Collect() (0.4.0, Y0)
-	cinema::BaseObject* _camera = nullptr;
+	Cycles4DNotes _cycles4d;                   ///< what of Cycles 4D is not translated, named once per kind at the end of Collect() (0.4.0)
+	cinema::BaseObject* _camera = nullptr;   ///< the camera the frame is rendered through (ExportSettings::camera, else FindRenderCamera); set by Collect() only
 	/// What can be the world, in the order of the walk: the highest in the Object Manager first. Per role
 	/// the first that asks for it is used (Write()); the others are named.
 	struct WorldSource

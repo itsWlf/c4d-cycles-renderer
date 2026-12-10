@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // OctaneRender's lights: a Cinema 4D light with the Octane Light tag, read as Octane reads it (not as the Cinema 4D light under
-// the tag) and written as a Blender light. Measured against Octane's own render (0.4.0, O3; docs/reference/c4d-sdk.md, "Octane",
-// "Lights"; the probes are internal/o3/probe_radiance.py, probe_floor.py, probe_directional.py and probe_daylight.py).
+// the tag) and written as a Blender light. Measured against Octane's own render (0.4.0; docs/reference/c4d-sdk.md, "Octane",
+// "Lights").
 
 #ifndef CYCLESRENDER_OCTANE_LIGHT_H__
 #define CYCLESRENDER_OCTANE_LIGHT_H__
@@ -52,8 +52,13 @@ maxon::Bool IsOctaneLight(const cinema::BaseObject* light);
 ///   emission" off, a light pass ID other than 1, barn doors changed from their defaults, motion data, "Use in post volume",
 ///   trace sets, a texture that is not constant, the Project tab's list while the kernel's "C4D Light Linking" is off.
 ///
+/// @param[in] light       The light; one without the tag gives false.
+/// @param[in] coords      The document's units to Blender's metres.
+/// @param[in] colors      Linear Rec.709 to the space the render calculates in.
 /// @param[in] multiplier  The "Light Multiplier" render setting.
 /// @param[in] mg          The light's global matrix: its scale counts on the size.
+/// @param[out] out        Gets the type, shape, sizes, energy, colour and visibility; its place and name are the caller's.
+/// @param[in] writer      Where what is not translated is named; nullptr names nothing.
 /// @return  False when the light emits nothing (tag off, power 0, a toon light): it is left out.
 //----------------------------------------------------------------------------------------
 maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
@@ -64,13 +69,14 @@ maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& 
 /// nothing). False without Octane's render settings.
 maxon::Bool OctaneFollowsLightLists(const cinema::BaseDocument* doc);
 
-/// The Daylight tag on @p light (one of Cinema 4D's lights), or nullptr.
+/// The Daylight tag on @p light (one of Cinema 4D's lights), or nullptr. The same as FindOctaneDaylight (octane_environment.h).
 const cinema::BaseTag* FindOctaneDaylightTag(const cinema::BaseObject* light);
 
 //----------------------------------------------------------------------------------------
 /// The sun of Octane's Daylight tag on @p light (an infinite light; its sky is the world: octane_environment.h), as a Blender sun
 /// shining along the light: a look-alike fitted at one sun elevation (docs/reference/c4d-sdk.md, "Octane", "Daylight"). False
-/// (named) for the planetary environment and when it emits nothing.
+/// (named) for the planetary environment and when it emits nothing (a visible environment, a power or sun intensity of 0, a sun
+/// below the horizon). The parameters are TranslateOctaneLight's; @p coords is not used. The camera does not see this sun.
 //----------------------------------------------------------------------------------------
 maxon::Bool TranslateOctaneDaylightLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
 	const cinema::Matrix& mg, BlenderLight& out, SceneWriter* writer);

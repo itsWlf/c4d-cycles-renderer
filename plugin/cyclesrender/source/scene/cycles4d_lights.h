@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Cycles 4D's lights and world in Blender's terms (0.4.0, Y2): its soft box, ring light and spot light as the emitting meshes they
+// Cycles 4D's lights and world in Blender's terms (0.4.0): its soft box, ring light and spot light as the emitting meshes they
 // are, its sky and environment as the world, and, in a scene set up for Cycles 4D, the black world and Cinema 4D's own lights at
-// the brightness Cycles 4D gives them. Every rule was measured against Cycles 4D itself (build 563, in c4dpy 2027; the probes in
-// the local internal/y2; docs/reference/c4d-sdk.md, "Cycles 4D"). The plugin knows Cycles 4D by ids only (cycles4d_ids.h): without
+// the brightness Cycles 4D gives them. Every rule was measured against Cycles 4D itself (build 563, in c4dpy 2027;
+// docs/reference/c4d-sdk.md, "Cycles 4D"). The plugin knows Cycles 4D by ids only (cycles4d_ids.h): without
 // it no such object is found and nothing here acts. All of it is switched by the Render Settings' Scene Translation > Cycles 4D >
 // "Lights and World" (ExportSettings::cycles4dLights).
 
@@ -26,7 +26,7 @@ const cinema::BaseVideoPost* FindCycles4DRenderer(const cinema::BaseDocument* do
 //----------------------------------------------------------------------------------------
 /// Whether @p doc is set up for Cycles 4D: its render settings (the video post "Cycles 4D") are in the active render data and
 /// switched on. The user sees it in the Render Settings' list of effects; it stays there when Cycles Render is chosen as the
-/// renderer (the maintainer's three scenes keep it), and a new document has none (measured). In such a scene, with "Lights
+/// renderer (seen in scenes made for Cycles 4D), and a new document has none (measured). In such a scene, with "Lights
 /// and World" on, a world without a sky is black and Cinema 4D's lights render as Cycles 4D renders them.
 //----------------------------------------------------------------------------------------
 maxon::Bool IsSetUpForCycles4D(const cinema::BaseDocument* doc);
@@ -48,7 +48,8 @@ maxon::Bool IsCycles4DLightScreen(const cinema::BaseObject* mesh);
 /// its Color as Cycles4DColor reads it (measured: the soft box's screen seen face on renders exactly Strength x the decoded
 /// Color at strengths 0.002 to 0.9; the card under a soft box and a ring light is linear in both; a Light Material linked in its
 /// "Material" and its Texture change nothing). The spot light's disc too, though Cycles 4D renders no light from it (measured, in
-/// c4dpy and in the application): Cycles Render lets it shine, the maintainer's choice (2026-12-09).
+/// c4dpy and in the application): Cycles Render lets it shine, a decision (docs/reference/c4d-sdk.md, "Cycles 4D").
+/// @p light is not nullptr (IsCycles4DLightObject).
 //----------------------------------------------------------------------------------------
 cinema::Vector Cycles4DLightRadiance(const cinema::BaseObject* light, const DocumentColors& colors);
 
@@ -62,6 +63,8 @@ cinema::Vector Cycles4DLightRadiance(const cinema::BaseObject* light, const Docu
 /// "Intensity Strength Multiplier" in place of the 100 and its Color in place of the light's, sizes a point or
 /// spot by its Size (a radius in document units) and sets its shadow and ray visibility. @p multiplier is the Render Settings'
 /// Light Multiplier. False when it emits nothing (its "No Light Radiation", a brightness of 0, ambient illumination).
+/// @p out gets the type, energy, colour, falloff, sizes and visibility (its place and name are the caller's); @p writer, where
+/// what is skipped is named, may be nullptr.
 //----------------------------------------------------------------------------------------
 maxon::Bool TranslateCycles4DSceneLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
 	BlenderLight& out, SceneWriter* writer);
@@ -70,7 +73,7 @@ maxon::Bool TranslateCycles4DSceneLight(const cinema::BaseObject* light, const C
 /// The world of a cySky or cyEnvironment (@p sky) wearing @p material (the material of its texture tags, nullptr for none), as a
 /// Background shader's output in @p graph. Measured in Cycles 4D: a sky without a Background Material is black (the light it
 /// gives a card: 0), as a scene without one; a Background Material's world is its node graph, which no public interface reads
-/// (Y0), so the world is a uniform colour: the material's average colour as Cinema 4D reports it (MaterialExporter's stand-in for
+/// (measured), so the world is a uniform colour: the material's average colour as Cinema 4D reports it (MaterialExporter's stand-in for
 /// every material it cannot read), read as a Cycles 4D colour, named in the console once per sky.
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> AddCycles4DWorld(MaterialExporter& materials, NodeGraph& graph, const cinema::BaseObject* sky, cinema::BaseMaterial* material);

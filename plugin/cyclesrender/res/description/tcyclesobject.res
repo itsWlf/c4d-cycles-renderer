@@ -101,7 +101,7 @@ CONTAINER Tcyclesobject
 		}
 	}
 
-	// Particles (0.4.0, X4): no "enable" checkbox, the switch is the setting; the multiplier is greyed while it is off.
+	// Particles (0.4.0): no "enable" checkbox, the switch is the setting; the multiplier is greyed while it is off.
 	GROUP CYCLESOBJECT_GROUP_PARTICLES
 	{
 		DEFAULT 1;
@@ -140,7 +140,7 @@ CONTAINER Tcyclesobject
 		STRING CYCLESOBJECT_VOLUME_COLOR_GRID { }
 	}
 
-	// Line Art (0.3.0, F14). Greyed out until it is on; the width in document units while the width in
+	// Line Art (0.3.0). Greyed out until it is on; the width in document units while the width in
 	// pixels is on, the pixels while it is off, the crease angle without creases, the camera link unless
 	// "Custom" is chosen (tags/object_tag.cpp).
 	GROUP CYCLESOBJECT_GROUP_LINEART

@@ -601,11 +601,11 @@ ExportSettings GetExportSettings(const cinema::BaseContainer& data, maxon::Int32
 		which.flare = GetValue(data, CYCLES_REDSHIFT_FLARE) != 0.0;
 		which.colorControls = GetValue(data, CYCLES_REDSHIFT_COLOR_CONTROLS) != 0.0;
 	}
-	// The Octane Camera tag's Imager (0.4.0, P1); a scene saved before the switch reads its default, on.
+	// The Octane Camera tag's Imager (0.4.0); a scene saved before the switch reads its default, on.
 	settings.octaneImager = GetValue(data, CYCLES_OCTANE_IMAGER) != 0.0;
-	// Its post processing (0.4.0, P5); a scene saved before the switch reads its default, on.
+	// Its post processing (0.4.0); a scene saved before the switch reads its default, on.
 	settings.octanePost = GetValue(data, CYCLES_OCTANE_POST) != 0.0;
-	// Cycles 4D's lights and world, its camera and object tags (0.4.0, Y2 and Y3); a scene saved before the switches reads their
+	// Cycles 4D's lights and world, its camera and object tags (0.4.0); a scene saved before the switches reads their
 	// defaults, on.
 	settings.cycles4dLights = GetValue(data, CYCLES_CYCLES4D_LIGHTS) != 0.0;
 	settings.cycles4dTags = GetValue(data, CYCLES_CYCLES4D_TAGS) != 0.0;

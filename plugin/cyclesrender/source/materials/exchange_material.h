@@ -21,7 +21,7 @@ class MaterialExporter;
 /// graph computes is reduced to that list, and Cinema 4D bakes what does not fit.
 ///
 /// Used: base colour and weight, metalness, specular weight, roughness and IOR, transmission, coat (weight, roughness,
-/// IOR), emission, opacity; and, where the material's exporter set them (0.4.0, N0.5): the sheen (the description's own
+/// IOR), emission, opacity; and, where the material's exporter set them (0.4.0): the sheen (the description's own
 /// default of 0.8 is not one), the normal as a Normal Map, the specular colour, diffuse roughness, anisotropy and its
 /// rotation, coat and sheen colour, sheen roughness, thin film. Textures are used for the colours, metalness, roughness,
 /// transmission, coat weight and roughness, sheen and opacity; a texture on base weight, specular, IOR, coat IOR or emission
@@ -33,6 +33,9 @@ class MaterialExporter;
 /// layer's roughness, a reflecting layer's anisotropy and the transparency's blurriness are named; a metal layer on top
 /// becomes a metal (the description calls it a diffuse colour).
 ///
+/// @param[in] exporter  The exporter of the scene: its colour settings, its images, its bake resolution and its warnings.
+/// @param[in,out] graph  The material's graph of Cycles nodes, which gets the Principled BSDF and its textures.
+/// @param[in] material  The material to describe.
 /// @param[out] surface  The surface output of the nodes added to @p graph.
 /// @return              False, with nothing added, when Cinema 4D could not describe the material.
 //----------------------------------------------------------------------------------------
@@ -40,9 +43,10 @@ maxon::Result<maxon::Bool> BuildExchangeSurface(MaterialExporter& exporter, Node
 
 //----------------------------------------------------------------------------------------
 /// Whether this Cinema 4D's exchange hands a Standard node material's colours and pictures over with the sRGB curve
-/// applied (2026 and 2027 do, 2024 does not: measured, the table in exchange_material.cpp). Measured once per session
+/// applied (2025, 2026 and 2027 do, 2024 does not: measured, the table in exchange_material.cpp). Measured once per session
 /// with a material made for it (a colour of 0.5 described, read back), on the first call; any thread.
 /// @param[out] measured  Optional: false when the measurement failed and the Cinema 4D version decided.
+/// @return               True when the curve is applied.
 //----------------------------------------------------------------------------------------
 maxon::Bool ExchangeAppliesSrgbCurve(maxon::Bool* measured = nullptr);
 

@@ -65,13 +65,15 @@ const cinema::BaseTag* FindOctaneDaylight(const cinema::BaseObject* light)
 // and what sees a visible one.
 struct OctaneSlot
 {
-	maxon::Bool found = false;
-	maxon::Bool visible = false;
-	maxon::Bool backplate = false;
-	maxon::Bool reflect = false;
-	maxon::Bool refract = false;
+	maxon::Bool found = false;			// the object is an Octane environment at all
+	maxon::Bool visible = false;		// a visible environment (else the primary one)
+	maxon::Bool backplate = false;	// the camera sees a visible environment
+	maxon::Bool reflect = false;		// reflections see it
+	maxon::Bool refract = false;		// refractions see it
 };
 
+// The slot of @p source: a Sky's Environment tag, else a light's Daylight tag (which counts only while its type is the first of its
+// menu, the daylight environment); not found for anything else.
 static OctaneSlot ReadSlot(const cinema::BaseObject* source)
 {
 	OctaneSlot slot;
@@ -197,10 +199,10 @@ static void NameEnvironmentLimits(MaterialExporter& materials, const cinema::Bas
 		materials.Warn(FormatString("Environment \"@\": not translated of its Octane Environment tag: @.", sky->GetName(), left));
 }
 
-// Octane's Daylight tag's sky (0.4.0, O4): Blender's Sky Texture (Multiple Scattering, whatever Octane's model), without its sun disc
+// Octane's Daylight tag's sky (0.4.0): Blender's Sky Texture (Multiple Scattering, whatever Octane's model), without its sun disc
 // (the sun is the light's own item, scene/octane_light.h), the sun where the light shines from, times a colour fitted to the light
-// Octane's sky (its "Octane daylight model" at power 1) throws on a horizontal plane with the sun 30 degrees high (tests/c4d/
-// octane_environment.py, "daylight": Octane's sky alone gives (0.046, 0.136, 0.298) on a plane of 0.5, Blender's at strength 1 (1.09,
+// Octane's sky (its "Octane daylight model" at power 1) throws on a horizontal plane with the sun 30 degrees high (the test
+// octane_environment, "daylight": Octane's sky alone gives (0.046, 0.136, 0.298) on a plane of 0.5, Blender's at strength 1 (1.09,
 // 1.87, 3.25)). Seen by the camera Blender's sky is then 0.8 of Octane's at the zenith and up to 1.6 times it at the horizon. A
 // look-alike, named with what is left out.
 static const cinema::Vector DAYLIGHT_SKY_TINT = cinema::Vector(0.0422, 0.0730, 0.0917);

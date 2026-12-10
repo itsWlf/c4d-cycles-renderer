@@ -9,7 +9,7 @@
 // but for the density, its defaults: objects/fog_object.cpp), 1200 the noise that varies the density
 // (Cinema 4D's noises, sampled by the plugin: scene/fog_export.h) and the grid's resolution, 1300 the
 // texture that varies it too (any shader, sampled into the same grid), 2000 tabs and groups. A
-// parameter keeps its number when it moves (F11 step 2 moved the resolution to the Fog tab).
+// parameter keeps its number when it moves (0.3.0 moved the resolution to the Fog tab).
 enum
 {
 	// Tabs and groups
@@ -48,7 +48,7 @@ enum
 	CYCLESFOG_NOISE_CONTRAST = 1211,             // -1..1, around 0.5 after the clip
 	CYCLESFOG_NOISE_SPEED = 1212,                // the noise's time per second of the document (animation)
 	CYCLESFOG_NOISE_RESOLUTION = 1213,           // cells of the grid along the box's longest edge, for the noise
-	                                             // and the texture ("Voxel Resolution", in the Fog tab since F11 step 2)
+	                                             // and the texture ("Voxel Resolution", in the Fog tab since 0.3.0)
 
 	// Texture: the density times a shader's value (any of Cinema 4D's shaders, owned by the fog), sampled
 	// into the same grid as the noise

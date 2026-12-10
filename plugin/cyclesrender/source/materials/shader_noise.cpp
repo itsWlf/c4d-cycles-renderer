@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Noise shader in the spaces Texture, Object and World as a look-alike (ShaderTranslator::NoiseShader, shader_translate.h;
-// 0.4.0, N2b). Before, it was baked over the UV square in every space, which is not where Cinema 4D evaluates it. Blender has
+// 0.4.0). Before, it was baked over the UV square in every space, which is not where Cinema 4D evaluates it. Blender has
 // none of Cinema 4D's noise algorithms: each type becomes one of Blender's textures (noise_lookalike.h, the recipe Redshift's
 // Maxon Noise and Octane's Cinema 4D noise share) in the shader's space, with the type's mean, spread and feature size as the
 // Standard renderer renders them. The same kind of picture, not the same pixels. In the space UV (2D) the shader stays the
 // exact baked picture; in Camera, Screen and Raster space, and in a channel that needs a picture (bump), it is baked and named.
 //
 // Measured with the Standard renderer of Cinema 4D 2027.0.0 on planes of 96 cm glowing with the shader, and fitted with
-// Blender 5.2.3 (internal/n2/probe_noise.py, analyse_noise.py; docs/reference/c4d-sdk.md, "The Noise shader as a look-alike"):
+// Blender 5.2.3 (docs/reference/c4d-sdk.md, "Classic shaders: nodes around a baked leaf, and the Noise as a look-alike"):
 //   Object    the point in the object's own axes, the object's scale left out (a plane scaled 2 shows features twice as large)
 //   Texture   the point in the texture tag's axes times 100: with the tag's coordinates as made (size 100) the same picture
 //             as Object, pixel for pixel, whatever the projection, offset and tiles; a size of 50 halves the features, a
@@ -183,11 +183,14 @@ maxon::Result<NodeOutput> ShaderTranslator::NoiseShader(cinema::BaseShader* shad
 	const maxon::Float64 perUnit = NOISE_FREQUENCY_PER_UNIT * look->finer / global;
 	const cinema::Vector frequency(perUnit / maxon::Max(1e-6, maxon::Abs(relative.x)), perUnit / maxon::Max(1e-6, maxon::Abs(relative.y)),
 		perUnit / maxon::Max(1e-6, maxon::Abs(relative.z)));
+	// (Three factors and prime moduli of the plugin's choosing, not Cinema 4D's: they only spread the seeds over the texture.)
 	const maxon::Float64 seed = maxon::Float64(GetIntParameter(shader, SLA_NOISE_SEED, 665));
 	const cinema::Vector seeded(maxon::FMod(seed * 7.13, 97.0), maxon::FMod(seed * 3.71, 89.0), maxon::FMod(seed * 5.37, 83.0));
 	const NodeOutput at = NoisePoint(space, frequency, seeded) iferr_return;
 
-	// The pattern, its values moved to the type's mean and spread.
+	// The pattern, its values moved to the type's mean and spread. Lacunarity 2.1 and roughness 0.5 are the defaults of
+	// Cinema 4D's noise where a node offers them (Octane's Cinema 4D noise, Redshift's Maxon Noise); the Noise shader has
+	// no setting for either.
 	NodeOutput value = NoiseLookValue(_graph, *look, at, GetFloatParameter(shader, SLA_NOISE_OCTAVES, 5.0), 2.1, 0.5, true) iferr_return;
 
 	// The output settings, in the shader's order.

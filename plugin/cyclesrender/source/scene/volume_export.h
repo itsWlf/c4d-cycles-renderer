@@ -23,10 +23,10 @@ struct VolumeSource
 	const cinema::BaseObject* set = nullptr;     ///< the Volume Set (a loaded .vdb file) the grids sit in, or nullptr
 	cinema::Matrix mg;                           ///< global matrix of what holds the grids (their parent in the cache)
 	maxon::BaseArray<const cinema::VolumeObject*> grids;
-	/// A .vdb file named directly, without grids in Cinema 4D's memory: the file of a Redshift Volume object (0.3.0, F13 W25),
+	/// A .vdb file named directly, without grids in Cinema 4D's memory: the file of a Redshift Volume object (0.3.0),
 	/// in document units as Redshift reads it (measured), placed by the object's matrix @p mg.
 	cinema::Filename file;
-	/// Document units per unit of @p file: 1 for Redshift's Volume object; the import unit of Octane's volume object (0.4.0, O6:
+	/// Document units per unit of @p file: 1 for Redshift's Volume object; the import unit of Octane's volume object (0.4.0:
 	/// its unit in metres, measured; scene/octane_volume.h).
 	maxon::Float64 fileScale = 1.0;
 };

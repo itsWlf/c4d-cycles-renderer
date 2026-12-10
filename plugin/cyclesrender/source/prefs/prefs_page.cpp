@@ -71,6 +71,13 @@ public:
 		if (!node || !description || !description->LoadDescription("Prefscyclesrender"_s))
 			return false;
 		flags |= cinema::DESCFLAGS_DESC::LOADED;
+		// The switch of the viewport IPR is only shown while that is available (not in a released build: settings.h,
+		// IsViewportIprAvailable).
+		if (!IsViewportIprAvailable())
+		{
+			if (cinema::BaseContainer* const parameter = description->GetParameterI(CreateDescID(cinema::DescLevel(PREF_CYCLES_IPR_VIEWPORT)), nullptr))
+				parameter->SetBool(cinema::DESC_HIDE, true);
+		}
 		const maxon::BaseArray<CyclesDevice> shown = ShownDevices();
 		for (maxon::Int i = 0; i < shown.GetCount() && PREF_CYCLES_DEVICE_FIRST + i <= PREF_CYCLES_DEVICE_LAST; ++i)
 		{

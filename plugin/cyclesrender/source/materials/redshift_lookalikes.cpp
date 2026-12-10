@@ -24,6 +24,7 @@ struct Rows3
 	cinema::Vector r[3];
 };
 
+// The inverse of @p m; @p m itself when it has none.
 static Rows3 Inverse(const Rows3& m)
 {
 	const cinema::Vector& a = m.r[0];

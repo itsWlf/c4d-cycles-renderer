@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Octane's newer material types (0.4.0, O8): OpenPBR and Physical Optics, which keep their inputs by Octane's pin ids in the
+// Octane's newer material types (0.4.0): OpenPBR and Physical Optics, which keep their inputs by Octane's pin ids in the
 // sub-containers of a "dynamic" node (scene/octane_ids.h, OCTANE_NODE_PIN_VALUES and _LINKS), and the Hair material. What each
 // becomes, measured against Octane's render, is in docs/reference/c4d-sdk.md, "Octane", "OpenPBR, Physical Optics and Hair".
 

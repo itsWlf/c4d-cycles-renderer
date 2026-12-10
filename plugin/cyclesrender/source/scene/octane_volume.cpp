@@ -32,6 +32,8 @@ maxon::Bool IsOctaneVolume(const cinema::BaseObject* op)
 
 maxon::Float64 OctaneVolumeUnitScale(maxon::Int32 unit)
 {
+	// The lengths in metres of the menu's entries 1 to 12: the powers of ten from a millimetre to a kilometre, then an inch, a foot,
+	// a yard, a furlong and a mile.
 	static const maxon::Float64 METRES[] = { 0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 0.0254, 0.3048, 0.9144, 201.168, 1609.344 };
 	return unit >= 1 && unit <= 12 ? METRES[unit - 1] : 1.0;
 }
@@ -219,6 +221,7 @@ public:
 	~OctaneTextureSampler() { Free(); }
 	MAXON_DISALLOW_COPY_AND_ASSIGN(OctaneTextureSampler);
 
+	/// Prepares @p shader for sampling at the time of @p doc (neither nullptr for a true result). False when the shader refuses.
 	maxon::Bool Init(cinema::BaseShader* shader, const cinema::BaseDocument* doc)
 	{
 		Free();
@@ -247,6 +250,7 @@ public:
 		return maxon::Clamp01((color.x + color.y + color.z) / 3.0);
 	}
 
+	/// Ends the sampling (FreeRender); the destructor does it too.
 	void Free()
 	{
 		if (_shader)
@@ -255,8 +259,8 @@ public:
 	}
 
 private:
-	cinema::BaseShader* _shader = nullptr;
-	maxon::Float64 _time = 0.0;
+	cinema::BaseShader* _shader = nullptr;	// the shader being sampled, not owned; nullptr outside Init() .. Free()
+	maxon::Float64 _time = 0.0;							// the document's time in seconds, for animated shaders
 };
 }
 
@@ -304,6 +308,7 @@ static maxon::Result<maxon::Bool> ExportSampledFog(SceneWriter& writer, Material
 
 	// Everything the grid follows from, so that the file is reused while it is the same (as the Cycles Fog's).
 	const maxon::Float64 numbers[] = { size.x, size.y, size.z, maxon::Float64(nx), maxon::Float64(ny), maxon::Float64(nz), maxon::Float64(sampler), gamma, feather };
+	// (The seed spells "octfv", so that this key never meets another kind of grid's.)
 	maxon::UInt64 key = HashBytes(reinterpret_cast<const maxon::Char*>(numbers), SIZEOF(numbers), 0x6F63746676ull);
 	key = ShaderFingerprint(shader, doc, key * 0x100000001B3ull);
 	key = ShaderSurroundings(shader, doc, key * 0x100000001B3ull);

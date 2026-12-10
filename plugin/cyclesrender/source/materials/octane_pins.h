@@ -4,7 +4,7 @@
 // into it in 1002, both by Octane's pin id, and their attributes (the input and output type of a MaterialX texture node) in 1003.
 // Shared by octane_surfaces.cpp (OpenPBR, Physical Optics), octane_materialx.cpp (the MaterialX BSDF graph) and
 // octane_materialx_nodes.cpp (the MaterialX texture nodes). Header only; the small node helpers those files share are at its end.
-// How the containers were read: docs/reference/c4d-sdk.md, "Octane" (probes internal/o8/probe_read.py, internal/m0/probe_tex.py).
+// How the containers were read: docs/reference/c4d-sdk.md, "Octane".
 
 #ifndef CYCLESRENDER_OCTANE_PINS_H__
 #define CYCLESRENDER_OCTANE_PINS_H__
@@ -38,7 +38,7 @@ struct PinInput
 /// c4dpy: a value set through the DescID (1001, pin) is the container's entry; a shader linked through (1002, pin) a BaseLink there,
 /// and Octane renders the shader in place of the value). A value is a float, an int (a switch 0 or 1), a Vector, a string (a menu's
 /// word, a file) or, on the MaterialX texture nodes, a Vector4d (GeData type 1040682, which the C++ SDK has no class for: its four
-/// numbers are read with GetParameter through a DescID of three levels, measured in Python: internal/m0/raw/octane_tex_read.json).
+/// numbers are read with GetParameter through a DescID of three levels, measured in Python).
 //----------------------------------------------------------------------------------------
 class Pins
 {

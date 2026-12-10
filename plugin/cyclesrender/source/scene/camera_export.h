@@ -25,8 +25,8 @@ enum class CAMERAKIND
 } MAXON_ENUM_LIST(CAMERAKIND);
 
 /// Where depth of field comes from. A camera with a Cycles Camera tag is governed by the tag's
-/// checkbox "Depth of Field", as Blender's camera is by its own (the maintainer, 2026-11-12); since 0.3.0 (F13 W12)
-/// Redshift's own depth of field of the camera (its Bokeh, or the RS Camera tag's) counts too, and since 0.4.0 (P2)
+/// checkbox "Depth of Field", as Blender's camera is by its own (the maintainer, 2026-11-12); since 0.3.0
+/// Redshift's own depth of field of the camera (its Bokeh, or the RS Camera tag's) counts too, and since 0.4.0
 /// the Octane Camera tag's thin lens, unless the Cycles Camera tag's box is checked (scene/redshift_camera.h,
 /// ReadRedshiftDepthOfField; scene/octane_camera.h, ReadOctaneDepthOfField).
 enum class CAMERADOF
@@ -43,13 +43,13 @@ enum class CAMERANOTE
 	SPHERICAL_CROPPED = 1 << 1,		///< a spherical camera's range without "Fit Frame": rendered over the full range
 	SPHERICAL_MAPPING = 1 << 2,		///< a spherical camera's cubic or dome mapping: rendered as lat-long
 	SPHERICAL_PARALLEL = 1 << 3,	///< a spherical camera with a parallel projection: rendered as lat-long
-	// Redshift's depth of field (0.3.0, F13 W12; scene/redshift_camera.h):
+	// Redshift's depth of field (0.3.0; scene/redshift_camera.h):
 	BOKEH_IMAGE = 1 << 4,					///< Redshift's diaphragm "Image" (or the RS Camera tag's bokeh image): rendered round
 	BOKEH_ABERRATION = 1 << 5,		///< Redshift's spherical aberration: a uniform bokeh as wide in the mean
 	BOKEH_AUTO_FOCUS = 1 << 6,		///< Redshift's Auto Focus Distance: the distance the camera holds
 	BOKEH_BLADES = 1 << 7,				///< more blades than Blender's 16: rendered round
 	BOKEH_POWER = 1 << 8,					///< the RS Camera tag's or RS Post-Effects' bokeh "Power": as the aberration
-	// Octane's thin lens (0.4.0, P2; scene/octane_camera.h):
+	// Octane's thin lens (0.4.0; scene/octane_camera.h):
 	OCTANE_ROUNDNESS = 1 << 9,		///< a bokeh roundedness between 0 and 1: rendered as the polygon (below 0.5) or round
 	OCTANE_EDGE = 1 << 10,				///< an aperture edge other than 1: the bokeh is even
 	OCTANE_SIDES = 1 << 11				///< more bokeh sides than Blender's 16 blades (or fewer than 3) with a roundedness below 0.5: round
@@ -85,13 +85,13 @@ struct CameraValues
 	cinema::Matrix mg;
 	CAMERAKIND kind = CAMERAKIND::PERSPECTIVE;
 	maxon::Float64 focalLength = 36.0;	///< millimetres
-	maxon::Float64 sensorWidth = 36.0;
+	maxon::Float64 sensorWidth = 36.0;	///< millimetres, across the camera's picture
 	maxon::Float64 parallelWidth = 1024.0;	///< width of an orthographic view, document units
 	/// Slant of an oblique parallel projection: a point at depth z is drawn shifted by
 	/// (x, y) * z across the picture. Zero for every other view.
 	maxon::Float64 obliqueX = 0.0;
 	maxon::Float64 obliqueY = 0.0;
-	maxon::Float64 filmOffsetX = 0.0;
+	maxon::Float64 filmOffsetX = 0.0;	///< Cinema 4D's Film Offset: fractions of the picture's width (X) and height (Y)
 	maxon::Float64 filmOffsetY = 0.0;
 	/// False where Cinema 4D clips nothing at all, also behind the camera: its fixed views, and a
 	/// parallel camera without near clipping.
@@ -103,10 +103,10 @@ struct CameraValues
 	CAMERADOF dof = CAMERADOF::RENDER_SETTINGS;
 	maxon::Float64 focusDistance = 2000.0;	///< document units, along the view axis
 	maxon::Float64 fStop = 8.0;
-	maxon::Int32 blades = 0;
+	maxon::Int32 blades = 0;	///< aperture blades; fewer than 3: a round aperture
 	maxon::Float64 bladeRotation = 0.0;	///< radians
-	maxon::Float64 ratio = 1.0;
-	/// Octane's auto focus (0.4.0, P2): the focus is the distance to the first surface the camera sees at the picture's middle,
+	maxon::Float64 ratio = 1.0;	///< Blender's aperture ratio (an anamorphic bokeh); 1: round
+	/// Octane's auto focus (0.4.0): the focus is the distance to the first surface the camera sees at the picture's middle,
 	/// worked out where the scene's meshes are known (SceneExporter::FocusAutomatically); focusDistance is the tag's focal depth
 	/// until then, which counts where nothing is hit (as in Octane, measured).
 	maxon::Bool autoFocus = false;
@@ -114,7 +114,7 @@ struct CameraValues
 	CAMERANOTE notes = CAMERANOTE::NONE;
 
 	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, with @p cycles4d Cycles 4D's cyCamera tag's
-	/// (0.4.0, Y3: scene/cycles4d_tags.h; the Render Settings' "Camera and Object Tags"), and its Cycles Camera tag (tags/camera_tag.h).
+	/// (0.4.0: scene/cycles4d_tags.h; the Render Settings' "Camera and Object Tags"), and its Cycles Camera tag (tags/camera_tag.h).
 	static CameraValues Read(const cinema::BaseObject* camera, maxon::Bool cycles4d = true);
 
 	/// Whether the frame gets depth of field.
@@ -177,7 +177,7 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 /// image framed by @p framing), as ExportCamera and WriteFreeView frame it: the camera's sensor (or
 /// parallel width) spans the camera's picture, which is centred in the image, and the film offset
 /// shifts it. In document coordinates; @p direction is normalised. A parallel view that sees
-/// behind its plane gets a ray that starts far behind it (@p behind on). False for a panoramic
+/// behind its plane gets a ray that starts far behind it (CameraValues::clipsBehind false). False for a panoramic
 /// camera, whose rays are not worked out here.
 //----------------------------------------------------------------------------------------
 maxon::Bool CameraRay(const CameraValues& camera, const CameraFraming& framing, maxon::Float64 x, maxon::Float64 y, cinema::Vector& origin,

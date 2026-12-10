@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Ids of X-Particles' own types and parameters that the exporter reads: one home for them, as scene/redshift_ids.h is
-// Redshift's and scene/octane_ids.h Octane's (0.4.0, X1). They are INSYDIUM's, not this plugin's: never change one. No SDK
-// lists them. Each says where it was found: the plugin ids as they register in c4dpy (FilterPluginList, internal/x0), the
+// Redshift's and scene/octane_ids.h Octane's (0.4.0). They are INSYDIUM's, not this plugin's: never change one. No SDK
+// lists them. Each says where it was found: the plugin ids as they register in c4dpy (FilterPluginList), the
 // parameter ids in X-Particles' res/description/<file>.h (an enum), read from the installation of INSYDIUM Fused 2025.4.2,
 // X-Particles release build 1882 (res/build.txt 4.0.1882), in Cinema 4D 2027. Only the numbers are kept here, no file of
 // INSYDIUM's. What each object's cache holds, measured, is in docs/reference/c4d-sdk.md, "X-Particles".
@@ -16,9 +16,9 @@ namespace cyclesrender
 
 // --- Objects that make geometry (translated through their caches) ----------------------------------------------------
 
-/// The emitter (xpEmitter). It holds its particles itself, with no cache and no particle group (X0): they are read through
-/// X-Particles' Python module (0.4.0, X2: xparticles_reader.h) and render as spheres by the rule of GetEmitterSpheres
-/// (xparticles_export.h, X4); what the four objects below make of them renders through their caches.
+/// The emitter (xpEmitter). It holds its particles itself, with no cache and no particle group (measured): they are read through
+/// X-Particles' Python module (0.4.0: xparticles_reader.h) and render as spheres by the rule of GetEmitterSpheres
+/// (xparticles_export.h); what the four objects below make of them renders through their caches.
 static const maxon::Int32 XP_EMITTER = 1027133;
 /// The emitter's particle radius and its variation (oxparticle.h, PARTICLES_EMITTER_RADIUS, _RADIUS_VAR; document units).
 static const maxon::Int32 XP_EMITTER_RADIUS = 22000;
@@ -26,22 +26,22 @@ static const maxon::Int32 XP_EMITTER_RADIUS_VAR = 22001;
 
 /// The generator (xpGenerator): its cache is a Null with a copy of a child per particle, in its modes clone, instance and
 /// render instance one object per particle (Instance objects for the second and later), in multi-instance mode one
-/// multi-instance per child beside a real copy of each (measured, X1). The walk renders all of them as it does a Cloner's.
+/// multi-instance per child beside a real copy of each (measured). The walk renders all of them as it does a Cloner's.
 static const maxon::Int32 XP_GENERATOR = 1027654;
 static const maxon::Int32 XP_GENERATOR_EMITTER_LINK = 17005;          ///< oxpgenerator.h, XGEN_EMITTER_LINK
 
-/// Sprites (xpSprite): its cache is a Null with one polygon object per particle (measured, X1).
+/// Sprites (xpSprite): its cache is a Null with one polygon object per particle (measured).
 static const maxon::Int32 XP_SPRITE = 1027664;
 static const maxon::Int32 XP_SPRITE_EMITTER_LINK = 18005;             ///< oxpsprite.h, XSP_EMITTER_LINK
 
-/// The planar mesher (xpPlanarMesher): its cache is one polygon object (measured, X1).
+/// The planar mesher (xpPlanarMesher): its cache is one polygon object (measured).
 static const maxon::Int32 XP_PLANAR_MESHER = 1037247;
 static const maxon::Int32 XP_PLANAR_MESHER_EMITTER_LINK = 63000;      ///< oxpplanarmesh.h, XPLM_EMITTER_LINK
 
 // --- The trail (scene/xparticles_export.h) ------------------------------------------------------------------------------
 
 /// The trail (xpTrail): its cache is one line object (Oline) with a segment per particle, the oldest point first and the
-/// particle's place last, in the trail object's own axes (measured, X1). The thickness is not in the cache: it is read from
+/// particle's place last, in the trail object's own axes (measured). The thickness is not in the cache: it is read from
 /// these settings (oxptrail.h).
 static const maxon::Int32 XP_TRAIL = 1027501;
 static const maxon::Int32 XP_TRAIL_EMITTER_LINK = 11000;              ///< XTR_EMITTER_LINK
@@ -64,22 +64,22 @@ static const maxon::Int32 XP_TRAIL_COLOUR_MODE_MONO = 0;              ///< XTR_T
 /// Cycles 4D's Instance tag (cyInstance, as c4dpy lists the registered tag): on an emitter, Cycles 4D renders its particles,
 /// as spheres or as the objects of its list (0.4.0, the maintainer's scenes: INSYDIUM's example scenes are set up so, for
 /// Cycles 4D, with no Redshift Object tag). No res/description file lists its parameters: the ids are its description as
-/// c4dpy 2027 reads it (internal/x_scenes, probe_inventory.py).
+/// c4dpy 2027 reads it.
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_TAG = 1036452;
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_OBJECTS = 5001;        ///< "Objects" (an in/exclude list; empty: spheres)
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_SIZE = 5002;           ///< "Size Multiplier" (1 for a new tag)
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_SIZE_VAR = 5004;       ///< "Size Variation" (0 for a new tag)
-static const maxon::Int32 XP_CYCLES4D_INSTANCE_SEED = 5005;           ///< "Seed" (1234 for a new tag; 0.4.0, Y3)
+static const maxon::Int32 XP_CYCLES4D_INSTANCE_SEED = 5005;           ///< "Seed" (1234 for a new tag; 0.4.0)
 
 // --- What is named and not translated (scene/xparticles_export.h) ------------------------------------------------------
 
 /// The meshers: OpenVDB Mesher (xpOpenVDBMesher), NeXus Mesher (nxMesher), Spline Mesher (xpSplineMesher), Branch
-/// (xpBranch). Their caches were empty when built from a script (X0: their sources are lists a script could not fill).
+/// (xpBranch). Their caches were empty when built from a script (measured: their sources are lists a script could not fill).
 static const maxon::Int32 XP_MESHERS[] = { 1036829, 1065720, 1032145, 1031838 };
 /// The fluids: FluidFX (xpFluidFX), FLIP (xpFluidFLIP), PBD (xpFluidPBD), NeXus Fluids (nxFluids), Foam (xpFoam), Splash
-/// (xpSplash), Ocean (xpOcean). No cache (X0).
+/// (xpSplash), Ocean (xpOcean). No cache (measured).
 static const maxon::Int32 XP_FLUIDS[] = { 1039102, 1033595, 1033824, 1059048, 1039948, 1050919, 1054871 };
-/// Smoke and fire: ExplosiaFX (xpExplosiaFX) and NeXus ExplosiaFX (nxExplosiaFX). No cache (X0).
+/// Smoke and fire: ExplosiaFX (xpExplosiaFX) and NeXus ExplosiaFX (nxExplosiaFX). No cache (measured).
 static const maxon::Int32 XP_SMOKE[] = { 1066421, 1039162 };
 /// The cloth tag (xpCloth).
 static const maxon::Int32 XP_CLOTH_TAG = 1036673;

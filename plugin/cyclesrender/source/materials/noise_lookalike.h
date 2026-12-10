@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Cinema 4D's noises as look-alikes, the one recipe for every translator that meets them (0.3.0 F13 W14 for Redshift's Maxon Noise,
-// redshift_noise.cpp; 0.4.0 O2 for Octane's Cinema 4D noise node, octane_noise.cpp). Blender has none of Cinema 4D's noise algorithms:
+// Cinema 4D's noises as look-alikes, the one recipe for every translator that meets them (0.3.0 for Redshift's Maxon Noise,
+// redshift_noise.cpp; 0.4.0 for Octane's Cinema 4D noise node, octane_noise.cpp, and the Noise shader, shader_noise.cpp). Blender has none of Cinema 4D's noise algorithms:
 // each type becomes one of Blender's textures whose values are stretched to the type's mean and spread as the renderer at hand renders
 // them, at a frequency that gives the type's feature size. The same kind of picture, not the same pixels. Each translator keeps its own
 // table of looks (the renderers differ in the numbers); what is measured is in docs/reference/c4d-sdk.md.
@@ -30,22 +30,22 @@ enum class NOISE_BASE
 
 //----------------------------------------------------------------------------------------
 /// One noise type as a look-alike: which Blender texture, whether it takes the node's octaves (else one octave whatever the node says),
-/// its distortion, a frequency factor the translator reads as it needs (Redshift: how much finer than its type "Noise"; Octane: the
-/// frequency per unit of the UV map at a scale of 1), the renderer's mean and spread at the defaults, and the mean and spread of the
+/// its distortion, a frequency factor the translator reads as it needs (Redshift: how much finer than its type "Noise"; Octane and
+/// the Noise shader: the frequency per unit of the UV map at a scale of 1), the renderer's mean and spread at the defaults, and the mean and spread of the
 /// Blender texture as set up here (so that its values are stretched to the renderer's).
 //----------------------------------------------------------------------------------------
 struct NoiseLook
 {
-	maxon::Int type;
-	const maxon::Char* name;
-	NOISE_BASE base;
-	maxon::Bool octaves;
-	maxon::Float64 distortion;
-	maxon::Float64 finer;
-	maxon::Float64 mean;
-	maxon::Float64 spread;
-	maxon::Float64 blenderSpread;
-	maxon::Float64 blenderMean;
+	maxon::Int type;                 ///< the renderer's number of the noise type
+	const maxon::Char* name;         ///< its name, for the console
+	NOISE_BASE base;                 ///< the Blender texture
+	maxon::Bool octaves;             ///< takes the node's octaves
+	maxon::Float64 distortion;       ///< the Noise Texture's Distortion; for a Voronoi, how far a noise moves its coordinates (0: not)
+	maxon::Float64 finer;            ///< the frequency factor
+	maxon::Float64 mean;             ///< the renderer's mean at the defaults
+	maxon::Float64 spread;           ///< the renderer's spread (standard deviation) at the defaults
+	maxon::Float64 blenderSpread;    ///< the Blender texture's spread as set up here; 0: not stretched
+	maxon::Float64 blenderMean;      ///< the Blender texture's mean as set up here
 };
 
 //----------------------------------------------------------------------------------------

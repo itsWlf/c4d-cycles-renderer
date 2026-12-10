@@ -7,7 +7,7 @@
 //
 // Blocks: 1000 the file and what is taken from it, 1100 what a Blender said the file holds (kept with
 // the object so that a scene opens without a Blender; not in the description), 2000 tabs and groups.
-// The layout is to be redesigned (internal roadmap, F11): a parameter keeps its number when it moves.
+// The layout may be redesigned: a parameter keeps its number when it moves.
 enum
 {
 	// Tabs and groups

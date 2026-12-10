@@ -10,7 +10,7 @@
 // and asking which view and camera count. A frame that arrived is handed over the same way. Calls are
 // not queued up: while one waits, no other is added.
 //
-// Since 0.4.0 (V2) it also draws the IPR's picture into the view the IPR shows in (Draw(), viewport_picture.h).
+// Since 0.4.0 it also draws the IPR's picture into the view the IPR shows in (Draw(), viewport_picture.h).
 //
 // The hook itself keeps nothing and reads only atomics (ipr_follow.h). On a thread other than the main
 // thread it touches neither the window nor the active document; the controller is entered only through
@@ -101,7 +101,7 @@ public:
 		return cinema::EXECUTIONRESULT::OK;
 	}
 
-	// The IPR's picture in a view (0.4.0, V2): called five times per redraw of every open view, on a drawing thread
+	// The IPR's picture in a view (0.4.0): called five times per redraw of every open view, on a drawing thread
 	// (or the main thread); draws only in the view the IPR shows in, at SCENEHOOKDRAW::DRAW_PASS, and nothing at all with
 	// the Preferences' switch off (viewport_picture.h).
 	virtual cinema::Bool Draw(cinema::BaseSceneHook* node, cinema::BaseDocument* doc, cinema::BaseDraw* bd, cinema::BaseDrawHelp* bh, cinema::BaseThread* bt,

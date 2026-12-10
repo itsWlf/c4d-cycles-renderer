@@ -12,7 +12,7 @@ namespace cyclesrender
 /// Starts Blender, exchanges a ping with a 1 MiB blob and shuts Blender down, as many times as
 /// the setting g_cyclesRenderSelfTest says, alternating background and windowed Blender.
 /// Writes one line per cycle to the console and returns true when every cycle passed.
-/// Triggered from tests with GePluginMessage(<renderer id>, ...); see tests/c4d/session_selftest.py.
+/// Triggered from tests with GePluginMessage(<renderer id>, ...), by the test `session_selftest` of the local suite.
 maxon::Bool RunSessionSelfTest();
 
 } // namespace cyclesrender

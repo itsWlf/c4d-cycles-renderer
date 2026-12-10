@@ -29,7 +29,7 @@ void OpenIprDialog();
 ///   fit_window|add_material|add_camera|add_camera_tag|add_object_tag|add_light|add_light_tag,
 ///   click image (a plain click on the picture: starts again after a failure, or opens the Preferences
 ///   when no Blender can be started, IprController::IsBlenderMissing()),
-///   click in_window|view_scale_25|view_scale_50|view_scale_100|view_scale_200 (the menu "Viewport", 0.4.0 V2: back
+///   click in_window|view_scale_25|view_scale_50|view_scale_100|view_scale_200 (the menu "Viewport", 0.4.0: back
 ///   into the window, and the resolution in a view; its command "Viewport IPR" is run by CallCommand),
 ///   export_blend <file> (File > "Export Blender File..." once the file is chosen in its dialog),
 ///   click export_blend (the entry itself: only while the IPR holds no scene, when it refuses without a

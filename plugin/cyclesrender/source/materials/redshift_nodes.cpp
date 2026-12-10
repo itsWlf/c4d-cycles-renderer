@@ -196,6 +196,7 @@ static maxon::Result<maxon::GraphNode> InputPort(const maxon::GraphNode& node, c
 	return inputs.FindChild(id);
 }
 
+// The asset id of a node ("com.redshift3d.redshift4c4d.nodes.core.texturesampler").
 static maxon::Result<maxon::Id> AssetOf(const maxon::GraphNode& node)
 {
 	iferr_scope;
@@ -228,7 +229,7 @@ maxon::Result<RedshiftNodes::Source> RedshiftNodes::Find(const maxon::GraphNode&
 		}) iferr_return;
 	if (!output.IsValid())
 		return source;
-	// Through Wire Rerouters and across the borders of groups (0.3.0, F13 W19; F12's mechanism for Cycles graphs). A wire
+	// Through Wire Rerouters and across the borders of groups (0.3.0; the mechanism Cycles graphs use, cycles_node_material.h). A wire
 	// that ends at a group's input holding a value brings nothing: the input it leads to has that value as its own.
 	output = ThroughBorders(output) iferr_return;
 	if (!output.IsValid())
@@ -776,7 +777,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureSampler(const maxon::GraphNode& 
 	iferr_scope;
 	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
 
-	// The file's colour space is the node's own, whatever input the node is plugged into (measured, 0.3.0, F13 W18:
+	// The file's colour space is the node's own, whatever input the node is plugged into (measured, 0.3.0:
 	// a grey of 128 renders 0.502 with "RAW" and 0.216 with "sRGB" or no space set, also into a Color Maker's numbers).
 	maxon::String space;
 	const maxon::GraphNode bundle = inputs.FindChild(maxon::Id(RS_NODE "texturesampler.tex0")) iferr_return;
@@ -806,7 +807,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureSampler(const maxon::GraphNode& 
 	const maxon::Int texture = _graph.Add("ShaderNodeTexImage") iferr_return;
 	_graph.SetProperty(texture, "image", image);
 
-	// Where it is looked up (measured, F13 W18): the UV map, or the coordinates a projection node gives, or the texture tag's
+	// Where it is looked up (measured): the UV map, or the coordinates a projection node gives, or the texture tag's
 	// projection; then the node's own rotation about the middle (degrees, counter-clockwise with V up), offset (V up) and
 	// scale; then the texture tag's offset and length, as Cinema 4D's u' = (u - offset) / length.
 	const maxon::GraphNode scalePort = inputs.FindChild(maxon::Id(RS_NODE "texturesampler.scale")) iferr_return;
@@ -888,7 +889,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureSampler(const maxon::GraphNode& 
 	if (wrapU == 0.0 || wrapV == 0.0 || mirrorU != 0.0 || mirrorV != 0.0)
 		Warn(FormatString("the wrap and mirror settings of a Texture node plugged into @ are not translated; the texture repeats.", maxon::String(what)));
 
-	// Its colour adjustments (measured, F13 W18): colour × multiplier + offset; the custom gamma as a power of the colour
+	// Its colour adjustments (measured): colour × multiplier + offset; the custom gamma as a power of the colour
 	// (Redshift raises the file's decoded value before turning it into the render space: exact in a Basic document and for
 	// greys, approximate for colours in an OCIO document).
 	Term color = Term::Of(NodeOutput { texture, "Color"_s });
@@ -1706,7 +1707,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::ToCinema(const Term& vector, m
 	return Term::Of(NodeOutput { mapping, "Vector"_s });
 }
 
-// The surface's tangent along the UV map and the bitangent, in Blender's world space.
+// The surface's tangent along the UV map, in Blender's world space (the callers cross it with the normal for the bitangent).
 maxon::Result<RedshiftNodes::Term> RedshiftNodes::UvTangent()
 {
 	iferr_scope;
@@ -1716,7 +1717,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::UvTangent()
 }
 
 //----------------------------------------------------------------------------------------
-// Utility nodes: Fresnel, IOR To Metal Tints, Surface Tangent, State, Vertex Attribute,
+// Utility nodes: Fresnel, IOR To Metal Tints, Surface Tangent, State,
 // Ray Switch, WireFrame, AO. Measured on spheres rendered by Redshift (docs/reference/c4d-sdk.md,
 // "Redshift nodes").
 //----------------------------------------------------------------------------------------
@@ -2090,7 +2091,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::RampPosition(const maxon::Grap
 	}
 	else
 	{
-		// The UV coordinates as the texture tag places them (measured, F13 W18: a Ramp repeats with the tag's tiles).
+		// The UV coordinates as the texture tag places them (measured: a Ramp repeats with the tag's tiles).
 		const Term uv = MaterialUv() iferr_return;
 		const Term u = Component(uv, 0) iferr_return;
 		const Term v = Component(uv, 1) iferr_return;
@@ -2220,6 +2221,8 @@ static maxon::Result<maxon::BaseArray<maxon::GraphNode>> Children(const maxon::G
 	return found;
 }
 
+// The number, the colour or vector, and the id (an interpolation's name) set on the child port @p name of a bundle;
+// @p fallback when the port is missing or holds another type.
 static maxon::Float64 ChildNumber(const maxon::GraphNode& bundle, const maxon::Char* name, maxon::Float64 fallback)
 {
 	maxon::GraphNode port;

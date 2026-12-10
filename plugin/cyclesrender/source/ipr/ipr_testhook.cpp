@@ -90,7 +90,7 @@ static cinema::BaseObject* FindCameraByName(cinema::BaseObject* first, const max
 }
 
 // The newest frame as "CRF1", width, height, then RGB float32 with the top row first: the
-// format of tests/c4d/lib/crtest.py.
+// format the local test suite's Python library reads.
 static maxon::Result<void> SaveFrame(const Frame& frame, const maxon::String& path)
 {
 	iferr_scope;
@@ -658,7 +658,7 @@ static maxon::Result<maxon::String> ObjectLinkCommand(const maxon::String& argum
 	return json.GetText();
 }
 
-// The status's fields of the export of a Blender file (IprController::ExportBlendFile, 0.4.0 E1).
+// The status's fields of the export of a Blender file (IprController::ExportBlendFile, 0.4.0).
 static void WriteExportStatus(JsonWriter& json, IprController& ipr)
 {
 	static const maxon::Char* const STATES[] = { "none", "running", "done", "failed" };
@@ -702,7 +702,7 @@ static void WriteDeviceStatus(JsonWriter& json, IprController& ipr, const Frame*
 	json.Int("blender_priority", ipr.GetBlenderPriority());
 	json.Int("blender_priority_now", platform::GetProcessPriorityRank(ipr.GetBlenderProcessId()));
 	json.Int("blender_pid", ipr.GetBlenderProcessId());
-	// For tests that read the newest published frame themselves (tests/bridge/frames.py), and the one
+	// For tests that read the newest published frame themselves (the bridge test `frames` of the local suite), and the one
 	// the window shows.
 	json.String("state_block", ipr.GetSessionToken().IsEmpty() ? maxon::String() : "cyclesrender_"_s + ipr.GetSessionToken() + "_state"_s);
 	json.Int("shown_frame", shown ? maxon::Int64(shown->frameId) : 0);
@@ -976,7 +976,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 	iferr (number = argument.ToInt32())
 		number = 0;	// not every command takes a number
 	maxon::String problem;
-	// The newest frame: the window's, the view driver's (V2: not taken here then), or, without either, fetched here.
+	// The newest frame: the window's, the view driver's (not taken here then), or, without either, fetched here.
 	static Frame fetched;
 	const Frame* const shown = IsIprInView() ? GetViewportIprFrame() : GetIprDialogFrame();
 	if (!shown && ipr.ReadFrame(fetched))

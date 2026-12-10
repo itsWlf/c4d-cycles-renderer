@@ -3,7 +3,7 @@
 // photometric factor and the falloff as TranslateStandardLight reads them, then what Eevee gets
 // (FalloffForEevee), then the light node tree Cycles gets (WriteFalloffTree).
 //
-// Measured with the Standard renderer of Cinema 4D 2027.0.0 (internal/f13/probe_w29.py: a white plane
+// Measured with the Standard renderer of Cinema 4D 2027.0.0 (a white plane
 // under an omni, spot, area or infinite light, the pixel below it, OCIO and Basic documents alike),
 // d the straight distance from the light, B its brightness, r its Radius/Decay, i its inner distance:
 //   None                     B

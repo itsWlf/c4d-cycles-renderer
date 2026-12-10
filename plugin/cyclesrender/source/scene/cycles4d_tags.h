@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Cycles 4D's camera and object tags in Blender's terms (0.4.0, Y3): the cyCamera tag's exposure and depth of field on the camera a
+// Cycles 4D's camera and object tags in Blender's terms (0.4.0): the cyCamera tag's exposure and depth of field on the camera a
 // render looks through, the cyObject tag's ray visibility and shadow catcher. Measured against Cycles 4D itself (build 563, in c4dpy
-// 2027; the probes in the local internal/y0 and internal/y2; docs/reference/c4d-sdk.md, "Cycles 4D"). Switched by the Render
+// 2027; docs/reference/c4d-sdk.md, "Cycles 4D"). Switched by the Render
 // Settings' Scene Translation > Cycles 4D > "Camera and Object Tags" (ExportSettings::cycles4dTags). Ids: cycles4d_ids.h.
 
 #ifndef CYCLESRENDER_CYCLES4D_TAGS_H__
