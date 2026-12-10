@@ -83,6 +83,7 @@ enum
 	ID_MENU_ADD_WORLD_MATERIAL,
 	ID_MENU_ADD_SCATTER,
 	ID_MENU_ADD_PROXY,
+	ID_MENU_ADD_SPLAT,
 	ID_MENU_EXPORT_BLEND,
 	ID_MENU_IN_WINDOW,			// the menu "Viewport" (0.4.0, V2; viewport_ipr.h), beside the command "Viewport IPR"
 	ID_MENU_VIEW_SCALE_25,
@@ -467,6 +468,7 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuAddString(ID_MENU_ADD_FOG, WithIcon(ID_FOG_OBJECT, IDS_FOG_OBJECT_NAME));
 	MenuAddString(ID_MENU_ADD_SCATTER, WithIcon(ID_SCATTER_OBJECT, IDS_SCATTER_OBJECT_NAME));
 	MenuAddString(ID_MENU_ADD_PROXY, WithIcon(ID_PROXY_OBJECT, IDS_PROXY_OBJECT_NAME));
+	MenuAddString(ID_MENU_ADD_SPLAT, WithIcon(ID_SPLAT_OBJECT, IDS_SPLAT_OBJECT_NAME));
 	MenuSubEnd();
 	// The material types; presets of a type will be listed below its entry (F9).
 	MenuSubBegin("Materials"_s);
@@ -1125,12 +1127,14 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 		case ID_MENU_ADD_WORLD_MATERIAL:
 		case ID_MENU_ADD_SCATTER:
 		case ID_MENU_ADD_PROXY:
+		case ID_MENU_ADD_SPLAT:
 		{
 			const IPRADD what = id == ID_MENU_ADD_MATERIAL ? IPRADD::CYCLES_MATERIAL : id == ID_MENU_ADD_CAMERA ? IPRADD::CAMERA_WITH_TAG
 				: id == ID_MENU_ADD_CAMERA_TAG ? IPRADD::CAMERA_TAG : id == ID_MENU_ADD_LIGHT ? IPRADD::CYCLES_LIGHT
 				: id == ID_MENU_ADD_LIGHT_TAG ? IPRADD::LIGHT_TAG : id == ID_MENU_ADD_FOG ? IPRADD::CYCLES_FOG
 				: id == ID_MENU_ADD_ENVIRONMENT ? IPRADD::CYCLES_ENVIRONMENT : id == ID_MENU_ADD_WORLD_MATERIAL ? IPRADD::CYCLES_WORLD_MATERIAL
-				: id == ID_MENU_ADD_SCATTER ? IPRADD::CYCLES_SCATTER : id == ID_MENU_ADD_PROXY ? IPRADD::CYCLES_PROXY : IPRADD::OBJECT_TAG;
+				: id == ID_MENU_ADD_SCATTER ? IPRADD::CYCLES_SCATTER : id == ID_MENU_ADD_PROXY ? IPRADD::CYCLES_PROXY
+				: id == ID_MENU_ADD_SPLAT ? IPRADD::CYCLES_SPLAT : IPRADD::OBJECT_TAG;
 			maxon::String message;
 			AddToDocument(cinema::GetActiveDocument(), what, message);
 			cinema::StatusSetText("Cycles Render: "_s + message);
@@ -1322,7 +1326,8 @@ maxon::Bool RunIprDialogCommand(const maxon::String& command, const maxon::Strin
 			{ "add_camera_tag", ID_MENU_ADD_CAMERA_TAG }, { "add_object_tag", ID_MENU_ADD_OBJECT_TAG }, { "add_light", ID_MENU_ADD_LIGHT },
 			{ "add_light_tag", ID_MENU_ADD_LIGHT_TAG }, { "add_fog", ID_MENU_ADD_FOG },
 			{ "add_environment", ID_MENU_ADD_ENVIRONMENT }, { "add_world_material", ID_MENU_ADD_WORLD_MATERIAL },
-			{ "add_scatter", ID_MENU_ADD_SCATTER }, { "add_proxy", ID_MENU_ADD_PROXY }, { "export_blend", ID_MENU_EXPORT_BLEND },
+			{ "add_scatter", ID_MENU_ADD_SCATTER }, { "add_proxy", ID_MENU_ADD_PROXY }, { "add_splat", ID_MENU_ADD_SPLAT },
+			{ "export_blend", ID_MENU_EXPORT_BLEND },
 			{ "in_window", ID_MENU_IN_WINDOW }, { "view_scale_25", ID_MENU_VIEW_SCALE_25 }, { "view_scale_50", ID_MENU_VIEW_SCALE_50 },
 			{ "view_scale_100", ID_MENU_VIEW_SCALE_100 }, { "view_scale_200", ID_MENU_VIEW_SCALE_200 } };
 		for (const auto& control : CONTROLS)

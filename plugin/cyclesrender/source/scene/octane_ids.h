@@ -638,6 +638,19 @@ static const maxon::Int32 OCTANE_GAUSSIAN_SPLAT = 1065727, OCTANE_UNIT_VOLUME = 
 static const maxon::Int32 OCTANE_VECTRON_FAMILY[] = { 1050417, 1059119, 1065206, 1065207, 1065729, 1065730, 1065731, 1065732, 1065733, 1065734,
 	1065735, 1070648 };
 
+/// The Gaussian Splat object (OctaneGaussianSplat.h; 0.4.0, G1: scene/octane_splat.h). Its own parameters: the file (GAUSSIANSPLAT_FILE,
+/// a .ply or .spz), the coordinate conversion (0 none, 1 "Rotate X 180", 2 "Rotate Z 180", the default), the numbered file sequence
+/// ("Enable Animation", off; its start and end frame, playback and offset are 3004 to 3007), and a viewport group (3008 to 3016, SH
+/// level 3011: the view only). Its render settings are the pins of its dynamic node (OCTANE_NODE_PIN_VALUES; read in c4dpy,
+/// internal/g0/probe_octane.py): tint colour ((1, 1, 1)), alpha min (0.01), covariance bias (0) and scale (1), intensity (1), colour
+/// space (1), shadow strength (0), shadow ray offset (0), lighting mode (0), light pass id (1), clipping mode (0). A texture linked
+/// into the tint lies in OCTANE_NODE_PIN_LINKS.
+static const maxon::Int32 OCTSPLAT_FILE = 3024, OCTSPLAT_CONVERSION = 3025, OCTSPLAT_ANIMATION = 3003;
+static const maxon::Int32 OCTSPLAT_CONVERSION_NONE = 0, OCTSPLAT_CONVERSION_ROTATE_X_180 = 1, OCTSPLAT_CONVERSION_ROTATE_Z_180 = 2;
+static const maxon::Int32 OCTSPLAT_P_TINT = 10853, OCTSPLAT_P_ALPHA_MIN = 12632, OCTSPLAT_P_COVARIANCE_BIAS = 12666, OCTSPLAT_P_COVARIANCE_SCALE = 12667;
+static const maxon::Int32 OCTSPLAT_P_INTENSITY = 10807, OCTSPLAT_P_COLOR_SPACE = 10616, OCTSPLAT_P_SHADOW_STRENGTH = 12663, OCTSPLAT_P_LIGHTING_MODE = 12664;
+static const maxon::Int32 OCTSPLAT_P_CLIPPING_MODE = 12695;
+
 /// The render settings (vprenderer.h): VP_KERNEL_ENABLE (1005, "Override render settings (kernel, imager, post) for final renders":
 /// off, the kernel type does not count; measured: the info channel kernel renders as path tracing then), SET_KERNEL_TYPE (3001: 0 info
 /// channel, 1 direct light, 2 path tracing, 3 PMC, 4 photon tracing), VP_CLAY_SELECTION (1016, "Clay Rendering": 0 off),

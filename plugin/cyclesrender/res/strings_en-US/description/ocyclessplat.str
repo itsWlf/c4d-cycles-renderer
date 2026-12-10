@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+STRINGTABLE Ocyclessplat
+{
+	Ocyclessplat                            "Cycles Splat";
+
+	CYCLESSPLAT_GROUP_SPLAT                 "Splat";
+	CYCLESSPLAT_FILE                        "Splat File";
+	CYCLESSPLAT_MAKE_RELATIVE               "Make Relative";
+	CYCLESSPLAT_MAKE_ABSOLUTE               "Make Absolute";
+	CYCLESSPLAT_STATUS                      "";
+	CYCLESSPLAT_NOTE                        "";
+	CYCLESSPLAT_CONVERSION                  "Coordinate Conversion";
+	CYCLESSPLAT_CONVERSION_NONE             "None";
+	CYCLESSPLAT_CONVERSION_ROTATE_X_180     "Rotate X 180";
+	CYCLESSPLAT_CONVERSION_ROTATE_Z_180     "Rotate Z 180";
+	CYCLESSPLAT_SH_DEGREE                   "Harmonics Degree";
+	CYCLESSPLAT_ALPHA_MIN                   "Alpha Min";
+	CYCLESSPLAT_TINT                        "Tint";
+	CYCLESSPLAT_INTENSITY                   "Intensity";
+	CYCLESSPLAT_LIT                         "Lit by the Scene's Lights";
+
+	CYCLESSPLAT_GROUP_VIEWPORT              "Viewport";
+	CYCLESSPLAT_DISPLAY                     "Display";
+	CYCLESSPLAT_DISPLAY_POINTS_AND_BOX      "Points and Box";
+	CYCLESSPLAT_DISPLAY_POINTS              "Points";
+	CYCLESSPLAT_DISPLAY_BOX                 "Box";
+	CYCLESSPLAT_DISPLAY_COUNT               "Points Shown";
+	CYCLESSPLAT_DISPLAY_POINT_SIZE          "Point Size";
+}

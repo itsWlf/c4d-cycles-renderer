@@ -150,7 +150,6 @@ static const maxon::Char* OctaneOnlyObject(const cinema::BaseObject* op)
 	switch (op->GetType())
 	{
 		case OCTANE_ORBX_LOADER: return "Octane's ORBX Loader (a scene in Octane's own file format) is not translated";
-		case OCTANE_GAUSSIAN_SPLAT: return "Octane's Gaussian Splat is not translated (Blender renders no Gaussian splats)";
 		case OCTANE_DECAL: return "Octane's Decal (a picture Octane lays onto the surfaces in its box) is not translated";
 		case OCTANE_UNIT_VOLUME: return "Octane's Unit Volume (a box of a medium) is not translated";
 		default: return nullptr;

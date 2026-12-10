@@ -3,7 +3,8 @@
 // what is not translated"; since P1 to P3 without what is translated: the Camera tag's Imager exposure, gamma, saturation and clip to
 // white, its thin lens's depth of field, the Object tag's camera and shadow visibility): the render camera's Octane Camera tag, an
 // object's Octane Object and Rest Position tags, Octane's objects
-// that Octane alone builds (Vectron and its operators, the ORBX Loader, Gaussian splats, decals, the Unit Volume), and Octane's render
+// that Octane alone builds (Vectron and its operators, the ORBX Loader, decals, the Unit Volume; its Gaussian Splat is translated
+// since G1, scene/octane_splat.h), and Octane's render
 // settings in a scene set up for Octane. Each only where it is in the scene, switched on and set away from what changes nothing
 // (the defaults read from c4dpy, internal/o7/probe_dump.py; what counts measured against Octane, internal/o7/probe_imager.py;
 // docs/reference/c4d-sdk.md, "Octane", "What else an Octane scene has"). The exporter's walk calls these (scene_exporter.cpp:
@@ -23,7 +24,7 @@ namespace cyclesrender
 /// settings that differ from a new tag's (general, dirt, curvature and round edges visibility, render layer and baking ids, object
 /// motion blur, subdivision, render as hair, particle rendering, meshlet, the light pass mask; camera and shadow visibility are
 /// translated, the walk), its Octane Rest Position tag switched on, and @p op itself when it is one of
-/// Octane's objects that Octane builds at render time (Vectron and the operators below it, the ORBX Loader, Decal, Gaussian Splat,
+/// Octane's objects that Octane builds at render time (Vectron and the operators below it, the ORBX Loader, Decal,
 /// Unit Volume), switched on. A Vectron operator below another of the family is left to the line of the one above it.
 /// The caller asks only for objects that render (its own green check and the visibility of what is above it).
 //----------------------------------------------------------------------------------------

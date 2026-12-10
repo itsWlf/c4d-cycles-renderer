@@ -87,7 +87,7 @@ static const cinema::BaseObject* RenderViewCamera(cinema::BaseDocument* doc, cin
 // One of the plugin's objects (@p type, named by the string @p nameId): a Cycles Light
 // (lights/light_object.h, Blender's defaults: a point light of 10 W) or a Cycles Fog
 // (objects/fog_object.h), a Cycles Environment (objects/environment_object.h), a Cycles Scatter
-// (objects/scatter_object.h) or a Cycles Proxy (objects/proxy_object.h), as Cinema 4D's own Create
+// (objects/scatter_object.h), a Cycles Proxy (objects/proxy_object.h) or a Cycles Splat (objects/splat_object.h), as Cinema 4D's own Create
 // menu makes an object: through the object's
 // command (its plugin id), so that it lands where Cinema 4D's light lands, at the workplane's origin
 // and turned as the workplane, with Cinema 4D's preferences for new objects, selected, in one undo
@@ -386,6 +386,7 @@ maxon::Int AddToDocument(cinema::BaseDocument* doc, IPRADD what, maxon::String& 
 		case IPRADD::CYCLES_ENVIRONMENT: added = AddPluginObject(doc, ID_ENVIRONMENT_OBJECT, IDS_ENVIRONMENT_OBJECT_NAME, message); break;
 		case IPRADD::CYCLES_SCATTER: added = AddPluginObject(doc, ID_SCATTER_OBJECT, IDS_SCATTER_OBJECT_NAME, message); break;
 		case IPRADD::CYCLES_PROXY: added = AddPluginObject(doc, ID_PROXY_OBJECT, IDS_PROXY_OBJECT_NAME, message); break;
+		case IPRADD::CYCLES_SPLAT: added = AddPluginObject(doc, ID_SPLAT_OBJECT, IDS_SPLAT_OBJECT_NAME, message); break;
 	}
 	cinema::EventAdd();
 	return added;

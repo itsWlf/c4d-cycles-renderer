@@ -26,6 +26,7 @@
 #include "objects/fog_object.h"
 #include "objects/proxy_command.h"
 #include "objects/proxy_object.h"
+#include "objects/splat_object.h"
 #include "objects/scatter_object.h"
 #include "plugin_menu.h"
 #include "prefs/prefs_page.h"
@@ -73,6 +74,8 @@ auto cinema::PluginStart() -> cinema::Bool
 		ApplicationOutput("Cycles Render: could not register the Cycles Scatter object (id @).", cyclesrender::ID_SCATTER_OBJECT);
 	if (!cyclesrender::RegisterProxyObject())
 		ApplicationOutput("Cycles Render: could not register the Cycles Proxy object (id @).", cyclesrender::ID_PROXY_OBJECT);
+	if (!cyclesrender::RegisterSplatObject())
+		ApplicationOutput("Cycles Render: could not register the Cycles Splat object (id @).", cyclesrender::ID_SPLAT_OBJECT);
 	if (!cyclesrender::RegisterCyclesMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles Material command (id @).", cyclesrender::ID_CYCLES_MATERIAL);
 	if (!cyclesrender::RegisterCyclesWorldMaterial())

@@ -19,6 +19,7 @@
 #include "proxy_export.h"
 #include "redshift_camera.h"
 #include "scene_writer.h"
+#include "splat_export.h"
 #include "volume_export.h"
 #include "xparticles_export.h"
 
@@ -119,7 +120,8 @@ struct ObjectVisibility
 /// An `object` item Write() made that can be written again by itself when only its place changed
 /// (SceneExporter::WriteObjectAlone): everything of the item but its matrix, and how the
 /// matrix follows from the object of the document it belongs to. The `proxy` item of a Cycles Proxy
-/// with one place is noted the same way (@p proxy), with what it says of its file instead of a mesh. The walk forms a matrix as a product
+/// with one place is noted the same way (@p proxy), with what it says of its file instead of a mesh, and the `splats` item of a
+/// Gaussian splat object (@p splats, with @p splatSource). The walk forms a matrix as a product
 /// from the top of the document down; @p tail is the part below @p owner (the generator's cache and
 /// the objects inside it), so that the product can be formed again in the same order and the item
 /// agrees with a full export's to the last bit.
@@ -135,6 +137,8 @@ struct WrittenObject
 	maxon::BaseArray<cinema::Matrix> tail;          ///< local matrices below the owner, outermost first
 	maxon::Bool proxy = false;                      ///< the item is a `proxy`, not an `object`: the mesh, the materials and the keys do not count
 	ProxySource source;                             ///< a proxy's file and what is taken from it, as the whole export read them
+	maxon::Bool splats = false;                     ///< the item is a `splats`: the same holds
+	SplatSource splatSource;                        ///< a splat object's file and look, as the whole export read them (its material's id included)
 };
 
 /// An item Write() made for what an object of the document shows (a mesh and its points, an `object`,
@@ -205,6 +209,9 @@ struct MotionSample
 /// - A Cycles Proxy object becomes a `proxy` item: its Blender file's path and date, what to take from
 ///   it, and its place (proxy_export.h); it moves alone in the IPR like a mesh's object. Inside a
 ///   multi-instance or below a Cycles Scatter it is one `proxy` item with a matrix per copy.
+/// - A Cycles Splat object, and OctaneRender's Gaussian Splat object, becomes a `splats` item: its file's path, the matrix
+///   that places the file, and its look (splat_export.h, octane_splat.h); it moves alone in the IPR like a mesh's object.
+///   Blender 5.3 and newer render it: for an older Blender nothing is written and the console says so.
 /// - OctaneRender's Scatter becomes one `instancer` per mesh of each child, the copies read from its MoGraph data
 ///   (octane_scatter.h); its volume object a box `mesh` and `object` in its Volume Medium, or a sampled grid or its .vdb
 ///   file as a `volume` (octane_volume.h). Both are the whole export's in the IPR.
@@ -239,7 +246,7 @@ public:
 	///   object or Cycles Object tag that shows it or an object above it: GetReferences()): the first of
 	///   them in the document names the mesh. They are given in the document's order.
 	/// - None of them was noted by GetFixedOwners() in the last whole export.
-	/// Cycles Fog boxes and Cycles Proxies are written too (their items are their own).
+	/// Cycles Fog boxes, Cycles Proxies and Gaussian splat objects are written too (their items are their own).
 	/// After Write(), IsRefused() says that something turned up that only a whole export writes right (a
 	/// light, a volume, hair or particles of a generator, the sky, a material the last whole export did
 	/// not write): what was written is then to be thrown away.
@@ -421,6 +428,7 @@ private:
 		FOG,              ///< a Cycles Fog object: a box mesh of its own, its volume material, an `object` (fog_export.h)
 		PROXY,            ///< a Cycles Proxy object: a `proxy` item naming its Blender file (proxy_export.h)
 		OCTANE_VOLUME,    ///< OctaneRender's volume object: a box in its medium, or a `volume` (octane_volume.h)
+		SPLATS,           ///< a Cycles Splat object or OctaneRender's Gaussian Splat object: a `splats` item naming its file (splat_export.h)
 		TRAIL,            ///< an X-Particles trail: `object` is the trail, its cache's line a `curves` item (xparticles_export.h)
 		XPARTICLES        ///< an X-Particles emitter that renders its particles: `object` is the emitter, its particles a `pointcloud` item (0.4.0, X2)
 	} MAXON_ENUM_LIST_CLASS(LEAF);
@@ -616,6 +624,10 @@ private:
 	/// (octane_volume.h; defined in octane_volume.cpp); a material tag on it is named as unused.
 	maxon::Result<void> AddOctaneVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
 		maxon::UInt64 key, maxon::Bool inCache);
+	/// The leaf of a Gaussian splat object (@p op: a Cycles Splat, or OctaneRender's Gaussian Splat; an object that renders and is
+	/// switched on), written by WriteSplats. Inside a multi-instance it is named as not exported instead (the item has one place).
+	maxon::Result<void> AddSplatLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+		maxon::UInt64 key, maxon::Bool inCache);
 	/// The leaf of a volume object (`Ovolume`, its grids) or of Redshift's Volume object (its file), with its owner and material.
 	maxon::Result<void> AddVolumeLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
 	/// The leaf of an X-Particles emitter whose particles render (LEAF::XPARTICLES, 0.4.0 X2 and X4; GetEmitterSpheres), written
@@ -680,6 +692,13 @@ private:
 	/// it is in), with the same notes. A proxy without a file that is found is named in a warning and left out.
 	/// @return  The item's id, or an empty string when nothing was written.
 	maxon::Result<maxon::String> WriteProxy(SceneWriter& writer, const Leaf& leaf);
+	/// Writes the `splats` item of a Gaussian splat leaf (0.4.0, G1 and G2), with the notes WriteProxy makes. Nothing is written,
+	/// and the console says why, for a Blender older than 5.3 (ExportSettings::blenderVersion; an unknown version is sent the
+	/// item, and the bridge answers), for an object without a file that is found. A material of Cycles nodes on the object
+	/// replaces the tint and "lit" (its graph reads the splats' colour as the Attribute "radiance"); any other material is named
+	/// as unused. A CollectOwners() export whose material the last whole export did not write is refused (IsRefused).
+	/// @return  The item's id, or an empty string when nothing was written.
+	maxon::Result<maxon::String> WriteSplats(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// The walk went one level down inside a generator's cache: @p ml joins the tail. Returns the new
 	/// index, or NOTOK when tails are not kept.
 	maxon::Result<maxon::Int> ExtendTail(maxon::Int parent, const cinema::Matrix& ml);

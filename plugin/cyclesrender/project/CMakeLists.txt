@@ -21,6 +21,7 @@ set(target_settings [=[
     "command.framework",
     "core.framework",
     "corenodes.framework",
+    "crypt.framework",
     "exchange.framework",
     "graph.framework",
     "image.framework",

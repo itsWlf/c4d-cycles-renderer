@@ -38,6 +38,7 @@
 #include "../objects/scatter_object.h"
 #include "../tags/object_tag.h"
 #include "../sdk_compat.h"
+#include "../session/blender_install.h"
 #include "camera_export.h"
 #include "curves_export.h"
 #include "lib_hair.h"
@@ -56,6 +57,7 @@
 #include "octane_light.h"
 #include "octane_notes.h"
 #include "octane_scatter.h"
+#include "octane_splat.h"
 #include "octane_volume.h"
 #include "parameters.h"
 #include "redshift_ids.h"
@@ -1374,6 +1376,15 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			}
 		}
 	}
+	else if (type == ID_SPLAT_OBJECT || type == OCTANE_GAUSSIAN_SPLAT)
+	{
+		// The plugin's splat object (objects/splat_object.h) and OctaneRender's (0.4.0, G1 and G2): no cache; Blender shows the
+		// file each names at its place. The green check counts for the object alone; its children are walked below as any.
+		if (renders && op->GetDeformMode())
+		{
+			AddSplatLeaf(op, mg, inherited, path, key, inCache) iferr_return;
+		}
+	}
 	else if (type == OCTANE_SCATTER_OBJECT || type == OCTANE_VOLUME_OBJECT)
 	{
 		// OctaneRender's Scatter (0.4.0, O5; with the display "Object" it has a cache and so carries the "used by a generator" mark
@@ -2535,6 +2546,129 @@ maxon::Result<maxon::String> SceneExporter::WriteProxy(SceneWriter& writer, cons
 	return id;
 }
 
+maxon::Result<void> SceneExporter::AddSplatLeaf(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path,
+	maxon::UInt64 key, maxon::Bool inCache)
+{
+	iferr_scope;
+	if (inherited.instanceSet != NOTOK)
+	{
+		_notes.Append(FormatString("Splat \"@\": a Gaussian splat object inside a multi-instance is not exported.", op->GetName())) iferr_return;
+		return maxon::OK;
+	}
+	Leaf leaf;
+	leaf.kind = LEAF::SPLATS;
+	leaf.object = op;
+	leaf.mg = mg;
+	leaf.stack = inherited.stack;
+	leaf.path = path;
+	leaf.key = key;
+	leaf.owner = inherited.owner;
+	leaf.generated = inCache;
+	leaf.ownerObject = inherited.ownerObject;
+	leaf.lineTag = inherited.lineTag;
+	leaf.lineKey = inherited.lineKey;
+	leaf.tail = inherited.tail;
+	leaf.followable = inherited.followable;
+	leaf.linkTag = inherited.linkTag;
+	leaf.shadowLinkTag = inherited.shadowLinkTag;
+	leaf.visibility = inherited.visibility;
+	_leaves.Append(std::move(leaf)) iferr_return;
+	return maxon::OK;
+}
+
+// One `splats` item. Write() and WriteObjectAlone() both come here, so that the two agree byte for byte.
+static void WriteSplatsItem(SceneWriter& writer, const Coords& coords, const cinema::Matrix& mg, const maxon::String& id, const SplatSource& source,
+	const ObjectVisibility& visibility)
+{
+	maxon::Float64 matrix[16];
+	GetSplatMatrix(coords, mg, source, matrix);
+	JsonWriter& json = writer.BeginItem("splats", id);
+	json.Floats("matrix", matrix, 16);
+	WriteSplatFields(json, source);
+	WriteVisibility(json, visibility);
+	writer.EndItem();
+}
+
+maxon::Result<maxon::String> SceneExporter::WriteSplats(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+{
+	iferr_scope;
+	const maxon::String name = leaf.object->GetName();
+	// Blender renders Gaussian splats from 5.3 on (docs/reference/blender.md, "Gaussian splats"): an older one is not sent
+	// the item, and the object is named. (A version that is not known is sent it; the bridge then says what it built.)
+	if (_settings.blenderVersion != 0 && _settings.blenderVersion < SPLAT_BLENDER_VERSION)
+	{
+		writer.Warn(FormatString("Splat \"@\": Gaussian splats need Blender 5.3 or newer; Blender @ renders none, so it shows nothing.", name,
+			_settings.blenderVersionText.IsPopulated() ? _settings.blenderVersionText : BlenderVersionName(_settings.blenderVersion)));
+		return maxon::String();
+	}
+	SplatSource source;
+	maxon::String problem;
+	maxon::Bool found = false;
+	if (IsOctaneSplat(leaf.object))
+	{
+		maxon::BaseArray<maxon::String> notes;
+		found = ReadOctaneSplatSource(leaf.object, _doc, _colors, source, notes, problem) iferr_return;
+		for (const maxon::String& note : notes)
+			writer.Warn(note);
+	}
+	else
+	{
+		found = ReadSplatSource(leaf.object, _doc, _colors, source, problem);
+	}
+	if (!found)
+	{
+		writer.Warn(problem);
+		return maxon::String();
+	}
+	// The material: one of Cycles nodes replaces the tint and "lit" (the protocol's `materials`); any other has no way to
+	// read a splat's colour and would paint every splat alike, so it is named and left. Octane ignores a material tag here
+	// [untested] and its object takes none.
+	if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
+	{
+		if (!IsOctaneSplat(leaf.object) && IsCyclesNodeMaterial(material))
+		{
+			source.materialId = state.materials.GetMaterialId(material) iferr_return;
+			if (state.materials.HasUnknown())
+			{
+				// CollectOwners(): a material the last whole export did not write.
+				_refused = true;
+				return maxon::String();
+			}
+		}
+		else
+		{
+			writer.Warn(FormatString("Splat \"@\": its material \"@\" is not used; Gaussian splats render in their own colours, which only a material of "
+				"Cycles nodes can read (an Attribute node named \"radiance\").", name, material->GetName()));
+		}
+	}
+	const maxon::String id = KeyId("splats_", leaf.key);
+	NoteOwned(leaf.ownerObject, id) iferr_return;
+	WriteSplatsItem(writer, _coords, leaf.mg, id, source, leaf.visibility);
+	writer.NameItem(name);
+	if (!_settings.noteFollowed)
+		return id;
+	if (!leaf.followable || !leaf.ownerObject)
+	{
+		NoteUnfollowed(leaf.ownerObject) iferr_return;
+		return id;
+	}
+	WrittenObject written;
+	written.owner = leaf.ownerObject;
+	written.id = id;
+	written.visibility = leaf.visibility;
+	written.splats = true;
+	written.splatSource = std::move(source);
+	for (maxon::Int node = leaf.tail; node != NOTOK; node = _tails[node].parent)
+	{
+		written.tail.Append(_tails[node].ml) iferr_return;
+	}
+	// Collected from the leaf upwards; the walk multiplied from the owner downwards.
+	for (maxon::Int i = 0, j = written.tail.GetCount() - 1; i < j; ++i, --j)
+		std::swap(written.tail[i], written.tail[j]);
+	_writtenObjects.Append(std::move(written)) iferr_return;
+	return id;
+}
+
 void SceneExporter::WriteObjectAlone(SceneWriter& writer, const Coords& coords, const WrittenObject& object, const cinema::Matrix& ownerMg)
 {
 	// The product in the walk's order: the owner's matrix times each matrix below it, one after the other.
@@ -2544,6 +2678,11 @@ void SceneExporter::WriteObjectAlone(SceneWriter& writer, const Coords& coords, 
 	if (object.proxy)
 	{
 		WriteProxyItem(writer, coords, mg, object.id, object.source, object.visibility);
+		return;
+	}
+	if (object.splats)
+	{
+		WriteSplatsItem(writer, coords, mg, object.id, object.splatSource, object.visibility);
 		return;
 	}
 	WriteObjectItem(writer, coords, mg, object.id, object.meshId, object.materialIds, object.visibility, object.properties, nullptr);
@@ -2891,12 +3030,13 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	if (_partial)
 	{
 		// Only meshes and the items that show them, with the materials the last whole export wrote, fog
-		// boxes, whose material is their own, and proxies, which have none. A light that is an object of the document is the caller's
+		// boxes, whose material is their own, proxies, which have none, and splat objects (one of the known materials, or none).
+		// A light that is an object of the document is the caller's
 		// (WriteLightAlone); anything else is refused.
 		state.materials.SetKnownIds(_settings.materials);
 		_refused = !_worlds.IsEmpty();
 		for (const Leaf& leaf : _leaves)
-			_refused = _refused || (leaf.kind != LEAF::MESH && leaf.kind != LEAF::FOG && leaf.kind != LEAF::PROXY && !(leaf.kind == LEAF::LIGHT && leaf.key == leaf.object->GetGUID()));
+			_refused = _refused || (leaf.kind != LEAF::MESH && leaf.kind != LEAF::FOG && leaf.kind != LEAF::PROXY && leaf.kind != LEAF::SPLATS && !(leaf.kind == LEAF::LIGHT && leaf.key == leaf.object->GetGUID()));
 		if (_refused)
 			return maxon::OK;
 	}
@@ -3062,6 +3202,13 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		if (leaf.kind == LEAF::PROXY)
 		{
 			itemIds[index] = WriteProxy(writer, leaf) iferr_return;
+			continue;
+		}
+		if (leaf.kind == LEAF::SPLATS)
+		{
+			itemIds[index] = WriteSplats(writer, state, leaf) iferr_return;
+			if (_refused)
+				return maxon::OK;
 			continue;
 		}
 		if (leaf.kind == LEAF::OCTANE_VOLUME)
@@ -3374,6 +3521,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		maxon::Bool trails = false;
 		maxon::Bool volumes = false;
 		maxon::Bool fog = false;
+		maxon::Bool splats = false;
 	};
 	maxon::BaseArray<Lines> all;
 	// What Line Art leaves out of every computation: a Cycles Fog's box (a volume, no surface), and what the camera does
@@ -3383,7 +3531,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 	{
 		const Leaf& leaf = _leaves[index];
 		const maxon::String itemId = index < itemIds.GetCount() ? itemIds[index] : maxon::String();
-		if (itemId.IsPopulated() && (leaf.kind == LEAF::FOG || leaf.kind == LEAF::OCTANE_VOLUME || !leaf.visibility.camera) && !ignore.Contains(itemId))
+		if (itemId.IsPopulated() && (leaf.kind == LEAF::FOG || leaf.kind == LEAF::OCTANE_VOLUME || leaf.kind == LEAF::SPLATS || !leaf.visibility.camera) && !ignore.Contains(itemId))
 		{
 			ignore.Append(itemId) iferr_return;
 		}
@@ -3406,6 +3554,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		lines->particles = lines->particles || leaf.kind == LEAF::PARTICLES || leaf.kind == LEAF::XPARTICLES;
 		lines->trails = lines->trails || leaf.kind == LEAF::TRAIL;
 		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME || leaf.kind == LEAF::OCTANE_VOLUME;
+		lines->splats = lines->splats || leaf.kind == LEAF::SPLATS;
 		lines->fog = lines->fog || leaf.kind == LEAF::FOG;
 		if (itemId.IsPopulated() && (leaf.kind == LEAF::MESH || leaf.kind == LEAF::PROXY) && leaf.visibility.camera && !lines->objects.Contains(itemId))
 		{
@@ -3418,10 +3567,10 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		const cinema::BaseObject* const owner = lines.tag->GetObject();
 		const maxon::String name = owner ? owner->GetName() : maxon::String();
 		const LineArtValues values = LineArtValues::Read(lines.tag, _doc);
-		if (lines.hair || lines.particles || lines.trails || lines.volumes || lines.fog)
+		if (lines.hair || lines.particles || lines.trails || lines.volumes || lines.fog || lines.splats)
 		{
 			const maxon::String what = lines.hair ? "Hair"_s : lines.particles ? "Particles"_s : lines.trails ? "X-Particles trails"_s : lines.volumes ? "Volumes"_s
-				: "Cycles Fog objects"_s;
+				: lines.fog ? "Cycles Fog objects"_s : "Gaussian splats"_s;
 			writer.Warn(FormatString("Line Art of \"@\": @ below the tag draw no lines; only surfaces do.", name, what));
 		}
 		if (lines.objects.IsEmpty())
@@ -3649,6 +3798,11 @@ maxon::Result<maxon::String> SceneExporter::GetListing() const
 		if (leaf.kind == LEAF::OCTANE_VOLUME)
 		{
 			text += FormatString("octane volume \"@\" pos=@ type=@\n", leaf.path, VectorText(leaf.mg.off), GetIntParameter(leaf.object, VOLOBJ_TYPE, VOLOBJ_TYPE_GENERATOR));
+			continue;
+		}
+		if (leaf.kind == LEAF::SPLATS)
+		{
+			text += FormatString("splats \"@\" pos=@\n", leaf.path, VectorText(leaf.mg.off));
 			continue;
 		}
 		if (leaf.kind == LEAF::PROXY)

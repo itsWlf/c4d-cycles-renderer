@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Draws the plugin's icons (the IPR window's toolbar, the commands, tags, the light, fog, environment, scatter and proxy
-objects) into plugin/cyclesrender/res/icons.
+"""Draws the plugin's icons (the IPR window's toolbar, the commands, tags, the light, fog, environment, scatter, proxy
+and splat objects) into plugin/cyclesrender/res/icons.
 
     python tools/make_icons.py
 
@@ -283,11 +283,32 @@ def proxy(x, y):
     return (66, 46, 118)
 
 
+# The splat icon's blobs (x, y, half length, half width, angle in degrees, colour): a few soft ellipses of
+# different colours that overlap, as the splats of a capture do.
+SPLAT_BLOBS = ((0.40, 0.40, 0.17, 0.085, -35, (255, 170, 90)), (0.62, 0.44, 0.15, 0.075, 40, (120, 215, 255)),
+               (0.50, 0.64, 0.19, 0.08, 8, (190, 255, 150)), (0.33, 0.60, 0.09, 0.05, 70, (255, 235, 140)))
+
+
+def splat(x, y):
+    """The icon of the Cycles Splat object: the plugin's hexagon in a deep teal with a few soft, stretched blobs,
+    brightest in their middle: Gaussian splats."""
+    if not hexagon(x, y):
+        return None
+    colour = [20.0, 62.0, 74.0]
+    for cx, cy, a, b, angle, tone in SPLAT_BLOBS:
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        u, v = ((x - cx) * c + (y - cy) * s) / a, (-(x - cx) * s + (y - cy) * c) / b
+        weight = math.exp(-2.2 * (u * u + v * v))
+        colour = [k * (1.0 - weight) + t * weight for k, t in zip(colour, tone)]
+    return tuple(int(k) for k in colour)
+
+
 if __name__ == "__main__":
     for icon_name, shape in (("play", play), ("stop", stop), ("pause", pause), ("pause_active", pause_active), ("reload", reload_icon),
                              ("lock_closed", lock(True)), ("lock_open", lock(False)), ("snapshot", snapshot),
                              ("frame", frame), ("settings", gear), ("cyclesrender", app), ("cyclesrender_grey", app_grey),
                              ("camera_tag", camera_tag), ("light_object", light), ("light_tag", light), ("fog_object", fog),
-                             ("environment_object", environment), ("scatter_object", scatter), ("proxy_object", proxy)):
+                             ("environment_object", environment), ("scatter_object", scatter), ("proxy_object", proxy),
+                             ("splat_object", splat)):
         render(icon_name, shape)
     print("icons written to", os.path.normpath(OUT))

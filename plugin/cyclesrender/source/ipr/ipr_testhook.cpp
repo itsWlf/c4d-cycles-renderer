@@ -30,6 +30,7 @@
 #include "../platform/process_stats.h"
 #include "../platform/shared_memory.h"
 #include "../objects/proxy_command.h"
+#include "../objects/splat_object.h"
 #include "../objects/scatter_object.h"
 #include "../scene/fog_export.h"
 #include "../scene/proxy_export.h"
@@ -835,6 +836,22 @@ static const cinema::BaseObject* FindObjectNamed(const cinema::BaseObject* op, c
 	return nullptr;
 }
 
+// The test hook's "splat <name>": what the Cycles Splat object of the active document named so holds of its file and draws
+// in the viewport (objects/splat_object.h, DescribeSplat).
+static maxon::String SplatAnswer(const maxon::String& name)
+{
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	cinema::BaseObject* const found = doc ? doc->SearchObject(name) : nullptr;
+	cinema::BaseObject* const op = found && found->GetType() == ID_SPLAT_OBJECT ? found : nullptr;
+	JsonWriter json;
+	json.BeginObject();
+	json.Bool("found", op != nullptr);
+	if (op)
+		json.Raw("splat", DescribeSplat(op));
+	json.EndObject();
+	return json.GetText();
+}
+
 // The test hook's "proxy [name]" and "proxyread [name]": the Cycles Proxy object of the active document named
 // so (without a name: the active object) as scene/proxy_export.h describes it (DescribeProxy); "proxyread"
 // first does what its button "Read File" does (ReadProxyFile: starts a Blender) and adds "read", the
@@ -1235,7 +1252,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 	else if (command == "add"_s)
 	{
 		// What the window's "Add" menu does, without the window: material, camera, camera_tag,
-		// object_tag, light, light_tag, fog, environment, world_material, scatter, proxy. "add follow" runs what the message plugin runs after a change
+		// object_tag, light, light_tag, fog, environment, world_material, scatter, proxy, splat. "add follow" runs what the message plugin runs after a change
 		// (c4dpy has no message loop): the render view through undo and redo of "add camera".
 		if (argument == "follow"_s)
 		{
@@ -1246,7 +1263,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 			: argument == "camera_tag"_s ? IPRADD::CAMERA_TAG : argument == "light"_s ? IPRADD::CYCLES_LIGHT
 			: argument == "light_tag"_s ? IPRADD::LIGHT_TAG : argument == "fog"_s ? IPRADD::CYCLES_FOG
 			: argument == "environment"_s ? IPRADD::CYCLES_ENVIRONMENT : argument == "world_material"_s ? IPRADD::CYCLES_WORLD_MATERIAL
-			: argument == "scatter"_s ? IPRADD::CYCLES_SCATTER : argument == "proxy"_s ? IPRADD::CYCLES_PROXY : IPRADD::OBJECT_TAG;
+			: argument == "scatter"_s ? IPRADD::CYCLES_SCATTER : argument == "proxy"_s ? IPRADD::CYCLES_PROXY : argument == "splat"_s ? IPRADD::CYCLES_SPLAT : IPRADD::OBJECT_TAG;
 		maxon::String message;
 		const maxon::Int added = AddToDocument(cinema::GetActiveDocument(), what, message);
 		JsonWriter json;
@@ -1475,6 +1492,7 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("cyclesview "_s) ? CyclesViewAnswer(command.GetPart(11, command.GetLength() - 11))
 		: command.StartsWith("importsurface "_s) ? ImportSurfaceAnswer(command.GetPart(14, command.GetLength() - 14))
 		: command.StartsWith("exchange "_s) ? ExchangeAnswer(command.GetPart(9, command.GetLength() - 9))
+		: command.StartsWith("splat "_s) ? SplatAnswer(command.GetPart(6, command.GetLength() - 6))
 		: command.StartsWith("proxyfile "_s) ? CreateProxyFileAnswer(command.GetPart(10, command.GetLength() - 10))
 		: command == "proxylast"_s ? CreateProxyLastAnswer()
 		: Execute(command));

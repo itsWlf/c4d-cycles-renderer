@@ -171,7 +171,16 @@ function Initialize-LegacyModule($buildFolder, $year) {
   New-Item -ItemType Directory -Force (Join-Path $module "project") | Out-Null
   $definition = Join-Path $module "project\projectdefinition.txt"
   $content = ($lines -join "`r`n") + "`r`n"
-  if (-not (Test-Path $definition) -or [IO.File]::ReadAllText($definition) -ne $content) { [IO.File]::WriteAllText($definition, $content) }
+  if (-not (Test-Path $definition) -or [IO.File]::ReadAllText($definition) -ne $content) {
+    [IO.File]::WriteAllText($definition, $content)
+    # The SDK writes a CMakeLists.txt of its own next to projectdefinition.txt at the first configure and reads only that
+    # one afterwards ("the CMake file is used and projectdefinition.txt is not parsed"): a framework added to the list
+    # would never reach the build (found 2026-12-10 with crypt.framework). The stale one goes, and the project is
+    # configured again.
+    $generated = Join-Path $module "project\CMakeLists.txt"
+    if (Test-Path $generated) { Remove-Item $generated -Force }
+    $script:Reconfigure = $true
+  }
   foreach ($name in "source", "res") {
     $link = Join-Path $module $name
     if (-not (Test-Path $link)) { New-Item -ItemType Junction -Path $link -Target (Join-Path $repo "plugin\cyclesrender\$name") | Out-Null }

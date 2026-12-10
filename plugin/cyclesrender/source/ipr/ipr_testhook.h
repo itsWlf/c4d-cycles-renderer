@@ -61,7 +61,7 @@ namespace cyclesrender
 /// them) and, with an index and a place in the object's space, first moves that handle there as the end of a drag
 /// does (GetHandle, then SetHandle; one undo step; a script cannot drag a handle).
 /// add material|camera|camera_tag|
-/// object_tag|light|light_tag|fog|environment|world_material|scatter|proxy runs an entry of the window's "Add" menu (ipr_add.h): {"added", "message"};
+/// object_tag|light|light_tag|fog|environment|world_material|scatter|proxy|splat runs an entry of the window's "Add" menu (ipr_add.h): {"added", "message"};
 /// add follow runs FollowAddedCameras() as the message plugin does after a change: {"views_set", "switches"}.
 /// devices [find|type <n>|use <index> <0|1>|reset] works on the Preferences page's Cycles Render
 /// Devices (prefs/devices.h; "find" starts a Blender as the page's button does) and answers with
@@ -79,7 +79,9 @@ namespace cyclesrender
 /// objects/scatter_object.h); proxy [name] answers what the Cycles Proxy object of that name holds of its file
 /// ({"found", "proxy": {"state", "status", "file", "stamp", "blender", "entries", "box", "source"}}:
 /// scene/proxy_export.h, DescribeProxy) and proxyread [name] first reads the file as its button "Read File" does
-/// (starts a Blender; adds "read" or "error"). The status also has meshes_exported, meshes_kept, hairs_generated, hairs_kept (Hair objects of the last
+/// (starts a Blender; adds "read" or "error"); splat <name> answers what the Cycles Splat object of that name holds of its
+/// file and draws in the viewport ({"found", "splat": {"status", "count", "sh_degree", "problem", "shown", "reads", "box", "first"}}:
+/// objects/splat_object.h, DescribeSplat). The status also has meshes_exported, meshes_kept, hairs_generated, hairs_kept (Hair objects of the last
 /// export whose hairs were generated, or left as Blender holds them), export_ms
 /// and mesh_ms of the last export.
 /// Blender versions: versioned <code> exports the active document as for a Blender of

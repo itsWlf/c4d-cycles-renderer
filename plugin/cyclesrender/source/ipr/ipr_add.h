@@ -25,7 +25,8 @@ enum class IPRADD
 	CYCLES_FOG,							///< a Cycles Fog, as the Cycles Light is added (its command: at the workplane)
 	CYCLES_ENVIRONMENT,			///< a Cycles Environment, as the Cycles Light is added
 	CYCLES_SCATTER,					///< a Cycles Scatter, as the Cycles Light is added (its children and surface are the user's to give)
-	CYCLES_PROXY						///< a Cycles Proxy, as the Cycles Light is added (its file is the user's to choose)
+	CYCLES_PROXY,						///< a Cycles Proxy, as the Cycles Light is added (its file is the user's to choose)
+	CYCLES_SPLAT						///< a Cycles Splat (0.4.0, G2), as the Cycles Light is added (its file is the user's to choose)
 } MAXON_ENUM_LIST(IPRADD);
 
 //----------------------------------------------------------------------------------------

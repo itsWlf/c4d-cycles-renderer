@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+CONTAINER Ocyclessplat
+{
+	NAME Ocyclessplat;
+	INCLUDE Obase;
+
+	// The file, what it holds, how its axes are turned, then how it renders: the fields of the protocol's
+	// `splats` item (ids never change with the layout).
+	GROUP CYCLESSPLAT_GROUP_SPLAT
+	{
+		DEFAULT 1;
+
+		FILENAME CYCLESSPLAT_FILE { ANIM OFF; }
+		GROUP
+		{
+			COLUMNS 2;
+
+			BUTTON CYCLESSPLAT_MAKE_RELATIVE { }
+			BUTTON CYCLESSPLAT_MAKE_ABSOLUTE { }
+		}
+		STATICTEXT CYCLESSPLAT_STATUS { ANIM OFF; }
+		STATICTEXT CYCLESSPLAT_NOTE { ANIM OFF; }
+		SEPARATOR { LINE; }
+		LONG CYCLESSPLAT_CONVERSION
+		{
+			ANIM OFF;
+			CYCLE
+			{
+				CYCLESSPLAT_CONVERSION_NONE;
+				CYCLESSPLAT_CONVERSION_ROTATE_X_180;
+				CYCLESSPLAT_CONVERSION_ROTATE_Z_180;
+			}
+		}
+		LONG CYCLESSPLAT_SH_DEGREE { ANIM OFF; MIN 0; MAX 3; CUSTOMGUI LONGSLIDER; }
+		REAL CYCLESSPLAT_ALPHA_MIN { ANIM OFF; MIN 0.0; MAX 1.0; STEP 0.01; CUSTOMGUI REALSLIDER; }
+		SEPARATOR { LINE; }
+		COLOR CYCLESSPLAT_TINT { }
+		REAL CYCLESSPLAT_INTENSITY { MIN 0.0; STEP 0.1; }
+		BOOL CYCLESSPLAT_LIT { }
+	}
+
+	// What stands in for the file in the viewport: a thinned sample of its splats' centres in their colours, and
+	// the box around them (objects/splat_object.cpp).
+	GROUP CYCLESSPLAT_GROUP_VIEWPORT
+	{
+		LONG CYCLESSPLAT_DISPLAY
+		{
+			ANIM OFF;
+			CYCLE
+			{
+				CYCLESSPLAT_DISPLAY_POINTS_AND_BOX;
+				CYCLESSPLAT_DISPLAY_POINTS;
+				CYCLESSPLAT_DISPLAY_BOX;
+			}
+		}
+		LONG CYCLESSPLAT_DISPLAY_COUNT { ANIM OFF; MIN 100; MAX 1000000; STEP 1000; }
+		REAL CYCLESSPLAT_DISPLAY_POINT_SIZE { ANIM OFF; MIN 1.0; MAX 16.0; STEP 0.5; }
+	}
+}

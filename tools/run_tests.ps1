@@ -421,8 +421,14 @@ $c4dTests = @(
      Covers = @("${P}scene/octane_volume.*", "${P}materials/octane_medium.cpp", "${P}materials/octane_color.cpp", "${P}scene/octane_ids.h",
                 "${P}scene/volume_export.*", "${P}scene/fog_export.*", "${P}scene/scene_exporter.*", "${B}scene/volumes.py", "tests/c4d/data/volume_*.vdb",
                 "tests/c4d/lib/octane.py") },
+  # Octane's Gaussian Splat object (0.4.0, G1) as a `splats` item, against OctaneRender itself on Blender 5.3: the markers of a
+  # file of the test's own where Octane renders them, with each coordinate conversion and the object moved and turned; the tint
+  # and intensity; the settings without a counterpart named; on Blender 5.0 to 5.2 the console's line. Field Octane.
+  @{ Name = "octane_splat"; Octane = $true; Settings = @{ g_cyclesRenderCapture = "<file>" }
+     Covers = @("${P}scene/octane_splat.*", "${P}scene/splat_export.*", "${P}scene/octane_ids.h", "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*",
+                "${B}scene/splats.py", "${B}scene/splat_files.py", "tests/bridge/splat_data.py", "tests/c4d/lib/octane.py") },
   # What else an Octane scene has, named in the console and not translated (0.4.0, O7): the render camera's Octane Camera tag, the
-  # Object and Rest Position tags, Vectron, the ORBX Loader, Gaussian Splat, Decal and Unit Volume, Octane's render settings (kernel,
+  # Object and Rest Position tags, Vectron, the ORBX Loader, Decal and Unit Volume, Octane's render settings (kernel,
   # clay, render layers, passes, AOVs), each once per render; none for a scene without them or with them switched off. Field Octane.
   @{ Name = "octane_notes"; Octane = $true
      Covers = @("${P}scene/octane_notes.*", "${P}scene/octane_ids.h", "${P}scene/octane_environment.*", "${P}scene/scene_exporter.*",
@@ -689,6 +695,16 @@ $c4dTests = @(
      Covers = @("${P}objects/proxy_object.*", "${P}scene/proxy_export.*", "${R}description/ocyclesproxy.*", "${R}strings_en-US/description/ocyclesproxy.str",
                 "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*", "${P}ipr/ipr_testhook.*", "${P}nodespace/path_commands.*",
                 "${B}scene/proxies.py", "${B}scene/__init__.py", "${B}server.py", "${R}icons/*", "tools/make_icons.py", "tests/bridge/make_proxy_blend.py") },
+  # The Cycles Splat object (0.4.0, G2): what it reads of a .ply, an .spz and a .splat for the viewport (once), and on Blender 5.3
+  # the markers of a file of the test's own against balls built where the rule puts them (each format, each coordinate
+  # conversion, moved, turned and scaled; the matrix sent), tint, lit, Alpha Min, visibility, a material of Cycles nodes, what
+  # is missing named, the IPR (a move alone, a tint, another file, switched off); on Blender 5.0 to 5.2 the console's line
+  # that splats need 5.3, no item, the rest rendered. Run it with -Blender 5.3 and with the default.
+  @{ Name = "splat_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
+     Covers = @("${P}objects/splat_object.*", "${P}scene/splat_export.*", "${P}scene/splat_file.*", "${R}description/ocyclessplat.*",
+                "${R}strings_en-US/description/ocyclessplat.str", "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*",
+                "${P}ipr/ipr_testhook.*", "${B}scene/splats.py", "${B}scene/splat_files.py", "${R}icons/*", "tools/make_icons.py",
+                "tests/bridge/splat_data.py") },
   @{ Name = "light_enable"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/light_export.*", "${P}scene/scene_exporter.*", "${P}lights/*", "${P}ipr/ipr_controller.*", "${B}scene/lights.py", "tests/scenes/old/*") },
   @{ Name = "light_shadows"; Tier = "versions"; Covers = @("${P}scene/light_export.*", "${P}lights/*", "${B}scene/lights.py") },

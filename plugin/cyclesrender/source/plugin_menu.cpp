@@ -76,6 +76,7 @@ static cinema::BaseContainer PluginMenu(const maxon::String& title)
 	AddCommand(objects, ID_FOG_OBJECT);
 	AddCommand(objects, ID_SCATTER_OBJECT);
 	AddCommand(objects, ID_PROXY_OBJECT);
+	AddCommand(objects, ID_SPLAT_OBJECT);
 
 	cinema::BaseContainer menu;
 	menu.InsData(cinema::MENURESOURCE_SUBTITLE, title);

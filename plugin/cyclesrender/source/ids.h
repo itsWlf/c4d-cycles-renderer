@@ -85,6 +85,11 @@ static const cinema::Int32 ID_SCATTER_OBJECT = 1074728;
 /// Stored in scene files.
 static const cinema::Int32 ID_PROXY_OBJECT = 1074729;
 
+/// The "Cycles Splat" object (0.4.0, G2; objects/splat_object.h): names a Gaussian splat file (.ply, .spz, .splat), which
+/// Blender 5.3 and newer render at the object's place. Stored in scene files. Issued by the maintainer, 2026-12-09 ("The ID
+/// for the Cycles Splat object is 1075995").
+static const cinema::Int32 ID_SPLAT_OBJECT = 1075995;
+
 /// The command "Cycles Camera": adds a camera with a Cycles Camera tag, as the IPR window's menu
 /// "Objects" does (ipr/ipr_add.h). Listed in the plugin's submenu of the Extensions menu
 /// (plugin_menu.h). Issued by the maintainer, 2026-11-24.
