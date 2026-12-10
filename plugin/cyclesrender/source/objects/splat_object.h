@@ -19,19 +19,32 @@ namespace cyclesrender
 /// the file is a metre. Blender 5.3 and newer render it; with an older Blender the exporter says so in the console and
 /// the object shows nothing, which a line in the Attribute Manager says beforehand.
 ///
+/// With "Sequence (a File per Frame)" the file named is one of a numbered sequence (0.4.0, G2b; SplatSequence in
+/// scene/splat_export.h): the last digits in its name are its number, and the frame f of the document shows the file of
+/// the number f + "Frame Offset". "First File" and "Last File" are the range's numbers, set to the files there are
+/// when the sequence is switched on or another file is chosen, and by "Detect Range"; "Outside the Range" says what a
+/// frame beyond them shows (the nearer end held, the range looped or played forwards and backwards, or nothing). A file
+/// of the range that is missing is named in the console when it is rendered, and the file before it is held ("Nothing":
+/// nothing is shown). A second line of text says how many of the range's files are there and which the current frame shows.
+///
 /// In the viewport it is a thinned sample of the file's splats, each a point at its centre in its colour, and the box
 /// around them, in the object's colour (the Viewport tab chooses which, and how many points). The object reads the
 /// sample itself (scene/splat_file.h), once per file: it is read again when the object names another file, another
 /// number of points, or the file's date changes (looked at when the object changes and at most every two seconds).
+/// Of a sequence it shows the file of the document's frame and keeps the samples of the files shown so far (up to two
+/// million points together), so playing or scrubbing reads each file once and a redraw reads nothing.
 /// A file that cannot be sampled (a compressed .ply, an unknown layout) is drawn as a cube of two metres and the
 /// Attribute Manager says why; Blender may still render it. The object builds no cache and shows nothing in Cinema
 /// 4D's own renderers. It has the green "enabled" check in the Object Manager. The file is reported as an asset of the
-/// scene (Save Project with Assets, Team Render).
+/// scene (Save Project with Assets, Team Render), of a sequence every file of the range that is there.
 cinema::Bool RegisterSplatObject();
 
 /// For tests: what the Cycles Splat @p op holds of its file and draws, as JSON: {"status" (the Attribute Manager's
 /// line), "count" (splats in the file), "sh_degree", "problem", "shown" (points drawn), "reads" (how often this object
-/// read a file since it was made), "box": {"own" (false: the default cube), "centre", "radius"} in the object's axes
+/// read a file since it was made), "kept" (the samples it keeps), "file" (the name of the file shown at the document's
+/// frame), "sequence": {"on", "status" (the sequence's line), "listed" (its files there are), "in_range", "frame",
+/// "wanted" and "number" (the number the frame asks for, and the one shown), "held", "missing", "outside"},
+/// "box": {"own" (false: the default cube), "centre", "radius"} in the object's axes
 /// and document units, "first": the first point drawn [x, y, z, r, g, b]}. An empty object for any other object.
 maxon::String DescribeSplat(cinema::BaseObject* op);
 

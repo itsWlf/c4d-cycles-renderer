@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // OctaneRender's Gaussian Splat object (0.4.0, G1) read as a `splats` item (splat_export.h): its file, its coordinate
-// conversion and place, its tint, intensity and lowest opacity. Blender 5.3 and newer render the file; what of the object
+// conversion and place, its numbered file sequence, its tint, intensity and lowest opacity. Blender 5.3 and newer render the file; what of the object
 // has no counterpart there is named (docs/reference/c4d-sdk.md, "Gaussian splats"; the ids are in octane_ids.h).
 
 #ifndef CYCLESRENDER_OCTANE_SPLAT_H__
@@ -20,7 +20,10 @@ maxon::Bool IsOctaneSplat(const cinema::BaseObject* op);
 
 //----------------------------------------------------------------------------------------
 /// Reads what Octane's Gaussian Splat object @p splat shows:
-/// - its file, found as a bitmap's is (as named, next to the document, in the search paths);
+/// - its file, found as a bitmap's is (as named, next to the document, in the search paths); with "Enable Animation" the
+///   file of the document's frame, by its start and end frame, playback and offset as a SplatSequence (splat_export.h):
+///   the number is the frame plus the offset, held at the ends ("Single"), looped or played forwards and backwards, and
+///   a file that is missing shows nothing, all as Octane renders it (measured: tests/c4d/octane_splat.py);
 /// - its place: with the conversion "None" a point (x, y, z) of the file lies at the object's (x, y, -z) x 100 document
 ///   units (measured in a centimetre document), "Rotate X 180" and "Rotate Z 180" (the default) turn the file half round
 ///   that axis first (measured against Octane's render: tests/c4d/octane_splat.py);
@@ -28,9 +31,9 @@ maxon::Bool IsOctaneSplat(const cinema::BaseObject* op);
 /// - every harmonics degree the file holds (Octane's "SH Level" is its viewport's alone), shown as captured (emissive).
 /// @param[out] notes    A line for each setting that has no counterpart and is set away from a new object's value: a texture
 ///                      in the tint, the covariance bias and scale, the colour space, the shadow strength, the lighting
-///                      mode, the clipping mode, the numbered file sequence ("Enable Animation": the file named is shown at
-///                      every frame).
-/// @param[out] problem  Why there is nothing to show (no file chosen, the file not found), or empty.
+///                      mode, the clipping mode.
+/// @param[out] problem  Why there is nothing to show (no file chosen, the file, or the frame's file of a sequence, not
+///                      found), or empty.
 /// @return              False when there is nothing to show.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> ReadOctaneSplatSource(const cinema::BaseObject* splat, const cinema::BaseDocument* doc, const DocumentColors& colors, SplatSource& source,

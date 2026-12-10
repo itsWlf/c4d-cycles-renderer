@@ -431,7 +431,8 @@ $c4dTests = @(
                 "tests/c4d/lib/octane.py") },
   # Octane's Gaussian Splat object (0.4.0, G1) as a `splats` item, against OctaneRender itself on Blender 5.3: the markers of a
   # file of the test's own where Octane renders them, with each coordinate conversion and the object moved and turned; the tint
-  # and intensity; the settings without a counterpart named; on Blender 5.0 to 5.2 the console's line. Field Octane.
+  # and intensity; the settings without a counterpart named; its numbered file sequence at several frames with each playback, an
+  # offset and a missing file (G2b); on Blender 5.0 to 5.2 the console's line. Field Octane.
   @{ Name = "octane_splat"; Octane = $true; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/octane_splat.*", "${P}scene/splat_export.*", "${P}scene/octane_ids.h", "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*",
                 "${B}scene/splats.py", "${B}scene/splat_files.py", "tests/bridge/splat_data.py", "tests/c4d/lib/octane.py") },
@@ -707,7 +708,10 @@ $c4dTests = @(
   # the markers of a file of the test's own against balls built where the rule puts them (each format, each coordinate
   # conversion, moved, turned and scaled; the matrix sent), tint, lit, Alpha Min, visibility, a material of Cycles nodes, what
   # is missing named, the IPR (a move alone, a tint, another file, switched off); on Blender 5.0 to 5.2 the console's line
-  # that splats need 5.3, no item, the rest rendered. Run it with -Blender 5.3 and with the default.
+  # that splats need 5.3, no item, the rest rendered. Its numbered file sequence (G2b): the range detected, the file of a frame
+  # inside and outside the range with each setting, a missing file held or nothing and named, each file read once for the
+  # viewport; rendered at several frames, followed by the IPR when the time changes, an animation through Commandline.exe.
+  # Run it with -Blender 5.3 and with the default.
   @{ Name = "splat_object"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}objects/splat_object.*", "${P}scene/splat_export.*", "${P}scene/splat_file.*", "${R}description/ocyclessplat.*",
                 "${R}strings_en-US/description/ocyclessplat.str", "${P}scene/scene_exporter.*", "${P}ipr/ipr_add.*", "${P}ipr/ipr_dialog.*",

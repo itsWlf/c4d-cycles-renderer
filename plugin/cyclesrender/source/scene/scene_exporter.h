@@ -211,6 +211,7 @@ struct MotionSample
 ///   multi-instance or below a Cycles Scatter it is one `proxy` item with a matrix per copy.
 /// - A Cycles Splat object, and OctaneRender's Gaussian Splat object, becomes a `splats` item: its file's path, the matrix
 ///   that places the file, and its look (splat_export.h, octane_splat.h); it moves alone in the IPR like a mesh's object.
+///   With a numbered file sequence the path is that of the file of the document's frame (G2b).
 ///   Blender 5.3 and newer render it: for an older Blender nothing is written and the console says so.
 /// - OctaneRender's Scatter becomes one `instancer` per mesh of each child, the copies read from its MoGraph data
 ///   (octane_scatter.h); its volume object a box `mesh` and `object` in its Volume Medium, or a sampled grid or its .vdb
@@ -694,7 +695,8 @@ private:
 	maxon::Result<maxon::String> WriteProxy(SceneWriter& writer, const Leaf& leaf);
 	/// Writes the `splats` item of a Gaussian splat leaf (0.4.0, G1 and G2), with the notes WriteProxy makes. Nothing is written,
 	/// and the console says why, for a Blender older than 5.3 (ExportSettings::blenderVersion; an unknown version is sent the
-	/// item, and the bridge answers), for an object without a file that is found. A material of Cycles nodes on the object
+	/// item, and the bridge answers), for an object without a file that is found (of a file sequence: the file of the document's
+	/// frame; a frame outside a range that is to show nothing writes nothing and says nothing). A material of Cycles nodes on the object
 	/// replaces the tint and "lit" (its graph reads the splats' colour as the Attribute "radiance"); any other material is named
 	/// as unused. A CollectOwners() export whose material the last whole export did not write is refused (IsRefused).
 	/// @return  The item's id, or an empty string when nothing was written.

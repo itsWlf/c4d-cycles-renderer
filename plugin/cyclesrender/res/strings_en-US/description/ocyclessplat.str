@@ -9,6 +9,17 @@ STRINGTABLE Ocyclessplat
 	CYCLESSPLAT_MAKE_ABSOLUTE               "Make Absolute";
 	CYCLESSPLAT_STATUS                      "";
 	CYCLESSPLAT_NOTE                        "";
+	CYCLESSPLAT_SEQUENCE                    "Sequence (a File per Frame)";
+	CYCLESSPLAT_SEQUENCE_FIRST              "First File";
+	CYCLESSPLAT_SEQUENCE_LAST               "Last File";
+	CYCLESSPLAT_SEQUENCE_OFFSET             "Frame Offset";
+	CYCLESSPLAT_SEQUENCE_OUTSIDE            "Outside the Range";
+	CYCLESSPLAT_SEQUENCE_OUTSIDE_HOLD       "Hold";
+	CYCLESSPLAT_SEQUENCE_OUTSIDE_LOOP       "Loop";
+	CYCLESSPLAT_SEQUENCE_OUTSIDE_PINGPONG   "Ping-Pong";
+	CYCLESSPLAT_SEQUENCE_OUTSIDE_NOTHING    "Nothing";
+	CYCLESSPLAT_SEQUENCE_DETECT             "Detect Range";
+	CYCLESSPLAT_SEQUENCE_STATUS             "";
 	CYCLESSPLAT_CONVERSION                  "Coordinate Conversion";
 	CYCLESSPLAT_CONVERSION_NONE             "None";
 	CYCLESSPLAT_CONVERSION_ROTATE_X_180     "Rotate X 180";

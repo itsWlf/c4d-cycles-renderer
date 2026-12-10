@@ -5,7 +5,7 @@
 // Parameter IDs of the Cycles Splat object. They are stored in scene files: never renumber, and
 // never reuse a retired number.
 //
-// Blocks: 1000 the file and how it renders, 1100 how it is drawn in the viewport, 2000 tabs and groups.
+// Blocks: 1000 the file, its sequence and how it renders, 1100 how it is drawn in the viewport, 2000 tabs and groups.
 enum
 {
 	// Tabs and groups
@@ -27,6 +27,19 @@ enum
 	CYCLESSPLAT_LIT = 1008,                      // the scene's lights light the splats (off: they emit their colour as captured)
 	CYCLESSPLAT_ALPHA_MIN = 1009,                // splats of a lower opacity are left out
 	CYCLESSPLAT_NOTE = 1010,                     // a line of text: which Blender renders splats; not stored
+
+	// A numbered file sequence (0.4.0, G2b; scene/splat_export.h, SplatSequence)
+	CYCLESSPLAT_SEQUENCE = 1011,                 // the file is one of a numbered sequence: each frame shows its own file
+	CYCLESSPLAT_SEQUENCE_FIRST = 1012,           // the number of the sequence's first file
+	CYCLESSPLAT_SEQUENCE_LAST = 1013,            // the number of its last file
+	CYCLESSPLAT_SEQUENCE_OFFSET = 1014,          // added to the document's frame to find the file's number
+	CYCLESSPLAT_SEQUENCE_OUTSIDE = 1015,         // what a frame shows whose number is outside First..Last, or whose file is missing
+		CYCLESSPLAT_SEQUENCE_OUTSIDE_HOLD = 0,     // the first file before the range, the last after it; for a missing file the one before it
+		CYCLESSPLAT_SEQUENCE_OUTSIDE_LOOP = 1,     // the range again from its start
+		CYCLESSPLAT_SEQUENCE_OUTSIDE_PINGPONG = 2, // the range forwards, then backwards, each end shown twice (as OctaneRender's)
+		CYCLESSPLAT_SEQUENCE_OUTSIDE_NOTHING = 3,  // nothing, also for a missing file
+	CYCLESSPLAT_SEQUENCE_DETECT = 1016,          // button: sets First and Last from the files there are
+	CYCLESSPLAT_SEQUENCE_STATUS = 1017,          // a line of text: the files found, and the file of the current frame; not stored
 
 	// The viewport
 	CYCLESSPLAT_DISPLAY = 1100,                  // what stands in for the file in the viewport

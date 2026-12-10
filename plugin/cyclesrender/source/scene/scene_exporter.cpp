@@ -2613,11 +2613,16 @@ maxon::Result<maxon::String> SceneExporter::WriteSplats(SceneWriter& writer, Wri
 	}
 	else
 	{
-		found = ReadSplatSource(leaf.object, _doc, _colors, source, problem);
+		maxon::String note;
+		found = ReadSplatSource(leaf.object, _doc, _colors, source, problem, note);
+		if (note.IsPopulated())
+			writer.Warn(note);
 	}
 	if (!found)
 	{
-		writer.Warn(problem);
+		// (No line for a frame outside a sequence's range that is to show nothing: that is what the object asks for.)
+		if (problem.IsPopulated())
+			writer.Warn(problem);
 		return maxon::String();
 	}
 	// The material: one of Cycles nodes replaces the tint and "lit" (the protocol's `materials`); any other has no way to

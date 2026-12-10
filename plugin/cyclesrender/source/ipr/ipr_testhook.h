@@ -80,7 +80,7 @@ namespace cyclesrender
 /// ({"found", "proxy": {"state", "status", "file", "stamp", "blender", "entries", "box", "source"}}:
 /// scene/proxy_export.h, DescribeProxy) and proxyread [name] first reads the file as its button "Read File" does
 /// (starts a Blender; adds "read" or "error"); splat <name> answers what the Cycles Splat object of that name holds of its
-/// file and draws in the viewport ({"found", "splat": {"status", "count", "sh_degree", "problem", "shown", "reads", "box", "first"}}:
+/// file and draws in the viewport ({"found", "splat": {"status", "count", "sh_degree", "problem", "shown", "reads", "kept", "file", "sequence", "box", "first"}}:
 /// objects/splat_object.h, DescribeSplat). The status also has meshes_exported, meshes_kept, hairs_generated, hairs_kept (Hair objects of the last
 /// export whose hairs were generated, or left as Blender holds them), export_ms
 /// and mesh_ms of the last export.

@@ -769,12 +769,18 @@ static const maxon::Int32 OCTANE_VECTRON_FAMILY[] = { 1050417, 1059119, 1065206,
 
 /// The Gaussian Splat object (OctaneGaussianSplat.h; 0.4.0, G1: scene/octane_splat.h). Its own parameters: the file (GAUSSIANSPLAT_FILE,
 /// a .ply or .spz), the coordinate conversion (0 none, 1 "Rotate X 180", 2 "Rotate Z 180", the default), the numbered file sequence
-/// ("Enable Animation", off; its start and end frame, playback and offset are 3004 to 3007), and a viewport group (3008 to 3016, SH
+/// ("Enable Animation" 3003, off; "Start Frame" 3004 and "End Frame" 3005, 0 and 100 in a new object and set to the numbers of the
+/// files there are when a file is chosen; "Playback" 3006: 0 single, 1 loop, the default, 2 ping-pong; "Offset" 3007; G2b,
+/// measured against Octane's render: the file shown at frame f has the number f + offset in place of the digits in the named
+/// file's name, held at start and end with "single", wrapped into start..end with "loop", and with "ping-pong" forwards and
+/// backwards with each end shown twice; a file that is missing shows nothing), and a viewport group (3008 to 3016, SH
 /// level 3011: the view only). Its render settings are the pins of its dynamic node (OCTANE_NODE_PIN_VALUES; read in c4dpy,
 /// internal/g0/probe_octane.py): tint colour ((1, 1, 1)), alpha min (0.01), covariance bias (0) and scale (1), intensity (1), colour
 /// space (1), shadow strength (0), shadow ray offset (0), lighting mode (0), light pass id (1), clipping mode (0). A texture linked
 /// into the tint lies in OCTANE_NODE_PIN_LINKS.
 static const maxon::Int32 OCTSPLAT_FILE = 3024, OCTSPLAT_CONVERSION = 3025, OCTSPLAT_ANIMATION = 3003;
+static const maxon::Int32 OCTSPLAT_ANIM_START = 3004, OCTSPLAT_ANIM_END = 3005, OCTSPLAT_ANIM_PLAYBACK = 3006, OCTSPLAT_ANIM_OFFSET = 3007;
+static const maxon::Int32 OCTSPLAT_PLAYBACK_SINGLE = 0, OCTSPLAT_PLAYBACK_LOOP = 1, OCTSPLAT_PLAYBACK_PINGPONG = 2;
 static const maxon::Int32 OCTSPLAT_CONVERSION_NONE = 0, OCTSPLAT_CONVERSION_ROTATE_X_180 = 1, OCTSPLAT_CONVERSION_ROTATE_Z_180 = 2;
 static const maxon::Int32 OCTSPLAT_P_TINT = 10853, OCTSPLAT_P_ALPHA_MIN = 12632, OCTSPLAT_P_COVARIANCE_BIAS = 12666, OCTSPLAT_P_COVARIANCE_SCALE = 12667;
 static const maxon::Int32 OCTSPLAT_P_INTENSITY = 10807, OCTSPLAT_P_COLOR_SPACE = 10616, OCTSPLAT_P_SHADOW_STRENGTH = 12663, OCTSPLAT_P_LIGHTING_MODE = 12664;
