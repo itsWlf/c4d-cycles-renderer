@@ -21,8 +21,10 @@ release/
 
 Every release has both parts, built from the same sources and carrying the same version number. Each part can be added to its application as it is:
 
-- **`cycles_render_bridge-<version>.zip`** is installed in Blender 5.0, 5.1, 5.2 or 5.3 with *Edit > Preferences > Get Extensions > Install from Disk…*. Nothing has to be set up: Blender does not even need to be running afterwards, and the extension does not need to stay enabled. The Cinema 4D plugin starts Blender with it when it renders.
+- **`cycles_render_bridge-<version>.zip`** is installed in Blender 5.0, 5.1, 5.2 or 5.3 with *Edit > Preferences > Get Extensions > Install from Disk…*. Nothing has to be set up: Blender does not even need to be running afterwards, and the extension does not need to stay enabled. The Cinema 4D plugin starts Blender with it when it renders. Enabled, it also adds File > Export > "Cycles Render Scene (.crs)" and "Cinema 4D (.c4d)" to that Blender (0.4.0; the second needs Cinema 4D with the plugin on the same machine, its folder set in the add-on's Preferences).
 - **`CyclesRender-<version>-C4D2024-2027-win64.zip`** is unpacked into a plugins folder of Cinema 4D 2024, 2025, 2026 or 2027; the same folder serves all four. It holds one build per version, `cyclesrender_2024.xdl64` to `cyclesrender_2027.xdl64`, and one `res`: each Cinema 4D loads the build of its own version and passes over the others without a message (`docs/reference/c4d-sdk.md`, "Cinema 4D versions"). On its first start the plugin finds a supported Blender (5.0 to 5.3; of several, the one the bridge is installed into, else the newest: 5.3 first, then 5.2, 5.1, 5.0) in its usual place and the bridge in Blender's extensions folder.
+
+Nothing else is needed. Where they are installed, the plugin also reads what a scene holds of Redshift, OctaneRender (measured with OctaneRender Studio+ 2027.1-2.0.5), X-Particles and Cycles 4D (both measured with INSYDIUM Fused 2025.4.2); it needs none of them. The Cycles Splat object, and Octane's Gaussian Splat object, render with Blender 5.3 only. What is supported, and how closely, is in `docs/roadmap.md`, "What is supported".
 
 ## Building a release
 

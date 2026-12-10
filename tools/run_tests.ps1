@@ -65,7 +65,9 @@ without Octane's module for the Cinema 4D version, such a test is "skipped: Octa
 failed (docs\development.md, "Tests"). X-Particles (0.4.0, X1) the same way, field XParticles: from the folder
 XParticles of the Cinema 4D installation under test ($xpFolder, where its installer puts it), in starts of their
 own, one at a time (X-Particles checks its licence online at every start); "skipped: X-Particles not found" where
-that folder is not.
+that folder is not. A test whose entry has the field Needs (a file from the repository root that is not
+published and not made by the test, such as a scene made by hand) is "skipped: ... not found" while that file is
+missing.
 
 Bridge tests need only Blender. Cinema 4D tests run in c4dpy (no window) with the plugin from
 build\plugin and the bridge from the repository. Tests that need the same start settings
@@ -373,6 +375,13 @@ $c4dTests = @(
   # node, the MaterialX texture nodes (values, placement on 8 x 8 points a plane, the noises by their statistics), what is not
   # translated named. Field Octane.
   @{ Name = "octane_materialx"; Octane = $true
+     Covers = @("${P}materials/octane_materialx.*", "${P}materials/octane_materialx_nodes.cpp", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*",
+                "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
+  # A scene whose materials came from real .mtlx files through Octane's own "Import MaterialX" (0.4.0, M), against OctaneRender
+  # itself: which node kinds, pins and links the import made, and each material alone on a ball and on a plane; what is not
+  # translated fails. The import is a menu entry with a file dialog, so the scene is made by hand and kept with the local
+  # scenes: field Needs, skipped while it is missing. Field Octane.
+  @{ Name = "octane_materialx_import"; Octane = $true; Needs = "internal\Test Scenes\materialx\materialx_imported.c4d"
      Covers = @("${P}materials/octane_materialx.*", "${P}materials/octane_materialx_nodes.cpp", "${P}materials/octane_pins.h", "${P}materials/octane_layers.*",
                 "${P}materials/octane_nodes.*", "${P}materials/octane_placement.cpp", "${P}scene/octane_ids.h", "tests/c4d/lib/octane.py") },
   # Octane's Hair material (0.4.0, O8), against OctaneRender itself: as Blender's Principled Hair BSDF on a mesh (albedo, roughness,
@@ -1004,8 +1013,11 @@ function Get-StartSettings($test) {
   return $settings
 }
 $groups = [ordered]@{}
+# Tests whose file (field Needs) is missing: left out of every start and reported as skipped below.
+$needsMissing = @()
 foreach ($test in $c4dTests) {
   if (-not (Wanted $test.Name)) { continue }
+  if ($test.Needs -and -not (Test-Path $test.Needs)) { $needsMissing += $test; continue }
   $settings = Get-StartSettings $test
   $label = @($settings.Keys | Sort-Object | ForEach-Object { "$($_)=$($settings[$_])" }) -join " "
   # Window tests start alone; with -ShareWindowStart they share a start of the regular Cinema 4D as c4dpy tests
@@ -1221,6 +1233,7 @@ function Invoke-C4DStart($start, $extra = "") {
   if ($start.Tests.Count -gt 1) { Write-Output ("   start '{0}': {1:N0} s in all, {2:N0} s of them starting and quitting Cinema 4D and between tests; output in {0}.txt" -f $start.Name, $wall, ($wall - $scriptSeconds)) }
 }
 
+foreach ($test in $needsMissing) { Add-Skipped $test.Name "$($test.Needs) not found (made by hand, kept on the developer's machine)" }
 foreach ($start in $starts) {
   if ($start.Tests[0].Octane -and -not $octaneThere) {
     foreach ($test in $start.Tests) { Add-Skipped $test.Name "Octane not found (no c4doctane-$c4dYear.xdl64 in $octaneFolder)" }
