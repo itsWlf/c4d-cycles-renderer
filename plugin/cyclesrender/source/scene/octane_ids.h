@@ -588,6 +588,14 @@ static const maxon::Int32 LIGHTTAG_ANALYTIC_SPREAD = 1191, LIGHTTAG_ANALYTIC_HAR
 static const maxon::Int32 LIGHTTAG_POST_VOLUME = 1194, LIGHTTAG_NOT_TOON = 1195, LIGHTTAG_DIRECTIONAL_SPREAD = 1196, LIGHTTAG_ANALYTIC_NORMALIZE = 1197;
 static const maxon::Int32 LIGHTTAG_VISIBLE_SCATTERING = 1198, LIGHTTAG_TRACE_SETS = 1199;
 static const maxon::Int32 LIGHTTAG_TYPE_TEXTURE = 1, LIGHTTAG_PRIMITIVE_ANALYTIC = 2;
+/// The Spotlight distribution (ID_OCTANE_SPOTLIGHT_DIST_TEX, SpotlightDistribution.h), linked into the Light tag's "Distribution"
+/// (0.5.0: scene/octane_light.cpp): its orientation (SPOTDIST_TEX_ORIENT: 0 in a new shader, rendered as 1; 1 the surface normal,
+/// 2 a direction in world space, 3 a direction in the light's space, 4 a target point in world space, which its description's menu
+/// lacks, 5 a target point in the light's space), the direction or target (a vector, (0, -1, 0) in a new shader), the cone angle (the
+/// full angle in degrees, 60) and the hardness (0.75); defaults read from a new shader in c4dpy.
+static const maxon::Int32 OCTANE_SPOTLIGHT_DISTRIBUTION = 1056196, SPOTDIST_ORIENTATION = 1140, SPOTDIST_VECTOR = 1141, SPOTDIST_CONE = 1142;
+static const maxon::Int32 SPOTDIST_HARDNESS = 1143, SPOTDIST_DIRECTION_WORLD = 2, SPOTDIST_DIRECTION_OBJECT = 3, SPOTDIST_TARGET_WORLD = 4;
+static const maxon::Int32 SPOTDIST_TARGET_OBJECT = 5;
 
 /// The Environment tag (ID_OCTANE_ENVIRONMENT_TAG) on a Sky object (octaneEnvironmentTag.h, an enum from 1150): ENVIRONMENTTAG_
 /// TEXTURE (a link: RGB Spectrum, Float, an Image Texture), _POWER, _ROTX and _ROTY (turns, -1..1: measured, offsets of the
@@ -699,7 +707,8 @@ static const maxon::Int32 DISPLACEMENT_SUBD_LEVEL = 2062, DISPLACEMENT_INPUT_AXE
 static const maxon::Int32 DISPLACEMENT_TYPE_TEXTURE = 0, DISPLACEMENT_TYPE_VERTEX = 1;
 
 // --- What else an Octane scene has (0.4.0: scene/octane_notes.h; the Camera tag's Imager and thin lens and the Object tag's camera
-// and shadow visibility are translated: scene/octane_camera.h, the walk) ------------------------------------------------
+// and shadow visibility are translated: scene/octane_camera.h, the walk; the Object tag's general visibility, instance ID and light
+// pass mask since 0.5.0: scene/octane_object.h) -------------------------------------------------------------------------------
 // What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (c4dpy, 2026-12-07): 18 objects, 6 tags, one
 // video post (the renderer) and one scene hook (1030798, Octane's own bookkeeping). Defaults and types are the run-time descriptions
 // of a new tag or object, dumped there; the parameter ids are the enums of the description files named.
@@ -729,6 +738,19 @@ static const maxon::Int32 OCTCAM_RESPONSE_SRGB = 5401, OCTCAM_TYPE_THINLENS = 0;
 /// hidden OCTANECAMERA_FOCALLENGTH (1542, 35), evaluated, into the camera's focal length over twice the f-number; measured).
 static const maxon::Int32 OCTCAM_FOCAL_DEPTH = 1418, OCTCAM_AUTO_FOCUS = 1419, OCTCAM_APERTURE_EDGE = 1444, OCTCAM_BOKEH_SIDES = 1474;
 static const maxon::Int32 OCTCAM_BOKEH_ROTATION = 1475, OCTCAM_BOKEH_ROUNDNESS = 1476, OCTCAM_APERTURE_ASPECT = 1459, OCTCAM_FSTOP = 1457;
+/// The Universal camera (camera type 5; 0.5.0, its depth of field translated in its mode Thinlens): OCT_UNICAM_MODE ("Camera mode" 1492:
+/// 1 Thinlens, the default, 2 Orthographic, 3 Fisheye, 4 Equirectangular, 5 Cubemap), the depth of field of the thin lens's ids (aperture,
+/// auto focus, focal depth, aspect, edge, blade count, rotation, roundedness) and its own: OCT_UNICAM_APERTURE_SHAPE (1515: 1 Circular, the
+/// default, round whatever the blades; 2 Polygonal, the blades as the thin lens's bokeh; 3 Notched; 4 Custom, a texture
+/// OCT_UNICAM_APERTURE_TEXTURE 1507), OCT_UNICAM_CENT_OBSTRUCTION (1512, 0), the notch's position and scale (1513, 1514), the optical
+/// vignetting's distance and scale (1544, 0; 1545, 1), the split-focus diopter (1546, off), the aberrations (spherical 1502, coma 1503,
+/// astigmatism 1504, field curvature 1505, all 0) and the distortion (texture switch 1497, spherical 1499, barrel 1500, its corners 1501).
+/// The run-time description dumped with the type set to 5 (2026-12-21).
+static const maxon::Int32 OCTCAM_TYPE_UNIVERSAL = 5, OCTCAM_UNIVERSAL_MODE = 1492, OCTCAM_UNIVERSAL_THINLENS = 1, OCTCAM_APERTURE_SHAPE = 1515;
+static const maxon::Int32 OCTCAM_SHAPE_CIRCULAR = 1, OCTCAM_SHAPE_POLYGONAL = 2, OCTCAM_SHAPE_NOTCHED = 3, OCTCAM_SHAPE_CUSTOM = 4;
+static const maxon::Int32 OCTCAM_OBSTRUCTION = 1512, OCTCAM_OPTICAL_VIGNETTING = 1544, OCTCAM_OPTICAL_VIGNETTING_SCALE = 1545, OCTCAM_SPLIT_FOCUS = 1546;
+static const maxon::Int32 OCTCAM_ABERRATION_FIRST = 1502, OCTCAM_ABERRATION_LAST = 1505, OCTCAM_DISTORTION_TEXTURE = 1497;
+static const maxon::Int32 OCTCAM_SPHERICAL_DISTORTION = 1499, OCTCAM_BARREL = 1500, OCTCAM_BARREL_CORNERS = 1501;
 /// The post processing, under CAM_POSTENABLED (OCTCAM_POST; 0.4.0: scene/octane_camera.h, ReadOctanePost), the enum of
 /// OctaneCameraexp.h from 1520, defaults of a new tag dumped: CAM_BOOMPOWER ("Bloom power", 1,
 /// 0.001 to 100000), CAM_GLAREPOWER (0.1), CAM_GLARE_RAY_AMOUNT (3), CAM_GLARE_ANGLE (15, degrees, -90 to 90), CAM_GLARE_BLUR (0.001,
@@ -742,17 +764,29 @@ static const maxon::Int32 OCTCAM_SPREAD_END = 1565, OCTCAM_CHROMATIC_ABERRATION 
 static const maxon::Int32 OCTCAM_LIGHT_BEAMS = 1569, OCTCAM_POST_FOG = 1570, OCTCAM_SCALE_WITH_FILM = 1581, OCTCAM_REALISTIC_CHROMATIC_ABERRATION = 1584;
 
 /// The Object tag (ID_OCTANE_OBJECTTAG, OctaneObjectTag.h): OBJECTTAG_VISIBILITY ("General visibility", 1), _CAM_VISIBILITY (on),
-/// _SHADOW_VISIBILITY (on), _DIRT_VIS, _ROUNDEDGE_VIS, _CURVATURE_VIS (on), _LAYERID (1), _BAKEID (1), _OBJECT_MOBLUR ("Enable motion
-/// data": 0 Disabled, 1 Transform, the default, 2 Transform/vertex, 3 Vertex speed), _SUBDIV_LEVEL (0), _RENDER_AS_HAIR (off),
-/// OBJTAG_PARTICLE_ENABLE (0 none), OBJTAG_MESHLET_ENABLE (off), OBJECTTAG_USE_LGHT_MASK (1327 enabled, the default; 1328 disabled)
-/// with the light pass switches _LIGHTID_S (sun), _E (environment), _1 to _8 (1331 to 1338) and _9 to _20 (1345 to 1356), all on.
+/// _SHADOW_VISIBILITY (on), _DIRT_VIS, _ROUNDEDGE_VIS, _CURVATURE_VIS (on), _INSTANCE_ID (0, at least -1), _LAYERID (1), _BAKEID (1),
+/// _OBJECT_MOBLUR ("Enable motion data": 0 Disabled, 1 Transform, the default, 2 Transform/vertex, 3 Vertex speed), _SUBDIV_LEVEL (0),
+/// _RENDER_AS_HAIR (off), OBJTAG_PARTICLE_ENABLE (0 none), OBJTAG_MESHLET_ENABLE (off), OBJECTTAG_USE_LGHT_MASK (1327 enabled, the
+/// default; 1328 disabled) with the light pass switches _LIGHTID_S (sun), _E (environment), _1 to _8 (1331 to 1338) and _9 to _20
+/// (1345 to 1356), all on. Camera and shadow visibility, general visibility, the instance ID and the light pass mask are translated
+/// (0.4.0 and 0.5.0: scene/octane_object.h).
 static const maxon::Int32 OCTANE_OBJECT_TAG = 1029603;
 static const maxon::Int32 OBJTAG_VISIBILITY = 1282, OBJTAG_CAMERA_VISIBILITY = 1283, OBJTAG_SHADOW_VISIBILITY = 1284, OBJTAG_DIRT_VISIBILITY = 1339;
 static const maxon::Int32 OBJTAG_ROUNDEDGE_VISIBILITY = 1502, OBJTAG_CURVATURE_VISIBILITY = 1343, OBJTAG_LAYER_ID = 1288, OBJTAG_BAKE_ID = 1310;
 static const maxon::Int32 OBJTAG_MOTION_BLUR = 1285, OBJTAG_SUBDIVISION = 1291, OBJTAG_RENDER_AS_HAIR = 1303, OBJTAG_PARTICLES = 1295;
 static const maxon::Int32 OBJTAG_MESHLET = 1508, OBJTAG_LIGHT_MASK = 1326, OBJTAG_LIGHT_MASK_ENABLED = 1327;
 static const maxon::Int32 OBJTAG_LIGHT_SUN = 1329, OBJTAG_LIGHT_ENVIRONMENT = 1330, OBJTAG_LIGHT_1 = 1331, OBJTAG_LIGHT_9 = 1345;
-static const maxon::Int32 OBJTAG_MOTION_BLUR_TRANSFORM = 1;
+static const maxon::Int32 OBJTAG_MOTION_BLUR_TRANSFORM = 1, OBJTAG_INSTANCE_ID = 1324;
+/// The light pass IDs the mask has switches for (1 to 20; OCTANE_LIGHT_TAG's LIGHTTAG_PASS_ID).
+static const maxon::Int32 OBJTAG_LIGHT_PASSES = 20;
+
+/// The Instance Range texture (ID_INSTANCE_RANGE_TEXTURE, InstanceRange.h): INST_RANGE_MAX_ID (0), INST_RANGE_INVERT (off). The
+/// Instance Highlight texture (ID_OCTANE_INSTANCE_HIGHLIGHT, InstanceHighlight.h; its description is made at run time and was dumped):
+/// the highlight colour (1200, white) and its link, the regular colour (1202, black) and its link, the instance ID (1204, a float, 0),
+/// "Swap colors" (1205, off). Both read the Object tag's instance ID (0.5.0: materials/octane_nodes.cpp).
+static const maxon::Int32 OCTANE_INSTANCE_RANGE = 1039376, INSTANCE_RANGE_MAX = 1160, INSTANCE_RANGE_INVERT = 1161;
+static const maxon::Int32 OCTANE_INSTANCE_HIGHLIGHT = 1060155, HIGHLIGHT_COLOR = 1200, HIGHLIGHT_COLOR_LINK = 1201, HIGHLIGHT_REGULAR = 1202;
+static const maxon::Int32 HIGHLIGHT_REGULAR_LINK = 1203, HIGHLIGHT_ID = 1204, HIGHLIGHT_SWAP = 1205;
 
 /// The Rest Position tag (ID_OCTANE_REST_POSITION_TAG, OctaneRestPositionTag.h): REST_POSITION_TAG_ENABLED (on).
 static const maxon::Int32 OCTANE_REST_POSITION_TAG = 1065101, RESTPOSITION_ENABLED = 1001;

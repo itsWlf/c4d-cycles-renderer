@@ -26,6 +26,7 @@
 #include "ocyclesfog.h"
 #include "ocyclesproxy.h"
 #include "ocycleslight.h"
+#include "tcycleslight.h"
 #include "tcompositing.h"
 #include "tcyclesobject.h"
 #include "ttexture.h"
@@ -56,6 +57,7 @@
 #include "octane_ids.h"
 #include "octane_light.h"
 #include "octane_notes.h"
+#include "octane_object.h"
 #include "octane_scatter.h"
 #include "octane_splat.h"
 #include "octane_volume.h"
@@ -636,6 +638,7 @@ maxon::Result<void> SceneExporter::AddMeshLeaf(cinema::BaseObject* object, const
 	leaf.followable = inherited.followable;
 	leaf.linkTag = inherited.linkTag;
 	leaf.shadowLinkTag = inherited.shadowLinkTag;
+	leaf.octaneTag = inherited.octaneTag;
 	leaf.visibility = inherited.visibility;
 	leaf.nameKey = NameKey(inherited.keyPath);
 	leaf.objectId = inherited.objectId;
@@ -944,12 +947,14 @@ maxon::Result<void> SceneExporter::WalkScatter(cinema::BaseObject* op, const cin
 // What the Octane Object tag of @p op hands to it and everything below it (Walk; 0.4.0): its camera and shadow visibility, until
 // another one, as a Compositing tag's (measured against Octane: a tag at its defaults below one that hides shows its object again).
 // Blender's camera and shadow ray visibility are Octane's: hidden from the camera, the object still casts its shadow and is seen in a
-// mirror and through glass; without its shadow it is still seen (docs/reference/c4d-sdk.md, "Octane").
-static void InheritOctaneObjectTag(const cinema::BaseObject* op, ObjectVisibility& visibility)
+// mirror and through glass; without its shadow it is still seen (docs/reference/c4d-sdk.md, "Octane"). The tag itself is handed on
+// too (0.5.0), for its general visibility, instance ID and light pass mask, which follow the same rule (measured: scene/octane_object.h).
+static void InheritOctaneObjectTag(const cinema::BaseObject* op, ObjectVisibility& visibility, const cinema::BaseTag*& octaneTag)
 {
-	const cinema::BaseTag* const tag = op->GetTag(OCTANE_OBJECT_TAG);
+	const cinema::BaseTag* const tag = FindOctaneObjectTag(op);
 	if (!tag)
 		return;
+	octaneTag = tag;
 	visibility.camera = GetBoolParameter(tag, OBJTAG_CAMERA_VISIBILITY, true);
 	visibility.shadow = GetBoolParameter(tag, OBJTAG_SHADOW_VISIBILITY, true);
 }
@@ -1175,7 +1180,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	InheritCompositingTag(op, inherited) iferr_return;
 
 	// An Octane Object tag (0.4.0) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
-	InheritOctaneObjectTag(op, inherited.visibility);
+	InheritOctaneObjectTag(op, inherited.visibility, inherited.octaneTag);
 	if (_settings.cycles4dTags)
 		InheritCycles4DObjectTag(op, inherited.visibility);   // Cycles 4D's cyObject tag (0.4.0), the same way
 	InheritObjectTags(op, key, inCache, inherited);
@@ -1319,6 +1324,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.followable = inherited.followable;
 			leaf.linkTag = inherited.linkTag;
 			leaf.shadowLinkTag = inherited.shadowLinkTag;
+			leaf.octaneTag = inherited.octaneTag;
 			leaf.visibility = inherited.visibility;
 			_leaves.Append(std::move(leaf)) iferr_return;
 		}
@@ -1363,6 +1369,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.followable = inherited.followable;
 			leaf.linkTag = inherited.linkTag;
 			leaf.shadowLinkTag = inherited.shadowLinkTag;
+			leaf.octaneTag = inherited.octaneTag;
 			leaf.visibility = inherited.visibility;
 			_leaves.Append(std::move(leaf)) iferr_return;
 			// What the proxy does not take from its own tags.
@@ -1827,6 +1834,8 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 		// Polygons without a material show the object's display colour where it has one (0.3.0).
 		cinema::Vector displayColor;
 		const maxon::Bool displayed = layers.IsEmpty() && GetDisplayColor(leaf.object, leaf.ownerObject, displayColor);
+		// The Octane Object tag's general visibility dissolves what the object wears (0.5.0: scene/octane_object.h).
+		const maxon::Float64 dissolve = GetOctaneGeneralVisibility(leaf.octaneTag);
 		maxon::String materialId;
 		if (leaf.cycles4dLight)
 		{
@@ -1835,11 +1844,11 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 		}
 		else if (displayed)
 		{
-			materialId = state.materials.GetDisplayColorMaterialId(displayColor) iferr_return;
+			materialId = state.materials.GetDisplayColorMaterialId(displayColor, dissolve) iferr_return;
 		}
 		else
 		{
-			materialId = state.materials.GetMaterialId(layers) iferr_return;
+			materialId = state.materials.GetMaterialId(layers, dissolve) iferr_return;
 		}
 		resolved.materialIds.Append(materialId) iferr_return;
 		if (const maxon::BaseArray<maxon::String>* const reads = state.materials.GetReads(materialId))
@@ -2019,6 +2028,18 @@ maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, 
 		if (name == maxon::String(OBJECT_RS_DISPLACEMENT_MAX))
 		{
 			add(name, NumberText(leaf.rsDisplacementMax >= 0.0 ? leaf.rsDisplacementMax : 1e9));
+			continue;
+		}
+		// The Octane Object tag's instance ID, which Octane's Instance Range and Instance Highlight read (0.5.0).
+		if (name == maxon::String(OBJECT_OCTANE_INSTANCE_ID))
+		{
+			add(name, FormatString("@", GetOctaneInstanceId(leaf.octaneTag)));
+			// Octane gives copies IDs of its own (measured: a Cloner's copies render an Instance Range of 1, inverted or not).
+			if (perCopy && leaf.ownerObject)
+			{
+				writer.Warn(FormatString("Object \"@\": Octane's instance IDs of its copies are not translated; an Instance Range or Instance Highlight reads the "
+					"Octane Object tag's ID of what they show.", leaf.ownerObject->GetName()));
+			}
 			continue;
 		}
 		// An object setting, not a property (WithMaterialSettings).
@@ -2226,12 +2247,22 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 	// the light's shadow, and whether the objects below it count too; an include list lights, and lets cast shadows,
 	// only what it names with those switches, nothing when it names nothing.
 	const maxon::Int32 lightType = light.object->GetType();
-	// An Octane light follows its Project tab only while the render settings' "C4D Light Linking" is on (0.4.0: measured).
-	if (IsOctaneLight(light.object) && !OctaneFollowsLightLists(_doc))
-		return false;
-	const maxon::Bool own = lightType == ID_LIGHT_OBJECT;
-	const maxon::Bool redshift = lightType == Orslight;
-	const cinema::GeData data = GetParameterData(light.object, own ? CYCLESLIGHT_LINKING_LIST : redshift ? maxon::Int32(REDSHIFT_LIGHT_EXCLUSION_LIST) : maxon::Int32(LIGHT_EXCLUSION_LIST));
+	// A Cycles Light tag whose Light Linking tab is on (0.5.0) replaces the light's own list with its own, which has the Cycles Light
+	// object's ids and meaning, whatever the light is (as the tag's other tabs win over the light's own values).
+	const cinema::BaseTag* const lightTag = lightType == ID_LIGHT_OBJECT ? nullptr : FindLightTag(light.object);
+	const maxon::Bool tagList = lightTag && GetBoolParameter(lightTag, CYCLESLIGHTTAG_LINKING_ENABLE, false);
+	static_assert(maxon::Int32(CYCLESLIGHTTAG_LINKING_MODE) == maxon::Int32(CYCLESLIGHT_LINKING_MODE) &&
+		maxon::Int32(CYCLESLIGHTTAG_LINKING_LIST) == maxon::Int32(CYCLESLIGHT_LINKING_LIST) &&
+		maxon::Int32(CYCLESLIGHTTAG_LINKING_MODE_INCLUDE) == maxon::Int32(CYCLESLIGHT_LINKING_MODE_INCLUDE), "The light tag's list is the Cycles Light object's.");
+	const cinema::BaseList2D* const listOwner = tagList ? static_cast<const cinema::BaseList2D*>(lightTag) : light.object;
+	// An Octane light follows its Project tab only while the render settings' "C4D Light Linking" is on (0.4.0: measured); the Octane
+	// Object tags' light pass masks count whatever it says (0.5.0: measured, scene/octane_object.h).
+	const maxon::Bool ownList = tagList || !IsOctaneLight(light.object) || OctaneFollowsLightLists(_doc);
+	const maxon::Int32 pass = GetOctaneLightPass(light.object);
+	const maxon::Bool own = lightType == ID_LIGHT_OBJECT || tagList;
+	const maxon::Bool redshift = lightType == Orslight && !tagList;
+	const cinema::GeData data = ownList ? GetParameterData(listOwner, own ? CYCLESLIGHT_LINKING_LIST : redshift ? maxon::Int32(REDSHIFT_LIGHT_EXCLUSION_LIST) :
+		maxon::Int32(LIGHT_EXCLUSION_LIST)) : cinema::GeData();
 	const cinema::InExcludeData* const list = data.GetCustomDataType<cinema::InExcludeData>();
 	const maxon::Int32 count = list ? list->GetObjectCount() : 0;
 	struct Listed
@@ -2248,9 +2279,12 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 			listed.Append(Listed { entry, redshift ? list->GetFlags(i) : ALL_FLAGS }) iferr_return;
 		}
 	}
+	// (Without its own list the light lights everything but what the masks keep from it.)
 	maxon::Bool includes = false;
-	if (own)
-		includes = GetIntParameter(light.object, CYCLESLIGHT_LINKING_MODE, CYCLESLIGHT_LINKING_MODE_EXCLUDE) == CYCLESLIGHT_LINKING_MODE_INCLUDE;
+	if (!ownList)
+		includes = false;
+	else if (own)
+		includes = GetIntParameter(listOwner, CYCLESLIGHT_LINKING_MODE, CYCLESLIGHT_LINKING_MODE_EXCLUDE) == CYCLESLIGHT_LINKING_MODE_INCLUDE;
 	else if (redshift)
 		includes = GetIntParameter(light.object, REDSHIFT_LIGHT_EXCLUSION_MODE, REDSHIFT_LIGHT_EXCLUSION_MODE_EXCLUDE) == REDSHIFT_LIGHT_EXCLUSION_MODE_INCLUDE;
 	else
@@ -2303,11 +2337,13 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 			continue;
 		const maxon::String& itemId = itemIds[index];
 		const maxon::Bool lightKept = leaf.linkTag && TagKeepsLight(_doc, leaf.linkTag, CYCLESOBJECT_LINKING_MODE, CYCLESOBJECT_LINKING_LIGHTS, light.object);
-		if (lightKept && !kept.Contains(itemId))
+		// An Octane Object tag's light pass mask keeps the light from the object and leaves its shadow (0.5.0: measured).
+		const maxon::Bool masked = OctaneMaskKeepsLight(leaf.octaneTag, pass);
+		if ((lightKept || masked) && !kept.Contains(itemId))
 		{
 			kept.Append(itemId) iferr_return;
 		}
-		shadowTags = shadowTags || leaf.shadowLinkTag;
+		shadowTags = shadowTags || leaf.shadowLinkTag || masked;
 		const maxon::Bool shadowKept = leaf.shadowLinkTag
 			? TagKeepsLight(_doc, leaf.shadowLinkTag, CYCLESOBJECT_SHADOW_LINKING_MODE, CYCLESOBJECT_SHADOW_LINKING_LIGHTS, light.object) : lightKept;
 		if (shadowKept && !keptShadows.Contains(itemId))
@@ -2571,6 +2607,7 @@ maxon::Result<void> SceneExporter::AddSplatLeaf(cinema::BaseObject* op, const ci
 	leaf.followable = inherited.followable;
 	leaf.linkTag = inherited.linkTag;
 	leaf.shadowLinkTag = inherited.shadowLinkTag;
+	leaf.octaneTag = inherited.octaneTag;
 	leaf.visibility = inherited.visibility;
 	_leaves.Append(std::move(leaf)) iferr_return;
 	return maxon::OK;
@@ -3498,7 +3535,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			cameraMotion[1] = _motionClose->camera;
 		}
 		ExportCamera(writer, _coords, camera, _settings.depthOfField, _settings.eevee && _settings.blenderVersion < EEVEE_PANORAMA_VERSION, CameraFraming::Full(_settings.width, _settings.height, _settings.pixelAspect),
-			moves ? cameraMotion : nullptr) iferr_return;
+			moves ? cameraMotion : nullptr, _settings.eevee) iferr_return;
 		// The camera's effects (the Imager tab of its Cycles Camera tag). Without any there is no item,
 		// and Blender's compositor stays off.
 		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager, _settings.octanePost,

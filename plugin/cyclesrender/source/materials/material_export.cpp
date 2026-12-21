@@ -1594,7 +1594,7 @@ maxon::Result<maxon::String> MaterialExporter::GetBakedImageId(cinema::BaseShade
 	return id;
 }
 
-maxon::Result<void> MaterialExporter::WritePlainMaterial(const maxon::String& id, const cinema::Vector& color, maxon::Float64 specular)
+maxon::Result<void> MaterialExporter::WritePlainMaterial(const maxon::String& id, const cinema::Vector& color, maxon::Float64 specular, maxon::Float64 dissolve)
 {
 	iferr_scope;
 
@@ -1604,7 +1604,8 @@ maxon::Result<void> MaterialExporter::WritePlainMaterial(const maxon::String& id
 	graph.SetInput(bsdf, "Base Color", color);
 	graph.SetInput(bsdf, "Roughness", 0.5);
 	graph.SetInput(bsdf, "Specular IOR Level", specular);
-	graph.Link(NodeOutput { bsdf, "BSDF"_s }, output, "Surface") iferr_return;
+	const NodeOutput surface = Dissolve(graph, NodeOutput { bsdf, "BSDF"_s }, dissolve) iferr_return;
+	graph.Link(surface, output, "Surface") iferr_return;
 
 	JsonWriter& json = _writer.BeginItem("material", id);
 	graph.Write(json);
@@ -1797,6 +1798,7 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 			surface = layerSurface;
 		}
 	}
+	surface = Dissolve(graph, surface, _dissolve) iferr_return;
 	graph.Link(surface, output, "Surface") iferr_return;
 	if (displacement.IsValid())
 	{
@@ -1895,11 +1897,30 @@ maxon::Result<maxon::String> MaterialExporter::GetMaterialId(cinema::BaseMateria
 	return GetMaterialId(layers);
 }
 
-maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const cinema::Vector& color)
+// The key a dissolve adds to a material's (GetMaterialId with a dissolve): empty at 1.
+static maxon::String DissolveKey(maxon::Float64 dissolve)
+{
+	return dissolve < 1.0 ? FormatString("dissolve:@;", maxon::String::FloatToString(maxon::Max(dissolve, 0.0), -1, 9)) : maxon::String();
+}
+
+maxon::Result<NodeOutput> MaterialExporter::Dissolve(NodeGraph& graph, const NodeOutput& surface, maxon::Float64 dissolve)
+{
+	iferr_scope;
+	if (dissolve >= 1.0 || !surface.IsValid())
+		return surface;
+	const maxon::Int transparent = graph.Add("ShaderNodeBsdfTransparent") iferr_return;
+	const maxon::Int mix = graph.Add("ShaderNodeMixShader") iferr_return;
+	graph.SetInput(mix, "Fac", maxon::Max(dissolve, 0.0));
+	graph.Link(NodeOutput { transparent, "BSDF"_s }, mix, 1) iferr_return;
+	graph.Link(surface, mix, 2) iferr_return;
+	return NodeOutput { mix, "Shader"_s };
+}
+
+maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const cinema::Vector& color, maxon::Float64 dissolve)
 {
 	iferr_scope;
 	const maxon::String key = FormatString("display:@,@,@", maxon::String::FloatToString(color.x, -1, 9), maxon::String::FloatToString(color.y, -1, 9),
-		maxon::String::FloatToString(color.z, -1, 9));
+		maxon::String::FloatToString(color.z, -1, 9)) + DissolveKey(dissolve);
 	if (_known)
 	{
 		// Only what an earlier export wrote (SetKnownIds).
@@ -1912,7 +1933,7 @@ maxon::Result<maxon::String> MaterialExporter::GetDisplayColorMaterialId(const c
 	const maxon::String id = FormatString("material_display_@", _materials.GetCount());
 	_materials.Insert(key, id) iferr_return;
 	// As the default material (GetMaterialId with no layers), in another colour.
-	WritePlainMaterial(id, _colors.Input(color), _redshiftScene ? 0.0 : 0.5) iferr_return;
+	WritePlainMaterial(id, _colors.Input(color), _redshiftScene ? 0.0 : 0.5, dissolve) iferr_return;
 	return id;
 }
 
@@ -2051,6 +2072,48 @@ maxon::Result<maxon::String> MaterialExporter::GetMaterialId(const maxon::BaseAr
 	const maxon::String id = FormatString("material_@", _materials.GetCount());
 	_materials.Insert(key, id) iferr_return;
 	// (Materials are written one after the other, never one inside another: a list of its own suffices.)
+	_currentReads.Reset();
+	WriteLayers(layers, id) iferr_return;
+	if (!_currentReads.IsEmpty())
+	{
+		_reads.Insert(id, std::move(_currentReads)) iferr_return;
+		_currentReads.Reset();
+	}
+	return id;
+}
+
+maxon::Result<maxon::String> MaterialExporter::GetMaterialId(const maxon::BaseArray<MaterialLayer>& layers, maxon::Float64 dissolve)
+{
+	iferr_scope;
+	if (dissolve >= 1.0)
+		return GetMaterialId(layers);
+	// The key of the stack as GetMaterialId(layers) makes it ("default" for none), and the dissolve.
+	maxon::String key = layers.IsEmpty() ? "default;"_s : maxon::String();
+	for (const MaterialLayer& layer : layers)
+		key += FormatString("@:@;", maxon::String::HexToString(maxon::UInt64(reinterpret_cast<maxon::UInt>(layer.material)), false), layer.mapping.GetKey());
+	key += DissolveKey(dissolve);
+	if (_known)
+	{
+		const auto* const known = _known->ids.Find(key);
+		_unknown = _unknown || !known;
+		return known ? known->GetValue() : maxon::String();
+	}
+	if (const auto* const known = _materials.Find(key))
+		return known->GetValue();
+	const maxon::String id = FormatString("material_@", _materials.GetCount());
+	_materials.Insert(key, id) iferr_return;
+	if (layers.IsEmpty())
+	{
+		// The default material (GetMaterialId with no layers), dissolved.
+		WritePlainMaterial(id, cinema::Vector(_colors.IsOcio() ? DEFAULT_GREY_OCIO : 0.604), _redshiftScene ? 0.0 : 0.5, dissolve) iferr_return;
+		return id;
+	}
+	// Translate() mixes the stack's surface with the Transparent BSDF before it links it to the output.
+	_dissolve = dissolve;
+	finally
+	{
+		_dissolve = 1.0;
+	};
 	_currentReads.Reset();
 	WriteLayers(layers, id) iferr_return;
 	if (!_currentReads.IsEmpty())

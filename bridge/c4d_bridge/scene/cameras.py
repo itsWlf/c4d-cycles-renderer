@@ -1,10 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Camera builder."""
 
+import hashlib
+import os
+
 import bpy
 from mathutils import Matrix
 
 from .common import matrix_from, place
+
+# The custom property of a camera's data that says what its custom (OSL) lens was compiled from, so that a camera moved in the
+# viewport is not compiled again (compiling takes a few tenths of a second).
+_CUSTOM_KEY = "c4d_custom_lens"
+# The Cycles back ends whose kernels run an OSL camera: the CPU and OptiX (measured with Blender 5.2.3 on an RTX 4090: the same
+# picture as the CPU's with OptiX, black with CUDA; Cycles' devices with OSL are the CPU and OptiX).
+_OSL_CAMERA_BACKENDS = ("OPTIX",)
 
 # Blender's panorama settings a `camera` item may carry in `panorama` (properties of the camera
 # since Blender 4.x; they used to live on camera.cycles).
@@ -48,12 +58,114 @@ def remove_shear_parent(obj):
         bpy.data.objects.remove(parent)
 
 
+def _osl_camera_device_problem(scene):
+    """Why Cycles cannot run an OSL camera with the scene's device, or None where it can (or the engine is not Cycles)."""
+    if scene.render.engine != 'CYCLES' or scene.cycles.device != 'GPU':
+        return None
+    try:
+        backend = bpy.context.preferences.addons["cycles"].preferences.compute_device_type
+    except (KeyError, AttributeError):
+        return None
+    if backend in _OSL_CAMERA_BACKENDS or backend == 'NONE':
+        return None
+    return f"Cycles runs a custom (OSL) camera on the CPU or with OptiX only, and renders on {backend} here"
+
+
+def _custom_value(current, value):
+    """`value` of the protocol as the type of the parameter's value `current` holds, or None where it cannot be."""
+    if isinstance(current, bool):
+        return bool(value) if isinstance(value, (bool, int, float)) else None
+    if isinstance(current, int):
+        return int(round(value)) if isinstance(value, (bool, int, float)) else None
+    if isinstance(current, float):
+        return float(value) if isinstance(value, (bool, int, float)) else None
+    if isinstance(current, str):
+        return value if isinstance(value, str) else None
+    # An array (a point, vector or colour): as many numbers.
+    try:
+        length = len(current)
+    except TypeError:
+        return None
+    if isinstance(value, list) and len(value) == length and all(isinstance(v, (int, float)) for v in value):
+        kind = type(current[0]) if length else float
+        return tuple(kind(v) for v in value)
+    return None
+
+
+def _custom_lens(scene, camera, item):
+    """Blender's custom camera (Blender 5.0 and later) of the OSL script of the item's `custom` (protocol.md, `camera`), compiled by
+    Cycles' own add-on as Blender's Lens panel compiles it, and its parameters set. Returns True when the camera is a custom one;
+    False when it renders as a perspective camera instead, said in a warning: no script, a script that does not compile, a file
+    that is not there, or a device that cannot run it."""
+    custom = item.get("custom") or {}
+    label = f"camera {item['id']!r}"
+    from_file = custom.get("source") == "FILE"
+    path = custom.get("filepath", "") if from_file else ""
+    code = custom.get("code", "") if not from_file else ""
+    if (from_file and not path) or (not from_file and not code.strip()):
+        scene.warn(f"{label}: its custom (OSL) lens has no script; it renders as a perspective camera")
+        return False
+    if from_file and not os.path.isfile(path):
+        scene.warn(f"{label}: the file {path!r} of its custom (OSL) lens is not there; it renders as a perspective camera")
+        return False
+    problem = _osl_camera_device_problem(bpy.context.scene)
+    if problem:
+        scene.warn(f"{label}: {problem}; it renders as a perspective camera. Choose the CPU, or OptiX in the Cycles Render preferences.")
+        return False
+    if from_file:
+        key = "FILE:" + path + ":" + str(os.path.getmtime(path))
+    else:
+        key = "TEXT:" + hashlib.md5(code.encode("utf-8"), usedforsecurity=False).hexdigest()
+    if camera.get(_CUSTOM_KEY) != key:
+        # The mode first: changing it empties the file and the text (rna_camera.cc, rna_Camera_custom_mode_set).
+        camera[_CUSTOM_KEY] = ""
+        if from_file:
+            camera.custom_mode = 'EXTERNAL'
+            camera.custom_filepath = path
+        else:
+            name = item["id"] + ".osl"
+            text = bpy.data.texts.get(name) or bpy.data.texts.new(name)
+            text.clear()
+            text.write(code)
+            camera.custom_mode = 'INTERNAL'
+            camera.custom_shader = text
+        reports = []
+        try:
+            from cycles import osl as cycles_osl
+            compiled = cycles_osl.update_custom_camera_shader(camera, lambda kind, message: reports.append(message))
+        except Exception as error:  # noqa: BLE001 - whatever the add-on raises, the camera falls back
+            compiled = False
+            reports.append(repr(error))
+        if not compiled or (not from_file and not camera.custom_bytecode_hash):
+            scene.warn(f"{label}: its custom (OSL) lens did not compile ({'; '.join(reports) or 'no report'}; Blender's console shows the "
+                       f"compiler's errors); it renders as a perspective camera")
+            return False
+        camera[_CUSTOM_KEY] = key
+    # The parameters: those given, as the type the script's default has; the others keep the script's defaults.
+    properties = camera.cycles_custom
+    known = list(properties.keys())
+    for parameter in custom.get("parameters", ()):
+        name, value = parameter.get("name"), parameter.get("value")
+        if name not in known:
+            scene.warn(f"{label}: its custom (OSL) lens has no parameter {name!r} (it has {', '.join(known) or 'none'})")
+            continue
+        converted = _custom_value(properties[name], value)
+        if converted is None:
+            scene.warn(f"{label}: the value {value!r} does not suit the parameter {name!r} of its custom (OSL) lens; the script's default is kept")
+            continue
+        properties[name] = converted
+    camera.type = 'CUSTOM'
+    return True
+
+
 def build_camera(scene, item, blobs):
-    """A `camera` item: lens, sensor, shift, clipping, panorama and depth of field, and its place."""
+    """A `camera` item: lens, sensor, shift, clipping, panorama, custom lens and depth of field, and its place."""
     # A camera that exists is changed in place: moving the view is the most frequent edit of all.
     existing = scene.objects.get(item["id"])
     camera = existing.data if existing is not None and existing.type == 'CAMERA' else bpy.data.cameras.new(item["id"])
-    camera.type = item.get("type", "PERSP")
+    kind = item.get("type", "PERSP")
+    # A custom lens is set below, once the script is known to compile (a type Blender 5.0 and later have).
+    camera.type = 'PERSP' if kind == "CUSTOM" else kind
     camera.sensor_fit = 'HORIZONTAL'
     camera.sensor_width = item.get("sensor_width", 36.0)
     camera.lens = item.get("lens", 50.0)
@@ -69,6 +181,9 @@ def build_camera(scene, item, blobs):
             scene.warn(f"camera {item['id']!r}: unknown panorama setting {name!r}")
             continue
         setattr(camera, name, value)
+
+    if kind == "CUSTOM":
+        _custom_lens(scene, camera, item)
 
     dof = item.get("dof")
     camera.dof.use_dof = dof is not None

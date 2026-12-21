@@ -414,9 +414,9 @@ $c4dTests = @(
   # (decision 51), its radiance seen per shape, size, scale, power, surface brightness, normalize, temperature, texture, "Use light
   # color", sides and visibility; the light it throws on a floor (rectangle, disc, sphere, shadows, visibility; spot, directional,
   # analytic, cylinder and cube as look-alikes); light linking through "C4D Light Linking"; a Cycles Light tag winning; what is not
-  # translated named; the tag's power followed live in the IPR. Field Octane.
+  # translated named; the tag's power followed live in the IPR; the spotlight distribution's beam (0.5.0). Field Octane.
   @{ Name = "octane_lights"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
-     Covers = @("${P}scene/octane_light.*", "${P}scene/octane_ids.h", "${P}scene/light_export.*", "${P}lights/light_tag.*", "${P}scene/scene_exporter.*",
+     Covers = @("${P}scene/octane_light.*", "${P}scene/octane_ids.h", "${P}scene/light_export.*", "${P}scene/light_falloff.*", "${P}lights/light_tag.*", "${P}scene/scene_exporter.*",
                 "${P}materials/octane_emission.cpp", "${B}scene/lights.py", "tests/c4d/lib/octane.py") },
   # Octane's environments (0.4.0), against OctaneRender itself: the Environment tag's colour, power and texture seen and lighting,
   # an HDRI's orientation with RotX, RotY and the Sky turned, the primary and the visible environment, which environment counts,
@@ -453,12 +453,20 @@ $c4dTests = @(
                 "${P}scene/scene_writer.*", "tests/c4d/lib/octane.py") },
   # Octane's camera and object settings (0.4.0), against OctaneRender itself: the Camera tag's Imager (exposure, gamma,
   # saturation, clip to white, highlight compression, white point, vignetting; off), its thin lens's blur (two apertures, two focal
-  # depths, auto focus, a hexagon, the aspect), the Object tag's camera and shadow visibility (gone, in the mirror, the shadow, through
+  # depths, auto focus, a hexagon, the aspect; the Universal camera's thin lens and the auto focus in the IPR, 0.5.0), the Object tag's camera and shadow visibility (gone, in the mirror, the shadow, through
   # glass, a Null above, a tag below); the Cycles tags winning, the Render Settings' switch; what is not translated named. Field Octane.
-  @{ Name = "octane_camera"; Octane = $true
+  @{ Name = "octane_camera"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/camera_export.*", "${P}scene/scene_exporter.*", "${P}scene/octane_notes.*", "${P}scene/document_colors.h",
                 "${P}videopost/render_settings_*", "tools/make_settings.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
+  # The Octane Object tag's object settings (0.5.0), against OctaneRender itself: the light pass mask as light linking (on the
+  # object, the floor, a Null above, a tag below, disabled, another pass ID), general visibility as a dissolve (the object and its
+  # shadow), the instance ID through Instance Range and Instance Highlight (wrapped, negative, from a Null), the tag through Instance
+  # objects and Cloners; what is not translated named. Field Octane.
+  @{ Name = "octane_object"; Octane = $true
+     Covers = @("${P}scene/octane_object.*", "${P}scene/octane_ids.h", "${P}scene/scene_exporter.*", "${P}scene/octane_notes.*",
+                "${P}scene/octane_light.*", "${P}materials/octane_nodes.*", "${P}materials/material_export.*", "${B}scene/lights.py",
+                "tests/c4d/lib/octane.py") },
   # The Octane Camera tag's post processing (0.4.0), against OctaneRender itself: bloom (power, film switch, spread's end, cutoff,
   # exposure) and glare (rays, angle) as "Lens Glare", chromatic aberration as "Lens Chromatic Aberration" (each channel across an
   # edge), the Render Settings' switch; lens flare, light beams, fog and the parts not translated named. Field Octane.
@@ -586,6 +594,12 @@ $c4dTests = @(
                 "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h") },
   @{ Name = "native_material"; OnHold ="the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
      Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
+  # The Cycles Camera tag's custom (OSL) lens (0.5.0): a script typed in and from a file, a switch and a number parameter, against the
+  # perspective picture (mirrored as the script says, zoomed by its focal length); Eevee, a broken script, no script, a missing file,
+  # an unknown parameter and an unreadable line named in the console.
+  @{ Name = "camera_osl"
+     Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
+                "${B}scene/cameras.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
                 "${B}scene/cameras.py", "${P}ipr/ipr_controller.*", "${R}icons/*", "tools/make_icons.py") },
@@ -684,7 +698,7 @@ $c4dTests = @(
   @{ Name = "cycles_lights"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}lights/*", "${R}description/ocycleslight.*", "${R}description/tcycleslight.*", "${R}strings_en-US/description/ocycleslight.str",
                 "${R}strings_en-US/description/tcycleslight.str", "${P}scene/light_export.*", "${B}scene/lights.py", "${R}icons/*", "tools/make_icons.py",
-                "${P}ipr/ipr_testhook.*") },
+                "${P}ipr/ipr_testhook.*", "${P}scene/scene_exporter.*") },
   # The Cycles Fog object (0.3.0): Beer-Lambert, colours, emission, shape against a Cube of the
   # Standard renderer, the check, the IPR's move and value alone, the Add menu; the noise; the texture,
   # which shares the shader fingerprint of the material exporter.

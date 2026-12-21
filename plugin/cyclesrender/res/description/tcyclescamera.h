@@ -22,6 +22,7 @@ enum
 	CYCLESCAMERA_GROUP_IMAGER = 2004,
 	CYCLESCAMERA_GROUP_IMAGER_BUTTONS = 2005,  // the row of buttons below the list
 	CYCLESCAMERA_GROUP_COLOR = 2006,           // (0.3.0) between the Lens and the Imager tab
+	CYCLESCAMERA_GROUP_CUSTOM = 2007,          // (0.5.0) a group inside the Lens tab: the custom lens's script
 
 	// Depth of field (Blender's camera, Depth of Field panel)
 	// Checked: on, with this tab's values, whatever the render settings say. Unchecked (the
@@ -43,6 +44,7 @@ enum
 		CYCLESCAMERA_LENS_TYPE_PERSPECTIVE = 1,  // the camera's focal length and sensor, whatever its projection
 		CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC = 2, // as wide as CYCLESCAMERA_LENS_ORTHO_SCALE
 		CYCLESCAMERA_LENS_TYPE_PANORAMIC = 3,    // Cycles only
+		CYCLESCAMERA_LENS_TYPE_CUSTOM = 4,       // (0.5.0) Blender's custom camera of an OSL script: Cycles on the CPU or with OptiX only
 	CYCLESCAMERA_LENS_ORTHO_SCALE = 1101,      // width of the view, document units
 	CYCLESCAMERA_LENS_PANORAMA_TYPE = 1102,
 		CYCLESCAMERA_PANORAMA_EQUIRECTANGULAR = 0,
@@ -68,6 +70,16 @@ enum
 	CYCLESCAMERA_LENS_CYLINDER_V_MIN = 1116,   // heights on a cylinder of the radius below (Blender's numbers)
 	CYCLESCAMERA_LENS_CYLINDER_V_MAX = 1117,
 	CYCLESCAMERA_LENS_CYLINDER_RADIUS = 1118,
+	// The custom lens (0.5.0; Blender's Lens panel with the type "Custom"): an OSL camera shader from a
+	// file or typed into the tag, and values for its parameters, one "name = value" per line (a number,
+	// true or false, a "text", or numbers separated by commas for a vector or colour); a parameter not
+	// given keeps the script's default (scene/camera_export.cpp sends them, the bridge sets them).
+	CYCLESCAMERA_LENS_CUSTOM_SOURCE = 1119,
+		CYCLESCAMERA_CUSTOM_SOURCE_FILE = 0,     // Blender's "External"
+		CYCLESCAMERA_CUSTOM_SOURCE_TEXT = 1,     // Blender's "Internal": the script typed into CYCLESCAMERA_LENS_CUSTOM_CODE
+	CYCLESCAMERA_LENS_CUSTOM_FILE = 1120,      // an .osl file (Blender compiles it and writes the .oso beside it) or an .oso file
+	CYCLESCAMERA_LENS_CUSTOM_CODE = 1121,      // text: the script
+	CYCLESCAMERA_LENS_CUSTOM_PARAMETERS = 1122, // text: the parameters' values
 
 	// The Color tab (0.3.0; the four after Exposure since 2026-12-01, after the Imager of
 	// OctaneRender's camera tag): the camera's base colour correction, applied to the scene-linear

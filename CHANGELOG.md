@@ -2,6 +2,29 @@
 
 All notable changes to Cycles Render. Version numbers follow [Semantic Versioning](https://semver.org); a release is the Cinema 4D plugin and the Blender bridge with the same number.
 
+## Unreleased
+
+Work on `main` since 0.4.0. What is approximate, untested or still open is in [docs/roadmap.md](docs/roadmap.md).
+
+**What renders differently from 0.4.0, on purpose.**
+
+- **The Octane Object tag:** an object whose general visibility is below 1 is partly transparent, and so is its shadow, as in Octane (0.4.0 rendered it whole); an object whose light pass mask switches off a light's pass ID is no longer lit by that Octane light (it still casts the light's shadow), as in Octane; Octane's Instance Range and Instance Highlight textures read the tag's instance ID instead of rendering the channel's own value.
+- **Octane's spotlight distribution:** an Octane area light whose Light tag's Distribution is a spotlight distribution lights only its cone in Cycles, and brighter inside it, as in Octane (0.4.0 lit everything in front of it).
+- **The Octane Camera tag's Universal camera** in its mode Thinlens blurs as Octane's thin lens does (0.4.0 rendered it sharp and named it).
+
+**Cycles Light tag.**
+
+- A tab "Light Linking" as the Cycles Light object has: an exclude or include list of objects for the light and its shadows, on Cinema 4D's and Redshift's lights. Switched on, it replaces the light's own list (a Cinema 4D light's Project tab, a Redshift light's list); a Cycles Object tag's lists still keep the light from their objects.
+
+**Cycles Camera tag.**
+
+- A lens type "Custom (OSL, Cycles only)" on the Lens tab: Blender's custom camera of an OSL camera shader, from an .osl or .oso file or typed into the tag, with the script's parameters given as "name = value" lines. Cycles renders it on the CPU and with OptiX; in Eevee, on other GPU back ends, and where the script is missing or does not compile, the camera renders as a perspective camera and the console says why.
+
+**OctaneRender scenes.**
+
+- More of the Octane Object tag is translated, measured against Octane's own render: general visibility (every material the object wears is dissolved by it, its shadow too), the instance ID (Octane's Instance Range and Instance Highlight textures read it; on the copies of a Cloner, where Octane gives its own IDs, the console says it is not translated), and the light pass mask (Blender's light linking by each Octane light's light pass ID, with the sun's switch for a Daylight sun). Each counts for the object and everything below it until another tag, and reaches what an Instance object or a Cloner shows. The mask's "env" switch is named in the console: Blender cannot keep the world's light from one object.
+- Octane's spotlight distribution in an Octane area light's Light tag (its cone angle, hardness and orientation: the light's own direction, a direction, a target point) renders in Cycles through the light's node tree, measured against Octane's own render. Eevee has no light node trees: there the light shines without it, which the console says. On Octane's sphere and spot lights the distribution is still named.
+- The Octane Camera tag's Universal camera, in its mode Thinlens, has its depth of field translated as the thin lens's (its Circular aperture round, its Polygonal aperture a polygon of its blades), measured against Octane; its notched and custom apertures, central obstruction, optical vignetting, split-focus diopter, aberrations and distortion, and its other modes, are named in the console. The auto focus in the IPR was measured to follow the camera once a move has settled; during a drag it keeps the focus of the last update.
 ## 0.4.0
 
 In preparation: not released yet. For Cinema 4D 2024 to 2027 and Blender 5.0 to 5.3 on Windows, one package for all, as before. What renders differently from 0.3.0 is listed first; what is approximate, untested or still open is in [docs/roadmap.md](docs/roadmap.md).

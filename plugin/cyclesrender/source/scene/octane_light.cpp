@@ -224,6 +224,51 @@ static void SetEnergy(const cinema::Vector& rec709, maxon::Float64 factor, const
 	out.color = largest > 0.0 ? positive / largest : cinema::Vector(1.0);
 }
 
+// The spotlight distribution @p shader (OCTANE_SPOTLIGHT_DISTRIBUTION) of a light at @p mg as Blender's beam (BlenderLight::beamOuter;
+// 0.5.0). Measured against Octane, a 4 cm area light 2 m over a grey floor (docs/reference/c4d-sdk.md, "Octane's spotlight
+// distribution"): the light towards a direction at the angle a from the axis is smoothstep(c, h c, a) of the light without the
+// distribution, c half the cone angle and h the hardness (cones of 30, 60 and 120 degrees at hardness 0, 0.5 and 1 within 0.05 of
+// it, the edge of a hard one within a degree), and 1 / 0.7 times as bright inside. The axis by the orientation: the light's own
+// direction (0, a new shader's, and 1), a direction in world space (2) or in the light's space (3), the direction to a target point
+// in world space (4) or in the light's space (5).
+static void ReadSpotlightDistribution(const cinema::BaseShader* shader, const Coords& coords, const cinema::Matrix& mg, BlenderLight& out)
+{
+	const maxon::Float64 cone = maxon::ClampValue(GetFloatParameter(shader, SPOTDIST_CONE, 60.0), 0.0, 180.0) * maxon::PI / 180.0;
+	const maxon::Float64 hardness = maxon::Clamp01(GetFloatParameter(shader, SPOTDIST_HARDNESS, 0.75));
+	out.beamOuter = maxon::Max(0.5 * cone, 1e-4);
+	out.beamInner = hardness * out.beamOuter;
+	const cinema::Vector vector = GetVectorParameter(shader, SPOTDIST_VECTOR, cinema::Vector(0.0, -1.0, 0.0));
+	const auto direction = [](const cinema::Vector& v)
+	{
+		// Blender's axes (coords.h); a direction of no length is the light's own.
+		const cinema::Vector swapped(v.x, v.z, v.y);
+		return swapped.GetLength() > 1e-12 ? swapped.GetNormalized() : cinema::Vector(0.0);
+	};
+	out.beamAxis = BEAMAXIS::NORMAL;
+	switch (GetIntParameter(shader, SPOTDIST_ORIENTATION, 0))
+	{
+		case SPOTDIST_DIRECTION_WORLD:
+		case SPOTDIST_DIRECTION_OBJECT:
+		{
+			const cinema::Vector world = GetIntParameter(shader, SPOTDIST_ORIENTATION, 0) == SPOTDIST_DIRECTION_OBJECT ? mg.sqmat * vector : vector;
+			out.beamVector = direction(world);
+			if (out.beamVector.GetLength() > 0.0)
+				out.beamAxis = BEAMAXIS::DIRECTION;
+			break;
+		}
+		case SPOTDIST_TARGET_WORLD:
+		case SPOTDIST_TARGET_OBJECT:
+		{
+			const cinema::Vector target = GetIntParameter(shader, SPOTDIST_ORIENTATION, 0) == SPOTDIST_TARGET_OBJECT ? mg * vector : vector;
+			out.beamVector = cinema::Vector(coords.Length(target.x), coords.Length(target.z), coords.Length(target.y));
+			out.beamAxis = BEAMAXIS::TARGET;
+			break;
+		}
+		default:
+			break;
+	}
+}
+
 maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
 	const cinema::Matrix& mg, BlenderLight& out, SceneWriter* writer)
 {
@@ -347,7 +392,20 @@ maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& 
 	}
 
 	const cinema::BaseDocument* const doc = light->GetDocument();
-	if (const cinema::BaseShader* const distribution = GetShaderParameter(tag, LIGHTTAG_DISTRIBUTION, doc))
+	const cinema::BaseShader* const distribution = GetShaderParameter(tag, LIGHTTAG_DISTRIBUTION, doc);
+	if (distribution && distribution->GetType() == OCTANE_SPOTLIGHT_DISTRIBUTION && out.type == BLENDERLIGHT::AREA)
+	{
+		// Octane's spotlight distribution (0.5.0): a beam (scene/light_falloff.h), brighter by the default efficiency it takes the
+		// place of (measured where the light has neither a texture nor "Use light color").
+		ReadSpotlightDistribution(distribution, coords, mg, out);
+		const maxon::Bool plain = !GetShaderParameter(tag, LIGHTTAG_TEXTURE, doc) && !GetBoolParameter(tag, LIGHTTAG_USE_LIGHT_COLOR, false) &&
+			GetIntParameter(tag, LIGHTTAG_TYPE, 0) != LIGHTTAG_TYPE_TEXTURE;
+		if (plain)
+			out.energy /= DEFAULT_EFFICIENCY;
+		else
+			note(true, "its spotlight distribution's brightness with a texture or the light's colour (untested; taken as without the distribution)");
+	}
+	else if (distribution)
 	{
 		// Octane's IES command links an Image Texture of the .ies file here.
 		maxon::String file;
@@ -361,7 +419,6 @@ maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& 
 	note(GetShaderParameter(tag, LIGHTTAG_MEDIUM, doc) != nullptr, "its medium (a volumetric light)");
 	note(GetBoolParameter(tag, LIGHTTAG_KEEP_INSTANCE_POWER, false), "\"Keep instance power\"");
 	note(!GetBoolParameter(tag, LIGHTTAG_TRANSPARENT_EMISSION, true), "\"Transparent emission\" off");
-	note(GetIntParameter(tag, LIGHTTAG_PASS_ID, 1) != 1, "its light pass ID");
 	note(GetIntParameter(tag, LIGHTTAG_MOTION, 0) != 0, "its motion data");
 	note(GetBoolParameter(tag, LIGHTTAG_POST_VOLUME, false), "\"Use in post volume\"");
 	note(GetStringParameter(tag, LIGHTTAG_TRACE_SETS).IsPopulated(), "its trace sets");

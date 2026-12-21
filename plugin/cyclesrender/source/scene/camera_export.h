@@ -21,8 +21,20 @@ enum class CAMERAKIND
 {
 	PERSPECTIVE,
 	ORTHOGRAPHIC,
-	PANORAMIC
+	PANORAMIC,
+	CUSTOM				///< (0.5.0) Blender's custom camera of an OSL script (CustomLens); Cycles only
 } MAXON_ENUM_LIST(CAMERAKIND);
+
+/// The custom lens of a Cycles Camera tag (0.5.0; CYCLESCAMERA_LENS_TYPE_CUSTOM): an OSL camera shader, from a file or typed into
+/// the tag, and the values its parameters get. Blender compiles the script (Cycles' own compiler) and renders it with Cycles on the
+/// CPU or with OptiX; on another GPU device and in Eevee it cannot (said in the console: scene/camera_export.cpp and the bridge).
+struct CustomLens
+{
+	maxon::Bool fromFile = false;   ///< the script is the file; else the code
+	maxon::String file;             ///< an .osl or .oso file, as the tag holds it (resolved against the document's folder when sent)
+	maxon::String code;             ///< the script typed into the tag
+	maxon::String parameters;       ///< "name = value" lines, as the tag holds them
+};
 
 /// Where depth of field comes from. A camera with a Cycles Camera tag is governed by the tag's
 /// checkbox "Depth of Field", as Blender's camera is by its own (the maintainer, 2026-11-12); since 0.3.0
@@ -111,6 +123,7 @@ struct CameraValues
 	/// until then, which counts where nothing is hit (as in Octane, measured).
 	maxon::Bool autoFocus = false;
 	PanoramaValues panorama;
+	CustomLens custom;							///< CAMERAKIND::CUSTOM's script
 	CAMERANOTE notes = CAMERANOTE::NONE;
 
 	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, with @p cycles4d Cycles 4D's cyCamera tag's
@@ -159,9 +172,11 @@ static constexpr maxon::Int32 EEVEE_PANORAMA_VERSION = 503;
 /// @param[in] framing       Image size and where the camera's picture lies in it.
 /// @param[in] motion        For motion blur: two matrices, the camera's view matrix (CameraValues::mg)
 ///                          when the shutter opens and when it closes; nullptr for a camera at rest.
+/// @param[in] eeveeEngine   The frame is rendered by Eevee of any version (0.5.0): a custom lens (CAMERAKIND::CUSTOM), which Eevee
+///                          renders as the camera's perspective (measured with 5.2.3), is named in a warning.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, const CameraValues& camera,
-	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion = nullptr);
+	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion = nullptr, maxon::Bool eeveeEngine = false);
 
 //----------------------------------------------------------------------------------------
 /// Writes the fields of a `camera` item that place and frame @p camera (its matrix, with @p motion its

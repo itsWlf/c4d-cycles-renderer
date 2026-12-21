@@ -142,6 +142,10 @@ plugin/cyclesrender/            the Cinema 4D module
                                 white and gamma as Octane applies them, its post processing's bloom, glare and
                                 chromatic aberration as Imager layers, its thin lens's depth of field in
                                 Blender's terms (the F-stop, focal depth or auto focus, aspect, bokeh polygon)
+      octane_object             the Octane Object tag's settings past camera and shadow visibility (0.5.0, T5):
+                                its general visibility (a dissolve of the materials), instance ID (an object
+                                property Octane's instance textures read) and light pass mask (light linking
+                                by each Octane light's pass ID)
       camera_export             the camera: Cinema 4D's projections (the fixed views with their own
                                 axes, oblique ones slanted), its spherical camera, Redshift's and Octane's depth of field,
                                 the Cycles Camera tag,

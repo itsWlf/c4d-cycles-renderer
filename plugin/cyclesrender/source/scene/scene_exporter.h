@@ -503,6 +503,9 @@ private:
 		const cinema::BaseTag* shadowLinkTag = nullptr;    ///< the Cycles Object tag whose shadow list counts for it (none: its shadows follow linkTag)
 		const cinema::BaseTag* lineTag = nullptr;          ///< the Cycles Object tag whose Line Art draws its lines (0.3.0)
 		maxon::UInt64 lineKey = 0;                         ///< which `lines` item that is (Walk)
+		/// The Octane Object tag that counts for it (its own or the nearest above; 0.5.0): its general visibility, instance ID and
+		/// light pass mask (scene/octane_object.h); nullptr without one.
+		const cinema::BaseTag* octaneTag = nullptr;
 		/// The Cycles 4D light object whose screen this mesh is (0.4.0: IsCycles4DLightScreen): it emits that light's radiance
 		/// whatever it wears (Resolve); nullptr for any other mesh.
 		const cinema::BaseObject* cycles4dLight = nullptr;
@@ -544,7 +547,8 @@ private:
 		const cinema::BaseTag* shadowLinkTag = nullptr;
 		const cinema::BaseTag* lineTag = nullptr;
 		maxon::UInt64 lineKey = 0;
-		maxon::Bool forceVisible = false;    ///< the next object is shown whatever its render dot says (instanced by a Cycles Object tag)
+		const cinema::BaseTag* octaneTag = nullptr;   ///< Leaf::octaneTag
+		maxon::Bool forceVisible = false;   ///< the next object is shown whatever its render dot says (instanced by a Cycles Object tag)
 		maxon::Bool deformed = false;        ///< inside a deform cache
 		/// Inside the cache of a Cycles 4D light object that is switched on (0.4.0), with "Lights and World" on: that object.
 		const cinema::BaseObject* cycles4dLight = nullptr;

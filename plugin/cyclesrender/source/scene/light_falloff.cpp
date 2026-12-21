@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The falloff and photometric intensity of standard lights (light_falloff.h). Reading order: the
 // photometric factor and the falloff as TranslateStandardLight reads them, then what Eevee gets
-// (FalloffForEevee), then the light node tree Cycles gets (WriteFalloffTree).
+// (FalloffForEevee), then the light node tree Cycles gets (WriteFalloffTree), which since 0.5.0 also shapes an area light's beam
+// (an Octane light's spotlight distribution, BlenderLight::beamOuter).
 //
 // Measured with the Standard renderer of Cinema 4D 2027.0.0 (a white plane
 // under an omni, spot, area or infinite light, the pixel below it, OCIO and Basic documents alike),
@@ -225,9 +226,96 @@ static maxon::Result<NodeOutput> FalloffShape(NodeGraph& graph, const BlenderLig
 	return NodeOutput();
 }
 
+// Whether @p light has a falloff its node tree makes (a translated standard light's).
+static maxon::Bool HasFalloffTree(const BlenderLight& light)
+{
+	if (light.falloff == LIGHTFALLOFF::PHYSICAL || light.type == BLENDERLIGHT::SUN)
+		return false;
+	return light.falloff != LIGHTFALLOFF::INVERSE_SQUARE || light.falloffCutoff > 0.0;
+}
+
+// Whether @p light has a beam its node tree makes (an area light with Octane's spotlight distribution, 0.5.0).
+static maxon::Bool HasBeam(const BlenderLight& light)
+{
+	return light.type == BLENDERLIGHT::AREA && light.beamOuter > 0.0;
+}
+
+// The beam's share of the light shining towards the point lit (BlenderLight::beamOuter): smoothstep(outer, inner, a) of the angle a
+// between the direction the light shines in there and the beam's axis. Measured in Cycles of Blender 5.2.3 (the test octane_lights
+// of the local suite, group "spot"): in an area light's tree the Geometry node's Incoming is the direction from the point of the
+// light towards the point lit, its Normal the light's own direction and its Position the point of the light.
+static maxon::Result<NodeOutput> BeamShare(NodeGraph& graph, const BlenderLight& light)
+{
+	iferr_scope;
+	const maxon::Int geometry = graph.Add("ShaderNodeNewGeometry") iferr_return;
+	NodeOutput axis { geometry, "Normal"_s };
+	const maxon::Int dot = graph.Add("ShaderNodeVectorMath") iferr_return;
+	graph.SetProperty(dot, "operation", "DOT_PRODUCT"_s);
+	graph.Link(NodeOutput { geometry, "Incoming"_s }, dot, "Vector") iferr_return;
+	switch (light.beamAxis)
+	{
+		case BEAMAXIS::NORMAL:
+			graph.Link(axis, dot, "Vector_001") iferr_return;
+			break;
+		case BEAMAXIS::DIRECTION:
+			graph.SetInput(dot, "Vector_001", light.beamVector);
+			break;
+		case BEAMAXIS::TARGET:
+		{
+			// From each point of the light towards the target.
+			const maxon::Int towards = graph.Add("ShaderNodeVectorMath") iferr_return;
+			graph.SetProperty(towards, "operation", "SUBTRACT"_s);
+			graph.SetInput(towards, "Vector", light.beamVector);
+			graph.Link(NodeOutput { geometry, "Position"_s }, towards, "Vector_001") iferr_return;
+			const maxon::Int unit = graph.Add("ShaderNodeVectorMath") iferr_return;
+			graph.SetProperty(unit, "operation", "NORMALIZE"_s);
+			graph.Link(NodeOutput { towards, "Vector"_s }, unit, "Vector") iferr_return;
+			graph.Link(NodeOutput { unit, "Vector"_s }, dot, "Vector_001") iferr_return;
+			break;
+		}
+	}
+	// (Blender's arc cosine holds its input to -1..1.)
+	const maxon::Int angle = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(angle, "operation", "ARCCOSINE"_s);
+	graph.Link(NodeOutput { dot, "Value"_s }, angle, "Value") iferr_return;
+	// A hard edge (inner = outer) as a smoothstep over a hundredth of a degree.
+	const maxon::Float64 outer = light.beamOuter;
+	const maxon::Float64 inner = maxon::ClampValue(light.beamInner, 0.0, outer - 1.7e-4);
+	const maxon::Int range = graph.Add("ShaderNodeMapRange") iferr_return;
+	graph.SetProperty(range, "data_type", "FLOAT"_s);
+	graph.SetProperty(range, "interpolation_type", "SMOOTHSTEP"_s);
+	graph.SetProperty(range, "clamp", true);
+	graph.Link(NodeOutput { angle, "Value"_s }, range, "Value") iferr_return;
+	graph.SetInput(range, "From Min", outer);
+	graph.SetInput(range, "From Max", inner);
+	graph.SetInput(range, "To Min", 0.0);
+	graph.SetInput(range, "To Max", 1.0);
+	return NodeOutput { range, "Result"_s };
+}
+
 static maxon::Result<void> BuildFalloffTree(NodeGraph& graph, const BlenderLight& light)
 {
 	iferr_scope;
+	const maxon::Int emission = graph.Add("ShaderNodeEmission") iferr_return;
+	const maxon::Int output = graph.Add("ShaderNodeOutputLight") iferr_return;
+	graph.Link(NodeOutput { emission, "Emission"_s }, output, "Surface") iferr_return;
+	graph.SetInput(emission, "Color", cinema::Vector(1.0));
+	graph.SetInput(emission, "Strength", 1.0);
+	NodeOutput strength;
+	if (HasBeam(light))
+	{
+		strength = BeamShare(graph, light) iferr_return;
+	}
+	if (!HasFalloffTree(light))
+	{
+		if (strength.IsValid())
+		{
+			graph.Link(strength, emission, "Strength") iferr_return;
+		}
+		return maxon::OK;
+	}
+	const NodeOutput beam = strength;
+
 	// Measured in Cycles of Blender 5.2.3: in a light's node tree the Light Path node's Ray Length is the
 	// distance from the light (its sampled point, for an area light) to what it lights; a ramp from it
 	// gave 0.8, 0.6, 0.4, 0.2 of the light at 1 to 4 m of 5. Eevee ignores the tree.
@@ -239,13 +327,7 @@ static maxon::Result<void> BuildFalloffTree(NodeGraph& graph, const BlenderLight
 	graph.Link(distance, square, "Value_001") iferr_return;
 	const NodeOutput squared { square, "Value"_s };
 	const NodeOutput shape = FalloffShape(graph, light, distance, squared) iferr_return;
-
-	const maxon::Int emission = graph.Add("ShaderNodeEmission") iferr_return;
-	const maxon::Int output = graph.Add("ShaderNodeOutputLight") iferr_return;
-	graph.Link(NodeOutput { emission, "Emission"_s }, output, "Surface") iferr_return;
-	graph.SetInput(emission, "Color", cinema::Vector(1.0));
-	graph.SetInput(emission, "Strength", 1.0);
-	NodeOutput strength = shape;
+	strength = shape;
 	if (light.falloffCutoff > 0.0)
 	{
 		// The shape (at most 1 for the two inverse squares) less d^2 times the 0.01 relative to B c r^2,
@@ -265,6 +347,14 @@ static maxon::Result<void> BuildFalloffTree(NodeGraph& graph, const BlenderLight
 		}
 		strength = NodeOutput { less, "Value"_s };
 	}
+	if (strength.IsValid() && beam.IsValid())
+	{
+		strength = Product(graph, strength, beam) iferr_return;
+	}
+	else if (beam.IsValid())
+	{
+		strength = beam;
+	}
 	if (strength.IsValid())
 	{
 		graph.Link(strength, emission, "Strength") iferr_return;
@@ -274,9 +364,7 @@ static maxon::Result<void> BuildFalloffTree(NodeGraph& graph, const BlenderLight
 
 void WriteFalloffTree(JsonWriter& json, const BlenderLight& light)
 {
-	if (light.falloff == LIGHTFALLOFF::PHYSICAL || light.type == BLENDERLIGHT::SUN)
-		return;
-	if (light.falloff == LIGHTFALLOFF::INVERSE_SQUARE && light.falloffCutoff <= 0.0)
+	if (!HasFalloffTree(light) && !HasBeam(light))
 		return;
 	NodeGraph graph;
 	iferr (BuildFalloffTree(graph, light))

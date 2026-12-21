@@ -67,11 +67,23 @@ maxon::Bool IsPerspective(const cinema::BaseObject* camera)
 	return GetIntParameter(camera, CAMERA_PROJECTION, Pperspective) == Pperspective && !GetBoolParameter(camera, CAMERAOBJECT_SPC_ENABLE, false);
 }
 
-// The tag's thin lens that renders a depth of field: camera type Thinlens, not orthographic, an aperture above 0.
+// Whether the tag's camera is the Universal camera in its mode Thinlens (0.5.0): its thin lens renders as the Thinlens camera's
+// (measured: an aperture of 1 blurs the same balls 30.94 pixels where the Thinlens camera blurs them 30.86).
+maxon::Bool IsUniversalThinLens(const cinema::BaseTag* tag)
+{
+	return tag && GetIntParameter(tag, OCTCAM_TYPE, OCTCAM_TYPE_THINLENS) == OCTCAM_TYPE_UNIVERSAL &&
+		GetIntParameter(tag, OCTCAM_UNIVERSAL_MODE, OCTCAM_UNIVERSAL_THINLENS) == OCTCAM_UNIVERSAL_THINLENS;
+}
+
+// The tag's thin lens that renders a depth of field: camera type Thinlens, not orthographic, or the Universal camera in its mode
+// Thinlens (0.5.0), with an aperture above 0.
 maxon::Bool HasThinLens(const cinema::BaseTag* tag)
 {
-	return tag && GetIntParameter(tag, OCTCAM_TYPE, OCTCAM_TYPE_THINLENS) == OCTCAM_TYPE_THINLENS && !GetBoolParameter(tag, OCTCAM_ORTHOGRAPHIC, false) &&
-		GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) > 0.0;
+	if (!tag || GetFloatParameter(tag, OCTCAM_APERTURE, 0.0) <= 0.0)
+		return false;
+	if (IsUniversalThinLens(tag))
+		return true;
+	return GetIntParameter(tag, OCTCAM_TYPE, OCTCAM_TYPE_THINLENS) == OCTCAM_TYPE_THINLENS && !GetBoolParameter(tag, OCTCAM_ORTHOGRAPHIC, false);
 }
 
 // The post processing's fit (0.4.0; docs/reference/c4d-sdk.md, "The Camera tag's post processing"). Octane's bloom and glare
@@ -244,10 +256,15 @@ void ReadOctaneDepthOfField(const cinema::BaseObject* camera, CameraValues& valu
 	values.autoFocus = GetBoolParameter(tag, OCTCAM_AUTO_FOCUS, true);
 	values.blades = 0;
 	values.bladeRotation = 0.0;
+	// The Universal camera's aperture shape (0.5.0): "Circular" is round whatever the blades and roundedness (measured: 6 blades at a
+	// roundedness of 0 blur 30.83 pixels, the round 30.86), "Polygonal" the thin lens's bokeh below (a hexagon 28.03 against the
+	// Thinlens camera's 27.95); "Notched" and "Custom" render round here (named by scene/octane_notes.cpp).
+	const maxon::Bool universal = IsUniversalThinLens(tag);
+	const maxon::Int32 shape = universal ? GetIntParameter(tag, OCTCAM_APERTURE_SHAPE, OCTCAM_SHAPE_CIRCULAR) : OCTCAM_SHAPE_POLYGONAL;
 	// The bokeh: round at a roundedness of 1 (a new tag's, whatever the side count), the polygon at 0 (inside the round one, as
 	// Blender's: a hexagon's mean radius 27.96 pixels against Blender's 27.78). Between them Octane rounds the polygon off (its
 	// six-fold strength 0.12 at 0.25, 0.07 at 0.5, 0.03 at 0.75 against 0.18 at 0): taken as the polygon below 0.5, named.
-	const maxon::Float64 roundness = maxon::Clamp01(GetFloatParameter(tag, OCTCAM_BOKEH_ROUNDNESS, 1.0));
+	const maxon::Float64 roundness = shape == OCTCAM_SHAPE_POLYGONAL ? maxon::Clamp01(GetFloatParameter(tag, OCTCAM_BOKEH_ROUNDNESS, 1.0)) : 1.0;
 	if (roundness > 1e-6 && roundness < 1.0 - 1e-6)
 		values.notes |= CAMERANOTE::OCTANE_ROUNDNESS;
 	if (roundness < 0.5)

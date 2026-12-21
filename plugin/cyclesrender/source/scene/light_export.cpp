@@ -1075,9 +1075,15 @@ static maxon::Bool WriteTranslatedLight(SceneWriter& writer, const Coords& coord
 		if (GetBoolParameter(tag, CYCLESLIGHTTAG_EEVEE_ENABLE, false))
 			ReadEeveeSettings(tag, coords, values);
 	}
-	// Eevee has no light node trees: a standard light's falloff becomes its power and a custom distance.
+	// Eevee has no light node trees: a standard light's falloff becomes its power and a custom distance; a beam (an Octane light's
+	// spotlight distribution, 0.5.0) is left out.
 	if (eevee)
 		FalloffForEevee(light, values, writer);
+	if (eevee && values.type == BLENDERLIGHT::AREA && values.beamOuter > 0.0)
+	{
+		writer.Warn(FormatString("Light \"@\": Eevee has no light node trees; its Octane spotlight distribution is left out, and the light shines into its whole "
+			"half of space.", light->GetName()));
+	}
 	NoteCameraVisibility(writer, light, values, eeveeHidesLights);
 	WriteLight(writer, coords, mg, id, values, linking);
 	writer.NameItem(light->GetName());   // for a Blender file saved from the scene (save_blend)

@@ -194,6 +194,24 @@ static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObj
 		values.clipsBehind = values.nearEnabled;	// as Cinema 4D's parallel projection
 		return;
 	}
+	if (type == CYCLESCAMERA_LENS_TYPE_CUSTOM)
+	{
+		// The script gets the camera's sensor and focal length as Blender's camera has them (cam:sensor_size).
+		values.kind = CAMERAKIND::CUSTOM;
+		values.custom.fromFile = data.GetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT) == CYCLESCAMERA_CUSTOM_SOURCE_FILE;
+		// A file named relative to the document is found as a texture is (beside it, in its "tex" folder, the search paths).
+		const cinema::Filename file = data.GetFilename(CYCLESCAMERA_LENS_CUSTOM_FILE);
+		const cinema::BaseDocument* const doc = camera->GetDocument();
+		cinema::Filename resolved;
+		if (file.IsPopulated() && cinema::GenerateTexturePath(doc ? doc->GetDocumentPath() : cinema::Filename(), file, cinema::Filename(), &resolved) &&
+			resolved.IsPopulated())
+			values.custom.file = resolved.GetString();
+		else
+			values.custom.file = file.GetString();
+		values.custom.code = data.GetString(CYCLESCAMERA_LENS_CUSTOM_CODE);
+		values.custom.parameters = data.GetString(CYCLESCAMERA_LENS_CUSTOM_PARAMETERS);
+		return;
+	}
 
 	values.kind = CAMERAKIND::PANORAMIC;
 	PanoramaValues& panorama = values.panorama;
@@ -432,6 +450,133 @@ static cinema::Matrix MovedBack(const cinema::Matrix& view, maxon::Float64 units
 	return moved;
 }
 
+// One value the custom lens's parameters give (CustomLens::parameters, 0.5.0): a number, a switch, a text, or two to four numbers
+// (a vector or colour).
+struct LensParameter
+{
+	static const maxon::Int32 NUMBER = 0, SWITCH = 1, TEXT = 2, NUMBERS = 3;
+	maxon::Int32 kind = NUMBER;
+	maxon::String name;
+	maxon::Float64 numbers[4] = { 0.0, 0.0, 0.0, 0.0 };
+	maxon::Int count = 1;
+	maxon::Bool on = false;
+	maxon::String text;
+};
+
+// Whether @p name can name an OSL parameter: a letter or "_", then letters, digits and "_".
+static maxon::Bool IsParameterName(const maxon::String& name)
+{
+	if (name.IsEmpty())
+		return false;
+	for (maxon::Int i = 0; i < name.GetLength(); ++i)
+	{
+		const maxon::Utf32Char c = name[i];
+		const maxon::Bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+		if (!letter && !(i > 0 && c >= '0' && c <= '9'))
+			return false;
+	}
+	return true;
+}
+
+// The "name = value" lines of a custom lens's parameters: blank lines and lines starting with "#" or "//" are left out; a line that
+// is none of the forms (CYCLESCAMERA_LENS_CUSTOM_PARAMETERS) goes to @p unread.
+static maxon::Result<void> ParseLensParameters(const maxon::String& text, maxon::BaseArray<LensParameter>& parameters, maxon::BaseArray<maxon::String>& unread)
+{
+	iferr_scope;
+	maxon::BaseArray<maxon::String> lines;
+	text.Split("\n"_s, true, lines) iferr_return;
+	for (maxon::String line : lines)
+	{
+		line.Trim() iferr_return;
+		if (line.IsEmpty() || line.StartsWith('#') || line.StartsWith("//"_s))
+			continue;
+		const maxon::Int equals = line.FindIndex('=');
+		maxon::String name = equals > 0 ? line.GetPart(0, equals) : maxon::String();
+		maxon::String value = equals > 0 ? line.GetPart(equals + 1, maxon::StringEnd()) : maxon::String();
+		name.Trim() iferr_return;
+		value.Trim() iferr_return;
+		if (!IsParameterName(name) || value.IsEmpty())
+		{
+			unread.Append(line) iferr_return;
+			continue;
+		}
+		LensParameter parameter;
+		parameter.name = name;
+		maxon::Bool read = true;
+		const maxon::String lower = value.ToLower();
+		if (value.StartsWith('"'))
+		{
+			parameter.kind = LensParameter::TEXT;
+			read = value.GetLength() >= 2 && value.EndsWith('"');
+			if (read)
+				parameter.text = value.GetPart(1, value.GetLength() - 2);
+		}
+		else if (lower == "true"_s || lower == "on"_s || lower == "false"_s || lower == "off"_s)
+		{
+			parameter.kind = LensParameter::SWITCH;
+			parameter.on = lower == "true"_s || lower == "on"_s;
+		}
+		else if (value.FindIndex(',') >= 0)
+		{
+			parameter.kind = LensParameter::NUMBERS;
+			maxon::BaseArray<maxon::String> parts;
+			value.Split(","_s, true, parts) iferr_return;
+			parameter.count = parts.GetCount();
+			read = parameter.count >= 2 && parameter.count <= 4;
+			for (maxon::Int i = 0; read && i < parameter.count; ++i)
+			{
+				iferr (parameter.numbers[i] = parts[i].ToFloat())
+					read = false;
+			}
+		}
+		else
+		{
+			iferr (parameter.numbers[0] = value.ToFloat())
+				read = false;
+		}
+		if (read)
+		{
+			parameters.Append(std::move(parameter)) iferr_return;
+		}
+		else
+		{
+			unread.Append(line) iferr_return;
+		}
+	}
+	return maxon::OK;
+}
+
+// The `custom` of a `camera` item (0.5.0): the script from its file or its code, and the parameters' values.
+static void WriteCustomLens(JsonWriter& json, const CustomLens& lens)
+{
+	json.BeginObject("custom");
+	json.String("source", lens.fromFile ? "FILE"_s : "TEXT"_s);
+	if (lens.fromFile)
+		json.String("filepath", lens.file);
+	else
+		json.String("code", lens.code);
+	maxon::BaseArray<LensParameter> parameters;
+	maxon::BaseArray<maxon::String> unread;
+	iferr (ParseLensParameters(lens.parameters, parameters, unread))
+		parameters.Reset();	// out of memory: the script's defaults
+	json.BeginArray("parameters");
+	for (const LensParameter& parameter : parameters)
+	{
+		json.BeginObject();
+		json.String("name", parameter.name);
+		switch (parameter.kind)
+		{
+			case LensParameter::NUMBER: json.Float("value", parameter.numbers[0]); break;
+			case LensParameter::SWITCH: json.Bool("value", parameter.on); break;
+			case LensParameter::TEXT: json.String("value", parameter.text); break;
+			case LensParameter::NUMBERS: json.Floats("value", parameter.numbers, parameter.count); break;
+		}
+		json.EndObject();
+	}
+	json.EndArray();
+	json.EndObject();
+}
+
 void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing, const cinema::Matrix* motion)
 {
 	const maxon::Float64 sensorScale = SensorScale(framing);
@@ -452,12 +597,15 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 		coords.AimedMatrix(MovedBack(ViewMatrix(camera, motion[1]), back), moved + 16);
 		json.Floats("motion", moved, 32);
 	}
-	json.String("type", camera.kind == CAMERAKIND::PANORAMIC ? "PANO"_s : orthographic ? "ORTHO"_s : "PERSP"_s);
+	const maxon::String type = camera.kind == CAMERAKIND::PANORAMIC ? "PANO"_s : camera.kind == CAMERAKIND::CUSTOM ? "CUSTOM"_s : orthographic ? "ORTHO"_s : "PERSP"_s;
+	json.String("type", type);
 	json.Float("lens", camera.focalLength);
 	json.Float("sensor_width", camera.sensorWidth * sensorScale);
 	json.Float("ortho_scale", coords.Length(camera.parallelWidth) * sensorScale);
 	if (camera.kind == CAMERAKIND::PANORAMIC)
 		WritePanorama(json, Framed(camera.panorama, framing));
+	if (camera.kind == CAMERAKIND::CUSTOM)
+		WriteCustomLens(json, camera.custom);
 
 	// Cinema 4D gives the film offset as a fraction of the width (X) and height (Y) of the
 	// camera's picture, with positive Y moving the picture up. Blender's shift is a fraction
@@ -486,9 +634,29 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 }
 
 maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, const CameraValues& camera,
-	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion)
+	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion, maxon::Bool eeveeEngine)
 {
+	iferr_scope;
 	const maxon::Bool unclipped = camera.kind == CAMERAKIND::ORTHOGRAPHIC && !camera.clipsBehind;
+
+	// The custom lens (0.5.0): Eevee renders it as the camera's perspective (measured); lines of its parameters that say nothing
+	// readable. Where Cycles' device cannot run the script the bridge says so.
+	if (camera.kind == CAMERAKIND::CUSTOM)
+	{
+		if (eeveeEngine)
+		{
+			writer.Warn(FormatString("Camera \"@\": the Cycles Camera tag's Custom (OSL) lens is Cycles only; Eevee renders it as the camera's perspective.",
+				camera.name));
+		}
+		maxon::BaseArray<LensParameter> parameters;
+		maxon::BaseArray<maxon::String> unread;
+		ParseLensParameters(camera.custom.parameters, parameters, unread) iferr_return;
+		for (const maxon::String& line : unread)
+		{
+			writer.Warn(FormatString("Camera \"@\": the line \"@\" of its custom lens's parameters is not \"name = value\" (a number, true or false, a \"text\", "
+				"or numbers separated by commas); it is left out.", camera.name, line));
+		}
+	}
 
 	if ((camera.notes & CAMERANOTE::SPHERICAL_CROPPED) != CAMERANOTE::NONE)
 		writer.Warn(FormatString("Camera \"@\": the spherical camera's range without \"Fit Frame\" is not translated; the whole sphere is rendered.", camera.name));
@@ -549,7 +717,8 @@ static const maxon::Float64 RAY_START_BEHIND = 1.0e6;
 maxon::Bool CameraRay(const CameraValues& camera, const CameraFraming& framing, maxon::Float64 x, maxon::Float64 y, cinema::Vector& origin,
 	cinema::Vector& direction)
 {
-	if (camera.kind == CAMERAKIND::PANORAMIC || framing.frameWidth <= 0.0 || framing.frameHeight <= 0.0)
+	// (A custom lens's rays are its script's: not worked out here either.)
+	if (camera.kind == CAMERAKIND::PANORAMIC || camera.kind == CAMERAKIND::CUSTOM || framing.frameWidth <= 0.0 || framing.frameHeight <= 0.0)
 		return false;
 	const cinema::Vector right = camera.mg.sqmat.v1.GetNormalized();
 	const cinema::Vector up = camera.mg.sqmat.v2.GetNormalized();

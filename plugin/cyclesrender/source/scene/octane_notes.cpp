@@ -2,8 +2,8 @@
 // What else an OctaneRender scene has, named (octane_notes.h). Reading order: the helpers, an object's tags and Octane's objects,
 // then the document's camera tag and render settings. Nothing named here is translated (what is translated is left out: the
 // Imager's exposure, gamma, saturation, clip to white, vignetting, white point and highlight compression, the post processing's
-// bloom, glare and chromatic aberration, the thin lens, the Object tag's camera and shadow visibility); every default compared
-// against is a new tag's or object's, read in c4dpy.
+// bloom, glare and chromatic aberration, the thin lens, the Object tag's camera, shadow and general visibility, instance ID and
+// light pass mask); every default compared against is a new tag's or object's, read in c4dpy.
 
 #include "c4d.h"
 
@@ -11,6 +11,7 @@
 #include "octane_environment.h"
 #include "octane_ids.h"
 #include "octane_notes.h"
+#include "octane_object.h"
 #include "parameters.h"
 
 namespace cyclesrender
@@ -85,10 +86,6 @@ static maxon::Result<void> ObjectTagItems(const cinema::BaseTag* tag, maxon::Bas
 {
 	iferr_scope;
 	maxon::BaseArray<maxon::String> hidden;
-	if (Differs(GetFloatParameter(tag, OBJTAG_VISIBILITY, 1.0), 1.0))
-	{
-		hidden.Append(FormatString("general visibility @", GetFloatParameter(tag, OBJTAG_VISIBILITY, 1.0))) iferr_return;
-	}
 	if (!GetBoolParameter(tag, OBJTAG_DIRT_VISIBILITY, true))
 	{
 		hidden.Append("dirt visibility"_s) iferr_return;
@@ -133,15 +130,10 @@ static maxon::Result<void> ObjectTagItems(const cinema::BaseTag* tag, maxon::Bas
 	{
 		items.Append("meshlet"_s) iferr_return;
 	}
-	if (GetIntParameter(tag, OBJTAG_LIGHT_MASK, OBJTAG_LIGHT_MASK_ENABLED) == OBJTAG_LIGHT_MASK_ENABLED)
+	// The light pass mask is translated as light linking (0.5.0), but for the environment, whose light Blender cannot keep from an object.
+	if (OctaneMaskKeepsEnvironment(tag))
 	{
-		maxon::Bool masked = !GetBoolParameter(tag, OBJTAG_LIGHT_SUN, true) || !GetBoolParameter(tag, OBJTAG_LIGHT_ENVIRONMENT, true);
-		for (maxon::Int32 i = 0; i < 20 && !masked; ++i)
-			masked = !GetBoolParameter(tag, i < 8 ? OBJTAG_LIGHT_1 + i : OBJTAG_LIGHT_9 + (i - 8), true);
-		if (masked)
-		{
-			items.Append("light pass mask"_s) iferr_return;
-		}
+		items.Append("light pass mask's \"env\" switch (the environment still lights it)"_s) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -233,11 +225,54 @@ static maxon::Result<void> CameraTagItems(const cinema::BaseObject* camera, cons
 {
 	iferr_scope;
 	static const maxon::Char* const TYPES[] = { "Thinlens", "Panoramic", "Baking", "OSL", "OSL baking", "Universal", "Realistic lens" };
+	static const maxon::Char* const UNIVERSAL_MODES[] = { "", "Thinlens", "Orthographic", "Fisheye", "Equirectangular", "Cubemap" };
 	const maxon::Int32 type = GetIntParameter(tag, OCTCAM_TYPE, 0);
-	if (type != 0)
+	const maxon::Int32 mode = GetIntParameter(tag, OCTCAM_UNIVERSAL_MODE, OCTCAM_UNIVERSAL_THINLENS);
+	// The Universal camera in its mode Thinlens renders as the camera's own perspective with the thin lens's depth of field (0.5.0).
+	const maxon::Bool universal = type == OCTCAM_TYPE_UNIVERSAL;
+	if (universal && mode != OCTCAM_UNIVERSAL_THINLENS)
+	{
+		const maxon::String name = mode > 0 && mode < maxon::Int32(sizeof(UNIVERSAL_MODES) / sizeof(UNIVERSAL_MODES[0])) ? maxon::String(UNIVERSAL_MODES[mode]) :
+			FormatString("@", mode);
+		items.Append(FormatString("camera type \"Universal\" in the mode \"@\"", name)) iferr_return;
+	}
+	else if (type != 0 && !universal)
 	{
 		const maxon::String name = type > 0 && type < maxon::Int32(sizeof(TYPES) / sizeof(TYPES[0])) ? maxon::String(TYPES[type]) : FormatString("@", type);
 		items.Append(FormatString("camera type \"@\"", name)) iferr_return;
+	}
+	// What of the Universal camera's lens Blender's thin lens has no counterpart for (0.5.0), where its depth of field is translated.
+	if (universal && IsOctaneThinLensTranslated(camera))
+	{
+		const maxon::Int32 shape = GetIntParameter(tag, OCTCAM_APERTURE_SHAPE, OCTCAM_SHAPE_CIRCULAR);
+		if (shape == OCTCAM_SHAPE_NOTCHED || shape == OCTCAM_SHAPE_CUSTOM)
+		{
+			items.Append(shape == OCTCAM_SHAPE_NOTCHED ? "notched aperture (rendered round)"_s : "custom aperture (rendered round)"_s) iferr_return;
+		}
+		if (Differs(GetFloatParameter(tag, OCTCAM_OBSTRUCTION, 0.0), 0.0))
+		{
+			items.Append("central obstruction"_s) iferr_return;
+		}
+		if (Differs(GetFloatParameter(tag, OCTCAM_OPTICAL_VIGNETTING, 0.0), 0.0))
+		{
+			items.Append("optical vignetting"_s) iferr_return;
+		}
+		if (GetBoolParameter(tag, OCTCAM_SPLIT_FOCUS, false))
+		{
+			items.Append("split-focus diopter"_s) iferr_return;
+		}
+		maxon::Bool aberrations = false;
+		for (maxon::Int32 id = OCTCAM_ABERRATION_FIRST; id <= OCTCAM_ABERRATION_LAST; ++id)
+			aberrations = aberrations || Differs(GetFloatParameter(tag, id, 0.0), 0.0);
+		if (aberrations)
+		{
+			items.Append("aberrations"_s) iferr_return;
+		}
+		if (GetBoolParameter(tag, OCTCAM_DISTORTION_TEXTURE, false) || Differs(GetFloatParameter(tag, OCTCAM_SPHERICAL_DISTORTION, 0.0), 0.0) ||
+			Differs(GetFloatParameter(tag, OCTCAM_BARREL, 0.0), 0.0) || Differs(GetFloatParameter(tag, OCTCAM_BARREL_CORNERS, 0.0), 0.0))
+		{
+			items.Append("Universal camera's distortion"_s) iferr_return;
+		}
 	}
 	if (GetBoolParameter(tag, OCTCAM_ORTHOGRAPHIC, false))
 	{

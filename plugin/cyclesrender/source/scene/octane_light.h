@@ -46,11 +46,15 @@ maxon::Bool IsOctaneLight(const cinema::BaseObject* light);
 ///   radiance, its spread the sun's angle (a look-alike, named); an omni light and an infinite light without it are toon lights,
 ///   which light only toon materials: left out, named.
 /// - "Use analytics" (the analytic light) is the area light with Blender's spread of its spread angle (a look-alike, named).
+/// - A spotlight distribution in the tag's "Distribution" on an area light (0.5.0) is a beam (BlenderLight::beamOuter): what the
+///   light shines towards a direction at the angle a from the distribution's axis is smoothstep(c, h c, a) of it, c half its cone
+///   angle and h its hardness, and 1 / 0.7 times as bright inside (measured; Cycles only, through the light's node tree).
 /// - Visibility: camera ("Camera visibility"), diffuse, glossy and transmission ("Visible on diffuse", "on specular"), volume
 ///   scatter; "Cast shadows". Not translated and named once per light: opacity and general visibility below 1 (seen by the camera
-///   only, in Octane), "Shadow visibility" off, a distribution (an IES file), a medium, "Keep instance power", "Transparent
-///   emission" off, a light pass ID other than 1, barn doors changed from their defaults, motion data, "Use in post volume",
-///   trace sets, a texture that is not constant, the Project tab's list while the kernel's "C4D Light Linking" is off.
+///   only, in Octane), "Shadow visibility" off, another distribution (an IES file) or one on a spot or sphere light, a medium, "Keep
+///   instance power", "Transparent emission" off, barn doors changed from their defaults, motion data, "Use in post volume",
+///   trace sets, a texture that is not constant, the Project tab's list while the kernel's "C4D Light Linking" is off. The light
+///   pass ID counts through the Octane Object tag's light pass mask (0.5.0: scene/octane_object.h).
 ///
 /// @param[in] light       The light; one without the tag gives false.
 /// @param[in] coords      The document's units to Blender's metres.

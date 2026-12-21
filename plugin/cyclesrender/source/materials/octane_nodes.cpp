@@ -208,6 +208,8 @@ maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, c
 		case OCTANE_CHANNEL_MAPPER: return ChannelMapper(shader, walk);
 		case OCTANE_CHANNEL_INVERTER: return ChannelInverter(shader, walk);
 		case OCTANE_RANDOM_COLOR: return RandomColor(shader);
+		case OCTANE_INSTANCE_RANGE: return InstanceRange(shader);
+		case OCTANE_INSTANCE_HIGHLIGHT: return InstanceHighlight(shader, walk);
 		case OCTANE_CHECKS: return Checks(shader, walk);
 		case OCTANE_FALLOFF: return Falloff(shader, walk);
 		case OCTANE_TRIPLANAR: return Triplanar(shader, walk);
@@ -781,6 +783,56 @@ maxon::Result<OctaneValue> OctaneShaders::RandomColor(cinema::BaseShader* shader
 	_graph.SetInput(coordinates, "Y", maxon::Float64(GetIntParameter(shader, RANDOM_COLOR_SEED, 1)) * 0.137);
 	_graph.Link(NodeOutput { coordinates, "Vector"_s }, noise, "Vector") iferr_return;
 	return OctaneValue::Of(NodeOutput { noise, "Color"_s });
+}
+
+maxon::Result<OctaneValue> OctaneShaders::InstanceId()
+{
+	iferr_scope;
+	// Each object that wears the material sends the ID of the Octane Object tag that counts for it (scene/octane_object.h).
+	const maxon::Int attribute = _graph.Add("ShaderNodeAttribute") iferr_return;
+	_graph.SetProperty(attribute, "attribute_type", "INSTANCER"_s);
+	_graph.SetProperty(attribute, "attribute_name", maxon::String(OBJECT_OCTANE_INSTANCE_ID));
+	_exporter.UseAttribute(maxon::String(OBJECT_OCTANE_INSTANCE_ID));
+	return OctaneValue::Of(NodeOutput { attribute, "Fac"_s });
+}
+
+maxon::Result<OctaneValue> OctaneShaders::InstanceRange(cinema::BaseShader* shader)
+{
+	iferr_scope;
+	// Measured (0.5.0, a maximum of 4): the IDs 0 to 4 render 0, 0.25, 0.5, 0.75, 1; 7 renders 0.5, counted round past the maximum,
+	// (i mod (m + 1)) / m; -1 renders 0, as an object without a tag; "Invert" 1 minus that. A maximum of 0 is taken as 0 everywhere
+	// (untested).
+	const maxon::Int32 most = maxon::Max(GetIntParameter(shader, INSTANCE_RANGE_MAX, 0), maxon::Int32(0));
+	OctaneValue value = OctaneValue::Of(0.0);
+	if (most > 0)
+	{
+		const OctaneValue id = InstanceId() iferr_return;
+		const OctaneValue positive = ScalarMath("MAXIMUM", id, OctaneValue::Of(0.0)) iferr_return;
+		const OctaneValue wrapped = ScalarMath("MODULO", positive, OctaneValue::Of(maxon::Float64(most) + 1.0)) iferr_return;
+		value = ScalarMath("DIVIDE", wrapped, OctaneValue::Of(maxon::Float64(most))) iferr_return;
+	}
+	if (GetBoolParameter(shader, INSTANCE_RANGE_INVERT, false))
+	{
+		value = ScalarMath("SUBTRACT", OctaneValue::Of(1.0), value) iferr_return;
+	}
+	return value;
+}
+
+maxon::Result<OctaneValue> OctaneShaders::InstanceHighlight(cinema::BaseShader* shader, const Walk& walk)
+{
+	iferr_scope;
+	// Measured (0.5.0): the highlight colour where the Object tag's instance ID is the node's (2 among 0 to 4 and among 4, 2, 0, 7: only
+	// the 2), the regular colour elsewhere and on an object without a tag; "Swap colors" swaps them. A fractional ID of the node is
+	// compared as it is (untested).
+	const OctaneValue highlight = Pin(shader, HIGHLIGHT_COLOR_LINK, walk, GetVectorParameter(shader, HIGHLIGHT_COLOR, cinema::Vector(1.0))) iferr_return;
+	const OctaneValue regular = Pin(shader, HIGHLIGHT_REGULAR_LINK, walk, GetVectorParameter(shader, HIGHLIGHT_REGULAR, cinema::Vector(0.0))) iferr_return;
+	const OctaneValue id = InstanceId() iferr_return;
+	// The node's ID is a number with a fraction in its description; a whole number written by a script is kept as one (measured).
+	const cinema::GeData wanted = GetParameterData(shader, HIGHLIGHT_ID);
+	const maxon::Float64 highlighted = wanted.GetType() == cinema::DA_LONG ? maxon::Float64(wanted.GetInt32()) : wanted.GetFloat();
+	const OctaneValue same = ScalarMath("COMPARE", id, OctaneValue::Of(highlighted), OctaneValue::Of(1e-3)) iferr_return;
+	const maxon::Bool swap = GetBoolParameter(shader, HIGHLIGHT_SWAP, false);
+	return Lerp(same, swap ? highlight : regular, swap ? regular : highlight);
 }
 
 maxon::Result<OctaneValue> OctaneShaders::CinemaShader(cinema::BaseShader* shader, const Walk& walk)

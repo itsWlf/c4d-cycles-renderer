@@ -31,6 +31,8 @@ static maxon::Int32 SwitchOf(maxon::Int32 id)
 		return CYCLESLIGHTTAG_VISIBILITY_ENABLE;
 	if (id >= CYCLESLIGHTTAG_EEVEE_DIFFUSE_FACTOR && id <= CYCLESLIGHTTAG_EEVEE_SHADOW_ABSOLUTE)
 		return CYCLESLIGHTTAG_EEVEE_ENABLE;
+	if (id == CYCLESLIGHTTAG_LINKING_MODE || id == CYCLESLIGHTTAG_LINKING_LIST)
+		return CYCLESLIGHTTAG_LINKING_ENABLE;
 	return NOTOK;
 }
 
@@ -56,6 +58,9 @@ public:
 		data.SetBool(CYCLESLIGHTTAG_SETTINGS_ENABLE, false);
 		data.SetBool(CYCLESLIGHTTAG_VISIBILITY_ENABLE, false);
 		data.SetBool(CYCLESLIGHTTAG_EEVEE_ENABLE, false);
+		// (0.5.0) Light linking: off, an exclude list as the Cycles Light object's.
+		data.SetBool(CYCLESLIGHTTAG_LINKING_ENABLE, false);
+		data.SetInt32(CYCLESLIGHTTAG_LINKING_MODE, CYCLESLIGHTTAG_LINKING_MODE_EXCLUDE);
 		return true;
 	}
 

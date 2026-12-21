@@ -115,4 +115,32 @@ CONTAINER Tcycleslight
 			REAL CYCLESLIGHTTAG_EEVEE_CUSTOM_DISTANCE { UNIT METER; MIN 0.0; STEP 1.0; }
 		}
 	}
+
+	// (0.5.0) As the Cycles Light object's Light Linking tab: switched on, it replaces the light's own
+	// Project tab or include/exclude list.
+	GROUP CYCLESLIGHTTAG_GROUP_LINKING
+	{
+		SCALE_V;
+
+		BOOL CYCLESLIGHTTAG_LINKING_ENABLE { ANIM OFF; }
+		SEPARATOR { LINE; }
+		LONG CYCLESLIGHTTAG_LINKING_MODE
+		{
+			ANIM OFF;
+			CYCLE
+			{
+				CYCLESLIGHTTAG_LINKING_MODE_EXCLUDE;
+				CYCLESLIGHTTAG_LINKING_MODE_INCLUDE;
+			}
+		}
+		IN_EXCLUDE CYCLESLIGHTTAG_LINKING_LIST
+		{
+			SCALE_V;
+			SMALL_MODE_SIZE 80;
+			BIG_MODE_SIZE 160;
+			NUM_FLAGS 0;
+			INIT_STATE 0;
+			ACCEPT { Obase; };
+		}
+	}
 }

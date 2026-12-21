@@ -100,6 +100,10 @@ static const maxon::Char* const OBJECT_SURFACE_AREA = "cr_surface_area";
 /// most the surface moves, in document units (the tag's Maximum Displacement with "Auto" off; else a number no scene reaches).
 static const maxon::Char* const OBJECT_RS_DISPLACEMENT = "cr_rs_displacement";
 static const maxon::Char* const OBJECT_RS_DISPLACEMENT_MAX = "cr_rs_displacement_max";
+/// The object property holding the instance ID of the Octane Object tag that counts for the object (0 without one;
+/// scene/octane_object.h), which Octane's Instance Range and Instance Highlight textures read (0.5.0; octane_nodes.cpp). Sent
+/// like the others only for objects whose material reads it; the copies of an instancer get the ID of what they show.
+static const maxon::Char* const OBJECT_OCTANE_INSTANCE_ID = "cr_octane_instance_id";
 /// Not an attribute but an object setting a material asks for in the same way (UseAttribute): what wears the material is made
 /// Blender's shadow catcher (the `visibility` of its `object` or `instancer` item, scene_exporter.cpp), as Octane's Shadow Catcher
 /// material asks (0.4.0; octane_layers.cpp). No property of this name is sent.
@@ -227,12 +231,20 @@ public:
 	maxon::Result<maxon::String> GetMaterialId(const maxon::BaseArray<MaterialLayer>& layers);
 
 	//----------------------------------------------------------------------------------------
+	/// The same, dissolved (0.5.0): with @p dissolve below 1 the material's surface is mixed with a Transparent BSDF, @p dissolve of
+	/// the surface and the rest transparent, at every surface the material shades, as the Octane Object tag's general visibility
+	/// renders (scene/octane_object.h); its displacement and volume stay. A material of its own per stack and value; 1 (or more)
+	/// is GetMaterialId(layers).
+	//----------------------------------------------------------------------------------------
+	maxon::Result<maxon::String> GetMaterialId(const maxon::BaseArray<MaterialLayer>& layers, maxon::Float64 dissolve);
+
+	//----------------------------------------------------------------------------------------
 	/// The id of the material an object without one renders in when it shows its display colour (0.3.0):
 	/// the default material in @p color, a colour parameter as stored (converted here like any, DocumentColors::Input;
 	/// measured with the Standard renderer and Redshift 2027.0.0: decoded in a Basic document, as it is with OCIO).
-	/// One material per colour.
+	/// One material per colour; @p dissolve as for GetMaterialId (0.5.0).
 	//----------------------------------------------------------------------------------------
-	maxon::Result<maxon::String> GetDisplayColorMaterialId(const cinema::Vector& color);
+	maxon::Result<maxon::String> GetDisplayColorMaterialId(const cinema::Vector& color, maxon::Float64 dissolve = 1.0);
 
 	//----------------------------------------------------------------------------------------
 	/// The id of a material that only emits @p radiance (in the space Blender calculates in; an Emission shader of that colour
@@ -434,7 +446,9 @@ private:
 		maxon::Int32 width, maxon::Int32 height, const maxon::String& what);
 	/// Writes the `material` item @p id as one Principled BSDF of @p color (as Blender calculates with it), roughness 0.5
 	/// and the Specular IOR Level @p specular: the default and the display colour materials.
-	maxon::Result<void> WritePlainMaterial(const maxon::String& id, const cinema::Vector& color, maxon::Float64 specular);
+	maxon::Result<void> WritePlainMaterial(const maxon::String& id, const cinema::Vector& color, maxon::Float64 specular, maxon::Float64 dissolve = 1.0);
+	/// @p surface mixed with a Transparent BSDF by @p dissolve (GetMaterialId with a dissolve); @p surface itself at 1.
+	static maxon::Result<NodeOutput> Dissolve(NodeGraph& graph, const NodeOutput& surface, maxon::Float64 dissolve);
 
 	SceneWriter& _writer;
 	cinema::BaseDocument* _doc;                                ///< not owned
@@ -451,6 +465,7 @@ private:
 	maxon::HashMap<maxon::String, maxon::Url> _assetCopies;      ///< the session's copy of a file -> the URL it was copied from (ResolveImageUrl)
 	maxon::HashMap<maxon::String, maxon::Bool> _imageAlpha;      ///< image file -> has an alpha channel
 	maxon::String _defaultId;                                    ///< the default material's id once it is written, else empty
+	maxon::Float64 _dissolve = 1.0;                              ///< what Translate() dissolves the surface by (GetMaterialId with a dissolve), else 1
 	maxon::BaseArray<maxon::String> _currentReads;               ///< UseAttribute() while a material is written
 	maxon::BaseArray<maxon::String> _currentAnnounced;           ///< those of them with announce
 	maxon::BaseArray<maxon::String> _announced;                  ///< IsAnnounced()

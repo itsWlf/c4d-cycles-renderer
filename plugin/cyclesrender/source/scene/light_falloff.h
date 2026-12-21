@@ -51,7 +51,8 @@ void FalloffForEevee(const cinema::BaseObject* light, BlenderLight& values, Scen
 /// Writes the members "nodes" and "links" of the light item open in @p json: the light node tree
 /// that gives Cycles the falloff of @p light (nothing for PHYSICAL). The tree multiplies the
 /// light, which its energy makes B (r/d)^2, by (d/r)^2 times the falloff's own shape, less the
-/// inverse square's 0.01, with d the Light Path node's Ray Length.
+/// inverse square's 0.01, with d the Light Path node's Ray Length. An area light's beam (BlenderLight::beamOuter, 0.5.0)
+/// multiplies it too, from the angle between the Geometry node's Incoming and the beam's axis; a light with neither gets no tree.
 //----------------------------------------------------------------------------------------
 void WriteFalloffTree(JsonWriter& json, const BlenderLight& light);
 

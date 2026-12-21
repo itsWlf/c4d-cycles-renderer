@@ -27,12 +27,18 @@ enum
 	CYCLESLIGHTTAG_GROUP_EEVEE_SHADOW = 2005,
 	CYCLESLIGHTTAG_GROUP_EEVEE_INFLUENCE = 2006,
 	CYCLESLIGHTTAG_GROUP_EEVEE_DISTANCE = 2007,
+	CYCLESLIGHTTAG_GROUP_LINKING = 2008,       // (0.5.0) which objects it lights, as the Cycles Light object's
 
 	// The switch of each tab (unchecked by default: the light is translated as without the tag)
 	CYCLESLIGHTTAG_LIGHT_ENABLE = 1900,
 	CYCLESLIGHTTAG_SETTINGS_ENABLE = 1901,
 	CYCLESLIGHTTAG_VISIBILITY_ENABLE = 1902,
 	CYCLESLIGHTTAG_EEVEE_ENABLE = 1903,
+	// (0.5.0) On, the tab's list replaces the light's own (a Cinema 4D light's Project tab, a Redshift
+	// light's include/exclude list, an Octane light's Project tab whatever Octane's "C4D Light Linking"
+	// says); the Cycles Object tags' lists and the Octane Object tags' light pass masks still keep the
+	// light from their objects (scene/scene_exporter.cpp, GetLightLinking).
+	CYCLESLIGHTTAG_LINKING_ENABLE = 1904,
 	// A button: fills the Light tab with what the light is translated to now
 	CYCLESLIGHTTAG_TAKE_FROM_LIGHT = 1910,
 
@@ -87,7 +93,14 @@ enum
 	CYCLESLIGHTTAG_EEVEE_SHADOW_OVERBLUR = 1307,
 	CYCLESLIGHTTAG_EEVEE_SHADOW_FILTER = 1308,
 	CYCLESLIGHTTAG_EEVEE_SHADOW_RESOLUTION = 1309,
-	CYCLESLIGHTTAG_EEVEE_SHADOW_ABSOLUTE = 1310
+	CYCLESLIGHTTAG_EEVEE_SHADOW_ABSOLUTE = 1310,
+
+	// Light linking (0.5.0; the numbers and values of the Cycles Light object's): the light lights only
+	// the objects of the list, or all but these, and their shadows follow
+	CYCLESLIGHTTAG_LINKING_MODE = 1400,
+		CYCLESLIGHTTAG_LINKING_MODE_EXCLUDE = 0,
+		CYCLESLIGHTTAG_LINKING_MODE_INCLUDE = 1,
+	CYCLESLIGHTTAG_LINKING_LIST = 1401
 };
 
 #endif // TCYCLESLIGHT_H__

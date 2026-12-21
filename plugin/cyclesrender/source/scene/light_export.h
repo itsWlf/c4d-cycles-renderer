@@ -51,6 +51,15 @@ enum class LIGHTFALLOFF
 	INVERSE_CLAMPED          ///< B min(1, r/d) (the same)
 } MAXON_ENUM_LIST(LIGHTFALLOFF);
 
+/// What a light's beam (BlenderLight::beamOuter) is centred on: the light's own direction (its surface normal), a direction, or the
+/// direction from each point of the light to a target.
+enum class BEAMAXIS
+{
+	NORMAL,
+	DIRECTION,
+	TARGET
+} MAXON_ENUM_LIST(BEAMAXIS);
+
 /// Blender's area shapes (`Light.shape`), in the order of the Cycles Light's dropdown.
 enum class BLENDERAREA
 {
@@ -100,6 +109,14 @@ struct BlenderLight
 	/// Metres, for Eevee only: Blender's custom distance (`use_custom_distance`, `cutoff_distance`)
 	/// that ends a translated falloff; 0 for none. Not sent when the Eevee settings are (eeveeSettings).
 	maxon::Float64 eeveeCutoff = 0.0;
+
+	/// Area: a beam (0.5.0; Octane's spotlight distribution, scene/octane_light.cpp): what the light emits in a direction at the angle
+	/// a from beamAxis is times smoothstep(beamOuter, beamInner, a): all of it within beamInner, nothing beyond beamOuter. Cycles
+	/// gets it in the light's node tree (the item's `nodes`, scene/light_falloff.h); Eevee has no light node trees. 0: no beam.
+	maxon::Float64 beamOuter = 0.0;              ///< radians: half the cone
+	maxon::Float64 beamInner = 0.0;              ///< radians: where it begins to fall off (at most beamOuter)
+	BEAMAXIS beamAxis = BEAMAXIS::NORMAL;
+	cinema::Vector beamVector;                   ///< in Blender's world space: DIRECTION a unit vector, TARGET a point in metres
 
 	/// Blender's Light panel beyond what a translated light has: exposure, normalize,
 	/// temperature and soft falloff (point, spot).

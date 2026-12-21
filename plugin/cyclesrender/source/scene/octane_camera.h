@@ -99,7 +99,8 @@ maxon::Result<void> ReadOctanePost(const cinema::BaseObject* camera, ImagerChain
 //----------------------------------------------------------------------------------------
 /// The Octane Camera tag's thin lens on @p camera, in Blender's thin lens's terms (measured against Octane, emitting balls
 /// before and behind the focus; docs/reference/c4d-sdk.md): with an "Aperture" A above 0, camera type Thinlens and not
-/// orthographic, @p values gets CAMERADOF::ON with the tag's "F-stop" as Blender's f-number (Octane keeps the aperture, a radius
+/// orthographic, or the Universal camera in its mode Thinlens (0.5.0: its "Circular" aperture round whatever the blades, its
+/// "Polygonal" one as the Thinlens camera's bokeh, the others round and named by scene/octane_notes.cpp), @p values gets CAMERADOF::ON with the tag's "F-stop" as Blender's f-number (Octane keeps the aperture, a radius
 /// in centimetres, in step with it and the camera's focal length; the same blur within 1 % at blurs of 30 pixels at focal lengths
 /// of 50 to 200 mm), the "Focal depth" as the focus distance and Octane's auto focus (autoFocus, the
 /// surface at the picture's middle; the focal depth where there is none), the "Aperture aspect ratio" a as Blender's ratio a with

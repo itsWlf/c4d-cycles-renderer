@@ -273,6 +273,12 @@ private:
 	maxon::Result<OctaneValue> ChannelInverter(cinema::BaseShader* shader, const Walk& walk);
 	/// Random Color: a look-alike, a colour per object (and per copy) from Blender's own random number.
 	maxon::Result<OctaneValue> RandomColor(cinema::BaseShader* shader);
+	/// The Octane Object tag's instance ID of what wears the material (0.5.0): the object property OBJECT_OCTANE_INSTANCE_ID.
+	maxon::Result<OctaneValue> InstanceId();
+	/// Instance Range (0.5.0): the instance ID over the maximum, counted round past it; Instance Highlight: its highlight colour where
+	/// the ID is the node's, else its regular colour.
+	maxon::Result<OctaneValue> InstanceRange(cinema::BaseShader* shader);
+	maxon::Result<OctaneValue> InstanceHighlight(cinema::BaseShader* shader, const Walk& walk);
 	/// A Cinema 4D shader (or another plugin's) in an Octane channel: ShaderTranslator, on the texture tag's placement.
 	maxon::Result<OctaneValue> CinemaShader(cinema::BaseShader* shader, const Walk& walk);
 

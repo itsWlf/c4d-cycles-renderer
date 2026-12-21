@@ -99,6 +99,8 @@ public:
 		data.SetFloat(CYCLESCAMERA_LENS_CYLINDER_V_MIN, -CAMERATAG_DEFAULT::CYLINDER_V);
 		data.SetFloat(CYCLESCAMERA_LENS_CYLINDER_V_MAX, CAMERATAG_DEFAULT::CYLINDER_V);
 		data.SetFloat(CYCLESCAMERA_LENS_CYLINDER_RADIUS, CAMERATAG_DEFAULT::CYLINDER_RADIUS);
+		// The custom lens (0.5.0): a script typed in, as Blender's "Internal", until a file is chosen.
+		data.SetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT);
 		data.SetFloat(CYCLESCAMERA_COLOR_EXPOSURE, CAMERATAG_DEFAULT::EXPOSURE);
 		data.SetFloat(CYCLESCAMERA_COLOR_HIGHLIGHT_COMPRESSION, CAMERATAG_DEFAULT::HIGHLIGHT_COMPRESSION);
 		data.SetFloat(CYCLESCAMERA_COLOR_GAMMA, CAMERATAG_DEFAULT::GAMMA);
@@ -120,6 +122,11 @@ public:
 		const maxon::Int32 panorama = data.GetInt32(CYCLESCAMERA_LENS_PANORAMA_TYPE, CYCLESCAMERA_PANORAMA_FISHEYE_EQUISOLID);
 		SetHidden(description, CYCLESCAMERA_LENS_ORTHO_SCALE, lens != CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC);
 		SetHidden(description, CYCLESCAMERA_GROUP_PANORAMA, lens != CYCLESCAMERA_LENS_TYPE_PANORAMIC);
+		// The custom lens (0.5.0): its file or its code, as the source says.
+		const maxon::Int32 source = data.GetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT);
+		SetHidden(description, CYCLESCAMERA_GROUP_CUSTOM, lens != CYCLESCAMERA_LENS_TYPE_CUSTOM);
+		SetHidden(description, CYCLESCAMERA_LENS_CUSTOM_FILE, source != CYCLESCAMERA_CUSTOM_SOURCE_FILE);
+		SetHidden(description, CYCLESCAMERA_LENS_CUSTOM_CODE, source != CYCLESCAMERA_CUSTOM_SOURCE_TEXT);
 		for (const PanoramaSetting& setting : PANORAMA_SETTINGS)
 		{
 			const maxon::Bool used = setting.types[0] == panorama || setting.types[1] == panorama || setting.types[2] == panorama;
