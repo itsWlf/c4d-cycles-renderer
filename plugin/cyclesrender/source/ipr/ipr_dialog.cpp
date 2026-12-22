@@ -1110,7 +1110,8 @@ cinema::Bool IprDialog::Command(cinema::Int32 id, const cinema::BaseContainer& m
 				ipr.Stop();
 			}
 			Close();
-			break;
+			// The window is gone and its controls with it: nothing of it is refreshed any more.
+			return true;
 		}
 		case ID_MENU_IN_WINDOW: ShowIprInWindow(); break;
 		case ID_MENU_VIEW_SCALE_25:
@@ -1191,6 +1192,11 @@ void IprDialog::DestroyWindow()
 	// drives and says it.)
 	if (!IsIprInView())
 		IprFollowEnd();
+	// Cinema 4D frees the window's controls with it (GeDialog::DestroyWindow: every stored pointer to a custom GUI is
+	// invalid from here on); CreateLayout() sets them again when the window is made anew.
+	_startButton = nullptr;
+	_pauseButton = nullptr;
+	_lockButton = nullptr;
 }
 
 // --- the command ----------------------------------------------------------------------------

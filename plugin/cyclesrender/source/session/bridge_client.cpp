@@ -30,6 +30,11 @@ static void NoteBridgeVersion(const maxon::DataDictionary& hello)
 		"They work together, but installing both from the same release is recommended.", bridge, maxon::String(CYCLESRENDER_VERSION));
 }
 
+// How long Shutdown() waits for Blender's answer before it stops Blender. An idle Blender answers within milliseconds;
+// one that is busy with a request, or hangs, would otherwise keep the caller waiting for as long as it likes, and one
+// caller is Cinema 4D's quit.
+static const maxon::Float64 SHUTDOWN_REPLY_SECONDS = 5.0;
+
 BridgeClient::~BridgeClient()
 {
 	platform::SocketClose(_socket);
@@ -118,19 +123,25 @@ maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const Blo
 	return std::move(reply);
 }
 
-maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies)
+maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies, maxon::Float64 patience)
 {
 	iferr_scope;
 
+	const maxon::TimeValue deadline = maxon::TimeValue::GetTime() + maxon::Seconds(patience);
 	while (true)
 	{
-		if (cancel)
+		if (cancel || patience > 0.0)
 		{
-			// Wake up regularly so a cancelled render does not wait for Blender to finish.
+			// Wake up regularly so a cancelled render does not wait for Blender to finish, and a wait with a limit ends.
 			while (!platform::SocketWaitReadable(_socket, 100))
 			{
-				if (cancel->TestBreak())
+				if (cancel && cancel->TestBreak())
+				{
+					_abandoned = true;
 					return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
+				}
+				if (patience > 0.0 && maxon::TimeValue::GetTime() > deadline)
+					return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Blender did not answer in time."_s);
 			}
 		}
 
@@ -154,13 +165,38 @@ maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::B
 	}
 }
 
+maxon::Result<void> BridgeClient::AskToQuit()
+{
+	iferr_scope;
+
+	if (_socket == platform::NO_SOCKET)
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Not connected to Blender."_s);
+	// After a cancelled wait Blender may still be at work on that request, and its reply lies ahead of anything it
+	// would answer now.
+	if (_abandoned)
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "The wait for Blender's last reply was cancelled."_s);
+
+	maxon::DataDictionary request;
+	request.Set("op"_s, "shutdown"_s) iferr_return;
+	const maxon::Int64 id = _nextId++;
+	request.Set("id"_s, id) iferr_return;
+	WriteFrame(_socket, request, BlobViews()) iferr_return;
+	AwaitReply(id, nullptr, false, SHUTDOWN_REPLY_SECONDS) iferr_return;
+	return maxon::OK;
+}
+
 maxon::Result<maxon::Int> BridgeClient::Shutdown()
 {
 	iferr_scope;
 
-	maxon::DataDictionary request;
-	request.Set("op"_s, "shutdown"_s) iferr_return;
-	Request(std::move(request)) iferr_return;
+	iferr (AskToQuit())
+	{
+		// Not asked, or no answer in time: Blender is stopped here as the destructor would stop it.
+		platform::SocketClose(_socket);
+		_socket = platform::NO_SOCKET;
+		_process.Kill();
+		return err;
+	}
 
 	platform::SocketClose(_socket);
 	_socket = platform::NO_SOCKET;

@@ -43,7 +43,9 @@ public:
 	maxon::Result<BridgeMessage> Request(JsonWriter& header, const BlobViews& blobs = BlobViews(), cinema::BaseThread* cancel = nullptr,
 		maxon::Bool errorReplies = false);
 
-	/// Asks the bridge to quit, waits for Blender to exit and returns its exit code.
+	/// Asks the bridge to quit, waits for Blender to exit and returns its exit code. A Blender that does not answer
+	/// within a few seconds (it is busy with a request, or hangs), or whose connection a cancelled wait left unusable,
+	/// is stopped at once instead, with an error: the caller never waits for longer than that.
 	maxon::Result<maxon::Int> Shutdown();
 
 	/// What the bridge reported about itself in its hello reply (version, mode, devices).
@@ -69,11 +71,15 @@ public:
 	void KillBlender() { _process.Kill(); }
 
 private:
-	maxon::Result<BridgeMessage> AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies = false);
+	/// @param[in] patience  Seconds to wait for the reply before giving up with an error; 0: without a limit.
+	maxon::Result<BridgeMessage> AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies = false, maxon::Float64 patience = 0.0);
+	/// Sends the shutdown request and waits, for a limited time, for its reply.
+	maxon::Result<void> AskToQuit();
 
 	BlenderProcess _process;
 	platform::SocketHandle _socket = platform::NO_SOCKET;
 	maxon::Int64 _nextId = 1;
+	maxon::Bool _abandoned = false;		///< a wait was cancelled: the reply, or part of it, may still come, so nothing more is asked
 	maxon::DataDictionary _hello;
 	maxon::Int32 _blenderVersion = 0;
 	maxon::String _blenderVersionText;

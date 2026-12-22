@@ -489,6 +489,10 @@ maxon::Result<maxon::Int> CrsBuilder::MeshNgons(maxon::Int item, cinema::Polygon
 	return 0;
 }
 
+// The most material slots a mesh of the file is taken to have. Blender counts an object's slots in 16 bits, so a larger
+// number is not one Blender wrote, and without a bound a damaged file could ask for a selection tag per slot without end.
+static const maxon::Float64 SLOTS_MAXIMUM = 32767.0;
+
 maxon::Result<void> CrsBuilder::MeshItem(maxon::Int item)
 {
 	iferr_scope;
@@ -508,9 +512,17 @@ maxon::Result<void> CrsBuilder::MeshItem(maxon::Int item)
 	for (maxon::Int f = 0; f < faceCount; ++f)
 	{
 		const maxon::Int32 n = sizes[f];
+		// A size below zero, or one that reaches past the corners the file has: where the faces after it begin is not
+		// known any more, so they are left out with it. (Tested before the offset moves: a negative size must never
+		// take it below zero, where the next face would read in front of the corners.)
+		if (n < 0 || n > cornerCount - at)
+		{
+			broken += faceCount - f;
+			break;
+		}
 		const maxon::Int32 c0 = maxon::Int32(at);
 		at += n;
-		if (n < 3 || at > cornerCount)
+		if (n < 3)
 		{
 			++broken;
 			continue;
@@ -581,7 +593,7 @@ maxon::Result<void> CrsBuilder::MeshItem(maxon::Int item)
 
 	CrsMeshTemplate made;
 	made.op = op;
-	made.slots = maxon::Max(maxon::Int(1), maxon::Int(Number(item, "slots", 1.0)));
+	made.slots = maxon::Int(maxon::ClampValue(Number(item, "slots", 1.0), 1.0, SLOTS_MAXIMUM));
 	_meshes.Insert(Text(item, "id"), made) iferr_return;
 	op = nullptr;
 	Count("n-gons", ngons) iferr_return;
@@ -739,7 +751,7 @@ maxon::Result<void> CrsBuilder::MeshTags(maxon::Int item, cinema::PolygonObject*
 	}
 
 	// Material slots: with several, a polygon selection per slot ("Slot 1", ...), which the objects' texture tags name.
-	const maxon::Int slots = maxon::Int(Number(item, "slots", 1.0));
+	const maxon::Int slots = maxon::Int(maxon::ClampValue(Number(item, "slots", 1.0), 1.0, SLOTS_MAXIMUM));
 	maxon::Int indexCount = 0;
 	const maxon::Int32* const indices = Blob<maxon::Int32>(item, "material_indices", indexCount);
 	for (maxon::Int slot = 0; slots > 1 && slot < slots; ++slot)
@@ -921,7 +933,8 @@ maxon::Result<void> CrsBuilder::CurvesItem(maxon::Int item)
 	maxon::Int floats = 0;
 	const maxon::Float32* const points = Blob<maxon::Float32>(item, "points", floats);
 	const maxon::Int perCurve = maxon::Int(Number(item, "points_per_curve"));
-	if (!Matrix16(item, "matrix", m) || !points || perCurve < 2 || floats < perCurve * 3)
+	// (Divided, not multiplied: a huge points_per_curve times three would wrap around and pass.)
+	if (!Matrix16(item, "matrix", m) || !points || perCurve < 2 || perCurve > floats / 3)
 		return LeftOut(FormatString("The curves \"@\" have no matrix or no points in the file; they are left out.", NameOf(item)));
 	const maxon::Int count = floats / 3 / perCurve;
 	cinema::HairObject* const hair = cinema::HairObject::Alloc();

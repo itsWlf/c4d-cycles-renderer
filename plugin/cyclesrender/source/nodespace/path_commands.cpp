@@ -119,7 +119,10 @@ maxon::Result<cinema::Filename> ChangeFilenameKind(const cinema::Filename& file,
 		maxon::String path = text;
 		path.Replace("\\"_s, "/"_s) iferr_return;
 		url = maxon::Url(path);
-		if (url.GetScheme() != maxon::URLSCHEME_RELATIVE)
+		// A name that brings a scheme of its own ("asset:///..." of the Asset Browser) is no file below the document's
+		// folder: it keeps its scheme, and ChangePathKind says that it is no file on a disk.
+		maxon::Int schemeEnd = 0;
+		if (url.GetScheme() != maxon::URLSCHEME_RELATIVE && !path.Find("://"_s, &schemeEnd))
 		{
 			url.SetScheme(maxon::URLSCHEME_RELATIVE) iferr_return;
 		}

@@ -9,6 +9,10 @@
 namespace cyclesrender
 {
 
+// How deep lists and objects may be nested. What the plugin and the bridge write nests fewer than ten deep; the reader
+// calls itself once per level, so text from a file (a Cycles Render Scene's header) must not decide how deep that goes.
+static const maxon::Int MAX_DEPTH = 128;
+
 static maxon::UnexpectedError Malformed(maxon::Int at)
 {
 	return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("no JSON at position @", at));
@@ -20,7 +24,7 @@ maxon::Result<void> JsonTree::Parse(const maxon::String& text)
 	_source = text;
 	_values.Reset();
 	maxon::Int at = 0;
-	ParseValue(at) iferr_return;
+	ParseValue(at, 0) iferr_return;
 	SkipSpace(at);
 	if (at != _source.GetLength())
 		return Malformed(at);
@@ -90,12 +94,12 @@ maxon::Result<maxon::String> JsonTree::ParseText(maxon::Int& at)
 	return text;
 }
 
-maxon::Result<maxon::Int> JsonTree::ParseValue(maxon::Int& at)
+maxon::Result<maxon::Int> JsonTree::ParseValue(maxon::Int& at, maxon::Int depth)
 {
 	iferr_scope;
 	SkipSpace(at);
 	const maxon::Int length = _source.GetLength();
-	if (at >= length)
+	if (at >= length || depth > MAX_DEPTH)
 		return Malformed(at);
 	const maxon::Int index = _values.GetCount();
 	_values.Append() iferr_return;
@@ -127,7 +131,7 @@ maxon::Result<maxon::Int> JsonTree::ParseValue(maxon::Int& at)
 						return Malformed(at);
 					++at;
 				}
-				const maxon::Int child = ParseValue(at) iferr_return;
+				const maxon::Int child = ParseValue(at, depth + 1) iferr_return;
 				_values[child].key = key;
 				Append(index, child) iferr_return;
 				SkipSpace(at);

@@ -125,7 +125,10 @@ maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode)
 	//   -b                    background mode, for final frames: no window, one blocking render at a time
 	//   --factory-startup     ignore the user's start-up file and preferences: the same Blender on every machine
 	//   --offline-mode        Blender itself never goes online
-	//   -Y                    allow Python to run without asking (the bridge is Python)
+	//   -Y                    --disable-autoexec: no script a .blend file brings along (a driver, a text set to run
+	//                         at load) is run on its own. It is Blender's default, said here so that a linked file
+	//                         of a Cycles Proxy never runs code whatever a later Blender defaults to. The bridge
+	//                         itself is started with --python and needs no such permission.
 	//   --python-exit-code 1  a Python error in the bridge ends Blender with that code instead of going unnoticed
 	//   --no-window-focus, -p, --gpu-vsync off
 	//                         the IPR's window: it must not take the focus from Cinema 4D, starts small (it

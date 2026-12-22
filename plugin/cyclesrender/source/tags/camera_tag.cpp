@@ -171,7 +171,8 @@ public:
 			const maxon::String message = FormatString("Cycles Render: the Cycles Camera tag on \"@\" sits on no camera; there is no focus distance to take.",
 				camera ? camera->GetName() : maxon::String());
 			cinema::StatusSetText(message);
-			ApplicationOutput(message);
+			// (As a value, not as the format: an object's name may hold an "@".)
+			ApplicationOutput("@", message);
 			return;
 		}
 		cinema::BaseDocument* const doc = tag->GetDocument();

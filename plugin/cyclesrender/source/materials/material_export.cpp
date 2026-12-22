@@ -86,9 +86,15 @@ maxon::String TextureMapping::GetKey() const
 {
 	if (IsPlain())
 		return maxon::String();
-	maxon::String key = FormatString("@/@/@/@/@/@", projection, offsetX, offsetY, lengthX, lengthY, tile);
+	// Every number through JsonNumber, with nine digits: a bare "@" prints three digits after the point, and two tags
+	// of 45 and of 46 tiles (lengths 0.0222 and 0.0217) then had one key, so the second object got the first one's material.
+	maxon::String key = FormatString("@/@/@/@/@/@", projection, JsonNumber(offsetX), JsonNumber(offsetY), JsonNumber(lengthX), JsonNumber(lengthY), tile);
 	if (projection != TEXTURETAG_PROJECTION_UVW)
-		key += FormatString("/@/@/@/@", ml.off, ml.sqmat.v1, ml.sqmat.v2, ml.sqmat.v3);
+	{
+		const cinema::Vector* const rows[4] = { &ml.off, &ml.sqmat.v1, &ml.sqmat.v2, &ml.sqmat.v3 };
+		for (const cinema::Vector* const row : rows)
+			key += FormatString("/@,@,@", JsonNumber(row->x), JsonNumber(row->y), JsonNumber(row->z));
+	}
 	return key;
 }
 

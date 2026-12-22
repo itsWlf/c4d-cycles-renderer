@@ -1550,18 +1550,19 @@ maxon::Result<void> ComputeScatter(cinema::BaseObject* scatter, const cinema::Ba
 
 // --- what the copies depend on -----------------------------------------------------------------------
 
-// The objects of @p op's caches and below it, by identity and dirty counts.
-static maxon::UInt64 MixObjectTree(maxon::UInt64 hash, const cinema::BaseObject* op, maxon::Int depth)
+// The objects of @p op's caches and below it, by identity and dirty counts. @p scatter itself is passed over where it
+// lies below its own surface: its cache is made anew by every evaluation, which would make every evaluation find a change.
+static maxon::UInt64 MixObjectTree(maxon::UInt64 hash, const cinema::BaseObject* op, const cinema::BaseObject* scatter, maxon::Int depth)
 {
-	if (!op || depth > 64)
+	if (!op || op == scatter || depth > 64)
 		return hash;
 	hash = MixValue(hash, maxon::UInt64(reinterpret_cast<maxon::UInt>(op)));
 	hash = MixValue(hash, op->GetDirty(cinema::DIRTYFLAGS::DATA | cinema::DIRTYFLAGS::MATRIX | cinema::DIRTYFLAGS::CACHE));
 	hash = MixValue(hash, op->GetBit(BIT_CONTROLOBJECT) ? 1 : 0);
-	hash = MixObjectTree(hash, op->GetDeformCache(), depth + 1);
-	hash = MixObjectTree(hash, op->GetCache(), depth + 1);
+	hash = MixObjectTree(hash, op->GetDeformCache(), scatter, depth + 1);
+	hash = MixObjectTree(hash, op->GetCache(), scatter, depth + 1);
 	for (const cinema::BaseObject* child = op->GetDown(); child; child = child->GetNext())
-		hash = MixObjectTree(hash, child, depth + 1);
+		hash = MixObjectTree(hash, child, scatter, depth + 1);
 	return hash;
 }
 
@@ -1585,7 +1586,7 @@ maxon::UInt64 ScatterDependencies(const cinema::BaseObject* scatter, const cinem
 	{
 		const cinema::BaseObject* const surface = static_cast<const cinema::BaseObject*>(link);
 		hash = MixMatrix(hash, surface->GetMg());
-		hash = MixObjectTree(hash, surface, 0);
+		hash = MixObjectTree(hash, surface, scatter, 0);
 	}
 	// A vertex map may be animated (a field on it, point level animation): it follows the time too.
 	if (const cinema::BaseList2D* const map = GetParameterData(scatter, CYCLESSCATTER_VERTEX_MAP).GetLink(doc))

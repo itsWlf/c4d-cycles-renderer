@@ -319,7 +319,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 		const maxon::Int node = _graph.Add("ShaderNodeValue") iferr_return;
 		const maxon::GraphNode port = InputPort(rs, RS_NODE "rsscalarconstant"_s, "val") iferr_return;
 		const PortValue value = ReadValue(port);
-		_graph.SetOutputJson(node, "Value", FormatString("@", value.number));
+		_graph.SetOutputJson(node, "Value", JsonNumber(value.number));
 		return NodeOutput { node, "Value"_s };
 	}
 	if (name == "rscolorconstant"_s)
@@ -327,7 +327,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 		const maxon::Int node = _graph.Add("ShaderNodeRGB") iferr_return;
 		const maxon::GraphNode port = InputPort(rs, RS_NODE "rscolorconstant"_s, "color") iferr_return;
 		const PortValue value = ReadValue(port);
-		_graph.SetOutputJson(node, "Color", FormatString("[@, @, @, 1.0]", value.vector.x, value.vector.y, value.vector.z));
+		_graph.SetOutputJson(node, "Color", FormatString("[@, @, @, 1.0]", JsonNumber(value.vector.x), JsonNumber(value.vector.y), JsonNumber(value.vector.z)));
 		return NodeOutput { node, "Color"_s };
 	}
 
@@ -1217,7 +1217,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Output(const Term& term, maxon::Bool sc
 	if (scalar)
 	{
 		const maxon::Int node = _graph.Add("ShaderNodeValue") iferr_return;
-		_graph.SetOutputJson(node, "Value", FormatString("@", term.value.x));
+		_graph.SetOutputJson(node, "Value", JsonNumber(term.value.x));
 		return NodeOutput { node, "Value"_s };
 	}
 	const maxon::Int node = _graph.Add("ShaderNodeCombineXYZ") iferr_return;
@@ -2303,7 +2303,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Gradient(const maxon::GraphNode& port, 
 	maxon::String elements;
 	auto element = [&elements](maxon::Float64 position, const cinema::Vector& color)
 	{
-		elements += FormatString("@[@, @, @, @, 1.0]", elements.IsEmpty() ? ""_s : ", "_s, position, color.x, color.y, color.z);
+		elements += FormatString("@[@, @, @, @, 1.0]", elements.IsEmpty() ? ""_s : ", "_s, JsonNumber(position), JsonNumber(color.x), JsonNumber(color.y), JsonNumber(color.z));
 	};
 	if (plain)
 	{
@@ -2395,7 +2395,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureNodes(const Source& source, cons
 		maxon::Float64 low = 0.0, high = 1.0, left = 0.0, right = 1.0;
 		auto add = [&](maxon::Float64 x, maxon::Float64 y)
 		{
-			curve += FormatString("@[@, @, \"VECTOR\"]", curve.IsEmpty() ? ""_s : ", "_s, x, y);
+			curve += FormatString("@[@, @, \"VECTOR\"]", curve.IsEmpty() ? ""_s : ", "_s, JsonNumber(x), JsonNumber(y));
 			low = maxon::Min(low, y);
 			high = maxon::Max(high, y);
 			left = maxon::Min(left, x);
@@ -2439,7 +2439,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureNodes(const Source& source, cons
 		const Term t = RampPosition(rs, name, what, depth) iferr_return;
 		const maxon::Int node = _graph.Add("ShaderNodeFloatCurve") iferr_return;
 		_graph.SetPropertyJson(node, "mapping", FormatString("{\"extend\": \"HORIZONTAL\", \"clip\": [@, @, @, @], \"curves\": [[@]]}",
-			maxon::Max(-100.0, left), maxon::Max(-100.0, low), maxon::Min(100.0, right), maxon::Min(100.0, high), curve));
+			JsonNumber(maxon::Max(-100.0, left)), JsonNumber(maxon::Max(-100.0, low)), JsonNumber(maxon::Min(100.0, right)), JsonNumber(maxon::Min(100.0, high)), curve));
 		_graph.SetInput(node, "Factor", 1.0);
 		Set(node, "Value", t, true) iferr_return;
 		return NodeOutput { node, "Value"_s };

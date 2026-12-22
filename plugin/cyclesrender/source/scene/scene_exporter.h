@@ -9,6 +9,7 @@
 #include "maxon/hashmap.h"
 
 #include "../materials/material_export.h"
+#include "../objects/scatter_object.h"
 #include "camera_export.h"
 #include "coords.h"
 #include "cycles4d_notes.h"
@@ -767,6 +768,7 @@ private:
 	maxon::BaseArray<Leaf> _leaves;            ///< what renders, in the walk's order
 	maxon::BaseArray<TextureStack> _stacks;    ///< Leaf::stack and Inherited::stack index into it
 	maxon::BaseArray<InstanceSet> _instanceSets;   ///< Leaf::instanceSet indexes into it
+	maxon::BaseArray<ScatterResultRef> _scatterResults;   ///< the results of the Cycles Scatters walked (WalkScatter), held while the leaves point into their clones
 	maxon::BaseArray<maxon::BaseArray<cinema::Matrix>*> _ownedMatrices;   ///< matrices of the instance sets made here (WalkTagInstances, WalkScatter)
 	maxon::BaseArray<maxon::BaseArray<maxon::Color64>*> _ownedColors;     ///< colours of the instance sets made here (WalkScatter)
 	maxon::BaseArray<maxon::BaseArray<maxon::Int32>*> _ownedIndices;      ///< InstanceSet::indices of the sets made here (WalkTagInstances)

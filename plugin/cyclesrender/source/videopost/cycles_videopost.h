@@ -22,10 +22,11 @@ void FreeKeptFinalBlender();
 //----------------------------------------------------------------------------------------
 /// Writes the scene of @p doc at its current time into @p writer as a final frame exports it: with motion blur
 /// (ExportSettings::motionBlur) or the Vector pass the document is evaluated at the moments the shutter opens and
-/// closes (it is left at the middle of the open shutter), otherwise it is evaluated once when @p evaluate is set (a
+/// closes and written at the middle of the open shutter, otherwise it is evaluated once when @p evaluate is set (a
 /// copy whose generators were not built: the Interactive Render Region's, a scene saver's clone). Every evaluation is
 /// a render's (BUILDFLAGS::EXTERNALRENDERER). For CyclesVideoPost and the scene saver (scene/blend_saver.h).
-/// @param[in] vectorPassOn  The render setting of the Vector pass (CYCLES_PASS_VECTOR).
+/// @param[in] vectorPassOn  Whether a Vector pass is rendered: the Picture Viewer's (CYCLES_PASS_VECTOR) or the one of
+///                          the file Blender writes (CYCLES_FILE_PASS_VECTOR).
 /// @param[in] thread        Tested for a cancel after the evaluations; may be nullptr.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSettings& exportSettings, maxon::Bool vectorPassOn, maxon::Bool evaluate,

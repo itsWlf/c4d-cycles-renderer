@@ -65,6 +65,7 @@ blender -b --factory-startup --offline-mode -Y --python-exit-code 1 --log-file <
 ```
 
 - `--factory-startup` skips user preferences, so the bridge sets everything it needs on each launch. [S]
+- `-Y` is `--disable-autoexec` (the lower-case `-y` enables): scripts a .blend file brings along, Python drivers and texts set to run at load, are not run. It is Blender's default, given expressly; a file linked by a Cycles Proxy therefore runs no code of its own, and Python drivers in it are not evaluated. The bridge is started with `--python` and needs no such permission. [T: `blender --help` of 5.3.1]
 - `-p sx sy w h`: lower-left origin, client size, minimum 640×480, clamped to the monitor work area. [S]
 - `--no-window-focus` opens the window behind others without activating it. [S]
 - `--gpu-vsync off` stops the window swap from throttling the loop. [I]

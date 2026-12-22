@@ -56,6 +56,15 @@ maxon::Result<void> WriteFrameText(platform::SocketHandle socket, const maxon::S
 
 	const maxon::BaseArray<maxon::Char> headerBytes = headerJson.GetCString() iferr_return;
 
+	// The limits hold for what is sent as for what is received (protocol/protocol.md, "Frames"). The bridge ends the
+	// connection on a frame that breaks one, and all the user would learn is that the connection was lost.
+	if (headerBytes.GetCount() > maxon::Int(MAX_HEADER_BYTES) || blobs.GetCount() > maxon::Int(MAX_BLOBS))
+	{
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, FormatString("The request is too large to send to Blender in one piece: @ MB of description "
+			"(the limit is @ MB) and @ blocks of data (the limit is @). A scene of very many separate objects can reach this.",
+			headerBytes.GetCount() / (1024 * 1024), MAX_HEADER_BYTES / (1024 * 1024), blobs.GetCount(), MAX_BLOBS));
+	}
+
 	FramePrefix prefix;
 	prefix.magic[0] = 'C';
 	prefix.magic[1] = '4';

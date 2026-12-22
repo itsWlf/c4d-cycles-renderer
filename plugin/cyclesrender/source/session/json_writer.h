@@ -63,6 +63,11 @@ private:
 	maxon::Bool _needComma = false;
 };
 
+/// A number as JSON text, as JsonWriter writes one: nine significant digits, a point as the decimal separator, 0 for
+/// what JSON cannot say (NaN, infinity). For JSON put together as text. Never write a number into such text with a
+/// bare "@" of FormatString: that prints three digits after the point, so 0.0004 becomes 0.
+maxon::String JsonNumber(maxon::Float64 value);
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_JSON_WRITER_H__

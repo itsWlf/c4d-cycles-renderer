@@ -372,6 +372,10 @@ maxon::Int AddToDocument(cinema::BaseDocument* doc, IPRADD what, maxon::String& 
 	message = maxon::String();
 	if (!doc)
 		return 0;
+	// Called from the IPR window's menu, a dialog that does not wait: Cinema 4D's own threads that may still read
+	// the document (a view being drawn) are stopped before it is changed, as the SDK asks of a dialog
+	// (GeDialog::Command, c4d_gui.h: "StopAllThreads() must be called before making modifications to the scene").
+	cinema::StopAllThreads();
 	maxon::Int added = 0;
 	switch (what)
 	{

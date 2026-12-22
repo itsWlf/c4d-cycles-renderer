@@ -44,7 +44,7 @@ void JsonWriter::Separator(const maxon::Char* key)
 	_needComma = true;
 }
 
-void JsonWriter::AppendFloat(maxon::Float64 value)
+maxon::String JsonNumber(maxon::Float64 value)
 {
 	// JSON has no NaN or infinity; nine significant digits round-trip a 32-bit float.
 	if (value != value || value > 1e300 || value < -1e300)
@@ -56,7 +56,12 @@ void JsonWriter::AppendFloat(maxon::Float64 value)
 		if (*c == ',')
 			*c = '.'; // in case the process runs with a comma as decimal separator
 	}
-	_text += maxon::String(buffer);
+	return maxon::String(buffer);
+}
+
+void JsonWriter::AppendFloat(maxon::Float64 value)
+{
+	_text += JsonNumber(value);
 }
 
 void JsonWriter::BeginObject(const maxon::Char* key)

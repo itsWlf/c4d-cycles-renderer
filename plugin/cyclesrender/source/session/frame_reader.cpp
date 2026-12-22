@@ -134,7 +134,9 @@ maxon::Result<maxon::Bool> FrameReader::Read(Frame& frame)
 		return false;
 
 	const maxon::UInt64 sequenceBefore = ReadValue<maxon::UInt64>(_state, OFFSET_BUFFER_SEQUENCE + 8 * maxon::Int(latest));
-	if (sequenceBefore & 1)
+	// Odd: being written. Zero: never written since the block was made for this size (the bridge announces a new
+	// block with both sequences at 0 while the frame id keeps its value), so its pixels are no frame yet.
+	if ((sequenceBefore & 1) || sequenceBefore == 0)
 		return false;
 
 	frame.pixels.Resize(rowValues * height, maxon::COLLECTION_RESIZE_FLAGS::POD_UNINITIALIZED) iferr_return;

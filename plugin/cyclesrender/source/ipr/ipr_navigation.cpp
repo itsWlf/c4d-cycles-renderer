@@ -363,6 +363,10 @@ maxon::String IprNavigation::Begin(cinema::BaseDocument* doc, cinema::BaseObject
 
 void IprNavigation::StartUndo()
 {
+	// The camera is about to be changed from a window's input, outside a command: Cinema 4D's own threads that may
+	// still read the document (a view being drawn) are stopped first, as the SDK asks before a change made that way
+	// (StopAllThreads, c4d_general.h; BaseDocument::StartUndo, c4d_basedocument.h). Once per drag.
+	cinema::StopAllThreads();
 	_undoStarted = true;
 	if (_editorView)
 	{

@@ -442,13 +442,30 @@ void CyclesVideoPost::CloseSession(maxon::Bool cleanly)
 	_reported.Reset();
 }
 
+// @p frames frames (a fraction, in either direction) at @p fps frames a second as a time, kept as a fraction of whole
+// numbers to a millionth of a frame. A BaseTime made from seconds is rounded to a millisecond (BaseTime(Float)): at 30
+// frames a second that puts frame 1 at 33/1000 s, just before the frame, where GetFrame() answers 0.
+static cinema::BaseTime FramesAsTime(maxon::Float64 frames, maxon::Float64 fps)
+{
+	static const maxon::Float64 PARTS_OF_A_FRAME = 1.0e6;
+	return cinema::BaseTime(frames * PARTS_OF_A_FRAME, fps * PARTS_OF_A_FRAME);
+}
+
 maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSettings& exportSettings, maxon::Bool vectorPassOn, maxon::Bool evaluate,
 	cinema::BaseThread* thread, SceneWriter& writer)
 {
 	iferr_scope;
 
-	// Motion blur: look at the scene when the shutter opens and when it closes, then come
-	// back to the frame. Each look is one evaluation of the document.
+	// The frame the document is at, kept exactly as Cinema 4D set it. The document comes back to it on every way out:
+	// what follows reads the frame from the document (the number of the file Blender writes, file_output.h).
+	const cinema::BaseTime frame = doc->GetTime();
+	finally
+	{
+		doc->SetTime(frame);
+	};
+
+	// Motion blur: look at the scene when the shutter opens and when it closes, then at the
+	// middle of the open shutter. Each look is one evaluation of the document.
 	MotionSample shutterOpen;
 	MotionSample shutterClose;
 	const maxon::Bool motionBlur = exportSettings.motionBlur && exportSettings.shutter > 0.0;
@@ -461,13 +478,16 @@ maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSetti
 		// The picture is the scene in the middle of the open shutter, blurred by what happens
 		// from its opening to its closing. With the shutter starting or ending on the frame
 		// that middle is half a shutter after or before the frame.
+		// All three moments are the frame plus a part of a frame, added as fractions (FramesAsTime): with the shutter
+		// centred on the frame, and for the Vector pass, the middle is the frame itself, exactly.
 		const maxon::Float64 fps = maxon::Float64(maxon::Max(doc->GetFps(), maxon::Int32(1)));
-		const cinema::BaseTime frameTime = cinema::BaseTime(doc->GetTime().Get() + (motionBlur ? exportSettings.shutterCentre / fps : 0.0));
-		const maxon::Float64 half = motionBlur ? exportSettings.shutter * 0.5 / fps : 1.0 / fps;
+		const maxon::Float64 centre = motionBlur ? exportSettings.shutterCentre : 0.0;
+		const maxon::Float64 half = motionBlur ? exportSettings.shutter * 0.5 : 1.0;
+		const cinema::BaseTime frameTime = frame + FramesAsTime(centre, fps);
 		MotionSample* const samples[2] = { &shutterOpen, &shutterClose };
 		for (maxon::Int i = 0; i < 2; ++i)
 		{
-			doc->SetTime(cinema::BaseTime(frameTime.Get() + (i == 0 ? -half : half)));
+			doc->SetTime(frame + FramesAsTime(centre + (i == 0 ? -half : half), fps));
 			doc->ExecutePasses(thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
 			SceneExporter moment(doc, exportSettings);
 			moment.Collect() iferr_return;
@@ -527,7 +547,10 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 		SceneWriter writer(_sync.GetItemCount() == 0);
 		// For the Interactive Render Region Cinema 4D hands over a copy of the document whose generators have not
 		// been built: without an evaluation a Sphere primitive, for one, is missing.
-		WriteFinalScene(vps->doc, exportSettings, settings.GetBool(CYCLES_PASS_VECTOR, false), (vps->renderflags & cinema::RENDERFLAGS::IRR) != cinema::RENDERFLAGS::NONE,
+		// The Vector pass needs the scene a frame before and after: for the Picture Viewer's pass, and as much for the
+		// one that only the file Blender writes has (the Output tab's switch), which would hold no motion without them.
+		const maxon::Bool vectorPassOn = settings.GetBool(CYCLES_PASS_VECTOR, false) || (_writesFile && settings.GetBool(CYCLES_FILE_PASS_VECTOR, false));
+		WriteFinalScene(vps->doc, exportSettings, vectorPassOn, (vps->renderflags & cinema::RENDERFLAGS::IRR) != cinema::RENDERFLAGS::NONE,
 			vps->thread, writer) iferr_return;
 		const maxon::Int itemCount = writer.GetItemCount();
 		const maxon::Int changes = writer.KeepChanges(_sync) iferr_return;

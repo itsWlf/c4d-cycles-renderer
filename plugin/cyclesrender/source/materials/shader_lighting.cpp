@@ -97,7 +97,7 @@ static maxon::Result<NodeOutput> Constant(NodeGraph& graph, maxon::Float64 value
 {
 	iferr_scope;
 	const maxon::Int node = graph.Add("ShaderNodeValue") iferr_return;
-	graph.SetOutputJson(node, "Value", FormatString("@", value));
+	graph.SetOutputJson(node, "Value", JsonNumber(value));
 	return NodeOutput { node, "Value"_s };
 }
 

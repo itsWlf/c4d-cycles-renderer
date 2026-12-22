@@ -863,9 +863,15 @@ maxon::Result<void> SceneExporter::WalkScatter(cinema::BaseObject* op, const cin
 		_notes.Append(FormatString("Scatter \"@\": a Cycles Scatter inside a multi-instance is not exported.", name)) iferr_return;
 		return maxon::OK;
 	}
-	// Held for the whole walk: the object may publish its next result meanwhile (Cinema 4D's drawing thread may be
-	// evaluating the document), and this one, with the clones its sources show, stays whole until it is let go.
+	// Held for as long as the exporter lives, not only for this walk: the leaves made below point into the result's
+	// clones (their objects, their texture tags), and Write() and what follows it read them. The object may publish
+	// its next result meanwhile (Cinema 4D's drawing thread may be evaluating the document), which frees a result
+	// nobody holds.
 	const ScatterResultRef result = GetScatterResult(op);
+	if (result)
+	{
+		_scatterResults.Append(result) iferr_return;
+	}
 	if (!result)
 	{
 		_notes.Append(FormatString(inCache ? "Scatter \"@\": a copy of a Cycles Scatter made by a generator is not exported."_s
@@ -1239,7 +1245,10 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		if (shines && type == Orslight && IsSunOfRedshiftSky(op, _doc))
 		{
 			// The sun of a Redshift Sun & Sky that renders: the sky renders it (0.3.0; measured, such a
-			// sun's own intensity changes nothing), environment_export.cpp writes its light.
+			// sun's own intensity changes nothing), environment_export.cpp writes its light. Turning the sun
+			// turns the sky: like the sky itself it is written by a whole export only, and a step of the IPR
+			// has to know that (without this a sun moved by a tool matched nothing and nothing followed).
+			NoteFixed(inherited.ownerObject) iferr_return;
 		}
 		else if (shines && type == Orslight && GetIntParameter(op, REDSHIFT_LIGHT_TYPE, 0) == REDSHIFT_LIGHT_TYPE_DOME)
 		{
@@ -1873,16 +1882,7 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 // A number as JSON text, as JsonWriter writes one.
 static maxon::String NumberText(maxon::Float64 value)
 {
-	if (value != value || value > 1e300 || value < -1e300)
-		value = 0.0;
-	maxon::Char buffer[40];
-	snprintf(buffer, sizeof(buffer), "%.9g", value);
-	for (maxon::Char* c = buffer; *c; ++c)
-	{
-		if (*c == ',')
-			*c = '.';
-	}
-	return maxon::String(buffer);
+	return JsonNumber(value);
 }
 
 maxon::Result<void> SceneExporter::NoteUnserved(SceneWriter& writer, const maxon::String& name, const cinema::BaseObject* object)

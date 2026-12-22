@@ -129,12 +129,20 @@ maxon::Result<BlendExportResult> ExportBlendDocument(BridgeClient& client, cinem
 	{
 		SceneWriter writer(true);
 		WriteFinalScene(copy, exportSettings, !options.proxyFile && settings.GetBool(CYCLES_PASS_VECTOR, false), true, nullptr, writer) iferr_return;
+		// The exporter's own notes first, so that they are said even when sending fails. What Blender answers the scene
+		// with (a file it does not find, a colour space it does not know) Send adds to the writer after them: those follow,
+		// as a render reports them.
+		const maxon::Int exportersOwn = writer.GetWarnings().GetCount();
 		for (const maxon::String& warning : writer.GetWarnings())
 		{
 			warnings.Append(warning) iferr_return;
 		}
 		writer.GetItemNames(names) iferr_return;
 		writer.Send(client, nullptr) iferr_return;
+		for (maxon::Int i = exportersOwn; i < writer.GetWarnings().GetCount(); ++i)
+		{
+			warnings.Append(writer.GetWarnings()[i]) iferr_return;
+		}
 	}
 	if (cameraName.IsPopulated())
 	{
@@ -159,7 +167,8 @@ static maxon::Result<BlendExportResult> ExportDocument(cinema::BaseDocument* cop
 	options.status = status;
 	BridgeClient client;
 	BlendExportResult result = ExportBlendDocument(client, copy, options, warnings) iferr_return;
-	client.Shutdown() iferr_return;
+	// The file is written: a Blender that is slow to quit, and is stopped for it, does not make the export a failure.
+	client.Shutdown() iferr_ignore("The file is written, and the client ends its Blender either way.");
 	return result;
 }
 
