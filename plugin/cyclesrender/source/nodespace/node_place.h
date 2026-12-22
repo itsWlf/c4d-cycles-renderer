@@ -34,6 +34,9 @@ static const maxon::Float NODE_PLACE_PORT = 22.0;
 /// graph. False when nothing was written: the node is invalid, or the attribute could not be set.
 maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y);
 
+/// Reads where the Node Editor draws @p node. False when it holds no place the editor would know: it has never shown the node.
+maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y);
+
 /// A node to place with PlaceNodesInColumns(): the node made (invalid: not placed), and how high the editor draws it.
 struct ColumnNode
 {

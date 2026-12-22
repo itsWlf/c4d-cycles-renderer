@@ -58,17 +58,20 @@ def free_view_lens(lens, sensor_width, width, height):
 FREE_VIEW_LENS_RANGE = (1.0, 250.0)
 
 
-def _is_picture_only(depsgraph):
+def _is_picture_only(depsgraph, own=frozenset()):
     """True when an evaluation reports nothing but what a changed compositor tree brings along: the
     tree, the scene, and objects whose shape and place stayed (Blender names every object of the
     scene with it; measured with 5.3.1), and the scene's collection when a tree was removed (Blender
-    then builds the scene's relations anew). Anything else, a mesh, a material, a light or the
-    world, is the engine's to know."""
+    then builds the scene's relations anew). `own` holds the session_uid of what came with the tree
+    from a file (a picture, an animation, an object a node names): Blender reports it when it is new.
+    Anything else, a mesh, a material, a light or the world, is the engine's to know."""
     for update in depsgraph.updates:
         data = update.id
         if isinstance(data, (bpy.types.Scene, bpy.types.NodeTree, bpy.types.Collection)):
             continue
         if isinstance(data, bpy.types.Object) and not update.is_updated_geometry and not update.is_updated_transform:
+            continue
+        if data.original.session_uid in own:
             continue
         return False
     return True
@@ -122,6 +125,7 @@ class Viewport:
         self._composited = False           # the scene has a compositor tree (scene/compositor.py)
         self._combined_pass = True         # the pass shown is the combined picture
         self._picture_only = False         # what changes right now is the compositor's alone (picture_only)
+        self._picture_data = frozenset()   # and the datablocks that came with it (picture_only)
         self._updates_passed = 0           # scene updates Cycles was told of
         self.updates_held = 0              # and those it was not, the compositor's alone (for tests)
 
@@ -367,10 +371,11 @@ class Viewport:
             self._composited = composited
             self._apply_compositor()
 
-    def picture_only(self, change):
+    def picture_only(self, change, own):
         """Run `change`, which touches nothing but the compositor's tree and where it is attached, so
-        that Cycles keeps its samples. Returns True when it did, False when the render starts over as
-        after any other change (Eevee, or nothing renders).
+        that Cycles keeps its samples. `own` answers, after it, the session_uid of the datablocks that
+        are there for the tree alone. Returns True when Cycles kept its samples, False when the render
+        starts over as after any other change (Eevee, or nothing renders).
 
         Blender reports a changed compositor tree as a change of the scene and of every object in it
         (measured with 5.3.1: a value set on one node), and Cycles starts over on any reported object.
@@ -385,11 +390,14 @@ class Viewport:
         layer.update()
         passed = self._updates_passed
         self._picture_only = True
+        self._picture_data = own()      # (a new frame is evaluated within the change)
         try:
             change()
+            self._picture_data = own()
             layer.update()
         finally:
             self._picture_only = False
+            self._picture_data = frozenset()
         # (Passed on after all: the evaluation held something that is Cycles' to know, _is_picture_only.)
         return self._updates_passed == passed
 
@@ -490,7 +498,7 @@ class Viewport:
         viewport = self
 
         def view_update(engine, context, depsgraph):
-            if viewport._picture_only and _is_picture_only(depsgraph):
+            if viewport._picture_only and _is_picture_only(depsgraph, viewport._picture_data):
                 viewport.updates_held += 1
                 # Blender counts this call as the one Cycles may have asked for again (a synchronisation
                 # it had to put off): asked for anew, it comes with the next draw, when the evaluation's

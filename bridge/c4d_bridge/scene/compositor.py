@@ -5,8 +5,9 @@ The plugin describes the tree as it describes a material: nodes and links in Ble
 (protocol/protocol.md, "The compositor"). Three things go beyond a material's graph:
 
 - A node may name a `group`: a node group of Blender's bundled asset library (its compositor
-  "essentials", the effects Blender's own Add menu offers). It is appended from Blender's own file
-  when first used and removed again with the tree, together with the groups it brought along.
+  "essentials", the effects Blender's own Add menu offers), or with `file` one of a .blend file of
+  the user's. It is appended when first used and removed again with the tree, together with
+  everything it brought along (blend_effects.py). The same goes for a node's `image`.
 - An item sent again with the same nodes, properties and links only has its values set. Blender
   then shows the change at the next redraw without starting the render's samples anew (measured,
   docs/reference/blender.md, "The compositor"); another tree is attached only when the structure
@@ -15,6 +16,8 @@ The plugin describes the tree as it describes a material: nodes and links in Ble
   they are switched on before the tree is built (the Render Layers node has an output only for a
   pass that is on) and kept on while the tree is attached, also when a `settings` request switches
   them off (`after_settings`); with the tree they go back to what they were.
+
+- `frame` is the scene's frame for the effects that read it (_follow_frame).
 
 The final driver and the viewport driver read `active()` to know whether a composite exists.
 Nothing here knows about Cinema 4D.
@@ -26,7 +29,7 @@ import os
 import bpy
 
 from ..errors import RequestError
-from . import materials
+from . import blend_effects, materials, proxies
 
 TREE_NAME = "c4d_compositor"
 # Blender's bundled compositor groups, below its data files folder.
@@ -40,7 +43,7 @@ class _State:
         self.item_id = item_id
         self.tree = tree
         self.signature = signature      # the structure the tree was built from
-        self.appended = appended        # {name of a node group appended for it: the asset asked for, or None}
+        self.appended = appended        # {what it is: the blend_effects.Appended read for it}: node groups and pictures
         self.precision = precision      # the scene's compositor precision before it was attached
         self.item = item                # the item it was built from (built again when a pass it reads went)
         self.passes = passes or {}      # {view layer property switched on for it: its value before}
@@ -69,6 +72,13 @@ def is_alone(scene, header):
     return all(state is not None and item_id == state.item_id for item_id in removed)
 
 
+def own_data(scene):
+    """The session_uid of every datablock that is there for the attached tree alone (groups and pictures
+    read from files, with what they use): no engine renders any of it."""
+    state = getattr(scene, "compositor", None)
+    return set().union(*(entry.uids() for entry in state.appended.values())) if state is not None else set()
+
+
 def build_compositor(scene, item, blobs):
     """A `compositor` item: the tree built anew, or only its values set when its structure is the
     one already attached."""
@@ -83,6 +93,7 @@ def build_compositor(scene, item, blobs):
         state.item_id = item["id"]
         state.item = item
         state.passes = passes
+        _follow_frame(scene, item, state.tree)
         made = {node.name: node for node in state.tree.nodes}
         for spec in nodes:
             node = made.get(spec["name"])
@@ -91,24 +102,60 @@ def build_compositor(scene, item, blobs):
         scene.compositor_action = "updated"
         return
 
-    appended = dict(state.appended) if state is not None else {}
+    held = state.appended if state is not None else {}
     precision = state.precision if state is not None else bpy.context.scene.render.compositor_precision
     tree = bpy.data.node_groups.new(TREE_NAME, "CompositorNodeTree")
+    appended = {}
+    try:
+        _build_tree(scene, tree, item, held, appended)
+    except Exception:
+        # Not built: what was attached stays as it is.
+        bpy.data.node_groups.remove(tree)
+        _release(appended, held)
+        raise
+
+    blender_scene = bpy.context.scene
+    blender_scene.compositing_node_group = tree
+    blender_scene.render.use_compositing = True
+    # The viewport's compositor calculates with half floats unless told otherwise, the final
+    # frame's with whole ones: with FULL the two pictures agree (measured).
+    blender_scene.render.compositor_precision = 'FULL'
+    if state is not None and _alive(state.tree) and state.tree != tree:
+        bpy.data.node_groups.remove(state.tree)
+    _release(held, appended)
+    scene.compositor = _State(item["id"], tree, signature, appended, precision, item, passes)
+    scene.compositor_action = "built"
+    _follow_frame(scene, item, tree)
+
+
+def _follow_frame(scene, item, tree):
+    """The scene's frame as the item gives it (`frame`), when something in the tree reads it: a changed frame
+    starts a live Cycles render over, so it is left alone for a tree that shows the same on every frame."""
+    if item.get("frame") is not None and blend_effects.reads_time(tree):
+        proxies.follow_frame(scene, item["frame"])
+
+
+def _build_tree(scene, tree, item, held, appended):
+    """Fill the new `tree` with the item's nodes and links. What it needs from files is taken from
+    `held` (what the tree before it had) or read, and entered in `appended`."""
+    nodes, links = item.get("nodes", ()), item.get("links", ())
     # The tree's one output is the picture.
     tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     made, missing = {}, set()
     for spec in nodes:
         owner = f"{item['id']}/{spec['name']}"
-        group = None
-        if "group" in spec:
-            group = _bundled_group(spec["group"], appended)
-            if group is None:
-                scene.warn(f"Blender {bpy.app.version_string} has no compositor effect named \"{spec['group']}\"; "
-                           "it is left out.")
-                missing.add(spec["name"])
-                continue
+        group = image = None
         try:
-            node = tree.nodes.new(spec.get("type", "CompositorNodeGroup"))
+            if "file" in spec:
+                group = _file_group(scene, spec["file"], held, appended)
+            elif "group" in spec:
+                group = _bundled_group(spec["group"], held, appended)
+        except blend_effects.Lacking as reason:
+            scene.warn(f"{reason}; the effect is left out.")
+            missing.add(spec["name"])
+            continue
+        try:
+            node = tree.nodes.new("CompositorNodeGroup" if group is not None else spec["type"])
         except RuntimeError:
             scene.warn(f"Blender {bpy.app.version_string} has no compositor node of the type \"{spec.get('type')}\"; "
                        "it is left out.")
@@ -118,6 +165,20 @@ def build_compositor(scene, item, blobs):
         made[spec["name"]] = node
         if group is not None:
             node.node_tree = group
+            lost = _lost_socket(node, spec, links) if "file" in spec else None
+            if lost is not None:
+                scene.warn(f"The node group \"{spec['file']['group']}\" of the Blender file {spec['file']['path']} has no "
+                           f"socket \"{lost}\" for the picture any more; the effect is left out.")
+                tree.nodes.remove(node)
+                del made[spec["name"]]
+                missing.add(spec["name"])
+                continue
+        if "image" in spec:
+            try:
+                image = _image(scene, spec["image"], held, appended)
+            except blend_effects.Lacking as reason:
+                scene.warn(f"{reason}; the effect that reads it gets nothing.")
+            materials._set_property(node, "image", image, owner)
         for name, value in spec.get("props", {}).items():
             materials._set_property(node, name, value, owner)
         _set_inputs(scene, node, spec, item["id"])
@@ -143,17 +204,18 @@ def build_compositor(scene, item, blobs):
         tree.links.new(materials._find_socket(source.outputs, from_socket, f"{item['id']}/{from_node}"),
                        materials._find_socket(target.inputs, to_socket, f"{item['id']}/{to_node}"))
 
-    blender_scene = bpy.context.scene
-    blender_scene.compositing_node_group = tree
-    blender_scene.render.use_compositing = True
-    # The viewport's compositor calculates with half floats unless told otherwise, the final
-    # frame's with whole ones: with FULL the two pictures agree (measured).
-    blender_scene.render.compositor_precision = 'FULL'
-    if state is not None and _alive(state.tree) and state.tree != tree:
-        bpy.data.node_groups.remove(state.tree)
-    scene.compositor = _State(item["id"], tree, signature, appended, precision, item, passes)
-    scene.compositor_action = "built"
-    _remove_unused_groups(scene.compositor)
+
+def _lost_socket(node, spec, links):
+    """The first socket of a file's group that a link names and the group lacks: the file may have changed
+    since the plugin read it. None when all are there."""
+    for from_node, from_socket, to_node, to_socket in links:
+        for name, sockets, key in ((from_node, node.outputs, from_socket), (to_node, node.inputs, to_socket)):
+            if name == spec["name"]:
+                try:
+                    materials._find_socket(sockets, key, name)
+                except RequestError:
+                    return key
+    return None
 
 
 def _view_layer():
@@ -237,14 +299,33 @@ def detach(scene, removed=False):
     if _alive(state.tree):
         bpy.data.node_groups.remove(state.tree)
     state.tree = None
-    _remove_unused_groups(state)
+    _release(state.appended)
+
+
+def after_working_space(scene):
+    """The working colour space changed: Blender converts the colours inside a file's node group when it
+    reads it, not when the space changes, so the tree is built anew with its groups read again."""
+    state = getattr(scene, "compositor", None)
+    if state is None or not any(key[0] == "file" for key in state.appended):
+        return
+    for key, entry in state.appended.items():
+        if key[0] == "file":
+            entry.reusable = False
+    state.signature = None
+    build_compositor(scene, state.item, ())
 
 
 def before_clear(scene):
     """Scene.clear() removes every node group: let go of the tree first, so that the scene never
-    points at a removed one."""
-    if getattr(scene, "compositor", None) is not None:
+    points at a removed one. What came with a file's group goes here: Scene.clear() does not know
+    every kind of datablock that may be."""
+    state = getattr(scene, "compositor", None)
+    if state is not None:
         bpy.context.scene.compositing_node_group = None
+        if _alive(state.tree):
+            bpy.data.node_groups.remove(state.tree)
+        state.tree = None
+        _release(state.appended)
 
 
 def _alive(tree):
@@ -256,9 +337,10 @@ def _alive(tree):
 
 
 def _signature(nodes, links, passes=()):
-    """What decides whether a tree can be kept: its nodes with their types, groups and properties,
-    its links and the passes it reads. The values of its inputs do not count."""
-    return json.dumps([[[spec.get("name"), spec.get("type"), spec.get("group"), spec.get("props", {})] for spec in nodes],
+    """What decides whether a tree can be kept: its nodes with their types, groups, files, pictures
+    and properties, its links and the passes it reads. The values of its inputs do not count."""
+    return json.dumps([[[spec.get("name"), spec.get("type"), spec.get("group"), spec.get("file"), spec.get("image"),
+                         spec.get("props", {})] for spec in nodes],
                        [list(link) for link in links], sorted(passes)], sort_keys=True)
 
 
@@ -266,52 +348,66 @@ def _set_inputs(scene, node, spec, item_id):
     """The values of a node's unlinked inputs. A value Blender does not take (a menu option this
     version lacks) is named and Blender's own stays."""
     owner = f"{item_id}/{spec['name']}"
+    effect = spec["file"]["group"] if "file" in spec else spec.get("group") or spec.get("type")
     for key, value in spec.get("inputs", {}).items():
         try:
             socket = materials._find_socket(node.inputs, key, owner)
             materials._set_default(socket, value)
         except RequestError as error:
-            scene.warn(f"The compositor effect \"{spec.get('group') or spec.get('type')}\" does not take {value!r} for \"{key}\" "
+            scene.warn(f"The compositor effect \"{effect}\" does not take {value!r} for \"{key}\" "
                        f"in Blender {bpy.app.version_string}; Blender's own value is used. ({error})")
 
 
-def _bundled_group(name, appended):
-    """The node group of that name from Blender's own asset file, appended when it is not there
-    yet; None when this Blender ships none of that name. `appended` maps the name of every node
-    group appended so far to the asset it was asked for as (None for one that came along)."""
-    for data_name, asset in appended.items():
-        if asset == name and data_name in bpy.data.node_groups:
-            return bpy.data.node_groups[data_name]
+def _take(key, held, appended, read):
+    """The datablock of `key`: the one the tree has already, else the tree's before it, else read now
+    (`read` returns an Appended or raises Lacking)."""
+    entry = appended.get(key) or held.get(key)
+    data = entry.find() if entry is not None and (entry.reusable or key in appended) else None
+    if data is None:
+        entry = read()
+        data = entry.find()
+    appended[key] = entry
+    return data
+
+
+def _bundled_group(name, held, appended):
+    """The node group of that name from Blender's own asset file."""
     path = os.path.join(bpy.utils.system_resource('DATAFILES'), ASSET_FILE)
-    if not os.path.isfile(path):
-        return None
-    before = set(bpy.data.node_groups)
-    with bpy.data.libraries.load(path, link=False, assets_only=True) as (source, target):
-        if name not in source.node_groups:
-            return None
-        target.node_groups = [name]
-    group = target.node_groups[0]
-    if group is None:
-        return None
-    # The group may bring others along (the ones it uses): all of them go again with the tree.
-    for data in bpy.data.node_groups:
-        if data not in before:
-            # An asset keeps itself alive (a fake user); here it lives only as long as the tree uses it.
-            if data.asset_data is not None:
-                data.asset_clear()
-            data.use_fake_user = False
-            appended[data.name] = name if data == group else None
-    return group
+
+    def read():
+        try:
+            return blend_effects.append_group(path, name, assets_only=True)
+        except blend_effects.Lacking as reason:
+            raise blend_effects.Lacking(f"Blender {bpy.app.version_string} has no compositor effect named \"{name}\"") from reason
+
+    return _take(("bundled", name), held, appended, read)
 
 
-def _remove_unused_groups(state):
-    """Remove the appended groups nothing uses any more, also those only a removed group used."""
-    while True:
-        unused = [bpy.data.node_groups[name] for name in sorted(state.appended)
-                  if name in bpy.data.node_groups and bpy.data.node_groups[name].users == 0]
-        if not unused:
-            break
-        for group in unused:
-            del state.appended[group.name]
-            bpy.data.node_groups.remove(group)
-    state.appended = {name: asset for name, asset in state.appended.items() if name in bpy.data.node_groups}
+def _file_group(scene, spec, held, appended):
+    """The node group `spec` names ({"path", "stamp", "group"}) from a .blend file of the user's. The
+    stamp is part of what it is: a file that changed on disk is read again."""
+    path, name = spec["path"], spec["group"]
+
+    def read():
+        entry = blend_effects.append_group(path, name)
+        for lacking in blend_effects.passes_off(entry.passes):
+            scene.warn(f"The node group \"{name}\" of the Blender file {path} reads the render pass \"{lacking}\", "
+                       "which is not rendered; it gets nothing there.")
+        return entry
+
+    return _take(("file", blend_effects.file_key(path), spec.get("stamp"), name), held, appended, read)
+
+
+def _image(scene, spec, held, appended):
+    """The picture of a node's `image` ({"path", "stamp", "colorspace"}): the tree's own, not an `image` item."""
+    path, colorspace = spec["path"], spec.get("colorspace")
+    return _take(("image", blend_effects.file_key(path), spec.get("stamp"), colorspace), held, appended,
+                 lambda: blend_effects.load_image(path, colorspace, scene.warn))
+
+
+def _release(appended, kept=None):
+    """Remove what was appended, but for the entries `kept` holds too."""
+    staying = set((kept or {}).values())
+    for entry in appended.values():
+        if entry not in staying:
+            entry.release()

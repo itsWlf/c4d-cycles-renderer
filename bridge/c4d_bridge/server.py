@@ -53,6 +53,7 @@ class Bridge:
             "settings": self.handle_settings,
             "get": self.handle_get,
             "blend_info": self.handle_blend_info,
+            "blend_effects": self.handle_blend_effects,
             "render": self.handle_render,
             "material_preview": self.handle_material_preview,
             "edit_material": self.handle_edit_material,
@@ -240,7 +241,7 @@ class Bridge:
         # keeps its samples, whether values were set or a tree was built, attached or removed.
         kept = False
         if viewport is not None and compositor.is_alone(self.scene, header):
-            kept = viewport.picture_only(apply)
+            kept = viewport.picture_only(apply, lambda: compositor.own_data(self.scene))
         else:
             apply()
         count, warnings = applied[0]
@@ -268,6 +269,10 @@ class Bridge:
         from .scene import proxies
         return proxies.info(self.scene, header)
 
+    def handle_blend_effects(self, header, blobs):
+        from .scene import blend_effects
+        return blend_effects.info(header)
+
     def handle_settings(self, header, blobs):
         working_space = bpy.data.colorspace.working_space
         reply = settings.apply(header)
@@ -275,6 +280,7 @@ class Bridge:
             # Blender converts the colours of linked files when it links them, not when the space changes.
             from .scene import proxies
             proxies.relink_all(self.scene)
+            compositor.after_working_space(self.scene)
         # The passes the compositor's tree reads stay on whatever the settings say (scene/compositor.py).
         compositor.after_settings(self.scene)
         # A property set from Python notifies nobody; the tag makes a live viewport pick it up.

@@ -22,6 +22,7 @@
 #include "ipr/viewport_ipr.h"
 #include "lights/light_object.h"
 #include "lights/light_tag.h"
+#include "nodegraph_panel/node_graph_dialog.h"
 #include "objects/environment_object.h"
 #include "objects/fog_object.h"
 #include "objects/proxy_command.h"
@@ -37,6 +38,7 @@
 #include "scene/volume_export.h"
 #include "session/selftest.h"
 #include "tags/camera_tag.h"
+#include "tags/imager_list.h"
 #include "tags/object_tag.h"
 #include "materials/convert_command.h"
 #include "materials/cycles_material.h"
@@ -62,6 +64,9 @@ auto cinema::PluginStart() -> cinema::Bool
 		ApplicationOutput("Cycles Render: could not register the Cycles Object tag (id @).", cyclesrender::ID_OBJECT_TAG);
 	if (!cyclesrender::RegisterCameraTag())
 		ApplicationOutput("Cycles Render: could not register the Cycles Camera tag (id @).", cyclesrender::ID_CAMERA_TAG);
+	// Without it the Imager tab shows its layers in Cinema 4D's own list (2027) or in the menu "Layer" (tags/imager_tab.cpp).
+	if (!cyclesrender::RegisterImagerList())
+		ApplicationOutput("Cycles Render: could not register the Imager tab's list of layers (id @).", cyclesrender::ID_IMAGER_LIST_GUI);
 	if (!cyclesrender::RegisterLightObject())
 		ApplicationOutput("Cycles Render: could not register the Cycles Light object (id @).", cyclesrender::ID_LIGHT_OBJECT);
 	if (!cyclesrender::RegisterLightTag())
@@ -88,6 +93,8 @@ auto cinema::PluginStart() -> cinema::Bool
 			cyclesrender::ID_NATIVE_MATERIAL_EDITS);
 	if (!cyclesrender::RegisterIprCommand())
 		ApplicationOutput("Cycles Render: could not register the IPR command.");
+	if (!cyclesrender::RegisterNodeGraphCommand())
+		ApplicationOutput("Cycles Render: could not register the Cycles Node Graph command (id @).", cyclesrender::ID_NODE_GRAPH_COMMAND);
 	// The viewport IPR is not part of a released build (prefs/settings.h, IsViewportIprAvailable): without its command
 	// the menus leave its entry out (plugin_menu.h).
 	if (cyclesrender::IsViewportIprAvailable() && !cyclesrender::RegisterViewportIprCommand())
@@ -125,6 +132,7 @@ auto cinema::PluginStart() -> cinema::Bool
 static void EndActivity()
 {
 	cyclesrender::FreeIprDialog();
+	cyclesrender::FreeNodeGraphDialog();
 	cyclesrender::FreeConvertOptionsDialog();
 	cyclesrender::FreeAddedCameraSwitches();
 	cyclesrender::FreeNativeMaterialEditing();
@@ -185,6 +193,12 @@ auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool
 			cyclesrender::RemoveBakedFilesOfEarlierSessions();
 			// And the .vdb files of volumes (scene/volume_export.h).
 			cyclesrender::RemoveVolumeFilesOfEarlierSessions();
+			return true;
+		}
+		case C4DPL_PROGRAM_STARTED:
+		{
+			// Development only: with its setting the node graph panel is opened and measured.
+			cyclesrender::StartNodeGraphMeasurement();
 			return true;
 		}
 		case cyclesrender::ID_CYCLES_VIDEOPOST:

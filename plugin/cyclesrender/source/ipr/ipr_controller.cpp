@@ -1249,6 +1249,7 @@ maxon::Result<void> IprController::SyncCamera(cinema::BaseDocument* doc)
 		target.blenderVersion = _exportSettings.blenderVersion;
 		target.eevee = _exportSettings.eevee;
 		target.viewport = true;
+		target.frame = doc->GetTime().GetFrame(doc->GetFps());
 		const maxon::Bool written = ExportImager(*effects->scene, imager, DocumentColors(doc), target) iferr_return;
 		if (!written)
 			effects->scene->RemoveItem(ImagerItemId());

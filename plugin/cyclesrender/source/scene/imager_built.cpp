@@ -339,7 +339,7 @@ static maxon::Result<NodeOutput> BuildLensVignetting(ImagerBuildContext& context
 }
 
 //----------------------------------------------------------------------------------------
-// "Lens Glare": Blender's Glare node at its full Strength, and of what it adds Intensity times (a Mix whose factor
+// "Lens Glare", and "Lens Bloom" (0.5.0), which is it with the type Bloom and a Quality to choose: Blender's Glare node at its full Strength, and of what it adds Intensity times (a Mix whose factor
 // may pass 1: the picture plus Intensity times the glare's difference to it). With "Linear" (0.4.0) the node works on the
 // picture times LINEAR_SCALE (its threshold too) and its result is divided by it again: Blender's bloom weights each pixel of
 // its first step down by 1 / (1 + its brightness), which then stays within 1 % of 1 up to a brightness of 100 (measured: a disc
@@ -357,7 +357,8 @@ static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, con
 	const maxon::Int down = MixColours(graph, "MULTIPLY", picture, NodeOutput(), cinema::Vector(scale), 1.0) iferr_return;
 	const maxon::Int glare = graph.Add("CompositorNodeGlare") iferr_return;
 	graph.SetInputJson(glare, "Type", JsonQuoted(Option(effect, values, "Type", "Bloom"_s)));
-	graph.SetInputJson(glare, "Quality", "\"High\""_s);
+	// (A setting an effect does not have is at its fallback here: Lens Glare has no Quality and calculates at High, Lens Bloom no Type.)
+	graph.SetInputJson(glare, "Quality", JsonQuoted(Option(effect, values, "Quality", "High"_s)));
 	graph.SetInput(glare, "Highlights Threshold", maxon::Max(Number(effect, values, "Threshold", 1.0), 0.0) * scale);
 	graph.SetInput(glare, "Highlights Smoothness", maxon::Clamp01(Number(effect, values, "Smoothness", 0.1)));
 	graph.SetInput(glare, "Strength", 1.0);
@@ -369,6 +370,8 @@ static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, con
 	graph.SetInput(glare, "Streaks Angle", Number(effect, values, "Streaks Angle", 0.0));
 	graph.SetInputJson(glare, "Iterations", maxon::String::IntToString(maxon::Int64(maxon::ClampValue(Number(effect, values, "Iterations", 3.0), 2.0, 5.0))));
 	graph.SetInput(glare, "Fade", maxon::ClampValue(Number(effect, values, "Fade", 0.9), 0.75, 1.0));
+	graph.SetInput(glare, "Color Modulation", maxon::Clamp01(Number(effect, values, "Color Modulation", 0.25)));
+	graph.SetInputJson(glare, "Diagonal Star", Number(effect, values, "Diagonal", 1.0) != 0.0 ? "true"_s : "false"_s);
 	graph.Link({ down, "Result_Color"_s }, glare, "Image") iferr_return;
 	const maxon::Int up = MixColours(graph, "MULTIPLY", { glare, "Image"_s }, NodeOutput(), cinema::Vector(1.0 / scale), 1.0) iferr_return;
 	const maxon::Int mix = MixColours(graph, "MIX", picture, { up, "Result_Color"_s }, cinema::Vector(), maxon::Max(Number(effect, values, "Intensity", 1.0), 0.0)) iferr_return;
@@ -418,6 +421,215 @@ static maxon::Result<NodeOutput> BuildLensChromaticAberration(ImagerBuildContext
 	return SwapRedBlue(graph, { lens, "Image"_s }, swap);
 }
 
+//----------------------------------------------------------------------------------------
+// "Color Grading" (0.5.0): the Color tab as a layer. An Exposure node, then the tab's other corrections (BuildCameraColor,
+// below): the same nodes, so that the layer and the tab at the same values give the same picture. All of them are made whatever
+// the values, so that another value is never another tree; at the defaults the picture is the picture, but for channels
+// below 0, which the saturation holds at 0.
+//----------------------------------------------------------------------------------------
+static maxon::Result<NodeOutput> BuildColorGrading(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
+	const NodeOutput& picture)
+{
+	iferr_scope;
+	const maxon::Int exposure = context.graph.Add("CompositorNodeExposure") iferr_return;
+	context.graph.SetInput(exposure, "Exposure", Number(effect, values, "Exposure", 0.0));
+	context.graph.Link(picture, exposure, "Image") iferr_return;
+	CameraColor color;
+	color.highlightCompression = Number(effect, values, "Highlight Compression", 0.0);
+	color.gamma = Number(effect, values, "Gamma", 1.0);
+	color.saturation = Number(effect, values, "Saturation", 1.0);
+	color.saturateToWhite = Number(effect, values, "Saturate to White", 0.0);
+	return BuildCameraColor(context.graph, color, context.colors, { exposure, "Image"_s });
+}
+
+// A Vector Math node of @p operation on @p a, and the vector @p second or, when valid, @p b; @p third for a node that takes three.
+static maxon::Result<NodeOutput> VectorMath(NodeGraph& graph, const maxon::Char* operation, const NodeOutput& a, const cinema::Vector& second,
+	const NodeOutput& b = NodeOutput(), const cinema::Vector* third = nullptr)
+{
+	iferr_scope;
+	const maxon::Int node = graph.Add("ShaderNodeVectorMath") iferr_return;
+	graph.SetProperty(node, "operation", maxon::String(operation));
+	graph.Link(a, node, "Vector") iferr_return;
+	if (b.IsValid())
+	{
+		graph.Link(b, node, "Vector_001") iferr_return;
+	}
+	else
+	{
+		graph.SetInput(node, "Vector_001", second);
+	}
+	if (third)
+		graph.SetInput(node, "Vector_002", *third);
+	return NodeOutput{ node, "Vector"_s };
+}
+
+//----------------------------------------------------------------------------------------
+// "Grain" (0.5.0): picture + Strength n 0.18^(1 - Response) max(L, 0)^Response, n a noise of mean 0 and spread 1 for each
+// pixel, L the picture's luminance: so Strength is the grain's share of middle grey whatever the Response.
+//
+// n is Blender's White Noise (0 to 1, the red, green and blue independent of each other) of the pixel's place and the seed,
+// blurred by Size pixels. The blur takes most of its spread, by a known amount (measured in Blender 5.3.1:
+// docs/reference/blender.md, "Grain"): GRAIN_SPREADS up to 3 pixels, GRAIN_SPREAD_FAR / Size beyond. Color mixes the red's noise
+// into green and blue; a mix of two independent noises spreads less than either, by sqrt((1 - k)^2 + k^2).
+//
+// The seed is the setting's plus, while Animated is on, the document's frame. It is a value, so a new frame is no new tree.
+//----------------------------------------------------------------------------------------
+struct GrainSpread
+{
+	maxon::Float64 size;
+	maxon::Float64 spread;
+};
+static const GrainSpread GRAIN_SPREADS[] = { { 0.0, 0.288 }, { 0.5, 0.288 }, { 1.0, 0.276 }, { 1.5, 0.185 }, { 2.0, 0.125 }, { 3.0, 0.0815 } };
+static const maxon::Float64 GRAIN_SPREAD_FAR = 0.247;
+static const maxon::Float64 MIDDLE_GREY = 0.18;
+// Whole numbers stay whole in Blender's 32-bit floats, and neighbours apart in the noise, well below this.
+static const maxon::Float64 GRAIN_SEEDS = 1000000.0;
+
+static maxon::Float64 GrainSpreadAfterBlur(maxon::Float64 size)
+{
+	const maxon::Int count = SIZEOF(GRAIN_SPREADS) / SIZEOF(GRAIN_SPREADS[0]);
+	for (maxon::Int i = 1; i < count; ++i)
+	{
+		const GrainSpread& low = GRAIN_SPREADS[i - 1];
+		const GrainSpread& high = GRAIN_SPREADS[i];
+		if (size <= high.size)
+			return low.spread + (high.spread - low.spread) * maxon::Max(size - low.size, 0.0) / (high.size - low.size);
+	}
+	return GRAIN_SPREAD_FAR / size;
+}
+
+static maxon::Result<NodeOutput> BuildGrain(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
+	const NodeOutput& picture)
+{
+	iferr_scope;
+	NodeGraph& graph = context.graph;
+	const maxon::Float64 strength = maxon::Max(Number(effect, values, "Strength", 0.1), 0.0);
+	const maxon::Float64 size = maxon::ClampValue(Number(effect, values, "Size", 1.5), 0.0, 50.0);
+	const maxon::Float64 colour = maxon::Clamp01(Number(effect, values, "Color", 0.5));
+	const maxon::Float64 response = maxon::Clamp01(Number(effect, values, "Response", 0.5));
+	const maxon::Bool animated = Number(effect, values, "Animated", 1.0) != 0.0;
+	maxon::Float64 seed = Number(effect, values, "Seed", 0.0) + (animated ? maxon::Float64(context.target.frame) : 0.0);
+	seed -= GRAIN_SEEDS * maxon::Floor(seed / GRAIN_SEEDS);
+
+	const maxon::Int coordinates = graph.Add("CompositorNodeImageCoordinates") iferr_return;
+	graph.Link(picture, coordinates, "Image") iferr_return;
+	const NodeOutput place = VectorMath(graph, "ADD", { coordinates, "Pixel"_s }, cinema::Vector(0.0, 0.0, seed)) iferr_return;
+	const maxon::Int noise = graph.Add("ShaderNodeTexWhiteNoise") iferr_return;
+	graph.SetProperty(noise, "noise_dimensions", "3D"_s);
+	graph.Link(place, noise, "Vector") iferr_return;
+	const maxon::Int blur = graph.Add("CompositorNodeBlur") iferr_return;
+	graph.SetInputJson(blur, "Type", "\"Gaussian\""_s);
+	graph.SetInputJson(blur, "Size", "["_s + JsonNumber(size) + ","_s + JsonNumber(size) + "]"_s);
+	graph.Link({ noise, "Color"_s }, blur, "Image") iferr_return;
+
+	// Grey to coloured, then centred on 0 and spread to 1.
+	const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link({ blur, "Image"_s }, separate, "Image") iferr_return;
+	const maxon::Int mixed = MixColours(graph, "MIX", { separate, "Red"_s }, { blur, "Image"_s }, cinema::Vector(), colour) iferr_return;
+	const maxon::Float64 scale = 1.0 / GrainSpreadAfterBlur(size);
+	const maxon::Float64 others = scale / maxon::Sqrt((1.0 - colour) * (1.0 - colour) + colour * colour);
+	const cinema::Vector scales(scale, others, others);
+	const cinema::Vector offsets = scales * -0.5;
+	const NodeOutput grain = VectorMath(graph, "MULTIPLY_ADD", { mixed, "Result_Color"_s }, scales, NodeOutput(), &offsets) iferr_return;
+
+	// How strong it is at the pixel's brightness.
+	const maxon::Int channels = graph.Add("CompositorNodeSeparateColor") iferr_return;
+	graph.Link(picture, channels, "Image") iferr_return;
+	const cinema::Vector working = context.colors.LuminanceWeights();
+	const maxon::Float64 weights[3] = { working.x, working.y, working.z };
+	const NodeOutput luminance = Luminance(graph, channels, weights) iferr_return;
+	const NodeOutput positive = Math(graph, "MAXIMUM", luminance, 0.0) iferr_return;
+	const NodeOutput power = Math(graph, "POWER", positive, response) iferr_return;
+	const NodeOutput amount = Math(graph, "MULTIPLY", power, strength * maxon::Pow(MIDDLE_GREY, 1.0 - response)) iferr_return;
+	const NodeOutput scaled = VectorMath(graph, "MULTIPLY", grain, cinema::Vector(), amount) iferr_return;
+	const maxon::Int sum = MixColours(graph, "ADD", picture, scaled, cinema::Vector(), 1.0) iferr_return;
+	return NodeOutput{ sum, "Result_Color"_s };
+}
+
+//----------------------------------------------------------------------------------------
+// "Distortion" (0.5.0): every pixel shows the picture at another place. Measured in Blender 5.3.1 (docs/reference/blender.md,
+// "Distortion").
+//
+//   Noise       d = (noise - 0.5) 4, two channels of Blender's Noise Texture at the picture's uniform coordinates, with
+//               Evolution as the third: the Displace node moves the picture by d x Amount x the picture's width in pixels.
+//   Offset Map  d = (red, green - 0.5) 2 of the file, the same way.
+//   UV Map      (red, green) is the place, 0 to 1 across the picture from its lower left corner: the Map UV node. The third
+//               number of its input is the alpha: 1.
+//
+// A file of any size fits: a Map UV node of its own reads it at the picture's normalized coordinates. Flip Vertical turns the
+// green round (1 - green). The source and the file make another tree; everything else is a value.
+//----------------------------------------------------------------------------------------
+static maxon::Result<NodeOutput> BuildDistortion(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
+	const maxon::String& layerName, const NodeOutput& picture)
+{
+	iferr_scope;
+	NodeGraph& graph = context.graph;
+	const maxon::String source = Option(effect, values, "Source", "Noise"_s);
+	const ImagerChain::Value* const map = Find(effect, values, "Image");
+	if (source != "Noise"_s && (!map || map->path.IsEmpty()))
+	{
+		context.writer.Warn(!map || map->file.IsEmpty() ? FormatString("Imager: no picture is chosen for the distortion \"@\"; it is left out.", layerName) :
+			FormatString("Imager: the picture \"@\" of the distortion \"@\" was not found; it is left out.", map->file, layerName));
+		return picture;
+	}
+	const maxon::String border = JsonQuoted(Option(effect, values, "Border", "Extend"_s));
+	auto moved = [&](const maxon::Char* type, const maxon::Char* input, const NodeOutput& image, const NodeOutput& by, const maxon::String& edge) -> maxon::Result<NodeOutput>
+	{
+		iferr_scope;
+		const maxon::Int node = graph.Add(type) iferr_return;
+		graph.Link(image, node, "Image") iferr_return;
+		graph.Link(by, node, input) iferr_return;
+		graph.SetInputJson(node, "Interpolation", "\"Bilinear\""_s);
+		graph.SetInputJson(node, "Extension X", edge);
+		graph.SetInputJson(node, "Extension Y", edge);
+		return NodeOutput{ node, "Image"_s };
+	};
+
+	const maxon::Int coordinates = graph.Add("CompositorNodeImageCoordinates") iferr_return;
+	graph.Link(picture, coordinates, "Image") iferr_return;
+	NodeOutput offset;
+	if (source == "Noise"_s)
+	{
+		const NodeOutput place = VectorMath(graph, "ADD", { coordinates, "Uniform"_s }, cinema::Vector(0.0, 0.0, Number(effect, values, "Evolution", 0.0))) iferr_return;
+		const maxon::Int noise = graph.Add("ShaderNodeTexNoise") iferr_return;
+		graph.SetProperty(noise, "noise_dimensions", "3D"_s);
+		graph.SetProperty(noise, "noise_type", "FBM"_s);
+		graph.SetProperty(noise, "normalize", true);
+		graph.Link(place, noise, "Vector") iferr_return;
+		graph.SetInput(noise, "Scale", Number(effect, values, "Scale", 5.0));
+		graph.SetInput(noise, "Detail", maxon::ClampValue(Number(effect, values, "Detail", 2.0), 0.0, 15.0));
+		graph.SetInput(noise, "Roughness", maxon::Clamp01(Number(effect, values, "Roughness", 0.5)));
+		graph.SetInput(noise, "Lacunarity", 2.0);
+		graph.SetInput(noise, "Distortion", 0.0);
+		const cinema::Vector centre(-2.0, -2.0, 0.0);
+		offset = VectorMath(graph, "MULTIPLY_ADD", { noise, "Color"_s }, cinema::Vector(4.0, 4.0, 0.0), NodeOutput(), &centre) iferr_return;
+	}
+	else
+	{
+		const maxon::Int image = graph.Add("CompositorNodeImage") iferr_return;
+		graph.SetImage(image, map->path, map->stamp, "Non-Color");
+		const NodeOutput place = VectorMath(graph, "ADD", { coordinates, "Normalized"_s }, cinema::Vector(0.0, 0.0, 1.0)) iferr_return;
+		const NodeOutput read = moved("CompositorNodeMapUV", "UV", { image, "Image"_s }, place, "\"Extend\""_s) iferr_return;
+		const maxon::Float64 side = Number(effect, values, "Flip Vertical", 0.0) != 0.0 ? -1.0 : 1.0;
+		if (source == "UV Map"_s)
+		{
+			const cinema::Vector start(0.0, side < 0.0 ? 1.0 : 0.0, 1.0);
+			const NodeOutput uv = VectorMath(graph, "MULTIPLY_ADD", read, cinema::Vector(1.0, side, 0.0), NodeOutput(), &start) iferr_return;
+			return moved("CompositorNodeMapUV", "UV", picture, uv, border);
+		}
+		const cinema::Vector centre(-1.0, -side, 0.0);
+		offset = VectorMath(graph, "MULTIPLY_ADD", read, cinema::Vector(2.0, 2.0 * side, 0.0), NodeOutput(), &centre) iferr_return;
+	}
+	// The amount in pixels: the same share of the picture at every size, and as far up as across.
+	const maxon::Int pixels = graph.Add("CompositorNodeRelativeToPixel") iferr_return;
+	graph.SetProperty(pixels, "data_type", "FLOAT"_s);
+	graph.SetProperty(pixels, "reference_dimension", "X"_s);
+	graph.SetInput(pixels, "Float Value", Number(effect, values, "Amount", 0.02));
+	graph.Link(picture, pixels, "Image") iferr_return;
+	const NodeOutput distance = VectorMath(graph, "MULTIPLY", offset, cinema::Vector(), { pixels, "Float Value"_s }) iferr_return;
+	return moved("CompositorNodeDisplace", "Displacement", picture, distance, border);
+}
+
 maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
 	const maxon::String& layerName, const NodeOutput& picture)
 {
@@ -429,7 +641,13 @@ maxon::Result<NodeOutput> BuildImagerEffect(ImagerBuildContext& context, const I
 		return BuildToneMapping(context, effect, values, picture);
 	if (name == "White Balance"_s)
 		return BuildWhiteBalance(context, effect, values, picture);
-	if (name == "Lens Glare"_s)
+	if (name == "Color Grading"_s)
+		return BuildColorGrading(context, effect, values, picture);
+	if (name == "Distortion"_s)
+		return BuildDistortion(context, effect, values, layerName, picture);
+	if (name == "Grain"_s)
+		return BuildGrain(context, effect, values, picture);
+	if (name == "Lens Glare"_s || name == "Lens Bloom"_s)
 		return BuildLensGlare(context, effect, values, picture);
 	if (name == "Lens Vignetting"_s)
 		return BuildLensVignetting(context, effect, values, picture);

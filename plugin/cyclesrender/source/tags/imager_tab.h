@@ -5,13 +5,15 @@
 //
 // The tab, from top to bottom: the switch "Imager"; the menu "Add Effect", which adds a layer of the
 // chosen effect on top; the list of layers; and the selected layer's settings: its name, its switch,
-// its opacity and the effect's own settings as Blender names them, in Blender's panels.
+// its opacity, for a Custom layer the menu that chooses its effect (imager_menu.h), and the effect's own
+// settings as Blender names them, in Blender's panels.
 //
-// The list is an item tree like the field list's where the SDK offers one (sdk_compat.h,
-// CYCLESRENDER_ITEM_TREE): a checkbox in front of each row switches the layer, a click selects it, a
-// drag moves it, a double click renames it, the Delete key removes it, a slider sets its opacity.
-// Elsewhere it is the menu "Layer" and the buttons Remove, Move Up and Move Down, which act on the
-// selected layer; where the item tree is, these are hidden but still answer a script.
+// The list is one of two, by version (sdk_compat.h, OWN_LAYER_LIST): the plugin's own widget (imager_list.h),
+// or Cinema 4D's item tree, which the field list is made of. Both do the same: a checkbox in front of each
+// row switches the layer, a click selects it, a drag moves it, a double click renames it, the Delete key
+// removes it, a slider sets its opacity. The menu "Layer" and the buttons Remove, Move Up and Move Down, which
+// act on the selected layer, are hidden behind either and still answer a script; they show only where the
+// widget could not be registered and there is no item tree.
 
 #ifndef CYCLESRENDER_IMAGER_TAB_H__
 #define CYCLESRENDER_IMAGER_TAB_H__
@@ -20,6 +22,14 @@
 
 namespace cyclesrender
 {
+
+/// What a tag remembers between the calls that make one change by hand, for its undo steps (SetImagerWidget).
+/// Not stored; one per tag.
+struct ImagerUndo
+{
+	maxon::Bool made = false;				///< the Attribute Manager has made an undo step for the command that comes next
+	maxon::Int32 dragged = 0;				///< the layer whose opacity slider is being dragged (its step is made), or 0
+};
 
 /// The tab's defaults in a new tag: switched on, no layers.
 void InitImagerTab(cinema::BaseContainer& data);
@@ -32,15 +42,37 @@ maxon::Bool BuildImagerDescription(const cinema::BaseList2D* tag, cinema::Descri
 /// button that can do nothing).
 maxon::Bool IsImagerParameterEnabled(const cinema::BaseContainer& data, maxon::Int32 id);
 
-/// For SetDParameter: a value set on the menu "Add Effect" adds a layer instead of being stored.
-/// @return  True when @p id was the menu's (nothing is to be stored then).
+/// For MSG_GETALLASSETS and MSG_MULTI_CLEARSUGGESTEDFOLDER: the files the layers read (a distortion's map; the .blend file
+/// of a Custom layer) are assets of the scene. With @p assets they are named there; without, only their names are kept, as
+/// after "Save Project with Assets", when they lie with the project and are found there (FindImagerFile).
+void HandleImagerFiles(cinema::BaseList2D* tag, cinema::AssetData* assets);
+
+/// For SetDParameter: a value set on the menu "Add Effect" adds a layer, one set on the menu "Effect" of a Custom layer
+/// gives it that effect (tags/imager_menu.h), instead of being stored.
+/// @return  True when @p id was a menu's (nothing is to be stored then).
 maxon::Bool SetImagerMenu(cinema::BaseList2D* tag, maxon::Int32 id, const cinema::GeData& value);
 
-/// For MSG_DESCRIPTION_COMMAND: the buttons. One undo step each. True when @p id was a button's.
+/// For GetDParameter: what the menus and the status line of a Custom layer show, which store nothing.
+/// @return  True when @p id was one of theirs.
+maxon::Bool GetImagerMenu(const cinema::BaseList2D* tag, maxon::Int32 id, cinema::GeData& value);
+
+/// For MSG_DESCRIPTION_COMMAND: the buttons, a Custom layer's "Read File" among them (it waits for a Blender). One undo step each. True when @p id was a button's.
 maxon::Bool RunImagerCommand(cinema::BaseList2D* tag, maxon::Int32 id);
 
-/// For MSG_ITEMTREE_CALLBACK (where the SDK has the list: sdk_compat.h, CYCLESRENDER_ITEM_TREE): what the
-/// user did in the list of layers. An entry selected, switched, renamed or dragged is taken into the
+/// For GetDParameter: the value of the plugin's own list (CYCLESCAMERA_IMAGER_WIDGET), a description of the
+/// layers (imager_commands.h). In every version, whichever list is shown.
+/// @return  True when @p id was the list's.
+maxon::Bool GetImagerWidget(const cinema::BaseList2D* tag, maxon::Int32 id, cinema::GeData& value);
+
+/// For SetDParameter: runs the command the plugin's own list, or a script, has set as its value
+/// (imager_commands.h); nothing is stored. A command by hand is one undo step, a drag of the slider one in all.
+/// @return  True when @p id was the list's.
+maxon::Bool SetImagerWidget(cinema::BaseList2D* tag, maxon::Int32 id, const cinema::GeData& value, cinema::DESCFLAGS_SET flags, ImagerUndo& undo);
+
+/// For MSG_DESCRIPTION_INITUNDO: the Attribute Manager makes an undo step before it sets parameter @p id.
+void ImagerUndoWasMade(maxon::Int32 id, ImagerUndo& undo);
+
+/// For MSG_ITEMTREE_CALLBACK (where the item tree is the list): what the user did in it. An entry selected, switched, renamed or dragged is taken into the
 /// layers; the Delete key removes the selected entries' layers; the opacity column's slider sets the
 /// layer's opacity. (docs/reference/c4d-sdk.md has the order in which the list's messages come.)
 /// @return  True when the message was answered here.

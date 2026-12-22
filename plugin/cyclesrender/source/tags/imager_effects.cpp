@@ -84,17 +84,30 @@ maxon::Int32 GetImagerOptionSince(const ImagerSetting& setting, maxon::Int32 ind
 	return code;
 }
 
-maxon::Int32 GetImagerOptionValue(const ImagerSetting& setting, maxon::Int32 index)
+// FNV-1a over the bytes, as a positive number: the same for as long as Blender keeps the name.
+static maxon::Int32 NameValue(const maxon::Char* start, maxon::Int length)
 {
-	// FNV-1a over the name's bytes, as a positive number: the same for as long as Blender keeps the name.
-	const maxon::Char* start = nullptr;
-	maxon::Int length = 0;
-	if (!Part(setting.options, '\n', index, start, length))
-		return 0;
 	maxon::UInt32 hash = 2166136261u;
 	for (maxon::Int i = 0; i < length; ++i)
 		hash = (hash ^ maxon::UChar(start[i])) * 16777619u;
 	return maxon::Int32(hash & 0x7fffffffu);
+}
+
+maxon::Int32 ImagerNameValue(const maxon::Char* name)
+{
+	maxon::Int length = 0;
+	while (name[length])
+		++length;
+	return NameValue(name, length);
+}
+
+maxon::Int32 GetImagerOptionValue(const ImagerSetting& setting, maxon::Int32 index)
+{
+	const maxon::Char* start = nullptr;
+	maxon::Int length = 0;
+	if (!Part(setting.options, '\n', index, start, length))
+		return 0;
+	return NameValue(start, length);
 }
 
 maxon::Int32 FindImagerOption(const ImagerSetting& setting, maxon::Int32 value)
@@ -200,32 +213,47 @@ cinema::GeData GetImagerDefault(const ImagerSetting& setting)
 		case 'i': return cinema::GeData(maxon::Int32(setting.value[0]));
 		case 'b': return cinema::GeData(setting.value[0] != 0.0);
 		case 'm': return cinema::GeData(GetImagerOptionValue(setting, setting.defaultOption));
+		case 'p': return cinema::GeData(cinema::Filename());
 		default: return cinema::GeData(cinema::Vector(setting.value[0], setting.value[1], setting.value[2]));
 	}
 }
 
-maxon::Int32 AddImagerLayer(cinema::BaseContainer& data, const ImagerEffect& effect)
+// A number no layer of this tag ever had, so that what refers to a layer (an animation track of
+// its opacity) never finds another one under its number. 0 when there is none left.
+static maxon::Int32 TakeLayerNumber(cinema::BaseContainer& data, const maxon::BaseArray<maxon::Int32>& layers)
 {
-	maxon::BaseArray<maxon::Int32> layers;
-	iferr (GetImagerLayers(data, layers))
-		return 0;
-	// A number no layer of this tag ever had, so that what refers to a layer (an animation track of
-	// its opacity) never finds another one under its number.
 	maxon::Int32 layer = maxon::Max(data.GetInt32(CYCLESCAMERA_IMAGER_NEXT, 1), maxon::Int32(1));
 	for (const maxon::Int32 used : layers)
 		layer = maxon::Max(layer, used + 1);
 	if (layer > IMAGERLAYER_MAXIMUM)
 		return 0;
 	data.SetInt32(CYCLESCAMERA_IMAGER_NEXT, layer + 1);
+	return layer;
+}
 
-	data.SetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT), maxon::String(effect.name));
-	data.SetInt32(ImagerLayerId(layer, IMAGERLAYER_SOURCE), effect.source);
-	data.SetString(ImagerLayerId(layer, IMAGERLAYER_NAME), maxon::String(effect.label));
+// What layer @p layer is: its effect with the defaults of its settings, or (nullptr) none yet.
+static void StoreEffect(cinema::BaseContainer& data, maxon::Int32 layer, const ImagerEffect* effect, maxon::Int32 source, const maxon::String& name)
+{
+	data.SetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT), effect ? maxon::String(effect->name) : maxon::String());
+	data.SetInt32(ImagerLayerId(layer, IMAGERLAYER_SOURCE), source);
+	data.SetString(ImagerLayerId(layer, IMAGERLAYER_NAME), name);
+	for (maxon::Int32 i = 0; effect && i < effect->settingCount; ++i)
+		data.SetData(ImagerLayerId(layer, effect->settings[i].number), GetImagerDefault(effect->settings[i]));
+}
+
+// A new layer on top of the list, selected.
+static maxon::Int32 AddLayer(cinema::BaseContainer& data, const ImagerEffect* effect, maxon::Int32 source, const maxon::String& name)
+{
+	maxon::BaseArray<maxon::Int32> layers;
+	iferr (GetImagerLayers(data, layers))
+		return 0;
+	const maxon::Int32 layer = TakeLayerNumber(data, layers);
+	if (layer == 0)
+		return 0;
+	StoreEffect(data, layer, effect, source, name);
 	data.SetBool(ImagerLayerId(layer, IMAGERLAYER_ENABLED), true);
 	data.SetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), 1.0);
 	data.SetInt32(ImagerLayerId(layer, IMAGERLAYER_ENGINE), IMAGERLAYER_ENGINE_BOTH);
-	for (maxon::Int32 i = 0; i < effect.settingCount; ++i)
-		data.SetData(ImagerLayerId(layer, effect.settings[i].number), GetImagerDefault(effect.settings[i]));
 
 	cinema::BaseContainer order;
 	order.SetInt32(0, layer);
@@ -235,6 +263,60 @@ maxon::Int32 AddImagerLayer(cinema::BaseContainer& data, const ImagerEffect& eff
 	data.SetContainer(CYCLESCAMERA_IMAGER_LAYERS, order);
 	data.SetInt32(CYCLESCAMERA_IMAGER_SELECTED, layer);
 	return layer;
+}
+
+maxon::Int32 AddImagerLayer(cinema::BaseContainer& data, const ImagerEffect& effect, const maxon::String& name)
+{
+	return AddLayer(data, &effect, effect.source, name);
+}
+
+maxon::Int32 AddEmptyImagerLayer(cinema::BaseContainer& data, const maxon::String& name)
+{
+	return AddLayer(data, nullptr, IMAGERLAYER_SOURCE_BLENDER, name);
+}
+
+maxon::Int32 ChangeImagerLayerEffect(cinema::BaseContainer& data, maxon::Int32 layer, const ImagerEffect* effect, maxon::Int32 source, const maxon::String& name)
+{
+	maxon::BaseArray<maxon::Int32> layers;
+	iferr (GetImagerLayers(data, layers))
+		return 0;
+	const maxon::Int index = layers.FindIndex(layer);
+	if (index == NOTOK)
+		return 0;
+	if (data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT)).IsEmpty())
+	{
+		if (source != IMAGERLAYER_SOURCE_FILE)
+		{
+			data.RemoveData(ImagerLayerId(layer, IMAGERLAYER_FILE));
+			data.RemoveData(ImagerLayerId(layer, IMAGERLAYER_INFO));
+		}
+		StoreEffect(data, layer, effect, source, name);
+		return layer;
+	}
+	const maxon::Int32 made = TakeLayerNumber(data, layers);
+	if (made == 0)
+		return 0;
+	StoreEffect(data, made, effect, source, name);
+	for (const maxon::Int32 field : { IMAGERLAYER_ENABLED, IMAGERLAYER_OPACITY, IMAGERLAYER_ENGINE, IMAGERLAYER_FILE, IMAGERLAYER_INFO })
+	{
+		const cinema::GeData* const value = data.GetDataPointer(ImagerLayerId(layer, field));
+		if (value && (source == IMAGERLAYER_SOURCE_FILE || (field != IMAGERLAYER_FILE && field != IMAGERLAYER_INFO)))
+		{
+			// (Copied first: setting another entry may move what the pointer points to.)
+			const cinema::GeData copy = *value;
+			data.SetData(ImagerLayerId(made, field), copy);
+		}
+	}
+	const maxon::Bool selected = data.GetInt32(CYCLESCAMERA_IMAGER_SELECTED, 0) == layer;
+	layers[index] = made;
+	cinema::BaseContainer order;
+	for (maxon::Int32 i = 0; i < layers.GetCount(); ++i)
+		order.SetInt32(i, layers[i]);
+	data.SetContainer(CYCLESCAMERA_IMAGER_LAYERS, order);
+	EraseImagerLayer(data, layer);
+	if (selected)
+		data.SetInt32(CYCLESCAMERA_IMAGER_SELECTED, made);
+	return made;
 }
 
 void RemoveImagerLayer(cinema::BaseContainer& data, maxon::Int32 layer)

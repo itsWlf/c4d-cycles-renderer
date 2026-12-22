@@ -27,6 +27,28 @@ void NodeGraph::SetGroup(maxon::Int node, const maxon::String& name)
 	_nodes[node].group = name;
 }
 
+void NodeGraph::SetFileGroup(maxon::Int node, const maxon::String& path, const maxon::String& stamp, const maxon::String& name)
+{
+	JsonWriter json;
+	json.BeginObject();
+	json.String("path", path);
+	json.String("stamp", stamp);
+	json.String("group", name);
+	json.EndObject();
+	_nodes[node].file = json.GetText();
+}
+
+void NodeGraph::SetImage(maxon::Int node, const maxon::String& path, const maxon::String& stamp, const maxon::Char* colorspace)
+{
+	JsonWriter json;
+	json.BeginObject();
+	json.String("path", path);
+	json.String("stamp", stamp);
+	json.String("colorspace", maxon::String(colorspace));
+	json.EndObject();
+	_nodes[node].image = json.GetText();
+}
+
 void NodeGraph::SetProperty(maxon::Int node, const maxon::Char* name, const maxon::String& value)
 {
 	_nodes[node].properties.String(name, value);
@@ -103,9 +125,14 @@ void NodeGraph::Write(JsonWriter& json) const
 		const Node& node = _nodes[i];
 		json.BeginObject();
 		json.String("name", NodeName(i));
-		json.String("type", node.type);
+		if (node.file.IsEmpty())
+			json.String("type", node.type);
+		else
+			json.Raw("file", node.file);
 		if (!node.group.IsEmpty())
 			json.String("group", node.group);
+		if (!node.image.IsEmpty())
+			json.Raw("image", node.image);
 		// The three writers hold an object that is still open.
 		json.Raw("props", node.properties.GetText() + "}"_s);
 		json.Raw("inputs", node.inputs.GetText() + "}"_s);

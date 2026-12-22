@@ -55,6 +55,26 @@
 namespace cyclesrender
 {
 
+/// Which list of layers the Imager tab of the Cycles Camera tag shows in this Cinema 4D: true the plugin's own widget
+/// (tags/imager_list.h), false Cinema 4D's item tree (above). This line alone decides it: "= true" makes the widget the
+/// list of every version, the plan for 2027 once the widget has proved itself. The development setting
+/// g_cyclesRenderImagerWidget turns the widget on where this says false (tags/imager_tab.cpp, ShownList).
+constexpr maxon::Bool OWN_LAYER_LIST = API_VERSION < 2027000;
+
+/// The flag that lets a user area take the keyboard focus (GeDialog::AttachUserArea): USERAREAFLAGS::HANDLEFOCUS in the
+/// 2024 and 2025 SDKs. The 2027 SDK has no such flag: every area takes the focus there unless it says NOHANDLEFOCUS. Asked
+/// of the SDK itself, not by version, since the 2026 SDK was not at hand to look it up in.
+template <typename FLAGS> constexpr auto FocusFlagOf(maxon::Int32) -> decltype(FLAGS::HANDLEFOCUS)
+{
+	return FLAGS::HANDLEFOCUS;
+}
+/// FocusFlagOf for an SDK without the flag: the call's Int32 fits this overload only by a conversion.
+template <typename FLAGS> constexpr FLAGS FocusFlagOf(maxon::Float)
+{
+	return FLAGS::NONE;
+}
+constexpr cinema::USERAREAFLAGS AREA_HANDLES_FOCUS = FocusFlagOf<cinema::USERAREAFLAGS>(maxon::Int32(0));
+
 /// The value of an optional as a Result. Opt::GetValue() is deprecated in the 2027 SDK in
 /// favour of ToResult(), which the SDKs before 2027 do not have.
 template <typename OPT> MAXON_ATTRIBUTE_FORCE_INLINE auto OptToResult(OPT&& optional)

@@ -138,6 +138,26 @@ maxon::Result<void> PlaceNodesInColumns(const maxon::BaseArray<ColumnNode>& node
 	return maxon::OK;
 }
 
+static maxon::Result<maxon::Bool> FindPlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y)
+{
+	iferr_scope;
+	const maxon::InternedId attribute = PlaceAttribute() iferr_return;
+	const maxon::Opt<const maxon::DataDictionary&> outer = node.GetValue<maxon::DataDictionary>(attribute) iferr_return;
+	if (!outer)
+		return false;
+	const maxon::DataDictionary inner = ResultOr<maxon::DataDictionary>(outer->Get<maxon::DataDictionary>(maxon::Id()), maxon::DataDictionary());
+	iferr (const NodePlaceValue place = inner.Get<NodePlaceValue>(maxon::Id()))
+		return false;
+	x = maxon::Float(place.first.x);
+	y = maxon::Float(place.first.y);
+	return true;
+}
+
+maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y)
+{
+	return node.IsValid() && ResultOr<maxon::Bool>(FindPlace(node, x, y), false);
+}
+
 static maxon::Result<maxon::String> ReadPlace(const maxon::GraphNode& node)
 {
 	iferr_scope;

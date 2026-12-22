@@ -2,7 +2,7 @@
 // The Imager's effects that the plugin builds of several of Blender's compositor nodes (a layer of the
 // source IMAGERLAYER_SOURCE_BUILT, 0.3.0): what each does and the measurements behind it are in
 // docs/reference/blender.md, "The compositor" (Edges, Tone Mapping, White Balance, Lens Vignetting, Lens Glare, Lens Chromatic
-// Aberration). Their settings are in the generated table like every
+// Aberration, and since 0.5.0 Lens Bloom, Color Grading, Grain, Distortion). Their settings are in the generated table like every
 // other effect's (tools/make_effects.py, BUILT_EFFECTS); this file turns the values into nodes. The Color tab's
 // corrections after the exposure are made here too, of the same nodes (BuildCameraColor), and the Octane Camera tag's
 // Imager's (BuildOctaneImager, 0.4.0).

@@ -211,7 +211,7 @@ $bridgeTests = @(
   # The `compositor` item (0.3.0): effects on and off, opacity, two effects in both orders, Blender's
   # presets, the passes and the picture before the compositor, values set without another tree, removal and
   # nothing left behind, in final frames and in the viewport (which must agree), Cycles and Eevee.
-  @{ Name = "test_compositor"; Tier = "versions"; Covers = @("${B}scene/compositor.py", "${B}scene/__init__.py", "${B}scene/materials.py", "${B}server.py", "${B}final/__init__.py",
+  @{ Name = "test_compositor"; Tier = "versions"; Covers = @("${B}scene/compositor.py", "${B}scene/blend_effects.py", "${B}scene/__init__.py", "${B}scene/materials.py", "${B}server.py", "${B}final/__init__.py",
                                           "${B}viewport/__init__.py") },
   # The file Blender writes itself (0.3.0): exactly the passes asked for, Cryptomatte with its
   # manifest and the items' names, half and full float, the picture unchanged by it, the composite in
@@ -469,7 +469,7 @@ $c4dTests = @(
   @{ Name = "octane_camera"; Octane = $true; Settings = @{ g_cyclesRenderIprTest = "true" }
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/camera_export.*", "${P}scene/scene_exporter.*", "${P}scene/octane_notes.*", "${P}scene/document_colors.h",
-                "${P}videopost/render_settings_*", "tools/make_settings.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
+                "${P}videopost/render_settings_*", "tools/make_settings.py", "${B}scene/compositor.py", "${B}scene/blend_effects.py", "tests/c4d/lib/octane.py") },
   # The Octane Object tag's object settings (0.5.0), against OctaneRender itself: the light pass mask as light linking (on the
   # object, the floor, a Null above, a tag below, disabled, another pass ID), general visibility as a dissolve (the object and its
   # shadow), the instance ID through Instance Range and Instance Highlight (wrapped, negative, from a Null), the tag through Instance
@@ -484,7 +484,7 @@ $c4dTests = @(
   @{ Name = "octane_post"; Octane = $true
      Covers = @("${P}scene/octane_camera.*", "${P}scene/octane_ids.h", "${P}scene/imager_built.*", "${P}scene/imager_export.*",
                 "${P}scene/octane_notes.*", "${P}scene/scene_exporter.*", "${P}tags/imager_effects*", "${P}videopost/render_settings_*",
-                "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py", "tests/c4d/lib/octane.py") },
+                "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py", "${B}scene/blend_effects.py", "tests/c4d/lib/octane.py") },
   # What X-Particles makes as geometry (0.4.0): its generator in the four modes, sprites and the planar mesher next to the
   # Standard renderer (copies against the particles, per colour); trails as curves as sent (saved as a .blend and read in Blender:
   # count, points, radius by each thickness mode and the Redshift Object tag) and next to Redshift; what is not translated named
@@ -618,15 +618,15 @@ $c4dTests = @(
   # the item sent, the picture with and without effects, opacity, order, Eevee, an effect the Blender in use
   # lacks, another camera, saving, copying, undo, and the IPR (its picture the final frame's, a value alone).
   @{ Name = "imager"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
-     Covers = @("${P}tags/imager_*", "${P}tags/camera_tag.*", "${P}scene/imager_export.*", "${P}materials/node_graph.*", "${R}description/tcyclescamera.*",
+     Covers = @("${P}tags/imager_*", "${P}gui/*", "${P}tags/camera_tag.*", "${P}scene/imager_export.*", "${P}scene/imager_built.*", "${P}materials/node_graph.*", "${R}description/tcyclescamera.*",
                 "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${P}scene/scene_exporter.*", "${P}scene/scene_writer.*", "${P}sdk_compat.h",
-                "${B}scene/compositor.py", "${B}final/__init__.py",
+                "${B}scene/compositor.py", "${B}scene/blend_effects.py", "${B}final/__init__.py",
                 "${B}viewport/__init__.py", "${B}server.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
   # The camera's exposure in its two places (0.3.0): the Imager layer "Exposure" and the Color tab, each
   # doubling the picture per stop and agreeing with the other, Cycles and Eevee, final frames and the IPR.
   @{ Name = "camera_exposure"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}tags/imager_*", "${P}tags/camera_tag.*", "${P}scene/imager_export.*", "${P}scene/redshift_camera.*", "${R}description/tcyclescamera.*",
-                "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${B}scene/compositor.py", "${B}final/__init__.py",
+                "${R}strings_en-US/description/tcyclescamera.str", "${P}ipr/ipr_controller.*", "${B}scene/compositor.py", "${B}scene/blend_effects.py", "${B}final/__init__.py",
                 "${B}viewport/__init__.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
   # The engine of an Imager layer (0.3.0): a layer for the other engine changes nothing, final frames and the IPR.
   @{ Name = "imager_engine"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
@@ -635,7 +635,7 @@ $c4dTests = @(
   # The Imager effect "Edges" (0.3.0): lines on the outline and creases of a known cube from depth, normals and the
   # picture, Cycles and Eevee, final frames and the IPR (the picture's edges in the IPR with Cycles).
   @{ Name = "imager_edges"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
-     Covers = @("${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*", "${B}scene/compositor.py", "${B}server.py",
+     Covers = @("${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*", "${B}scene/compositor.py", "${B}scene/blend_effects.py", "${B}server.py",
                 "${B}final/__init__.py", "${B}viewport/__init__.py", "tools/make_effects.py", "tools/dump_blender_effects.py") },
   # Line Art on the Cycles Object tag (0.3.0): the tab, lines on a cube's outline and creases and nowhere else, the
   # width in pixels and in document units at two distances, a custom camera, two tags, a Cloner's clones, a fog left
@@ -648,7 +648,7 @@ $c4dTests = @(
   # mapping, white point, vignetting, colour controls' exposure, bloom, streak, the order, by hand = translated, the switch.
   @{ Name = "redshift_effects"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_built.*", "${P}scene/imager_export.*", "${P}tags/imager_effects*",
-                "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py") },
+                "${P}videopost/render_settings_*", "${R}description/vpcyclesrender.*", "tools/make_settings.py", "tools/make_effects.py", "${B}scene/compositor.py", "${B}scene/blend_effects.py") },
   # Redshift's view in a Basic document by the switch "View in Basic Color Management" (0.3.0), against Redshift: the
   # dome curve and coloured domes, Multi-Pass on and off, "Compensate for View Transform" off, Cycles and Eevee, final frames and
   # the IPR (window, snapshot); the switch off, an OCIO document and a Basic one without a Redshift light unchanged; the order
@@ -660,7 +660,7 @@ $c4dTests = @(
   # A Redshift camera's exposure ("EV Only", "Filmic", the shutter type "Movie", the Units Mode), against Redshift (0.3.0).
   @{ Name = "redshift_camera"; Tier = "versions"; Settings = @{ g_cyclesRenderCapture = "<file>" }
      Covers = @("${P}scene/redshift_camera.*", "${P}scene/imager_export.*", "${P}scene/camera_export.*", "${P}scene/light_export.*", "${P}scene/redshift_ids.h",
-                "${B}scene/compositor.py") },
+                "${B}scene/compositor.py", "${B}scene/blend_effects.py") },
   # The Redshift camera's depth of field (and the RS Camera tag's) and Redshift lights' Softness, against Redshift (0.3.0):
   # blur radii before and behind the focus, blades, aspect, a focus object, the Cycles Camera tag's precedence, Eevee,
   # the IPR; the shadow edge's width of point, spot and infinite lights.
@@ -933,6 +933,8 @@ $noTests = @(
   @{ Pattern = "tests/c4d/prefs_page.py"; Why = "a script run by hand, not in the baseline" }, @{ Pattern = "tests/c4d/ipr_window.py"; Why = "a script run by hand, not in the baseline" },
   @{ Pattern = "tests/c4d/viewport_render.py"; Why = "a script run by hand, not in the baseline" }, @{ Pattern = "tests/c4d/pyro.py"; Why = "not in the baseline (failing, see its first comment)" },
   @{ Pattern = "tests/c4d/measure_c4d_lights.py"; Why = "a measurement run by hand, not in the baseline" },
+  @{ Pattern = "plugin/cyclesrender/source/nodegraph_panel/*"; Why = "the node graph panel has no test in the baseline: it measures and checks itself with g_cyclesRenderNodeGraphMeasure, docs/development.md"; Smoke = $true },
+  @{ Pattern = "plugin/cyclesrender/source/platform/window_paint*"; Why = "used by the node graph panel's measurement only"; Smoke = $true },
   @{ Pattern = "tests/README*"; Why = "a document" }
 )
 

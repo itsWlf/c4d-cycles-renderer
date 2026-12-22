@@ -9,6 +9,7 @@
 #include "c4d.h"
 
 #include "../tags/imager_effects.h"
+#include "../tags/imager_file.h"
 #include "document_colors.h"
 #include "octane_camera.h"
 #include "redshift_camera.h"
@@ -50,6 +51,9 @@ struct ImagerChain
 		maxon::String name;										///< the layer's name, for the warnings
 		maxon::Float64 opacity = 1.0;					///< 0 to 1
 		maxon::Int firstValue = 0;						///< its values in `values`: one per setting of the effect, in the table's order
+		ImagerFileEffectRef file;							///< keeps `effect` alive when it is a node group of a .blend file (0.5.0)
+		maxon::String path;										///< that file, as found on disk
+		maxon::String stamp;									///< and its date (ProxyFileStamp): another one has Blender read it anew
 		maxon::Int32 engine = 0;							///< IMAGERLAYER_ENGINE_BOTH, _CYCLES or _EEVEE: where it applies
 	};
 
@@ -57,6 +61,9 @@ struct ImagerChain
 	{
 		maxon::Float64 number[3] = { 0.0, 0.0, 0.0 };	///< a number, a switch (0 or 1), a colour or a vector
 		maxon::Int32 option = 0;											///< a menu: the index of the chosen option in the table
+		maxon::String file;														///< a file (0.5.0): as the layer names it; empty when none is chosen
+		maxon::String path;														///< and as it was found on disk, absolute; empty when it was not
+		maxon::String stamp;													///< its date (ProxyFileStamp)
 	};
 
 	maxon::BaseArray<Layer> layers;
@@ -74,7 +81,8 @@ struct ImagerChain
 	/// The Color tab's corrections after the exposure, before Redshift's layers and the tag's own; also independent of
 	/// the Imager tab's switch.
 	CameraColor color;
-	/// What of the camera's picture settings is not translated (a Redshift camera's LUT, say): a warning each.
+	/// What of the camera's picture settings is not translated (a Redshift camera's LUT, say; a Custom layer without an effect
+	/// or whose file is not there): a warning each.
 	maxon::BaseArray<maxon::String> notes;
 	/// How many of the first layers were made from the Octane Camera tag's post processing (ReadOctanePost, 0.4.0): they are
 	/// built after the exposure and before the Octane Imager's corrections (Octane's order, measured), in linear Rec.709.
@@ -125,6 +133,7 @@ struct ImagerTarget
 	maxon::Int32 blenderVersion = 0;	///< the Blender in use, a BlenderVersionCode()
 	maxon::Bool eevee = false;				///< Eevee renders (else Cycles): a layer for the other engine is left out
 	maxon::Bool viewport = false;			///< the IPR's viewport (else a final frame): what its compositor is given differs
+	maxon::Int32 frame = 0;						///< the document's frame: an animated grain is another one on every frame
 };
 
 //----------------------------------------------------------------------------------------
@@ -134,6 +143,7 @@ struct ImagerTarget
 /// while one is not neutral), then the Color tab's other corrections (all four, when one of them is not neutral, so that
 /// another value of one of them is never another graph; none while all are neutral), then per layer the effect and a Mix by the layer's opacity
 /// (Redshift's layers first, in a document with Basic colour management converted into ACEScg before them and back after them), then the output.
+/// The item names the frame (`frame`, 0.5.0) while an effect of Blender's or a file's may read it.
 /// A layer for the other engine than @p target's is left out, as if it were switched off.
 /// What the Blender in use (@p target's blenderVersion) does not have is left out and
 /// named in a warning: an effect, a setting that is not at its default, a menu's option.

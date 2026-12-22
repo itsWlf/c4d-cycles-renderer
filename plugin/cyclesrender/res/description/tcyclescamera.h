@@ -103,11 +103,15 @@ enum
 	CYCLESCAMERA_IMAGER_LAYERS = 1201,
 	CYCLESCAMERA_IMAGER_LIST = 1202,           // what the Attribute Manager shows of it (a view; kept in line with the layers)
 	CYCLESCAMERA_IMAGER_SELECTED = 1203,       // the number of the layer whose settings show below the list
-	CYCLESCAMERA_IMAGER_ADD = 1204,            // a menu: choosing an effect adds a layer of it; holds nothing
+	CYCLESCAMERA_IMAGER_ADD = 1204,            // a menu: choosing an effect adds a layer of it; holds nothing. Its values (0.5.0): 1 Color Grading, 2 Bloom, 3 Glare, 4 Line Art, 5 Chromatic Aberration, 6 Vignette, 7 Grain / Noise, 8 Distortion, 9 Custom
 	CYCLESCAMERA_IMAGER_REMOVE = 1205,         // buttons: they act on the selected layer
 	CYCLESCAMERA_IMAGER_UP = 1206,
 	CYCLESCAMERA_IMAGER_DOWN = 1207,
 	CYCLESCAMERA_IMAGER_NEXT = 1208,           // the number the next new layer gets
+	// Text, never stored: what the plugin's own list of layers (a custom widget) reads and writes. Reading it gives a
+	// description of the layers, setting it runs a command ("select 3", "opacity 3 0.4", "move 3 0"); both formats are in
+	// source/tags/imager_commands.h. It answers scripts in every version, whichever list is shown.
+	CYCLESCAMERA_IMAGER_WIDGET = 1209,
 
 	// What a layer stores lies in the tag's own container, each field under
 	//     IMAGERLAYER_BASE + layer * IMAGERLAYER_STRIDE + field
@@ -118,21 +122,26 @@ enum
 	IMAGERLAYER_STRIDE = 0x00010000,
 	IMAGERLAYER_MAXIMUM = 32000,
 		IMAGERLAYER_GROUP = 0,                   // nothing stored: the group of the layer's settings in the Attribute Manager
-		IMAGERLAYER_EFFECT = 1,                  // text: Blender's own name of the effect ("Vignette"); the layer is what this names
+		IMAGERLAYER_EFFECT = 1,                  // text: Blender's own name of the effect ("Vignette"); the layer is what this names. Empty (0.5.0): a Custom layer nothing is chosen for yet
 		IMAGERLAYER_SOURCE = 2,                  // where the effect comes from
 			IMAGERLAYER_SOURCE_BLENDER = 0,        // a compositor node group of Blender's bundled asset library
-			IMAGERLAYER_SOURCE_FILE = 1,           // reserved: a node group of a .blend file (custom presets), named by IMAGERLAYER_FILE
+			IMAGERLAYER_SOURCE_FILE = 1,           // (0.5.0) a compositor node group of the .blend file IMAGERLAYER_FILE, IMAGERLAYER_EFFECT its name in the file (empty until one is chosen)
 			IMAGERLAYER_SOURCE_NODE = 2,           // a plain compositor node, IMAGERLAYER_EFFECT its Blender type (0.3.0: "CompositorNodeExposure")
 			IMAGERLAYER_SOURCE_BUILT = 3,          // (0.3.0) an effect the plugin builds of several of Blender's nodes, IMAGERLAYER_EFFECT its name in the table ("Edges")
 		IMAGERLAYER_NAME = 3,                    // text: the layer's name in the list
 		IMAGERLAYER_ENABLED = 4,                 // the layer's switch
 		IMAGERLAYER_OPACITY = 5,                 // 0 to 1: how much of the effect is mixed over what is below it
-		IMAGERLAYER_FILE = 6,                    // reserved: the .blend file of IMAGERLAYER_SOURCE_FILE
-		IMAGERLAYER_INFO = 7,                    // reserved: what a Blender said the group of a file takes (as the Cycles Proxy keeps its file's content)
+		IMAGERLAYER_FILE = 6,                    // (0.5.0) the .blend file of IMAGERLAYER_SOURCE_FILE
+		IMAGERLAYER_INFO = 7,                    // (0.5.0) container: what a Blender said the file's groups take (its keys: source/tags/imager_file.cpp)
 		IMAGERLAYER_ENGINE = 8,                  // (0.3.0) which of Blender's engines the layer applies in; a layer without it (saved before) applies in both
 			IMAGERLAYER_ENGINE_BOTH = 0,
 			IMAGERLAYER_ENGINE_CYCLES = 1,
 			IMAGERLAYER_ENGINE_EEVEE = 2,
+		// (0.5.0) The fields of a Custom layer's page that are no values of their own; 6 and 7 are stored.
+		IMAGERLAYER_CHOICE = 9,                  // a menu, nothing stored: the layer's effect, as a number made from its name (1: from a .blend file); choosing another one makes a new layer in this one's place
+		IMAGERLAYER_READ = 10,                   // button: asks a Blender what the .blend file holds, into IMAGERLAYER_INFO
+		IMAGERLAYER_STATUS = 11,                 // text, nothing stored: how IMAGERLAYER_INFO stands to the file
+		IMAGERLAYER_GROUP_CHOICE = 12,           // a menu, nothing stored: the node group of the file, as a number made from its name
 		IMAGERLAYER_PANELS = 100,                // nothing stored: 100 to 199 are the groups of an effect's panels in the Attribute Manager
 		// From here on the effect's settings, each under the number the table gives it
 		// (tags/imager_effects_table.h, generated: 1000 + n for Blender's socket "Socket_<n>", 10000 and

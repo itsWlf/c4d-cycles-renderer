@@ -188,11 +188,24 @@ public:
 		cinema::EventAdd();
 	}
 
-	// The menu "Add Effect" of the Imager tab adds a layer; it stores nothing.
+	// The list of the Imager tab reads the layers' description, a Custom layer's menu what the layer is; everything else
+	// is read from the container.
+	virtual cinema::Bool GetDParameter(const cinema::GeListNode* node, const cinema::DescID& id, cinema::GeData& data, cinema::DESCFLAGS_GET& flags) const override
+	{
+		const cinema::BaseList2D* const item = static_cast<const cinema::BaseList2D*>(node);
+		if (item && id.GetDepth() > 0 && (GetImagerWidget(item, id[0].id, data) || GetImagerMenu(item, id[0].id, data)))
+		{
+			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+			return true;
+		}
+		return SUPER::GetDParameter(node, id, data, flags);
+	}
+
+	// The menus of the Imager tab add a layer or change one, its list runs a command; none stores anything.
 	virtual cinema::Bool SetDParameter(cinema::GeListNode* node, const cinema::DescID& id, const cinema::GeData& data, cinema::DESCFLAGS_SET& flags) override
 	{
 		cinema::BaseList2D* const item = static_cast<cinema::BaseList2D*>(node);
-		if (item && id.GetDepth() > 0 && SetImagerMenu(item, id[0].id, data))
+		if (item && id.GetDepth() > 0 && (SetImagerMenu(item, id[0].id, data) || SetImagerWidget(item, id[0].id, data, flags, _imagerUndo)))
 		{
 			flags |= cinema::DESCFLAGS_SET::PARAM_SET;
 			return true;
@@ -224,6 +237,13 @@ public:
 			if (HandleImagerList(item, data))
 				return true;
 		}
+		else if (data && type == MSG_DESCRIPTION_INITUNDO)
+		{
+			// (Passed on below: Cinema 4D fills the step it has begun.)
+			const cinema::DescriptionInitUndo* const begun = static_cast<const cinema::DescriptionInitUndo*>(data);
+			if (begun->descid && begun->descid->GetDepth() > 0)
+				ImagerUndoWasMade((*begun->descid)[0].id, _imagerUndo);
+		}
 		else if (item && data && type == MSG_DESCRIPTION_POSTSETPARAMETER)
 		{
 			const cinema::DescriptionPostSetValue* const set = static_cast<const cinema::DescriptionPostSetValue*>(data);
@@ -246,9 +266,15 @@ public:
 				else if (data)
 					static_cast<cinema::AssetData*>(data)->Add(file, item, CYCLESCAMERA_LENS_CUSTOM_FILE);
 			}
+			// So are the files the Imager's layers read.
+			if (type == MSG_MULTI_CLEARSUGGESTEDFOLDER || data)
+				HandleImagerFiles(item, type == MSG_GETALLASSETS ? static_cast<cinema::AssetData*>(data) : nullptr);
 		}
 		return SUPER::Message(node, type, data);
 	}
+
+private:
+	ImagerUndo _imagerUndo;	///< the undo steps of the Imager's list
 };
 
 maxon::Bool CameraFocusDistance(const cinema::BaseObject* camera, maxon::Float64& distance)

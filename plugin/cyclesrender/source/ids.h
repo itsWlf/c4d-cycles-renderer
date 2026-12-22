@@ -137,6 +137,16 @@ static const cinema::Int32 ID_CRS_LOADER = 1075944;
 /// share the renderer's.
 static const cinema::Int32 ID_IPR_SCENE_HOOK = 1074340;
 
+/// The custom GUI that shows the Imager tab's layers as a list (0.5.0; tags/imager_list.h). A custom GUI's id is
+/// also that of an installed library, so it shares none. Not stored in scene files: the entry it belongs to is made
+/// at run time.
+static const cinema::Int32 ID_IMAGER_LIST_GUI = 1076828;
+
+/// The command that opens the node graph panel (nodegraph_panel/node_graph_dialog.h). Commands are one
+/// plugin type and the IPR's command has the renderer's ID, so this one has its own. Also the panel's place in a
+/// layout.
+static const cinema::Int32 ID_NODE_GRAPH_COMMAND = 1076832;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_IDS_H__

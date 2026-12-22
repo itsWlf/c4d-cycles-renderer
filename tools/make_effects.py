@@ -2,6 +2,7 @@
 """Writes the table the Cycles Camera tag's Imager tab is built from: Blender's compositor effects.
 
     python tools\\make_effects.py [path to blender.exe ...]
+    python tools\\make_effects.py --built [path to blender.exe ...]
 
 It starts every supported Blender (VERSIONS; by default from the installer's usual place, or the
 executables named) once to ask it for the compositor effects it ships (tools\\dump_blender_effects.py:
@@ -9,6 +10,14 @@ the node groups of its bundled asset library that take a picture and give one) a
 compositor nodes PLAIN_NODES names, takes the union, and writes
     plugin/cyclesrender/source/tags/imager_effects_table.h      the table
 Run it again for a new Blender version; do not edit the file by hand.
+
+With --built only the effects the plugin builds itself (BUILT_EFFECTS below) are written anew; those of
+Blender's stay in the table as they are, line for line. That needs no more than one supported Blender
+(the executables named, or of VERSIONS those that are installed), which is asked whether the nodes and
+menu options the built effects use exist. A setting or option the table has keeps its "since"; a new one
+gets the oldest version, which only the full run can check: the header then says which Blenders were asked,
+and the full run, which gives the same table but for that line, stays the check before a release. It stops
+when it would drop a setting the table has or change its number.
 
 Versions. Every effect, setting and menu option carries the first supported version that has it
 ("since"); the plugin leaves out what the Blender in use does not have (scene/imager_export.cpp) and
@@ -54,12 +63,13 @@ DUMP_TIMEOUT = 600      # seconds one Blender may take before it is taken for hu
 
 # Blender's socket types -> the kind the plugin shows and sends: f a number, i a whole number, b a
 # switch, c a colour (sent as r, g, b), v a vector (two or three numbers, as many as the socket
-# takes), m a menu (sent as the option's name).
+# takes), m a menu (sent as the option's name), p a file (never sent as an input).
 KINDS = {
     "NodeSocketFloat": "f", "NodeSocketFloatFactor": "f", "NodeSocketFloatAngle": "f", "NodeSocketFloatDistance": "f",
     "NodeSocketFloatPercentage": "f", "NodeSocketFloatUnsigned": "f",
     "NodeSocketInt": "i", "NodeSocketIntUnsigned": "i", "NodeSocketIntFactor": "i", "NodeSocketIntPercentage": "i",
     "NodeSocketBool": "b", "NodeSocketColor": "c", "NodeSocketMenu": "m",
+    "File": "p",        # no socket of Blender's: a picture file a built effect reads
 }
 # Blender's subtypes that change how a number is shown: F a factor (a slider between its limits),
 # A an angle (radians, shown in degrees), N a plain number.
@@ -86,12 +96,12 @@ PLAIN_NODES = {
 }
 
 # Nodes the table reads something of without offering them: the options of a menu a built effect takes over.
-HELPER_NODES = ["CompositorNodeFilter"]
+HELPER_NODES = ["CompositorNodeFilter", "CompositorNodeDisplace"]
 
 # Effects the plugin builds of several of Blender's nodes (scene/imager_built.cpp; the layer's source
 # IMAGERLAYER_SOURCE_BUILT). Their settings are the plugin's own and are written here: identifier, label, kind
-# (Blender's socket type, as the dump names them), default, limits, the slider and step where wanted, and for a
-# menu its options, or ("options_from": node type, socket identifier, the options taken) a menu of a node
+# (Blender's socket type, as the dump names them, or "File"), default, limits, the slider and step where wanted, the
+# panel it is shown in if any, and for a menu its options, or ("options_from": node type, socket identifier, the options taken) a menu of a node
 # above, so that an option a Blender lacks says so. Every node the builder uses must exist in every version
 # ("nodes", checked). The identifiers are stored in scene files (as numbers made from them): never rename one.
 BUILT_EFFECTS = {
@@ -187,6 +197,11 @@ BUILT_EFFECTS = {
              "description": "The saturation of the glare"},
             {"identifier": "Tint", "name": "Tint", "kind": "NodeSocketColor", "default": [1.0, 1.0, 1.0, 1.0],
              "description": "The glare's colour"},
+            # 0.5.0: at the values the node had when nothing was sent, so that a layer saved before keeps its picture.
+            {"identifier": "Color Modulation", "name": "Color Modulation", "kind": "NodeSocketFloatFactor", "default": 0.25, "min": 0.0, "max": 1.0,
+             "description": "How far streaks and ghosts take on the colours of the spectrum"},
+            {"identifier": "Diagonal", "name": "Diagonal", "kind": "NodeSocketBool", "default": True,
+             "description": "The four rays of a simple star stand diagonally; off, upright"},
             # 0.4.0: Blender's bloom weights every pixel of its first step down by 1 / (1 + its brightness) (Karis's average
             # against fireflies), so a small very bright light blooms far less than its light would make it: OctaneRender's bloom
             # grows with the light (measured). On, the Glare node works on the picture divided by 10000 and its result is
@@ -194,6 +209,106 @@ BUILT_EFFECTS = {
             {"identifier": "Linear", "name": "Linear", "kind": "NodeSocketBool", "default": False,
              "description": "The glare grows with the light of what glares, however small and bright (Blender's bloom otherwise holds back "
                             "small very bright lights)"},
+        ],
+    },
+    # The bloom alone (0.5.0): Lens Glare's nodes with the type Bloom, as an effect of its own that can be brought closer to
+    # another renderer's without touching Glare. Quality is Medium as in Blender's own effect "Bloom" (which is these nodes
+    # to the bit then); Lens Glare always uses High, which adds up to a tenth more light. Not called "Bloom": that is Blender's.
+    "Lens Bloom": {
+        "label": "Lens Bloom", "catalog": "Compositing-Filter",
+        "description": "Bright parts of the picture spill their light over what is around them",
+        "nodes": ["CompositorNodeGlare", "ShaderNodeMix"],
+        "settings": [
+            {"identifier": "Threshold", "name": "Threshold", "kind": "NodeSocketFloat", "default": 1.0, "min": 0.0, "max": 1000.0,
+             "slider": (0.0, 10.0), "step": 0.1, "description": "The brightness from which a pixel blooms"},
+            {"identifier": "Smoothness", "name": "Smoothness", "kind": "NodeSocketFloatFactor", "default": 0.1, "min": 0.0, "max": 1.0,
+             "description": "How softly pixels near the threshold bloom"},
+            {"identifier": "Size", "name": "Size", "kind": "NodeSocketFloatFactor", "default": 0.5, "min": 0.0, "max": 1.0,
+             "description": "The size of the bloom relative to the picture: 1 covers it all"},
+            {"identifier": "Intensity", "name": "Intensity", "kind": "NodeSocketFloat", "default": 1.0, "min": 0.0, "max": 20.0,
+             "slider": (0.0, 4.0), "step": 0.01, "description": "How much of the bloom is added"},
+            {"identifier": "Saturation", "name": "Saturation", "kind": "NodeSocketFloatFactor", "default": 1.0, "min": 0.0, "max": 1.0,
+             "description": "The saturation of the bloom"},
+            {"identifier": "Tint", "name": "Tint", "kind": "NodeSocketColor", "default": [1.0, 1.0, 1.0, 1.0],
+             "description": "The bloom's colour"},
+            {"identifier": "Quality", "name": "Quality", "kind": "NodeSocketMenu", "default": "Medium",
+             "options_from": ["CompositorNodeGlare", "Quality", ["High", "Medium", "Low"]],
+             "description": "The size of the picture the bloom is calculated on: High the whole one, Medium and Low smaller ones, which are "
+                            "faster and bloom a little less"},
+            {"identifier": "Linear", "name": "Linear", "kind": "NodeSocketBool", "default": False,
+             "description": "The bloom grows with the light of what blooms, however small and bright (Blender's bloom otherwise holds back "
+                            "small very bright lights)"},
+        ],
+    },
+    # The Cycles Camera tag's Color tab as a layer (0.5.0; the maintainer: "same controls as on the color tab of the camera tag"),
+    # by the same nodes: scene/imager_built.cpp, BuildCameraColor.
+    "Color Grading": {
+        "label": "Color Grading", "catalog": "Compositing-Color",
+        "description": "The corrections of the Color tab as a layer: exposure, highlight compression, gamma, saturation, saturate to white, in this order",
+        "nodes": ["CompositorNodeExposure", "CompositorNodeSeparateColor", "CompositorNodeCombineColor", "ShaderNodeMath", "ShaderNodeMix",
+                  "ShaderNodeGamma"],
+        "settings": [
+            {"identifier": "Exposure", "name": "Exposure", "kind": "NodeSocketFloat", "default": 0.0, "min": -32.0, "max": 32.0,
+             "slider": (-10.0, 10.0), "step": 0.01, "description": "Stops: 1 doubles the picture, -1 halves it"},
+            {"identifier": "Highlight Compression", "name": "Highlight Compression", "kind": "NodeSocketFloatFactor", "default": 0.0, "min": 0.0,
+             "max": 1.0, "description": "How far the bright parts are pressed together, by their brightness, so that their hue stays"},
+            {"identifier": "Gamma", "name": "Gamma", "kind": "NodeSocketFloat", "default": 1.0, "min": 0.1, "max": 32.0,
+             "slider": (0.1, 4.0), "step": 0.01, "description": "Above 1 brightens the middle tones, below 1 darkens them"},
+            {"identifier": "Saturation", "name": "Saturation", "kind": "NodeSocketFloat", "default": 1.0, "min": 0.0, "max": 4.0,
+             "slider": (0.0, 4.0), "step": 0.01, "description": "0 is grey, 1 the picture as it is"},
+            {"identifier": "Saturate to White", "name": "Saturate to White", "kind": "NodeSocketFloatFactor", "default": 0.0, "min": 0.0, "max": 1.0,
+             "description": "How far a colour brighter than 1 turns white"},
+        ],
+    },
+    # Grain in one effect for every version (0.5.0; Blender's Film Grain came with 5.2): picture + Strength x n x 0.18^(1 - Response) x
+    # L^Response, n a noise of spread 1 (docs/reference/blender.md, "Grain"). The frame is the plugin's to add to the seed.
+    "Grain": {
+        "label": "Grain", "catalog": "Compositing-Camera & Lens Effects",
+        "description": "The grain of film or the noise of a sensor over the picture",
+        "nodes": ["CompositorNodeImageCoordinates", "ShaderNodeTexWhiteNoise", "CompositorNodeBlur", "CompositorNodeSeparateColor", "ShaderNodeVectorMath",
+                  "ShaderNodeMath", "ShaderNodeMix"],
+        "settings": [
+            {"identifier": "Strength", "name": "Strength", "kind": "NodeSocketFloat", "default": 0.1, "min": 0.0, "max": 10.0,
+             "slider": (0.0, 0.5), "step": 0.01, "description": "How far the grain moves middle grey: 0.1 is a tenth of its brightness"},
+            {"identifier": "Size", "name": "Size", "kind": "NodeSocketFloat", "default": 1.5, "min": 0.0, "max": 50.0,
+             "slider": (0.0, 8.0), "step": 0.1, "description": "The size of the grains in pixels"},
+            {"identifier": "Color", "name": "Color", "kind": "NodeSocketFloatFactor", "default": 0.5, "min": 0.0, "max": 1.0,
+             "description": "0 is grey grain, 1 a grain of its own for red, green and blue"},
+            {"identifier": "Response", "name": "Response", "kind": "NodeSocketFloatFactor", "default": 0.5, "min": 0.0, "max": 1.0,
+             "description": "How the grain follows the brightness: 0 the same everywhere, 0.5 as light on a sensor, 1 in proportion to it"},
+            {"identifier": "Animated", "name": "Animated", "kind": "NodeSocketBool", "default": True,
+             "description": "Another grain on every frame; off, it stands still"},
+            {"identifier": "Seed", "name": "Seed", "kind": "NodeSocketInt", "default": 0, "min": 0, "max": 100000, "slider": (0, 100), "step": 1,
+             "description": "Another number, another grain"},
+        ],
+    },
+    # The picture moved by a noise or by a picture file (0.5.0; docs/reference/blender.md, "Distortion").
+    "Distortion": {
+        "label": "Distortion", "catalog": "Compositing-Transform",
+        "description": "Moves the picture's pixels by a noise, by an offset map or to the places a UV map names",
+        "nodes": ["CompositorNodeImageCoordinates", "ShaderNodeVectorMath", "ShaderNodeTexNoise", "CompositorNodeRelativeToPixel", "CompositorNodeDisplace",
+                  "CompositorNodeMapUV", "CompositorNodeImage", "CompositorNodeSeparateColor", "ShaderNodeCombineXYZ", "ShaderNodeMath"],
+        "settings": [
+            {"identifier": "Source", "name": "Source", "kind": "NodeSocketMenu", "default": "Noise", "options": ["Noise", "Offset Map", "UV Map"],
+             "description": "What moves the pixels: a noise; the red and green of a picture, where middle grey (0.5) moves nothing; or a picture that "
+                            "says for each pixel where in the render it is taken from (a lens's STMap)"},
+            {"identifier": "Image", "name": "Image", "kind": "File", "default": "",
+             "description": "The map's file, read as numbers, without a colour conversion. A UV map needs a float file (.exr)"},
+            {"identifier": "Amount", "name": "Amount", "kind": "NodeSocketFloat", "default": 0.02, "min": -10.0, "max": 10.0,
+             "slider": (-0.2, 0.2), "step": 0.001, "description": "How far the noise or the offset map moves the pixels, as a share of the picture's width. A UV map does not use it"},
+            {"identifier": "Flip Vertical", "name": "Flip Vertical", "kind": "NodeSocketBool", "default": False,
+             "description": "For maps whose green counts from the top of the picture down"},
+            {"identifier": "Border", "name": "Border", "kind": "NodeSocketMenu", "default": "Extend",
+             "options_from": ["CompositorNodeDisplace", "Extension X", ["Extend", "Repeat", "Clip"]],
+             "description": "What shows where a pixel comes from beyond the picture's edge: the edge drawn out, the picture again, or nothing"},
+            {"identifier": "Scale", "name": "Scale", "kind": "NodeSocketFloat", "default": 5.0, "min": 0.0, "max": 1000.0,
+             "slider": (0.0, 50.0), "step": 0.1, "panel": "Noise", "description": "How fine the noise is"},
+            {"identifier": "Detail", "name": "Detail", "kind": "NodeSocketFloat", "default": 2.0, "min": 0.0, "max": 15.0,
+             "slider": (0.0, 15.0), "step": 0.1, "panel": "Noise", "description": "How many finer layers of noise are added"},
+            {"identifier": "Roughness", "name": "Roughness", "kind": "NodeSocketFloatFactor", "default": 0.5, "min": 0.0, "max": 1.0, "panel": "Noise",
+             "description": "How strong the finer layers are"},
+            {"identifier": "Evolution", "name": "Evolution", "kind": "NodeSocketFloat", "default": 0.0, "min": -100000.0, "max": 100000.0,
+             "slider": (0.0, 10.0), "step": 0.01, "panel": "Noise", "description": "Another value, another noise: animate it to make the noise move"},
         ],
     },
     # A lens's lateral chromatic aberration (0.4.0): Blender's Lens Distortion node (Radial) with its Dispersion d and a
@@ -230,12 +345,14 @@ def built_effects(nodes):
             sys.exit(f"{name}: Blender lacks {', '.join(missing)} (the table has no 'since' for a built effect's nodes)")
         inputs = []
         for setting in spec["settings"]:
-            record = {"identifier": setting["identifier"], "name": setting["name"], "kind": setting["kind"], "panel": "",
+            record = {"identifier": setting["identifier"], "name": setting["name"], "kind": setting["kind"], "panel": setting.get("panel", ""),
                       "default": setting["default"], "hide_value": False, "description": setting.get("description", ""),
                       "min": setting.get("min"), "max": setting.get("max"), "subtype": "NONE"}
             if "options_from" in setting:
                 kind, identifier, taken = setting["options_from"]
                 offered = next(s for s in nodes[kind]["inputs"] if s["identifier"] == identifier).get("options", [])
+                if setting["default"] not in offered:
+                    sys.exit(f"{name}: Blender's {kind} has no {setting['default']!r} for {identifier}")
                 record["options"] = [option for option in taken if option in offered]
             elif "options" in setting:
                 record["options"] = list(setting["options"])
@@ -349,6 +466,143 @@ def number_plan(kind, subtype, low, high, override):
     return 0.0, 0.0, 0.0
 
 
+def symbol_of(name):
+    return re.sub(r"[^A-Z0-9]+", "", name.upper())
+
+
+def effect_block(name, effect, since, problems):
+    """One effect in the table: (the lines of its settings, its line in the list of effects). `since(key)` gives the version
+    that has ("effect", name), ("setting", name, identifier) or ("option", name, identifier, option) first, as a code."""
+    source = {"node": "IMAGERLAYER_SOURCE_NODE", "built": "IMAGERLAYER_SOURCE_BUILT"}.get(effect.get("source"), "IMAGERLAYER_SOURCE_BLENDER")
+    overrides = PLAIN_NODES.get(name, {}).get("settings", {}) or built_overrides(name)
+    symbol = symbol_of(name)
+    rows, seen = [], {}
+    for socket in effect["inputs"]:
+        kind = kind_of(socket)
+        if socket["hide_value"]:
+            # An input that only makes sense with something wired into it (a second picture).
+            print(f"  left out: {name} / {socket['name']} ({socket['identifier']}): an input to wire, not a value")
+            continue
+        if kind is None:
+            print(f"  left out: {name} / {socket['name']} ({socket['identifier']}): a {socket['kind']}")
+            continue
+        number = setting_number(socket["identifier"])
+        if number in seen:
+            problems.append(f"{name}: {socket['identifier']} and {seen[number]} get the same number {number}")
+        seen[number] = socket["identifier"]
+        default = socket["default"]
+        options, option_since, chosen, count = "", "", 0, 0
+        if kind == "m":
+            listed = socket.get("options", [])
+            if not listed:
+                problems.append(f"{name} / {socket['name']}: a menu without options")
+            options = "\n".join(listed)
+            option_since = ",".join(str(since(("option", name, socket["identifier"], option))) for option in listed)
+            chosen = listed.index(default) if default in listed else 0
+            default = 0.0
+        elif kind in ("v", "c"):
+            count = len(default) if isinstance(default, list) else 3
+        subtype = SUBTYPES.get(socket.get("subtype") or "NONE", "N") if kind in ("f", "i", "v") else "N"
+        if socket["kind"] in ("NodeSocketFloatFactor", "NodeSocketVectorFactor2D", "NodeSocketVectorFactor"):
+            subtype = "F"
+        if socket["kind"] == "NodeSocketFloatAngle":
+            subtype = "A"
+        override = overrides.get(socket["identifier"])
+        low, high = limit(socket.get("min"), -NO_LIMIT), limit(socket.get("max"), NO_LIMIT)
+        if override:
+            low, high = float(override.get("min", low)), float(override.get("max", high))
+        step, slider_low, slider_high = number_plan(kind, subtype, low, high, override)
+        rows.append("\t{ " + ", ".join([
+            c_string(socket["identifier"]), str(number), c_string(socket["name"]), f"'{kind}'", f"'{subtype}'", numbers(default), str(count),
+            repr(low), repr(high), repr(step), repr(slider_low), repr(slider_high),
+            c_string(socket["panel"]), c_string(options), c_string(option_since), str(chosen),
+            c_string(socket.get("description", "")), str(since(("setting", name, socket["identifier"])))]) + " },")
+    if not rows:
+        problems.append(f"{name}: an effect without a setting")
+    entry = "\t{ " + ", ".join([c_string(name), c_string(effect.get("label") or name), source,
+                                c_string(effect.get("description", "")), c_string(effect.get("catalog", "")),
+                                c_string(effect["image_in"]), c_string(effect["image_out"]),
+                                f"{symbol}_SETTINGS", f"maxon::Int32(SIZEOF({symbol}_SETTINGS) / SIZEOF({symbol}_SETTINGS[0]))", str(since(("effect", name)))]) + " },"
+    return [f"static const ImagerSetting {symbol}_SETTINGS[] =", "{"] + rows + ["};", ""], entry
+
+
+def write_table(asked, blocks, problems):
+    """The header file: `asked` ends its second line's "from Blender", `blocks` are effect_block()'s, in the menu's order."""
+    lines = ["// SPDX-License-Identifier: Apache-2.0",
+             "// Generated by tools/make_effects.py from Blender " + asked + ". Do not edit: run the script again.",
+             "// Included by tags/imager_effects.cpp only. \"since\": the first Blender that has it, major * 100 + minor.",
+             "// A setting's number is stored in scene files (tools/make_effects.py says how it is made).", "",
+             "#ifndef IMAGER_EFFECTS_TABLE_H__", "#define IMAGER_EFFECTS_TABLE_H__", ""]
+    for settings, _entry in blocks:
+        lines += settings
+    lines += ["static const ImagerEffect IMAGER_EFFECTS[] =", "{"] + [entry for _settings, entry in blocks] + ["};", "", "#endif // IMAGER_EFFECTS_TABLE_H__", ""]
+    if problems:
+        for problem in problems:
+            print("PROBLEM:", problem)
+        sys.exit(f"{len(problems)} problem(s); nothing was written.")
+    with open(OUTPUT, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines))
+    print(f"{len(blocks)} effects -> {os.path.normpath(OUTPUT)}")
+
+
+STRING = r'"((?:[^"\\]|\\.)*)"'      # a C string of the table
+
+
+def read_table():
+    """The table as it is: (the Blenders its header names, {effect: (label, block)}, {key: since} as effect_block() asks for it,
+    {effect: {identifier: number}}). An effect without a label of its own has its name there."""
+    text = open(OUTPUT, encoding="utf-8").read()
+    asked = re.search(r"from Blender (.*?)(?:; the built effects from .*?)?\. Do not edit", text).group(1)
+    settings = {symbol: lines.split("\n") for symbol, lines in
+                re.findall(r"^static const ImagerSetting (\w+)_SETTINGS\[\] =\n\{\n(.*?)\n\};", text, re.M | re.S)}
+    effects, since, numbers_of = {}, {}, {}
+    for entry in re.search(r"IMAGER_EFFECTS\[\] =\n\{\n(.*?)\n\};", text, re.S).group(1).split("\n"):
+        name, label = re.match(r"\t\{ " + STRING + ", " + STRING, entry).groups()
+        since[("effect", name)] = int(re.search(r"(\d+) \},$", entry).group(1))
+        numbers_of[name] = {}
+        for row in settings[symbol_of(name)]:
+            identifier, number = re.match(r"\t\{ " + STRING + r", (\d+), ", row).groups()
+            numbers_of[name][identifier] = int(number)
+            since[("setting", name, identifier)] = int(re.search(r"(\d+) \},$", row).group(1))
+            menu = re.search(STRING + r', "([\d,]+)", \d+, ' + STRING + r", \d+ \},$", row)
+            if menu:
+                for option, code in zip(menu.group(1).split("\\n"), menu.group(2).split(",")):
+                    since[("option", name, identifier, option)] = int(code)
+        effects[name] = (label, ([f"static const ImagerSetting {symbol_of(name)}_SETTINGS[] =", "{"] + settings[symbol_of(name)] + ["};", ""], entry))
+    return asked, effects, since, numbers_of
+
+
+def main_built(executables):
+    """--built: the effects of BUILT_EFFECTS written anew into the table that is there."""
+    executables = executables or [path for path in (BLENDER.format(version) for version in VERSIONS) if os.path.isfile(path)]
+    if not executables:
+        sys.exit("No supported Blender was found in its usual place; name an executable.")
+    dumps = dump_all(executables)
+    unsupported = [version for version in dumps if version not in VERSIONS]
+    if unsupported:
+        sys.exit(f"Blender {', '.join(unsupported)} is not one of {', '.join(VERSIONS)}.")
+    asked, effects, since, stored = read_table()
+    problems = []
+    blocks = dict(effects)
+    known = lambda key: since.get(key, version_code(VERSIONS[0]))
+    described = [{e["name"]: e for e in dump["effects"] if e.get("source") == "built"} for dump in dumps.values()]
+    for name, effect in described[-1].items():
+        for older in described[:-1]:
+            if older[name] != effect:
+                problems.append(f"{name}: the Blenders asked differ in it; run the tool with every version")
+        if name in effects and "IMAGERLAYER_SOURCE_BUILT" not in effects[name][1][1]:
+            problems.append(f"{name}: the table has an effect of Blender's by that name")
+            continue
+        for identifier, number in stored.get(name, {}).items():
+            if identifier not in [socket["identifier"] for socket in effect["inputs"]] or setting_number(identifier) != number:
+                problems.append(f"{name} / {identifier}: a setting scenes have stored under {number} would be gone")
+        blocks[name] = (effect.get("label") or name, effect_block(name, effect, known, problems))
+        print(f"  {'written anew' if name in effects else 'new'}: {name}" + ("" if name not in effects or effects[name][1] != blocks[name][1] else " (as it was)"))
+    order = sorted(blocks, key=lambda name: blocks[name][0].lower())
+    write_table(asked + "; the built effects from " + ", ".join(dump["blender"] for dump in dumps.values()) + " alone (--built)",
+                [blocks[name][1] for name in order], problems)
+
+
 def main():
     if {"-h", "--help"} & set(sys.argv[1:]):
         print(__doc__)
@@ -356,10 +610,15 @@ def main():
     supported = plugin_versions()
     if supported != VERSIONS:
         sys.exit(f"VERSIONS {VERSIONS} differs from SUPPORTED_VERSIONS {supported} in session/blender_install.cpp: change both")
-    executables = sys.argv[1:] or [BLENDER.format(version) for version in VERSIONS]
+    named = [argument for argument in sys.argv[1:] if argument != "--built"]
+    executables = named or [BLENDER.format(version) for version in VERSIONS]
+    built = "--built" in sys.argv[1:]
     missing = [path for path in executables if not os.path.isfile(path)]
-    if missing:
+    if missing and (named or not built):
         sys.exit("Not found: " + ", ".join(missing) + ". Every supported Blender is needed, or name the executables.")
+    if built:
+        main_built(named)
+        return
     dumps = dump_all(executables)
     if list(dumps) != VERSIONS:
         sys.exit(f"Dumped Blender {', '.join(dumps)}; every supported version is needed ({', '.join(VERSIONS)}).")
@@ -401,77 +660,9 @@ def main():
         if since[key] != VERSIONS[0]:
             print(f"  new in {since[key]}: {key[0]} {' / '.join(key[1:])}")
 
-    lines = ["// SPDX-License-Identifier: Apache-2.0",
-             "// Generated by tools/make_effects.py from Blender " + ", ".join(d["blender"] for d in dumps.values())
-             + ". Do not edit: run the script again.",
-             "// Included by tags/imager_effects.cpp only. \"since\": the first Blender that has it, major * 100 + minor.",
-             "// A setting's number is stored in scene files (tools/make_effects.py says how it is made).", "",
-             "#ifndef IMAGER_EFFECTS_TABLE_H__", "#define IMAGER_EFFECTS_TABLE_H__", ""]
-    entries = []
-    for name in sorted(newest, key=lambda n: (newest[n][1].get("label") or n).lower()):
-        version, effect = newest[name]
-        node = effect.get("source") == "node"
-        built = effect.get("source") == "built"
-        overrides = PLAIN_NODES.get(name, {}).get("settings", {}) or built_overrides(name)
-        symbol = re.sub(r"[^A-Z0-9]+", "", name.upper())
-        rows, seen = [], {}
-        for socket in effect["inputs"]:
-            kind = kind_of(socket)
-            if socket["hide_value"]:
-                # An input that only makes sense with something wired into it (a second picture).
-                print(f"  left out: {name} / {socket['name']} ({socket['identifier']}): an input to wire, not a value")
-                continue
-            if kind is None:
-                print(f"  left out: {name} / {socket['name']} ({socket['identifier']}): a {socket['kind']}")
-                continue
-            number = setting_number(socket["identifier"])
-            if number in seen:
-                problems.append(f"{name}: {socket['identifier']} and {seen[number]} get the same number {number}")
-            seen[number] = socket["identifier"]
-            default = socket["default"]
-            options, option_since, chosen, count = "", "", 0, 0
-            if kind == "m":
-                listed = socket.get("options", [])
-                if not listed:
-                    problems.append(f"{name} / {socket['name']}: a menu without options")
-                options = "\n".join(listed)
-                option_since = ",".join(str(version_code(since[("option", name, socket["identifier"], option)])) for option in listed)
-                chosen = listed.index(default) if default in listed else 0
-                default = 0.0
-            elif kind in ("v", "c"):
-                count = len(default) if isinstance(default, list) else 3
-            subtype = SUBTYPES.get(socket.get("subtype") or "NONE", "N") if kind in ("f", "i", "v") else "N"
-            if socket["kind"] in ("NodeSocketFloatFactor", "NodeSocketVectorFactor2D", "NodeSocketVectorFactor"):
-                subtype = "F"
-            if socket["kind"] == "NodeSocketFloatAngle":
-                subtype = "A"
-            override = overrides.get(socket["identifier"])
-            low, high = limit(socket.get("min"), -NO_LIMIT), limit(socket.get("max"), NO_LIMIT)
-            if override:
-                low, high = float(override.get("min", low)), float(override.get("max", high))
-            step, slider_low, slider_high = number_plan(kind, subtype, low, high, override)
-            rows.append("\t{ " + ", ".join([
-                c_string(socket["identifier"]), str(number), c_string(socket["name"]), f"'{kind}'", f"'{subtype}'", numbers(default), str(count),
-                repr(low), repr(high), repr(step), repr(slider_low), repr(slider_high),
-                c_string(socket["panel"]), c_string(options), c_string(option_since), str(chosen),
-                c_string(socket.get("description", "")), str(version_code(since[("setting", name, socket["identifier"])]))]) + " },")
-        if not rows:
-            problems.append(f"{name}: an effect without a setting")
-        lines += [f"static const ImagerSetting {symbol}_SETTINGS[] =", "{"] + rows + ["};", ""]
-        entries.append("\t{ " + ", ".join([c_string(name), c_string(effect.get("label") or name),
-                                           "IMAGERLAYER_SOURCE_NODE" if node else ("IMAGERLAYER_SOURCE_BUILT" if built else "IMAGERLAYER_SOURCE_BLENDER"),
-                                           c_string(effect.get("description", "")), c_string(effect.get("catalog", "")),
-                                           c_string(effect["image_in"]), c_string(effect["image_out"]),
-                                           f"{symbol}_SETTINGS", f"maxon::Int32(SIZEOF({symbol}_SETTINGS) / SIZEOF({symbol}_SETTINGS[0]))", str(version_code(since[("effect", name)]))]) + " },")
-    lines += ["static const ImagerEffect IMAGER_EFFECTS[] =", "{"] + entries + ["};", "", "#endif // IMAGER_EFFECTS_TABLE_H__", ""]
-
-    if problems:
-        for problem in problems:
-            print("PROBLEM:", problem)
-        sys.exit(f"{len(problems)} problem(s); nothing was written.")
-    with open(OUTPUT, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write("\n".join(lines))
-    print(f"{len(entries)} effects -> {os.path.normpath(OUTPUT)}")
+    order = sorted(newest, key=lambda name: (newest[name][1].get("label") or name).lower())
+    blocks = [effect_block(name, newest[name][1], lambda key: version_code(since[key]), problems) for name in order]
+    write_table(", ".join(dump["blender"] for dump in dumps.values()), blocks, problems)
 
 
 main()

@@ -3785,6 +3785,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		ImagerTarget target;
 		target.blenderVersion = _settings.blenderVersion;
 		target.eevee = _settings.eevee;
+		target.frame = _doc->GetTime().GetFrame(_doc->GetFps());
 		ExportImager(writer, imager, _colors, target) iferr_return;
 	}
 	WriteWorld(writer, state) iferr_return;

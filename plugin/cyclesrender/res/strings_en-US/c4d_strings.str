@@ -27,4 +27,5 @@ STRINGTABLE
 	IDS_CREATE_PROXY_COMMAND_NAME "Create Cycles Proxy";
 	IDS_CRS_LOADER_NAME "Cycles Render Scene (*.crs)";
 	IDS_SPLAT_OBJECT_NAME "Cycles Splat";
+	IDS_NODE_GRAPH_COMMAND_NAME "Cycles Node Graph";
 }

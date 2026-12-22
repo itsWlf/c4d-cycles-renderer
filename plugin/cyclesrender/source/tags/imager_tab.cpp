@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Imager tab of the Cycles Camera tag (imager_tab.h). Reading order: the description (the
-// menus, a layer's settings), then what is greyed out, then the menu and the buttons.
+// The Imager tab of the Cycles Camera tag (imager_tab.h). Reading order: which list is shown, the item
+// tree's data (2027), the description (the menus, a layer's settings), then what is greyed out, then what
+// the user does: the changes to a layer that every list shares, the menu and the buttons, the plugin's
+// own list, the item tree.
 
 #include "c4d.h"
+#include "maxon/configuration.h"
 
 #include "tcyclescamera.h"
 
+#include "../ids.h"
+#include "../nodespace/path_commands.h"
 #include "../sdk_compat.h"
+#include "imager_commands.h"
 #include "imager_effects.h"
+#include "imager_file.h"
+#include "imager_list.h"
+#include "imager_menu.h"
 #include "imager_tab.h"
 
 #if CYCLESRENDER_ITEM_TREE
@@ -16,28 +25,36 @@
 #include "customgui_listview.h"
 #endif
 
+// The plugin's own list of layers also where sdk_compat.h (OWN_LAYER_LIST) says Cinema 4D's, to compare the two:
+//   g_cyclesRenderImagerWidget=true
+MAXON_CONFIGURATION_BOOL(g_cyclesRenderImagerWidget, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
+	"Cycles Render: the Imager tab shows its layers in the plugin's own list also in Cinema 4D 2027.");
+
 namespace cyclesrender
 {
 
+// What shows the layers. Whatever it is, the parameters of all three answer scripts, and the layers, the
+// selection and the undo steps go through the same functions ("the changes", below).
+enum class IMAGERLIST
+{
+	MENU = 0,				///< the menu "Layer" and the buttons
+	ITEM_TREE = 1,	///< Cinema 4D's item tree
+	WIDGET = 2			///< the plugin's own list (imager_list.h)
+} MAXON_ENUM_LIST(IMAGERLIST);
+
+static IMAGERLIST ShownList()
+{
+	if (IsImagerListRegistered() && (OWN_LAYER_LIST || g_cyclesRenderImagerWidget))
+		return IMAGERLIST::WIDGET;
+#if CYCLESRENDER_ITEM_TREE
+	return IMAGERLIST::ITEM_TREE;
+#else
+	return IMAGERLIST::MENU;
+#endif
+}
+
 // Blender's limits beyond this are none (tools/make_effects.py, NO_LIMIT).
 static const maxon::Float64 NO_LIMIT = 1.0e29;
-
-// The first Blender the table knows: an effect, setting or option that came later says so in its name.
-static maxon::Int32 OldestBlender()
-{
-	maxon::Int32 oldest = maxon::LIMIT<maxon::Int32>::MAX;
-	for (const ImagerEffect& effect : GetImagerEffects())
-		oldest = maxon::Min(oldest, effect.since);
-	return oldest;
-}
-
-// " (Blender 5.3)" for what Blender has from version @p since on; nothing for what every supported Blender has.
-static maxon::String SinceNote(maxon::Int32 since)
-{
-	if (since <= OldestBlender())
-		return maxon::String();
-	return FormatString(" (Blender @.@)", since / 100, since % 100);
-}
 
 static cinema::DescID ParameterId(maxon::Int32 id, maxon::Int32 type)
 {
@@ -112,6 +129,8 @@ static maxon::Int32 SelectedEntry(cinema::ItemTreeData* tree)
 //                       (HandleImagerList): between the two the list is ahead and must stay so.
 static void PushImagerList(cinema::BaseList2D* tag, maxon::Bool selection)
 {
+	if (ShownList() != IMAGERLIST::ITEM_TREE)
+		return;
 	cinema::ItemTreeData* const tree = ListOf(tag);
 	if (!tree)
 		return;
@@ -220,22 +239,6 @@ static maxon::Bool PullImagerList(cinema::BaseList2D* tag, cinema::ItemTreeData*
 	return changed;
 }
 
-// The list's selected entry becomes the selected layer, when it is another one: the settings below the
-// list follow. A list that is behind (written before a click has selected) has the entry of the
-// selected layer selected, and changes nothing here.
-static void TakeSelection(cinema::BaseList2D* tag, cinema::ItemTreeData* tree, maxon::Int32 clicked = 0)
-{
-	cinema::BaseContainer& data = tag->GetDataInstanceRef();
-	maxon::BaseArray<maxon::Int32> layers;
-	iferr (GetImagerLayers(data, layers))
-		return;
-	const maxon::Int32 selected = clicked != 0 ? clicked : SelectedEntry(tree);
-	if (!layers.Contains(selected) || selected == data.GetInt32(CYCLESCAMERA_IMAGER_SELECTED, 0))
-		return;
-	data.SetInt32(CYCLESCAMERA_IMAGER_SELECTED, selected);
-	tag->SetDirty(cinema::DIRTYFLAGS::DESCRIPTION);
-	cinema::EventAdd();
-}
 
 // The settings of the list as the Attribute Manager shows it: a plain list with a checkbox in front
 // of each entry (the layer's switch), entries dragged into another order, and a column with the
@@ -277,39 +280,64 @@ static cinema::BaseContainer ListDescription()
 
 #endif // CYCLESRENDER_ITEM_TREE
 
+// The name a list shows for a layer: its own, or the effect's when it has none.
+static maxon::String LayerName(const cinema::BaseContainer& data, maxon::Int32 layer)
+{
+	maxon::String name = data.GetString(ImagerLayerId(layer, IMAGERLAYER_NAME));
+	if (name.IsEmpty())
+	{
+		const ImagerEffect* const effect = GetImagerLayerEffect(data, layer);
+		name = effect ? ImagerEffectLabel(*effect) : data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT));
+	}
+	return name;
+}
+
 // One line of the layer menu: the layer's name, and whether it is switched off.
 static maxon::String LayerLine(const cinema::BaseContainer& data, maxon::Int32 layer)
 {
-	maxon::String line = data.GetString(ImagerLayerId(layer, IMAGERLAYER_NAME));
-	if (line.IsEmpty())
-	{
-		const ImagerEffect* const effect = GetImagerLayerEffect(data, layer);
-		line = effect ? maxon::String(effect->label) : data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT));
-	}
-	const maxon::Int32 engine = data.GetInt32(ImagerLayerId(layer, IMAGERLAYER_ENGINE), IMAGERLAYER_ENGINE_BOTH);
-	if (engine == IMAGERLAYER_ENGINE_CYCLES)
-		line += " (Cycles)"_s;
-	else if (engine == IMAGERLAYER_ENGINE_EEVEE)
-		line += " (Eevee)"_s;
+	maxon::String line = LayerName(data, layer) + ImagerEngineNote(data.GetInt32(ImagerLayerId(layer, IMAGERLAYER_ENGINE), IMAGERLAYER_ENGINE_BOTH));
 	if (!data.GetBool(ImagerLayerId(layer, IMAGERLAYER_ENABLED), true))
 		line += " (off)"_s;
 	return line;
 }
 
+// The description entry of the plugin's own list: a text parameter shown by a custom GUI. There in every
+// version, hidden where another list is shown.
+static cinema::BaseContainer WidgetDescription(maxon::Int layerCount, maxon::Bool shown)
+{
+	cinema::BaseContainer bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_STRING);
+	bc.SetString(cinema::DESC_NAME, "Effects"_s);
+	bc.SetString(cinema::DESC_SHORT_NAME, "Effects"_s);
+	bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
+	bc.SetBool(cinema::DESC_HIDE, !shown);
+	if (shown)
+	{
+		bc.SetInt32(cinema::DESC_CUSTOMGUI, ID_IMAGER_LIST_GUI);
+		bc.SetBool(cinema::DESC_SCALEH, true);
+		bc.SetInt32(IMAGERLIST_ROWS, maxon::Int32(layerCount));
+	}
+	return bc;
+}
+
+// The type of the parameter a setting is.
+static maxon::Int32 SettingType(const ImagerSetting& setting)
+{
+	switch (setting.kind)
+	{
+		case 'i': case 'm': return cinema::DTYPE_LONG;
+		case 'b': return cinema::DTYPE_BOOL;
+		case 'c': return cinema::DTYPE_COLOR;
+		case 'v': return cinema::DTYPE_VECTOR;
+		case 'p': return cinema::DTYPE_FILENAME;
+		default: return cinema::DTYPE_REAL;
+	}
+}
+
 // The description of one setting of an effect, as Blender shows it.
 static cinema::BaseContainer SettingDescription(const ImagerSetting& setting)
 {
-	maxon::Int32 type = cinema::DTYPE_REAL;
-	switch (setting.kind)
-	{
-		case 'i': case 'm': type = cinema::DTYPE_LONG; break;
-		case 'b': type = cinema::DTYPE_BOOL; break;
-		case 'c': type = cinema::DTYPE_COLOR; break;
-		case 'v': type = cinema::DTYPE_VECTOR; break;
-		default: break;
-	}
-	cinema::BaseContainer bc = cinema::GetCustomDataTypeDefault(type);
-	const maxon::String label = maxon::String(setting.label) + SinceNote(setting.since);
+	cinema::BaseContainer bc = cinema::GetCustomDataTypeDefault(SettingType(setting));
+	const maxon::String label = maxon::String(setting.label) + ImagerSinceNote(setting.since);
 	bc.SetString(cinema::DESC_NAME, label);
 	bc.SetString(cinema::DESC_SHORT_NAME, label);
 	bc.SetData(cinema::DESC_DEFAULT, GetImagerDefault(setting));
@@ -352,24 +380,73 @@ static cinema::BaseContainer SettingDescription(const ImagerSetting& setting)
 		cinema::BaseContainer cycle;
 		const maxon::Int32 count = GetImagerOptionCount(setting);
 		for (maxon::Int32 i = 0; i < count; ++i)
-			cycle.SetString(GetImagerOptionValue(setting, i), GetImagerOption(setting, i) + SinceNote(GetImagerOptionSince(setting, i)));
+			cycle.SetString(GetImagerOptionValue(setting, i), GetImagerOption(setting, i) + ImagerSinceNote(GetImagerOptionSince(setting, i)));
 		bc.SetContainer(cinema::DESC_CYCLE, cycle);
+		bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
+	}
+	else if (setting.kind == 'p')
+	{
 		bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
 	}
 	return bc;
 }
 
+// The fields of a layer whose effect is a node group of a .blend file: the file, the button that reads it, what was read,
+// and the group.
+static maxon::Bool AddFileDescription(const cinema::BaseContainer& data, cinema::Description* description, maxon::Int32 layer, const cinema::DescID& group)
+{
+	cinema::BaseContainer bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_FILENAME);
+	bc.SetString(cinema::DESC_NAME, "Blender File"_s);
+	bc.SetString(cinema::DESC_SHORT_NAME, "Blender File"_s);
+	bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
+	if (!description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_FILE), cinema::DTYPE_FILENAME), bc, group))
+		return false;
+
+	bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_BUTTON);
+	bc.SetString(cinema::DESC_NAME, "Read File"_s);
+	bc.SetString(cinema::DESC_SHORT_NAME, "Read File"_s);
+	bc.SetInt32(cinema::DESC_CUSTOMGUI, cinema::DTYPE_BUTTON);
+	if (!description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_READ), cinema::DTYPE_BUTTON), bc, group))
+		return false;
+
+	bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_STATICTEXT);
+	bc.SetString(cinema::DESC_NAME, "Status"_s);
+	bc.SetString(cinema::DESC_SHORT_NAME, "Status"_s);
+	bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
+	if (!description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_STATUS), cinema::DTYPE_STATICTEXT), bc, group))
+		return false;
+
+	bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_LONG);
+	bc.SetString(cinema::DESC_NAME, "Group"_s);
+	bc.SetString(cinema::DESC_SHORT_NAME, "Group"_s);
+	bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
+	cinema::BaseContainer cycle;
+	FillImagerGroups(data, layer, cycle);
+	bc.SetContainer(cinema::DESC_CYCLE, cycle);
+	return description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_GROUP_CHOICE), cinema::DTYPE_LONG), bc, group);
+}
+
 // Adds the group of one layer's settings below the tab; hidden unless the layer is the selected one.
-static maxon::Bool AddLayerDescription(const cinema::BaseContainer& data, cinema::Description* description, maxon::Int32 layer, maxon::Bool shown)
+static maxon::Bool AddLayerDescription(const cinema::BaseContainer& data, const cinema::BaseDocument* doc, cinema::Description* description, maxon::Int32 layer, maxon::Bool shown)
 {
 	const cinema::DescID tab = ParameterId(CYCLESCAMERA_GROUP_IMAGER, cinema::DTYPE_GROUP);
 	const cinema::DescID group = ParameterId(ImagerLayerId(layer, IMAGERLAYER_GROUP), cinema::DTYPE_GROUP);
-	const ImagerEffect* const effect = GetImagerLayerEffect(data, layer);
-	const maxon::String effectName = effect ? maxon::String(effect->label) : data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT));
+	const ImagerEffect* effect = GetImagerLayerEffect(data, layer);
+	const maxon::Bool chooser = HasImagerChooser(data, layer);
+	const maxon::Bool fromFile = IsImagerFileLayer(data, layer);
+	const maxon::String stored = data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT));
+	ImagerFileEffectRef file;
+	if (fromFile)
+	{
+		iferr (file = ImagerFileEffect::Read(data, layer, stored, doc))
+			return false;
+		effect = file ? &file->effect : nullptr;
+	}
+	const maxon::String effectName = effect ? ImagerEffectTitle(*effect) : stored;
 
 	cinema::BaseContainer bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_GROUP);
 	// The group is named by the effect, as Blender's node is; the layer's own name is the field below.
-	bc.SetString(cinema::DESC_NAME, effect ? effectName + SinceNote(effect->since) : effectName + " (unknown to this version of the plugin)"_s);
+	bc.SetString(cinema::DESC_NAME, effect ? effectName : (chooser ? (stored.IsEmpty() ? "Custom"_s : stored) : effectName + " (unknown to this version of the plugin)"_s));
 	bc.SetInt32(cinema::DESC_COLUMNS, 1);
 	bc.SetBool(cinema::DESC_DEFAULT, true);
 	bc.SetBool(cinema::DESC_HIDE, !shown);
@@ -420,6 +497,22 @@ static maxon::Bool AddLayerDescription(const cinema::BaseContainer& data, cinema
 	}
 	if (!description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_ENGINE), cinema::DTYPE_LONG), bc, group))
 		return false;
+
+	// A Custom layer: which effect it is.
+	if (chooser)
+	{
+		bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_LONG);
+		bc.SetString(cinema::DESC_NAME, "Effect"_s);
+		bc.SetString(cinema::DESC_SHORT_NAME, "Effect"_s);
+		bc.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
+		cinema::BaseContainer cycle;
+		FillImagerChooser(cycle);
+		bc.SetContainer(cinema::DESC_CYCLE, cycle);
+		if (!description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_CHOICE), cinema::DTYPE_LONG), bc, group))
+			return false;
+	}
+	if (fromFile && !AddFileDescription(data, description, layer, group))
+		return false;
 	if (!effect)
 		return true;
 
@@ -450,9 +543,7 @@ static maxon::Bool AddLayerDescription(const cinema::BaseContainer& data, cinema
 			}
 		}
 		const cinema::BaseContainer settingDescription = SettingDescription(setting);
-		const maxon::Int32 type = setting.kind == 'f' ? cinema::DTYPE_REAL : (setting.kind == 'b' ? cinema::DTYPE_BOOL : (setting.kind == 'c' ? cinema::DTYPE_COLOR :
-			(setting.kind == 'v' ? cinema::DTYPE_VECTOR : cinema::DTYPE_LONG)));
-		if (!description->SetParameter(ParameterId(ImagerLayerId(layer, setting.number), type), settingDescription, parent))
+		if (!description->SetParameter(ParameterId(ImagerLayerId(layer, setting.number), SettingType(setting)), settingDescription, parent))
 			return false;
 	}
 	return true;
@@ -470,29 +561,29 @@ maxon::Bool BuildImagerDescription(const cinema::BaseList2D* tag, cinema::Descri
 	iferr (GetImagerLayers(data, layers))
 		return false;
 	const maxon::Int32 selected = GetSelectedImagerLayer(data);
+	const IMAGERLIST shown = ShownList();
 
 	const cinema::DescID tab = ParameterId(CYCLESCAMERA_GROUP_IMAGER, cinema::DTYPE_GROUP);
-	// "Add Effect": the effects of the table, by Blender's names (a plain node's as Blender's Add menu has it).
+	// "Add Effect": the effects the tab offers (imager_menu.h).
 	{
 		cinema::BaseContainer menu = cinema::GetCustomDataTypeDefault(cinema::DTYPE_LONG);
 		menu.SetString(cinema::DESC_NAME, "Add Effect"_s);
 		menu.SetString(cinema::DESC_SHORT_NAME, "Add Effect"_s);
 		menu.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
 		cinema::BaseContainer cycle;
-		cycle.SetString(0, "Choose an Effect..."_s);
-		maxon::Int32 choice = 1;
-		for (const ImagerEffect& effect : GetImagerEffects())
-			cycle.SetString(choice++, maxon::String(effect.label) + SinceNote(effect.since));
+		FillImagerAddMenu(cycle);
 		menu.SetContainer(cinema::DESC_CYCLE, cycle);
 		if (!description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_ADD, cinema::DTYPE_LONG), menu, tab))
 			return false;
 	}
 #if CYCLESRENDER_ITEM_TREE
 	// The list of layers, as a field list shows its fields.
-	if (!description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_LIST, CUSTOMDATA_ITEMTREE), ListDescription(), tab))
+	if (shown == IMAGERLIST::ITEM_TREE && !description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_LIST, CUSTOMDATA_ITEMTREE), ListDescription(), tab))
 		return false;
 #endif
-	// "Layer": the layers, the top one first. Hidden where the list is, which selects by a click; the
+	if (!description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_WIDGET, cinema::DTYPE_STRING), WidgetDescription(layers.GetCount(), shown == IMAGERLIST::WIDGET), tab))
+		return false;
+	// "Layer": the layers, the top one first. Hidden where a list is, which selects by a click; the
 	// parameter stays, for scripts.
 	{
 		cinema::BaseContainer menu = cinema::GetCustomDataTypeDefault(cinema::DTYPE_LONG);
@@ -505,15 +596,15 @@ maxon::Bool BuildImagerDescription(const cinema::BaseList2D* tag, cinema::Descri
 		for (const maxon::Int32 layer : layers)
 			cycle.SetString(layer, LayerLine(data, layer));
 		menu.SetContainer(cinema::DESC_CYCLE, cycle);
-		menu.SetBool(cinema::DESC_HIDE, CYCLESRENDER_ITEM_TREE != 0);
+		menu.SetBool(cinema::DESC_HIDE, shown != IMAGERLIST::MENU);
 		if (!description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_SELECTED, cinema::DTYPE_LONG), menu, tab))
 			return false;
 	}
-	// The buttons, in one row. Hidden where the list is (drag an entry, press Delete); they still answer a script.
+	// The buttons, in one row. Hidden where a list is (drag an entry, press Delete); they still answer a script.
 	{
 		cinema::BaseContainer row = cinema::GetCustomDataTypeDefault(cinema::DTYPE_GROUP);
 		row.SetInt32(cinema::DESC_COLUMNS, 3);
-		row.SetBool(cinema::DESC_HIDE, CYCLESRENDER_ITEM_TREE != 0);
+		row.SetBool(cinema::DESC_HIDE, shown != IMAGERLIST::MENU);
 		const cinema::DescID rowId = ParameterId(CYCLESCAMERA_GROUP_IMAGER_BUTTONS, cinema::DTYPE_GROUP);
 		if (!description->SetParameter(rowId, row, tab))
 			return false;
@@ -531,7 +622,7 @@ maxon::Bool BuildImagerDescription(const cinema::BaseList2D* tag, cinema::Descri
 	}
 	for (const maxon::Int32 layer : layers)
 	{
-		if (!AddLayerDescription(data, description, layer, layer == selected))
+		if (!AddLayerDescription(data, tag->GetDocument(), description, layer, layer == selected))
 			return false;
 	}
 	return true;
@@ -541,7 +632,7 @@ maxon::Bool IsImagerParameterEnabled(const cinema::BaseContainer& data, maxon::I
 {
 	maxon::Int32 layer = 0, field = 0;
 	const maxon::Bool ofLayer = ImagerLayerOfId(id, layer, field);
-	if (!ofLayer && (id < CYCLESCAMERA_IMAGER_LAYERS || id > CYCLESCAMERA_IMAGER_NEXT))
+	if (!ofLayer && (id < CYCLESCAMERA_IMAGER_LAYERS || id > CYCLESCAMERA_IMAGER_WIDGET))
 		return true;
 	if (!data.GetBool(CYCLESCAMERA_IMAGER_ENABLE, true))
 		return false;
@@ -558,8 +649,34 @@ maxon::Bool IsImagerParameterEnabled(const cinema::BaseContainer& data, maxon::I
 		if (id == CYCLESCAMERA_IMAGER_DOWN)
 			return index + 1 < layers.GetCount();
 	}
-	return true;
+	return !ofLayer || IsImagerSettingUsed(data, layer, field);
 }
+
+void HandleImagerFiles(cinema::BaseList2D* tag, cinema::AssetData* assets)
+{
+	cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	maxon::BaseArray<maxon::Int32> layers, fields;
+	iferr (GetImagerLayers(data, layers))
+		return;
+	for (const maxon::Int32 layer : layers)
+	{
+		iferr (GetImagerFileFields(data, layer, fields))
+			return;
+		for (const maxon::Int32 field : fields)
+		{
+			const maxon::Int32 id = ImagerLayerId(layer, field);
+			const cinema::Filename file = data.GetFilename(id);
+			if (!file.IsPopulated() || HasUrlScheme(file))
+				continue;
+			if (assets)
+				assets->Add(file, tag, id);
+			else
+				data.SetFilename(id, file.GetFile());
+		}
+	}
+}
+
+// --- the changes: what every list, the menu and the buttons do to a layer ---------------------
 
 // The tab's layers changed: the tag's data did, and the Attribute Manager has to build the tab again.
 static void LayersChanged(cinema::BaseList2D* tag)
@@ -576,15 +693,131 @@ static void ShowSelectedLayer(cinema::BaseList2D* tag)
 #endif
 }
 
+// Whether the tag has a layer of that number.
+static maxon::Bool HasLayer(const cinema::BaseList2D* tag, maxon::Int32 layer)
+{
+	maxon::BaseArray<maxon::Int32> layers;
+	iferr (GetImagerLayers(tag->GetDataInstanceRef(), layers))
+		return false;
+	return layers.Contains(layer);
+}
+
+// The settings of layer @p layer show below the list. Only the description changes by it, not the tag's
+// data: the IPR counts those (ipr/ipr_controller.cpp, TagsDirty), and a click in the list is no change of the picture.
+static void SelectLayer(cinema::BaseList2D* tag, maxon::Int32 layer)
+{
+	cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	if (!HasLayer(tag, layer) || layer == data.GetInt32(CYCLESCAMERA_IMAGER_SELECTED, 0))
+		return;
+	data.SetInt32(CYCLESCAMERA_IMAGER_SELECTED, layer);
+	tag->SetDirty(cinema::DIRTYFLAGS::DESCRIPTION);
+	cinema::EventAdd();
+}
+
+// Without DIRTYFLAGS::DESCRIPTION: a page built anew at every step of a drag would end the drag.
+static void SetLayerOpacity(cinema::BaseList2D* tag, maxon::Int32 layer, maxon::Float value)
+{
+	cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	const maxon::Float opacity = maxon::Clamp01(value);
+	if (!HasLayer(tag, layer) || maxon::Abs(opacity - data.GetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), 1.0)) <= 1e-6)
+		return;
+	data.SetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), opacity);
+	tag->SetDirty(cinema::DIRTYFLAGS::DATA);
+	cinema::EventAdd();
+}
+
+static void SwitchLayer(cinema::BaseList2D* tag, maxon::Int32 layer, maxon::Bool enabled)
+{
+	cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	if (!HasLayer(tag, layer) || enabled == data.GetBool(ImagerLayerId(layer, IMAGERLAYER_ENABLED), true))
+		return;
+	data.SetBool(ImagerLayerId(layer, IMAGERLAYER_ENABLED), enabled);
+	LayersChanged(tag);
+}
+
+// An empty name is none: the layer keeps the one it has.
+static void RenameLayer(cinema::BaseList2D* tag, maxon::Int32 layer, const maxon::String& name)
+{
+	cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	if (name.IsEmpty() || !HasLayer(tag, layer))
+		return;
+	const maxon::String stored = data.GetString(ImagerLayerId(layer, IMAGERLAYER_NAME));
+	if (name.Compare(stored) == maxon::COMPARERESULT::EQUAL)
+		return;
+	data.SetString(ImagerLayerId(layer, IMAGERLAYER_NAME), name);
+	LayersChanged(tag);
+}
+
+#if CYCLESRENDER_ITEM_TREE
+// The list's selected entry becomes the selected layer, when it is another one: the settings below the
+// list follow. A list that is behind (written before a click has selected) has the entry of the
+// selected layer selected, and changes nothing here.
+static void TakeSelection(cinema::BaseList2D* tag, cinema::ItemTreeData* tree, maxon::Int32 clicked = 0)
+{
+	SelectLayer(tag, clicked != 0 ? clicked : SelectedEntry(tree));
+}
+#endif
+
+// Layer @p layer at the place @p place (0 the top) of the list, and selected.
+static void MoveLayerTo(cinema::BaseList2D* tag, maxon::Int32 layer, maxon::Float place)
+{
+	cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	maxon::BaseArray<maxon::Int32> layers;
+	iferr (GetImagerLayers(data, layers))
+		return;
+	const maxon::Int from = layers.FindIndex(layer);
+	if (from == NOTOK)
+		return;
+	const maxon::Int target = maxon::Int(maxon::ClampValue(place, maxon::Float(0.0), maxon::Float(layers.GetCount() - 1)));
+	SelectLayer(tag, layer);
+	if (target == from)
+		return;
+	// One step at a time towards the place: the layers between move up or down by one.
+	const maxon::Int step = target > from ? 1 : -1;
+	for (maxon::Int i = from; i != target; i += step)
+		layers[i] = layers[i + step];
+	layers[target] = layer;
+	SetImagerLayers(data, layers);
+	LayersChanged(tag);
+}
+
+// Opens an undo step for a change of the tag that is about to be made, and ends it. Nothing for nullptr.
+static void StartUndoStep(cinema::BaseDocument* doc, cinema::BaseList2D* tag)
+{
+	if (!doc)
+		return;
+	doc->StartUndo();
+	doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, tag);
+}
+
+static void EndUndoStep(cinema::BaseDocument* doc)
+{
+	if (doc)
+		doc->EndUndo();
+}
+
+// --- the menu and the buttons -----------------------------------------------------------------
+
 maxon::Bool SetImagerMenu(cinema::BaseList2D* tag, maxon::Int32 id, const cinema::GeData& value)
 {
+	maxon::Int32 layer = 0, field = 0;
+	const maxon::Bool ofLayer = ImagerLayerOfId(id, layer, field);
+	if (ofLayer && field == IMAGERLAYER_STATUS)
+		return true;		// Read-only.
+	if (ofLayer && (field == IMAGERLAYER_CHOICE || field == IMAGERLAYER_GROUP_CHOICE))
+	{
+		if (HasLayer(tag, layer) && (field == IMAGERLAYER_CHOICE ? SetImagerChoice(tag->GetDataInstanceRef(), layer, value.GetInt32()) :
+			SetImagerGroup(tag, layer, value.GetInt32())) != 0)
+		{
+			LayersChanged(tag);
+			ShowSelectedLayer(tag);
+		}
+		return true;
+	}
 	if (id != CYCLESCAMERA_IMAGER_ADD)
 		return false;
-	const maxon::Int32 choice = value.GetInt32();
-	const maxon::Block<const ImagerEffect> effects = GetImagerEffects();
-	if (choice >= 1 && choice <= effects.GetCount())
+	if (AddFromImagerMenu(tag->GetDataInstanceRef(), value.GetInt32()) != 0)
 	{
-		AddImagerLayer(tag->GetDataInstanceRef(), effects[choice - 1]);
 		LayersChanged(tag);
 		ShowSelectedLayer(tag);
 	}
@@ -595,6 +828,22 @@ maxon::Bool SetImagerMenu(cinema::BaseList2D* tag, maxon::Int32 id, const cinema
 
 maxon::Bool RunImagerCommand(cinema::BaseList2D* tag, maxon::Int32 id)
 {
+	maxon::Int32 layer = 0, field = 0;
+	if (ImagerLayerOfId(id, layer, field) && field == IMAGERLAYER_READ && HasLayer(tag, layer))
+	{
+		// Asks a Blender in the background (about 2 s on the main thread: a button press). It makes its own undo step.
+		cinema::StatusSetText("Cycles Render: Blender reads the file of the Imager's layer..."_s);
+		maxon::String text;
+		const maxon::String name = LayerName(tag->GetDataInstanceRef(), layer);
+		iferr (const maxon::String read = ReadImagerFile(tag, layer))
+			text = FormatString("Cycles Render: the file of the Imager's layer \"@\" was not read: @", name, err.GetMessage());
+		else
+			text = FormatString("Cycles Render: the Imager's layer \"@\": @", name, read);
+		ApplicationOutput("@", text);
+		cinema::StatusSetText(text);
+		LayersChanged(tag);
+		return true;
+	}
 	if (id != CYCLESCAMERA_IMAGER_REMOVE && id != CYCLESCAMERA_IMAGER_UP && id != CYCLESCAMERA_IMAGER_DOWN)
 		return false;
 	cinema::BaseContainer& data = tag->GetDataInstanceRef();
@@ -603,27 +852,130 @@ maxon::Bool RunImagerCommand(cinema::BaseList2D* tag, maxon::Int32 id)
 		return true;
 	// A button's press is no parameter change: the undo step is made here.
 	cinema::BaseDocument* const doc = tag->GetDocument();
-	if (doc)
-	{
-		doc->StartUndo();
-		doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, tag);
-	}
+	StartUndoStep(doc, tag);
 	if (id == CYCLESCAMERA_IMAGER_REMOVE)
 		RemoveImagerLayer(data, selected);
 	else
 		MoveImagerLayer(data, selected, id == CYCLESCAMERA_IMAGER_UP ? -1 : 1);
-	if (doc)
-		doc->EndUndo();
+	EndUndoStep(doc);
 	LayersChanged(tag);
 	ShowSelectedLayer(tag);
 	return true;
 }
 
+maxon::Bool GetImagerMenu(const cinema::BaseList2D* tag, maxon::Int32 id, cinema::GeData& value)
+{
+	maxon::Int32 layer = 0, field = 0;
+	if (!ImagerLayerOfId(id, layer, field))
+		return false;
+	switch (field)
+	{
+		case IMAGERLAYER_CHOICE: value = cinema::GeData(GetImagerChoice(tag->GetDataInstanceRef(), layer)); return true;
+		case IMAGERLAYER_GROUP_CHOICE: value = cinema::GeData(GetImagerGroup(tag->GetDataInstanceRef(), layer)); return true;
+		case IMAGERLAYER_STATUS: value = cinema::GeData(DescribeImagerFile(tag, layer)); return true;
+		default: return false;
+	}
+}
+
+// --- the plugin's own list --------------------------------------------------------------------
+
+maxon::Bool GetImagerWidget(const cinema::BaseList2D* tag, maxon::Int32 id, cinema::GeData& value)
+{
+	if (id != CYCLESCAMERA_IMAGER_WIDGET)
+		return false;
+	const cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	maxon::BaseArray<maxon::Int32> layers;
+	ImagerListValue list;
+	iferr (GetImagerLayers(data, layers))
+		layers.Reset();
+	list.selected = GetSelectedImagerLayer(data);
+	for (const maxon::Int32 layer : layers)
+	{
+		ImagerListRow row;
+		row.layer = layer;
+		row.enabled = data.GetBool(ImagerLayerId(layer, IMAGERLAYER_ENABLED), true);
+		row.opacity = data.GetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), 1.0);
+		row.engine = data.GetInt32(ImagerLayerId(layer, IMAGERLAYER_ENGINE), IMAGERLAYER_ENGINE_BOTH);
+		row.name = LayerName(data, layer);
+		iferr (list.rows.Append(std::move(row)))
+			break;
+	}
+	value = cinema::GeData(WriteImagerList(list));
+	return true;
+}
+
+void ImagerUndoWasMade(maxon::Int32 id, ImagerUndo& undo)
+{
+	if (id == CYCLESCAMERA_IMAGER_WIDGET)
+		undo.made = true;
+}
+
+// Whether a command needs an undo step of our own. The Attribute Manager makes one before it sets a parameter
+// and says so (ImagerUndoWasMade), but changes of the same parameter that follow each other without anything between go
+// into one step (c4d_customdatatype.h, CUSTOMDATATYPE_INFO_UNDOSAMECUSTOMGUI, which a text does not have):
+// a layer removed after another was switched would come back with the switch. So a command that got no step gets
+// one here; of a slider's drag only the first. (The command says that it is a drag's: whether the Attribute Manager
+// hands BFM_ACTION_INDRAG on as DESCFLAGS_SET::INDRAG was not tried.) A script makes its own steps, and a selection needs none.
+static maxon::Bool NeedsUndoStep(const ImagerCommand& command, cinema::DESCFLAGS_SET flags, ImagerUndo& undo)
+{
+	const maxon::Bool made = undo.made;
+	const maxon::Bool dragGoesOn = command.kind == IMAGERCOMMAND::OPACITY && undo.dragged == command.layer;
+	undo.made = false;
+	undo.dragged = command.dragging ? command.layer : 0;
+	const maxon::Bool byHand = (flags & cinema::DESCFLAGS_SET::USERINTERACTION) != cinema::DESCFLAGS_SET::NONE;
+	return byHand && !made && !dragGoesOn && command.kind != IMAGERCOMMAND::SELECT;
+}
+
+maxon::Bool SetImagerWidget(cinema::BaseList2D* tag, maxon::Int32 id, const cinema::GeData& value, cinema::DESCFLAGS_SET flags, ImagerUndo& undo)
+{
+	if (id != CYCLESCAMERA_IMAGER_WIDGET)
+		return false;
+	const maxon::String text = value.GetString();
+	// A description set as a value (the parameter copied from another tag, reset to its default) changes nothing.
+	if (text.IsEmpty() || IsImagerListText(text))
+	{
+		undo.made = false;
+		return true;
+	}
+	ImagerCommand command;
+	iferr (command = ReadImagerCommand(text))
+	{
+		ApplicationOutput("Cycles Render: the Imager's list was given the command \"@\", which it does not know: @.", text, err.GetMessage());
+		undo.made = false;
+		return true;
+	}
+	const maxon::Bool ownStep = NeedsUndoStep(command, flags, undo);
+	// A layer that is gone, or that another of the selected tags has: nothing to do.
+	if (!HasLayer(tag, command.layer))
+		return true;
+	cinema::BaseDocument* const doc = ownStep ? tag->GetDocument() : nullptr;
+	StartUndoStep(doc, tag);
+	switch (command.kind)
+	{
+		case IMAGERCOMMAND::SELECT: SelectLayer(tag, command.layer); break;
+		case IMAGERCOMMAND::SWITCH: SwitchLayer(tag, command.layer, command.number != 0.0); break;
+		case IMAGERCOMMAND::OPACITY: SetLayerOpacity(tag, command.layer, command.number); break;
+		case IMAGERCOMMAND::MOVE: MoveLayerTo(tag, command.layer, command.number); break;
+		case IMAGERCOMMAND::RENAME: RenameLayer(tag, command.layer, command.name); break;
+		case IMAGERCOMMAND::REMOVE:
+		{
+			RemoveImagerLayer(tag->GetDataInstanceRef(), command.layer);
+			LayersChanged(tag);
+			break;
+		}
+	}
+	EndUndoStep(doc);
+	ShowSelectedLayer(tag);
+	return true;
+}
+
+// --- the item tree ----------------------------------------------------------------------------
+
 maxon::Bool HandleImagerList(cinema::BaseList2D* tag, void* message)
 {
 #if CYCLESRENDER_ITEM_TREE
 	cinema::ItemTreeCallbackData* const callback = static_cast<cinema::ItemTreeCallbackData*>(message);
-	if (!callback || !callback->item)
+	if (!callback || !callback->item || ShownList() != IMAGERLIST::ITEM_TREE)
 		return false;
 	cinema::BaseContainer& data = tag->GetDataInstanceRef();
 	cinema::BaseDocument* const doc = tag->GetDocument();
@@ -647,15 +999,10 @@ maxon::Bool HandleImagerList(cinema::BaseList2D* tag, void* message)
 			}
 			if (going.IsEmpty())
 				return false;
-			if (doc)
-			{
-				doc->StartUndo();
-				doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, tag);
-			}
+			StartUndoStep(doc, tag);
 			for (const maxon::Int32 layer : going)
 				RemoveImagerLayer(data, layer);
-			if (doc)
-				doc->EndUndo();
+			EndUndoStep(doc);
 			LayersChanged(tag);
 			return false;
 		}
@@ -664,20 +1011,10 @@ maxon::Bool HandleImagerList(cinema::BaseList2D* tag, void* message)
 		{
 			if (!callback->nodedata || !callback->data || callback->id != OPACITY_COLUMN)
 				return false;
-			const maxon::Int32 layer = callback->nodedata->m_ID;
 			// (An entry whose layer is gone: the list is behind. A value stored for it would belong to no layer.)
-			maxon::BaseArray<maxon::Int32> layers;
-			iferr (GetImagerLayers(data, layers))
+			if (!HasLayer(tag, callback->nodedata->m_ID))
 				return false;
-			if (!layers.Contains(layer))
-				return false;
-			const maxon::Float opacity = maxon::Clamp01(callback->data->GetFloat(ITEMTREE_VALUECHANGED_VALUE, 1.0));
-			if (maxon::Abs(opacity - data.GetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), 1.0)) > 1e-6)
-			{
-				data.SetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), opacity);
-				tag->SetDirty(cinema::DIRTYFLAGS::DATA);
-				cinema::EventAdd();
-			}
+			SetLayerOpacity(tag, callback->nodedata->m_ID, callback->data->GetFloat(ITEMTREE_VALUECHANGED_VALUE, 1.0));
 			callback->ret = 1;
 			return true;
 		}
@@ -692,17 +1029,8 @@ maxon::Bool HandleImagerList(cinema::BaseList2D* tag, void* message)
 		// itself still has the old one.
 		case ITEMTREE_CALLBACK_RENAME:
 		{
-			maxon::BaseArray<maxon::Int32> layers;
-			iferr (GetImagerLayers(data, layers))
-				return false;
-			if (!callback->nodedata || callback->nodedata->m_Text.IsEmpty() || !layers.Contains(callback->nodedata->m_ID))
-				return false;
-			const maxon::Int32 name = ImagerLayerId(callback->nodedata->m_ID, IMAGERLAYER_NAME);
-			if (callback->nodedata->m_Text != data.GetString(name))
-			{
-				data.SetString(name, callback->nodedata->m_Text);
-				LayersChanged(tag);
-			}
+			if (callback->nodedata)
+				RenameLayer(tag, callback->nodedata->m_ID, callback->nodedata->m_Text);
 			return false;
 		}
 		// A checkbox clicked, an entry dragged: the layers take from the list what that was about.
@@ -727,7 +1055,7 @@ maxon::Bool HandleImagerList(cinema::BaseList2D* tag, void* message)
 maxon::Bool SetImagerList(cinema::BaseList2D* tag, maxon::Int32 id)
 {
 #if CYCLESRENDER_ITEM_TREE
-	if (id != CYCLESCAMERA_IMAGER_LIST)
+	if (id != CYCLESCAMERA_IMAGER_LIST || ShownList() != IMAGERLIST::ITEM_TREE)
 		return false;
 	cinema::ItemTreeData* const tree = tag->GetDataInstanceRef().GetCustomDataTypeWritableObsolete<cinema::ItemTreeData>(CYCLESCAMERA_IMAGER_LIST);
 	// (Not the opacities: the column's slider says so itself, and the list may be behind the slider below.

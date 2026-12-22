@@ -22,7 +22,7 @@ struct ImagerSetting
 	const maxon::Char* identifier;	///< Blender's identifier of the socket ("Socket_10"): what the bridge is sent
 	maxon::Int32 number;						///< the field of a layer its value is stored in (IMAGERLAYER_SETTINGS and up); stored in scene files
 	const maxon::Char* label;				///< Blender's name of it
-	maxon::Char kind;								///< 'f' number, 'i' whole number, 'b' switch, 'c' colour, 'v' vector, 'm' menu
+	maxon::Char kind;								///< 'f' number, 'i' whole number, 'b' switch, 'c' colour, 'v' vector, 'm' menu, 'p' a picture file (0.5.0: an effect the plugin builds)
 	maxon::Char subtype;						///< 'F' a factor (a slider between its limits), 'A' an angle in radians, 'N' a plain number
 	maxon::Float64 value[4];				///< Blender's default
 	maxon::Int32 count;							///< numbers a vector or colour socket takes (2 for a place in the picture)
@@ -61,6 +61,10 @@ maxon::Block<const ImagerEffect> GetImagerEffects();
 /// The effect a layer of source @p source (IMAGERLAYER_SOURCE_...) names @p name, or nullptr.
 const ImagerEffect* FindImagerEffect(const maxon::String& name, maxon::Int32 source);
 
+/// The number the menus of the tab and the layers store for something with a name: made from the name's bytes, so it is
+/// the same for as long as the name is (a menu's option, an effect, a file's node group).
+maxon::Int32 ImagerNameValue(const maxon::Char* name);
+
 /// A menu setting's options: their number, Blender's name of one and the first Blender that has it.
 maxon::Int32 GetImagerOptionCount(const ImagerSetting& setting);
 maxon::String GetImagerOption(const ImagerSetting& setting, maxon::Int32 index);
@@ -92,9 +96,22 @@ void SetImagerLayers(cinema::BaseContainer& data, const maxon::BaseArray<maxon::
 /// The effect of a layer, or nullptr when the table has none of its name and source (a scene of a newer plugin).
 const ImagerEffect* GetImagerLayerEffect(const cinema::BaseContainer& data, maxon::Int32 layer);
 
-/// Adds a layer of @p effect on top of the list, with Blender's defaults, and selects it.
+/// Adds a layer of @p effect named @p name on top of the list, with the table's defaults, and selects it.
 /// @return  The new layer's number, or 0.
-maxon::Int32 AddImagerLayer(cinema::BaseContainer& data, const ImagerEffect& effect);
+maxon::Int32 AddImagerLayer(cinema::BaseContainer& data, const ImagerEffect& effect, const maxon::String& name);
+
+/// Adds a layer without an effect (a Custom layer: tags/imager_menu.h): its IMAGERLAYER_EFFECT is there and empty.
+maxon::Int32 AddEmptyImagerLayer(cinema::BaseContainer& data, const maxon::String& name);
+
+//----------------------------------------------------------------------------------------
+/// Gives a layer another effect: @p effect with its defaults, or (nullptr) none yet, from source @p source. A layer that
+/// has an effect becomes a new layer in its place, under a number the tag never had, because the numbers of its settings
+/// mean other settings then (an animation track of one would go on in the other); a layer without one keeps its number.
+/// The switch, the opacity and the engine stay; so do the .blend file and what was read of it while @p source is that.
+/// @param[in] name  The layer's name from now on.
+/// @return          The layer's number now, or 0.
+//----------------------------------------------------------------------------------------
+maxon::Int32 ChangeImagerLayerEffect(cinema::BaseContainer& data, maxon::Int32 layer, const ImagerEffect* effect, maxon::Int32 source, const maxon::String& name);
 
 /// Removes a layer with everything it stores. The layer next to it becomes the selected one.
 void RemoveImagerLayer(cinema::BaseContainer& data, maxon::Int32 layer);

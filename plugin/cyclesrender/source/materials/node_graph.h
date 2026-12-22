@@ -44,6 +44,14 @@ public:
 	/// Blender's name (protocol.md, "The compositor").
 	void SetGroup(maxon::Int node, const maxon::String& name);
 
+	/// For a group node of the compositor (0.5.0): the node group @p name of the .blend file @p path, whose date is @p stamp
+	/// (protocol.md, "Node groups of a .blend file"). The node is then sent without its type.
+	void SetFileGroup(maxon::Int node, const maxon::String& path, const maxon::String& stamp, const maxon::String& name);
+
+	/// The picture file a node of the compositor reads (0.5.0; protocol.md, "The compositor", `image`), in Blender's colour
+	/// space @p colorspace.
+	void SetImage(maxon::Int node, const maxon::String& path, const maxon::String& stamp, const maxon::Char* colorspace);
+
 	/// Sets a property of the node itself (not a socket), e.g. "interpolation".
 	void SetProperty(maxon::Int node, const maxon::Char* name, const maxon::String& value);
 	void SetProperty(maxon::Int node, const maxon::Char* name, maxon::Bool value);
@@ -145,6 +153,8 @@ private:
 	{
 		maxon::String type;
 		maxon::String group;
+		maxon::String file;     ///< SetFileGroup()'s JSON object, or empty
+		maxon::String image;    ///< SetImage()'s, or empty
 		maxon::String label;    ///< not sent (SetLabel, LabelScope)
 		JsonWriter properties;
 		JsonWriter inputs;

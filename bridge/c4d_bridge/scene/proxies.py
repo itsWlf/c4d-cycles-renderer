@@ -347,6 +347,17 @@ def set_frame(scene, header):
     if sent and any(other != frame for other in frames):
         scene.warn(f"The proxies ask for different frames of their Blender files ({', '.join(str(f) for f in sorted(set(frames)))}): "
                    f"Blender's scene has one time, so every linked file is at frame {frame}.")
+    _go_to(frame)
+
+
+def follow_frame(scene, frame):
+    """The frame of the compositor's effects that read the scene's time. The proxies' counts before it."""
+    if all(entry["frame"] is None for entry in scene.proxies.values()):
+        _go_to(_whole(frame))
+
+
+def _go_to(frame):
+    """Set the scene's frame; keys made around the old one move along."""
     current = bpy.context.scene
     shift = frame - current.frame_current
     if shift == 0:

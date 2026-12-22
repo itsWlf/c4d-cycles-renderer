@@ -7,11 +7,14 @@
 
 #include "../materials/node_graph.h"
 #include "../tags/camera_tag.h"
+#include "../tags/imager_file.h"
+#include "../tags/imager_menu.h"
 #include "cycles4d_tags.h"
 #include "imager_built.h"
 #include "imager_export.h"
 #include "light_export.h"
 #include "parameters.h"
+#include "proxy_export.h"
 #include "redshift_camera.h"
 #include "redshift_ids.h"
 
@@ -145,17 +148,46 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 		const maxon::Int32 layer = order[i];
 		if (!data.GetBool(ImagerLayerId(layer, IMAGERLAYER_ENABLED), true))
 			continue;
-		const ImagerEffect* const effect = GetImagerLayerEffect(data, layer);
+		const ImagerEffect* effect = GetImagerLayerEffect(data, layer);
 		maxon::String name = data.GetString(ImagerLayerId(layer, IMAGERLAYER_NAME));
 		if (name.IsEmpty())
 			name = data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT));
-		// An effect is found by its name and source: a bundled group or a plain node (a .blend file's group is reserved).
+		Layer values;
+		// A node group of a .blend file (0.5.0).
+		if (IsImagerFileLayer(data, layer))
+		{
+			const cinema::Filename named = data.GetFilename(ImagerLayerId(layer, IMAGERLAYER_FILE));
+			const maxon::String group = data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT));
+			cinema::Filename found;
+			if (!FindImagerFile(camera->GetDocument(), named, found))
+			{
+				chain.notes.Append(named.IsPopulated() ? FormatString("Imager: the Blender file \"@\" of the layer \"@\" was not found; the layer is left out.", named.GetString(), name) :
+					FormatString("Imager: no Blender file is chosen in the layer \"@\"; it is left out.", name)) iferr_return;
+				continue;
+			}
+			values.file = ImagerFileEffect::Read(data, layer, group, camera->GetDocument()) iferr_return;
+			if (!values.file)
+			{
+				chain.notes.Append(group.IsEmpty() ? FormatString("Imager: no node group of the Blender file is chosen in the layer \"@\"; it is left out.", name) :
+					FormatString("Imager: the node group \"@\" of the layer \"@\" was not in its Blender file when that was read (Read File); it is left out.", group, name)) iferr_return;
+				continue;
+			}
+			effect = &values.file->effect;
+			values.path = found.GetString();
+			values.stamp = ProxyFileStamp(found);
+		}
+		// A Custom layer whose effect is still to be chosen.
+		else if (data.GetString(ImagerLayerId(layer, IMAGERLAYER_EFFECT)).IsEmpty())
+		{
+			chain.notes.Append(FormatString("Imager: no effect is chosen in the layer \"@\"; it is left out.", name)) iferr_return;
+			continue;
+		}
+		// An effect is found by its name and source.
 		if (!effect)
 		{
 			chain.unknown.Append(name) iferr_return;
 			continue;
 		}
-		Layer values;
 		values.effect = effect;
 		values.name = name;
 		values.opacity = maxon::Clamp01(data.GetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), 1.0));
@@ -177,6 +209,18 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 					// A stored number no option stands for (a scene of a newer plugin): Blender's default.
 					const maxon::Int32 option = FindImagerOption(setting, data.GetInt32(id, GetImagerOptionValue(setting, setting.defaultOption)));
 					value.option = option == NOTOK ? setting.defaultOption : option;
+					break;
+				}
+				case 'p':
+				{
+					const cinema::Filename named = data.GetFilename(id);
+					value.file = named.GetString();
+					cinema::Filename found;
+					if (FindImagerFile(camera->GetDocument(), named, found))
+					{
+						value.path = found.GetString();
+						value.stamp = ProxyFileStamp(found);
+					}
 					break;
 				}
 				default:
@@ -216,14 +260,17 @@ static maxon::String VersionText(maxon::Int32 code)
 
 // The node of a bundled group or of a plain node, with the layer's values set (@p values: one per setting of
 // @p effect). What the Blender in use lacks is left out and named.
-static maxon::Result<NodeOutput> AddEffectNode(SceneWriter& writer, NodeGraph& graph, const ImagerEffect& effect, const ImagerChain::Value* values,
+static maxon::Result<NodeOutput> AddEffectNode(SceneWriter& writer, NodeGraph& graph, const ImagerChain::Layer& layer, const ImagerChain::Value* values,
 	const DocumentColors& colors, maxon::Int32 blenderVersion)
 {
 	iferr_scope;
-	// Blender's node group of that name, from its own bundled assets; or a plain node of that type.
+	const ImagerEffect& effect = *layer.effect;
+	// Blender's node group of that name, from its own bundled assets or from the layer's file; or a plain node of that type.
 	const maxon::Bool plain = effect.source == IMAGERLAYER_SOURCE_NODE;
 	const maxon::Int node = graph.Add(plain ? effect.name : "CompositorNodeGroup") iferr_return;
-	if (!plain)
+	if (layer.file)
+		graph.SetFileGroup(node, layer.path, layer.stamp, maxon::String(effect.name));
+	else if (!plain)
 		graph.SetGroup(node, maxon::String(effect.name));
 	for (maxon::Int32 s = 0; s < effect.settingCount; ++s)
 	{
@@ -233,7 +280,7 @@ static maxon::Result<NodeOutput> AddEffectNode(SceneWriter& writer, NodeGraph& g
 		{
 			if (!IsDefault(setting, value))
 				writer.Warn(FormatString("Imager: \"@\" of the effect \"@\" needs Blender @ or newer; Blender @ renders without it.", maxon::String(setting.label),
-					maxon::String(effect.label), VersionText(setting.since), VersionText(blenderVersion)));
+					ImagerEffectLabel(effect), VersionText(setting.since), VersionText(blenderVersion)));
 			continue;
 		}
 		switch (setting.kind)
@@ -246,7 +293,7 @@ static maxon::Result<NodeOutput> AddEffectNode(SceneWriter& writer, NodeGraph& g
 				if (GetImagerOptionSince(setting, value.option) > blenderVersion)
 				{
 					writer.Warn(FormatString("Imager: \"@\" for \"@\" of the effect \"@\" needs Blender @ or newer; Blender @ uses its own choice.",
-						GetImagerOption(setting, value.option), maxon::String(setting.label), maxon::String(effect.label),
+						GetImagerOption(setting, value.option), maxon::String(setting.label), ImagerEffectLabel(effect),
 						VersionText(GetImagerOptionSince(setting, value.option)), VersionText(blenderVersion)));
 					break;
 				}
@@ -264,6 +311,20 @@ static maxon::Result<NodeOutput> AddEffectNode(SceneWriter& writer, NodeGraph& g
 		}
 	}
 	return NodeOutput{ node, maxon::String(effect.imageOut) };
+}
+
+// Whether the effect of @p layer shows another picture on another frame of Blender's: Blender's own grains with their switch
+// "Animated" on (a Scene Time node inside); a group of a file may hold anything.
+static maxon::Bool ReadsFrame(const ImagerChain::Layer& layer, const ImagerChain::Value* values)
+{
+	if (layer.file)
+		return true;
+	for (maxon::Int32 s = 0; s < layer.effect->settingCount; ++s)
+	{
+		if (maxon::String(layer.effect->settings[s].label) == "Animated"_s && values[s].number[0] != 0.0)
+			return true;
+	}
+	return false;
 }
 
 maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& chain, const DocumentColors& colors, const ImagerTarget& target)
@@ -286,6 +347,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 	graph.Link(picture, exposure, "Image") iferr_return;
 	picture = { exposure, "Image"_s };
 	maxon::Int count = 0;
+	maxon::Bool readsFrame = false;
 	// One layer of the chain: its effect, then a Mix by its opacity over what came before. @p acescg: the picture is in ACEScg
 	// for Redshift's layers (below).
 	auto addLayer = [&](maxon::Int index, maxon::Bool acescg) -> maxon::Result<void>
@@ -298,7 +360,7 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 			return maxon::OK;
 		if (effect.since > blenderVersion)
 		{
-			writer.Warn(FormatString("Imager: the effect \"@\" (layer \"@\") needs Blender @ or newer; Blender @ renders without it.", maxon::String(effect.label),
+			writer.Warn(FormatString("Imager: the effect \"@\" (layer \"@\") needs Blender @ or newer; Blender @ renders without it.", ImagerEffectLabel(effect),
 				layer.name, VersionText(effect.since), VersionText(blenderVersion)));
 			return maxon::OK;
 		}
@@ -311,8 +373,9 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 		}
 		else
 		{
-			result = AddEffectNode(writer, graph, effect, &chain.values[layer.firstValue], colors, blenderVersion) iferr_return;
+			result = AddEffectNode(writer, graph, layer, &chain.values[layer.firstValue], colors, blenderVersion) iferr_return;
 			graph.Link(picture, result.node, effect.imageIn) iferr_return;
+			readsFrame = readsFrame || ReadsFrame(layer, &chain.values[layer.firstValue]);
 		}
 		// The opacity: a Mix of what came before (A) and the effect's result (B). It is there at
 		// 100 % too, so that another opacity is another value and never another graph: the bridge
@@ -405,6 +468,9 @@ maxon::Result<maxon::Bool> ExportImager(SceneWriter& writer, const ImagerChain& 
 
 	JsonWriter& json = writer.BeginItem("compositor", ImagerItemId());
 	graph.Write(json);
+	// Only where something in the tree reads it, so that another frame is no other item for the rest.
+	if (readsFrame)
+		json.Int("frame", target.frame);
 	// The passes the tree reads: the bridge keeps them on while it has the tree.
 	if (!passes.IsEmpty())
 	{
