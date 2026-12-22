@@ -58,8 +58,12 @@ maxon::Result<void> SessionFolders(maxon::BaseArray<maxon::String>& folders);
 /// @param[in] depthOfField  The render setting "Depth of Field" (ExportSettings::depthOfField).
 /// @param[in] eevee         Eevee renders and has no panoramic camera (as ExportCamera's).
 /// @param[out] what         Its path, packing and names are left as they are.
+/// @param[in] autoFocusDistance  Where Octane's auto focus lies for this camera (CameraValues::autoFocus), in document units, as
+///                          the last export of the scene found it (SceneExporter::FocusAutomatically); below 0: not known, and
+///                          the camera is focused at its tag's focal depth.
 //----------------------------------------------------------------------------------------
-maxon::Result<void> DescribeDocumentForBlendFile(cinema::BaseDocument* doc, maxon::Bool depthOfField, maxon::Bool eevee, BlendExport& what);
+maxon::Result<void> DescribeDocumentForBlendFile(cinema::BaseDocument* doc, maxon::Bool depthOfField, maxon::Bool eevee, BlendExport& what,
+	maxon::Float64 autoFocusDistance = -1.0);
 
 /// Writes the request; its top-level object is left open (BridgeClient::Request adds the id and closes it).
 void WriteBlendExportRequest(JsonWriter& request, const BlendExport& what);
@@ -69,10 +73,11 @@ BlendExportResult ReadBlendExportReply(const maxon::DataDictionary& reply);
 
 //----------------------------------------------------------------------------------------
 /// Sends the request to @p client and waits for the file: for a Blender of the caller's own, which holds the
-/// scene (a scene saver: an export of the document, then this). Blocks for as long as Blender takes; the IPR
-/// sends it on its worker thread instead (IprController::ExportBlendFile).
+/// scene (a scene saver: an export of the document, then this). Blocks for as long as Blender takes, without a
+/// cancel (a scene saver is handed no thread to test); the IPR sends it on its worker thread instead
+/// (IprController::ExportBlendFile).
 //----------------------------------------------------------------------------------------
-maxon::Result<BlendExportResult> SaveBlendFile(BridgeClient& client, const BlendExport& what, cinema::BaseThread* cancel = nullptr);
+maxon::Result<BlendExportResult> SaveBlendFile(BridgeClient& client, const BlendExport& what);
 
 /// One line for a status line: "Exported scene.blend (2.4 MB, 1 picture packed, 1 volume copied beside it) in 1.5 s".
 maxon::String DescribeBlendExport(const BlendExportResult& result);

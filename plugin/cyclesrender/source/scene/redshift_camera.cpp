@@ -5,6 +5,8 @@
 
 #include "c4d.h"
 #include "drendersettings.h"
+#include "drsfile.h"
+#include "drsposteffects.h"
 #include "maxon/atomictypes.h"
 #include "orscamera.h"
 
@@ -162,7 +164,7 @@ static void ReadRedshiftCameraBokeh(const cinema::BaseObject* camera, CameraValu
 	// square radius is Redshift's.
 	const maxon::Float64 aberration = GetFloatParameter(camera, RSCAMERAOBJECT_APERTURE_SPHERICAL_ABBERATION, 1.0);
 	if (aberration <= 0.0 || fStop <= 0.0)
-		return;    // sharp in Redshift
+		return;    // sharp in Redshift: left as with Bokeh off, where the Render Settings' own "Depth of Field" decides
 	if (maxon::Abs(aberration - 1.0) > 1e-4)
 	{
 		fStop /= maxon::Sqrt(2.0 * aberration / (aberration + 1.0));
@@ -222,15 +224,10 @@ static void ReadRedshiftCameraBokeh(const cinema::BaseObject* camera, CameraValu
 // (Defined with the effects below.)
 static const cinema::BaseVideoPost* FindPostEffects(const cinema::BaseDocument* doc);
 
-// The bokeh group of the RS Camera tag (1036760) and of the RS Post-Effects video post (drsposteffects.h, the same numbers
-// in both; in the tag next to its "Override").
-enum
-{
-	RSPOST_DOF_ENABLED = 11000, RSPOST_DOF_DERIVE = 11001, RSPOST_DOF_FOCUS_DISTANCE = 11002, RSPOST_DOF_RADIUS = 11003, RSPOST_DOF_POWER = 11004,
-	RSPOST_DOF_ASPECT = 11005, RSPOST_DOF_BLADES = 11006, RSPOST_DOF_BLADE_ANGLE = 11007, RSPOST_DOF_IMAGE_ENABLED = 11008, RSPOST_DOF_OVERRIDE = 11011,
-	RSPOST_DOF_DERIVE_NONE = 0, RSPOST_DOF_DERIVE_FOCUS = 1, RSPOST_DOF_DERIVE_FOCUS_RADIUS = 2
-};
-static const maxon::Int32 RS_CAMERA_TAG = 1036760;
+// The bokeh group of the RS Camera tag (Trscamera) and of the RS Post-Effects video post (VPrsposteffects) has the same
+// numbers in both (drsposteffects.h, REDSHIFT_POSTEFFECTS_DOF_...); in the tag next to its "Override".
+static_assert(REDSHIFT_POSTEFFECTS_DOF_ENABLED == 11000 && REDSHIFT_POSTEFFECTS_DOF_BOKE_IMAGE_ENABLED == 11008 && REDSHIFT_POSTEFFECTS_DOF_OVERRIDE == 11011,
+	"the RS Post-Effects' bokeh ids moved");
 
 // Whether Redshift honours the RS Camera tag and the RS Post-Effects' bokeh in @p doc rather than a Redshift camera's own Bokeh:
 // its scene hook's switch REDSHIFT_HOOK_NATIVE_CAMERAS is off (measured, Redshift 2027.0: on in every new document, where a
@@ -277,25 +274,25 @@ static maxon::Float64 CocRadiusMetres(const cinema::BaseDocument* doc, maxon::Fl
 // its Bladed diaphragm (0 round), with the Blade Angle in turns (0.1: 36 degrees).
 static void ReadPostEffectsBokeh(const cinema::BaseObject* camera, const cinema::BaseList2D* group, CameraValues& values)
 {
-	if (!GetBoolParameter(group, RSPOST_DOF_ENABLED, false))
+	if (!GetBoolParameter(group, REDSHIFT_POSTEFFECTS_DOF_ENABLED, false))
 		return;
 	const cinema::BaseDocument* const doc = camera->GetDocument();
-	const maxon::Int32 derive = GetIntParameter(group, RSPOST_DOF_DERIVE, RSPOST_DOF_DERIVE_FOCUS_RADIUS);
+	const maxon::Int32 derive = GetIntParameter(group, REDSHIFT_POSTEFFECTS_DOF_DERIVE_CAMERA, REDSHIFT_POSTEFFECTS_DOF_DERIVE_CAMERA_FOCUS_DISTANCE_RADIUS);
 	maxon::Float64 fStop = GetFloatParameter(camera, RSCAMERAOBJECT_FNUMBER_VALUE, 8.0);
-	if (derive != RSPOST_DOF_DERIVE_FOCUS_RADIUS)
+	if (derive != REDSHIFT_POSTEFFECTS_DOF_DERIVE_CAMERA_FOCUS_DISTANCE_RADIUS)
 	{
-		const maxon::Float64 radius = CocRadiusMetres(doc, GetFloatParameter(group, RSPOST_DOF_RADIUS, 1.0));
+		const maxon::Float64 radius = CocRadiusMetres(doc, GetFloatParameter(group, REDSHIFT_POSTEFFECTS_DOF_RADIUS, 1.0));
 		fStop = radius > 0.0 ? values.focalLength * 0.001 / (2.0 * radius) : 0.0;
 	}
-	const maxon::Float64 power = GetFloatParameter(group, RSPOST_DOF_POWER, 1.0);
+	const maxon::Float64 power = GetFloatParameter(group, REDSHIFT_POSTEFFECTS_DOF_POWER, 1.0);
 	if (power <= 0.0 || fStop <= 0.0)
-		return;
+		return;    // sharp in Redshift (as in ReadRedshiftCameraBokeh)
 	if (maxon::Abs(power - 1.0) > 1e-4)
 	{
 		fStop /= maxon::Sqrt(2.0 * power / (power + 1.0));
 		values.notes |= CAMERANOTE::BOKEH_POWER;
 	}
-	const maxon::Float64 aspect = GetFloatParameter(group, RSPOST_DOF_ASPECT, 1.0);
+	const maxon::Float64 aspect = GetFloatParameter(group, REDSHIFT_POSTEFFECTS_DOF_ASPECT, 1.0);
 	values.ratio = 1.0;
 	if (aspect > 0.0 && maxon::Abs(aspect - 1.0) > 1e-6)
 	{
@@ -304,10 +301,10 @@ static void ReadPostEffectsBokeh(const cinema::BaseObject* camera, const cinema:
 	}
 	values.dof = CAMERADOF::ON;
 	values.fStop = fStop;
-	values.focusDistance = derive == RSPOST_DOF_DERIVE_NONE ? GetFloatParameter(group, RSPOST_DOF_FOCUS_DISTANCE, 100.0) : CameraFocus(camera);
+	values.focusDistance = derive == REDSHIFT_POSTEFFECTS_DOF_DERIVE_CAMERA_NONE ? GetFloatParameter(group, REDSHIFT_POSTEFFECTS_DOF_FOCUS_DISTANCE, 100.0) : CameraFocus(camera);
 	values.blades = 0;
 	values.bladeRotation = 0.0;
-	const maxon::Int32 blades = GetIntParameter(group, RSPOST_DOF_BLADES, 0);
+	const maxon::Int32 blades = GetIntParameter(group, REDSHIFT_POSTEFFECTS_DOF_BLADE_COUNT, 0);
 	if (blades > BLENDER_MOST_BLADES)
 	{
 		values.notes |= CAMERANOTE::BOKEH_BLADES;
@@ -315,9 +312,9 @@ static void ReadPostEffectsBokeh(const cinema::BaseObject* camera, const cinema:
 	else if (blades >= 3)
 	{
 		values.blades = blades;
-		values.bladeRotation = BladeRotation(blades, GetFloatParameter(group, RSPOST_DOF_BLADE_ANGLE, 0.0) * maxon::PI2);
+		values.bladeRotation = BladeRotation(blades, GetFloatParameter(group, REDSHIFT_POSTEFFECTS_DOF_BLADE_ANGLE, 0.0) * maxon::PI2);
 	}
-	if (GetBoolParameter(group, RSPOST_DOF_IMAGE_ENABLED, false))
+	if (GetBoolParameter(group, REDSHIFT_POSTEFFECTS_DOF_BOKE_IMAGE_ENABLED, false))
 		values.notes |= CAMERANOTE::BOKEH_IMAGE;
 }
 
@@ -337,8 +334,8 @@ void ReadRedshiftDepthOfField(const cinema::BaseObject* camera, CameraValues& va
 	// its "Enabled" decides), else the RS Post-Effects' bokeh; a Redshift camera's own Bokeh and an RS Camera tag on it do nothing.
 	if (camera->GetType() != Orscamera)
 	{
-		const cinema::BaseTag* const tag = camera->GetTag(RS_CAMERA_TAG);
-		if (tag && GetBoolParameter(tag, RSPOST_DOF_OVERRIDE, false))
+		const cinema::BaseTag* const tag = camera->GetTag(Trscamera);
+		if (tag && GetBoolParameter(tag, REDSHIFT_POSTEFFECTS_DOF_OVERRIDE, false))
 		{
 			ReadPostEffectsBokeh(camera, tag, values);
 			return;
@@ -354,22 +351,18 @@ void ReadRedshiftDepthOfField(const cinema::BaseObject* camera, CameraValues& va
 // every number).
 //----------------------------------------------------------------------------------------
 
-// RS Post-Effects, the video post, and its groups (drsposteffects.h of the four SDKs; the Redshift camera's own groups
-// have the same numbers, orscamera.h: "IDs match those from drsposteffects.h wherever possible").
-static const maxon::Int32 RS_POST_EFFECTS = 1040189;
-enum
-{
-	RSPOST_BLOOM_ENABLED = 12100, RSPOST_BLOOM_THRESHOLD = 12101, RSPOST_BLOOM_INTENSITY = 12103, RSPOST_BLOOM_TINT_FIRST = 12104,
-	RSPOST_FLARE_ENABLED = 12200, RSPOST_FLARE_THRESHOLD = 12201, RSPOST_FLARE_INTENSITY = 12206, RSPOST_FLARE_TINT_FIRST = 12207,
-	RSPOST_STREAK_ENABLED = 12300, RSPOST_STREAK_THRESHOLD = 12301, RSPOST_STREAK_TAIL = 12302, RSPOST_STREAK_NUMBER = 12304,
-	RSPOST_STREAK_ANGLE = 12305, RSPOST_STREAK_INTENSITY = 12306,
-	RSPOST_LUT_ENABLED = 12400,
-	RSPOST_COLORCONTROL_ENABLED = 12500, RSPOST_COLORCONTROL_EXPOSURE = 12501, RSPOST_COLORCONTROL_CONTRAST = 12502,
-	// The Redshift camera's switch per group: 0 "Render Settings" (the video post's), 1 "Off", 2 "Override" (the camera's own).
-	RSCAMERA_BLOOM_MODE = 12110, RSCAMERA_FLARE_MODE = 12214, RSCAMERA_STREAK_MODE = 12307, RSCAMERA_LUT_MODE = 12407, RSCAMERA_COLORCONTROL_MODE = 12510,
-	RSCAMERA_MODE_RENDER_SETTINGS = 0, RSCAMERA_MODE_OFF = 1, RSCAMERA_MODE_OVERRIDE = 2,
-	RSCAMERA_SATURATION = 7020, RSCAMERA_TONE_BLACKS = 8304
-};
+// RS Post-Effects, the video post, and its groups are drsposteffects.h's (REDSHIFT_POSTEFFECTS_...); the Redshift camera's own
+// bloom, streak, flare and colour controls have the same numbers (measured, and orscamera.h says so), so one name serves both.
+// The camera has a switch per group besides (RSCAMERAOBJECT_..._MODE): RSCAMERAOBJECT_SWITCH_MODE_GLOBAL "Render Settings" (the
+// video post's), _OFF "Off", _ON "Override" (the camera's own). The numbers the measurements were made with:
+static_assert(REDSHIFT_POSTEFFECTS_BLOOM_ENABLED == 12100 && REDSHIFT_POSTEFFECTS_BLOOM_TINT_1 == 12104 && REDSHIFT_POSTEFFECTS_FLARE_ENABLED == 12200 &&
+	REDSHIFT_POSTEFFECTS_FLARE_INTENSITY == 12206 && REDSHIFT_POSTEFFECTS_FLARE_TINT_1 == 12207 && REDSHIFT_POSTEFFECTS_STREAK_ENABLED == 12300 &&
+	REDSHIFT_POSTEFFECTS_STREAK_INTENSITY == 12306 && REDSHIFT_POSTEFFECTS_LUT_ENABLED == 12400 && REDSHIFT_POSTEFFECTS_COLORCONTROL_ENABLED == 12500 &&
+	REDSHIFT_POSTEFFECTS_COLORCONTROL_CONTRAST == 12502, "the RS Post-Effects' ids moved");
+static_assert(RSCAMERAOBJECT_BLOOM_MODE == 12110 && RSCAMERAOBJECT_FLARE_MODE == 12214 && RSCAMERAOBJECT_STREAK_MODE == 12307 &&
+	RSCAMERAOBJECT_LUT_MODE == 12407 && RSCAMERAOBJECT_COLOR_CONTROLS_MODE == 12510 && RSCAMERAOBJECT_SWITCH_MODE_GLOBAL == 0 &&
+	RSCAMERAOBJECT_SWITCH_MODE_OFF == 1 && RSCAMERAOBJECT_SWITCH_MODE_ON == 2 && RSCAMERAOBJECT_TONE_MAPPING_SATURATION == 7020 &&
+	RSCAMERAOBJECT_TONE_MAPPING_BLACKS == 8304, "the Redshift camera's effect ids moved");
 
 // The RS Post-Effects video post of the active render data, when it is there and switched on.
 static const cinema::BaseVideoPost* FindPostEffects(const cinema::BaseDocument* doc)
@@ -377,7 +370,7 @@ static const cinema::BaseVideoPost* FindPostEffects(const cinema::BaseDocument* 
 	const cinema::RenderData* const renderData = doc ? doc->GetActiveRenderData() : nullptr;
 	for (const cinema::BaseVideoPost* post = renderData ? FirstVideoPost(renderData) : nullptr; post; post = post->GetNext())
 	{
-		if (post->GetType() == RS_POST_EFFECTS)
+		if (post->GetType() == VPrsposteffects)
 			return post->GetBit(BIT_VPDISABLED) ? nullptr : post;
 	}
 	return nullptr;
@@ -389,13 +382,21 @@ static const cinema::BaseList2D* GroupSource(const cinema::BaseObject* camera, c
 {
 	if (camera->GetType() == Orscamera)
 	{
-		const maxon::Int32 chosen = GetIntParameter(camera, mode, RSCAMERA_MODE_RENDER_SETTINGS);
-		if (chosen == RSCAMERA_MODE_OFF)
+		const maxon::Int32 chosen = GetIntParameter(camera, mode, RSCAMERAOBJECT_SWITCH_MODE_GLOBAL);
+		if (chosen == RSCAMERAOBJECT_SWITCH_MODE_OFF)
 			return nullptr;
-		if (chosen == RSCAMERA_MODE_OVERRIDE)
+		if (chosen == RSCAMERAOBJECT_SWITCH_MODE_ON)
 			return camera;
 	}
 	return post && GetBoolParameter(post, enabled, false) ? post : nullptr;
+}
+
+// Whether the parameter @p id of @p source, of Redshift's own file type (REDSHIFT_FILE_TYPE), names a file.
+static maxon::Bool HasRedshiftFile(const cinema::BaseList2D* source, maxon::Int32 id)
+{
+	cinema::GeData data;
+	return source->GetParameter(CreateDescID(cinema::DescLevel(id, REDSHIFT_FILE_TYPE, 0), cinema::DescLevel(REDSHIFT_FILE_PATH, cinema::DTYPE_STRING, 0)),
+		data, cinema::DESCFLAGS_GET::NONE) && data.GetType() == cinema::DA_STRING && !data.GetString().IsEmpty();
 }
 
 // True when one of the @p count tint colours from @p first on is not white.
@@ -449,6 +450,8 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 		{
 			// Measured exact: cos(theta)^v, theta the angle of the pixel's ray to the camera's axis, the sensor's width spread
 			// over the picture's width (whatever its aspect): "Lens Vignetting" takes the angle of view across the longer side.
+			// It is the render settings' picture's: an IPR window of another shape shows more around that picture ("Fit
+			// Window") and spreads the same angle over all of it, so it vignettes less there than the final frame.
 			const cinema::RenderData* const renderData = doc ? doc->GetActiveRenderData() : nullptr;
 			// (From the container: the parameter is a number with a fraction in 2027 and a whole one before; the container gives either.)
 			const maxon::Float64 width = renderData ? renderData->GetDataInstanceRef().GetFloat(RDATA_XRES) : 0.0;
@@ -464,39 +467,42 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 	}
 
 	// Bloom, streak and flare (measured: after the exposure, before the tone mapping and the view).
-	if (const cinema::BaseList2D* const bloom = which.bloom ? GroupSource(camera, post, RSCAMERA_BLOOM_MODE, RSPOST_BLOOM_ENABLED) : nullptr)
+	if (const cinema::BaseList2D* const bloom = which.bloom ? GroupSource(camera, post, RSCAMERAOBJECT_BLOOM_MODE, REDSHIFT_POSTEFFECTS_BLOOM_ENABLED) : nullptr)
 	{
 		chain.AppendLayer("Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Redshift Bloom"_s, { { "Type", { 0, 0, 0 }, "Bloom" },
-			{ "Threshold", { GetFloatParameter(bloom, RSPOST_BLOOM_THRESHOLD, 20.0) * GLARE_THRESHOLD_SHARE, 0, 0 }, nullptr }, { "Smoothness", { GLARE_SMOOTHNESS, 0, 0 }, nullptr },
-			{ "Size", { 1.0, 0, 0 }, nullptr }, { "Intensity", { GetFloatParameter(bloom, RSPOST_BLOOM_INTENSITY, 1.0) * BLOOM_GAIN, 0, 0 }, nullptr } }) iferr_return;
-		if (Tinted(bloom, RSPOST_BLOOM_TINT_FIRST, 5))
+			{ "Threshold", { GetFloatParameter(bloom, REDSHIFT_POSTEFFECTS_BLOOM_THRESHOLD, 20.0) * GLARE_THRESHOLD_SHARE, 0, 0 }, nullptr }, { "Smoothness", { GLARE_SMOOTHNESS, 0, 0 }, nullptr },
+			{ "Size", { 1.0, 0, 0 }, nullptr }, { "Intensity", { GetFloatParameter(bloom, REDSHIFT_POSTEFFECTS_BLOOM_INTENSITY, 1.0) * BLOOM_GAIN, 0, 0 }, nullptr } }) iferr_return;
+		if (Tinted(bloom, REDSHIFT_POSTEFFECTS_BLOOM_TINT_1, 5))
 		{
 			chain.notes.Append(FormatString("Camera \"@\": the tint of Redshift's bloom is not translated.", name)) iferr_return;
 		}
 	}
-	if (const cinema::BaseList2D* const streak = which.streak ? GroupSource(camera, post, RSCAMERA_STREAK_MODE, RSPOST_STREAK_ENABLED) : nullptr)
+	if (const cinema::BaseList2D* const streak = which.streak ? GroupSource(camera, post, RSCAMERAOBJECT_STREAK_MODE, REDSHIFT_POSTEFFECTS_STREAK_ENABLED) : nullptr)
 	{
 		chain.AppendLayer("Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Redshift Streak"_s, { { "Type", { 0, 0, 0 }, "Streaks" },
-			{ "Threshold", { GetFloatParameter(streak, RSPOST_STREAK_THRESHOLD, 20.0) * GLARE_THRESHOLD_SHARE, 0, 0 }, nullptr }, { "Smoothness", { GLARE_SMOOTHNESS, 0, 0 }, nullptr },
-			{ "Streaks", { maxon::Float64(GetIntParameter(streak, RSPOST_STREAK_NUMBER, 3)), 0, 0 }, nullptr },
-			{ "Streaks Angle", { GetFloatParameter(streak, RSPOST_STREAK_ANGLE, 0.349), 0, 0 }, nullptr },
+			{ "Threshold", { GetFloatParameter(streak, REDSHIFT_POSTEFFECTS_STREAK_THRESHOLD, 20.0) * GLARE_THRESHOLD_SHARE, 0, 0 }, nullptr }, { "Smoothness", { GLARE_SMOOTHNESS, 0, 0 }, nullptr },
+			{ "Streaks", { maxon::Float64(GetIntParameter(streak, REDSHIFT_POSTEFFECTS_STREAK_NUMBER, 3)), 0, 0 }, nullptr },
+			{ "Streaks Angle", { GetFloatParameter(streak, REDSHIFT_POSTEFFECTS_STREAK_ANGLE, 0.349), 0, 0 }, nullptr },
 			{ "Iterations", { 5.0, 0, 0 }, nullptr },
-			{ "Intensity", { GetFloatParameter(streak, RSPOST_STREAK_INTENSITY, 1.0) * STREAK_GAIN, 0, 0 }, nullptr } }) iferr_return;
-		if (maxon::Abs(GetFloatParameter(streak, RSPOST_STREAK_TAIL, 0.5) - 0.5) > 1e-3)
+			{ "Intensity", { GetFloatParameter(streak, REDSHIFT_POSTEFFECTS_STREAK_INTENSITY, 1.0) * STREAK_GAIN, 0, 0 }, nullptr } }) iferr_return;
+		if (maxon::Abs(GetFloatParameter(streak, REDSHIFT_POSTEFFECTS_STREAK_TAIL, 0.5) - 0.5) > 1e-3)
 		{
 			chain.notes.Append(FormatString("Camera \"@\": the tail of Redshift's streak is not translated.", name)) iferr_return;
 		}
+		// (What a new one holds is in no header: said whenever it acts, as the colour controls' curves are.)
+		chain.notes.Append(FormatString("Camera \"@\": the softness of Redshift's streak is not translated (where it was changed).", name)) iferr_return;
 	}
-	if (const cinema::BaseList2D* const flare = which.flare ? GroupSource(camera, post, RSCAMERA_FLARE_MODE, RSPOST_FLARE_ENABLED) : nullptr)
+	if (const cinema::BaseList2D* const flare = which.flare ? GroupSource(camera, post, RSCAMERAOBJECT_FLARE_MODE, REDSHIFT_POSTEFFECTS_FLARE_ENABLED) : nullptr)
 	{
 		// Not measured against Redshift: its flare gives a picture of NaN in every pixel to RenderDocument (2027.0.0).
 		chain.AppendLayer("Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Redshift Flare"_s, { { "Type", { 0, 0, 0 }, "Ghosts" },
-			{ "Threshold", { GetFloatParameter(flare, RSPOST_FLARE_THRESHOLD, 20.0) * GLARE_THRESHOLD_SHARE, 0, 0 }, nullptr }, { "Smoothness", { GLARE_SMOOTHNESS, 0, 0 }, nullptr },
-			{ "Intensity", { GetFloatParameter(flare, RSPOST_FLARE_INTENSITY, 0.2), 0, 0 }, nullptr } }) iferr_return;
-		if (Tinted(flare, RSPOST_FLARE_TINT_FIRST, 6))
+			{ "Threshold", { GetFloatParameter(flare, REDSHIFT_POSTEFFECTS_FLARE_THRESHOLD, 20.0) * GLARE_THRESHOLD_SHARE, 0, 0 }, nullptr }, { "Smoothness", { GLARE_SMOOTHNESS, 0, 0 }, nullptr },
+			{ "Intensity", { GetFloatParameter(flare, REDSHIFT_POSTEFFECTS_FLARE_INTENSITY, 0.2), 0, 0 }, nullptr } }) iferr_return;
+		if (Tinted(flare, REDSHIFT_POSTEFFECTS_FLARE_TINT_1, 6))
 		{
 			chain.notes.Append(FormatString("Camera \"@\": the tint of Redshift's flare is not translated.", name)) iferr_return;
 		}
+		chain.notes.Append(FormatString("Camera \"@\": the Softness, Chromatic, Size and Halo of Redshift's flare are not translated (where they were changed).", name)) iferr_return;
 	}
 
 	// The tone mapping and the saturation it carries (a Redshift camera's; the saturation does nothing without it, measured).
@@ -505,8 +511,8 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 		chain.AppendLayer("Tone Mapping", IMAGERLAYER_SOURCE_BUILT, "Redshift Tone Mapping"_s, {
 			{ "Highlights", { GetFloatParameter(camera, RSCAMERAOBJECT_TONE_MAPPING_HIGHLIGHTS, 0.2), 0, 0 }, nullptr },
 			{ "Desaturate Highlights", { GetBoolParameter(camera, RSCAMERAOBJECT_TONE_MAPPING_DESATURATE_HIGHLIGHTS, true) ? 1.0 : 0.0, 0, 0 }, nullptr },
-			{ "Saturation", { GetFloatParameter(camera, RSCAMERA_SATURATION, 0.0), 0, 0 }, nullptr } }) iferr_return;
-		if (GetFloatParameter(camera, RSCAMERA_TONE_BLACKS, 0.0) > 0.0)
+			{ "Saturation", { GetFloatParameter(camera, RSCAMERAOBJECT_TONE_MAPPING_SATURATION, 0.0), 0, 0 }, nullptr } }) iferr_return;
+		if (GetFloatParameter(camera, RSCAMERAOBJECT_TONE_MAPPING_BLACKS, 0.0) > 0.0)
 		{
 			chain.notes.Append(FormatString("Camera \"@\": the Blacks of Redshift's tone mapping are not translated.", name)) iferr_return;
 		}
@@ -514,14 +520,14 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 
 	// The colour controls act after the view (measured: they clip at the view's brightest), so only their exposure is
 	// translated, before the view (within 5 % of Redshift from 0.01 to 2, exact at 0.18); a Redshift camera has none of it.
-	if (const cinema::BaseList2D* const controls = which.colorControls ? GroupSource(camera, post, RSCAMERA_COLORCONTROL_MODE, RSPOST_COLORCONTROL_ENABLED) : nullptr)
+	if (const cinema::BaseList2D* const controls = which.colorControls ? GroupSource(camera, post, RSCAMERAOBJECT_COLOR_CONTROLS_MODE, REDSHIFT_POSTEFFECTS_COLORCONTROL_ENABLED) : nullptr)
 	{
-		const maxon::Float64 stops = controls == post && !redshiftCamera ? GetFloatParameter(post, RSPOST_COLORCONTROL_EXPOSURE, 0.0) : 0.0;
+		const maxon::Float64 stops = controls == post && !redshiftCamera ? GetFloatParameter(post, REDSHIFT_POSTEFFECTS_COLORCONTROL_EXPOSURE, 0.0) : 0.0;
 		if (stops != 0.0)
 		{
 			chain.AppendLayer("CompositorNodeExposure", IMAGERLAYER_SOURCE_NODE, "Redshift Color Controls Exposure"_s, { { "Exposure", { stops, 0, 0 }, nullptr } }) iferr_return;
 		}
-		if (GetFloatParameter(controls, RSPOST_COLORCONTROL_CONTRAST, 0.0) != 0.0)
+		if (GetFloatParameter(controls, REDSHIFT_POSTEFFECTS_COLORCONTROL_CONTRAST, 0.0) != 0.0)
 		{
 			chain.notes.Append(FormatString("Camera \"@\": the contrast of Redshift's color controls is not translated.", name)) iferr_return;
 		}
@@ -530,9 +536,29 @@ maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, Imager
 
 	// The LUT (measured: after the view; Blender's compositor has no LUT node in 5.0 to 5.3, so it is left out). It has no switch
 	// of its own: named whenever the translation is on.
-	if (GroupSource(camera, post, RSCAMERA_LUT_MODE, RSPOST_LUT_ENABLED))
+	if (GroupSource(camera, post, RSCAMERAOBJECT_LUT_MODE, REDSHIFT_POSTEFFECTS_LUT_ENABLED))
 	{
 		chain.notes.Append(FormatString("Camera \"@\": Redshift's LUT is not translated.", name)) iferr_return;
+	}
+
+	// The lens distortion and the camera's background, which have no switch of their own either: named where they hold something
+	// (an image; a background colour that is not black).
+	const maxon::Bool distorted = redshiftCamera
+		? GetBoolParameter(camera, RSCAMERAOBJECT_LENS_DISTORTION_ENABLED, false) && HasRedshiftFile(camera, RSCAMERAOBJECT_LENS_DISTORTION_IMAGE)
+		: GetBoolParameter(post, REDSHIFT_POSTEFFECTS_DISTORTION_ENABLED, false) && HasRedshiftFile(post, REDSHIFT_POSTEFFECTS_DISTORTION_IMAGE);
+	if (distorted)
+	{
+		chain.notes.Append(FormatString("Camera \"@\": Redshift's lens distortion is not translated.", name)) iferr_return;
+	}
+	if (const cinema::BaseList2D* const background = GroupSource(camera, post, RSCAMERAOBJECT_BACKGROUND_MODE, REDSHIFT_POSTEFFECTS_BACKGROUND_ENABLED))
+	{
+		const maxon::Bool own = background->GetType() == Orscamera;
+		const maxon::Int32 image = own ? maxon::Int32(RSCAMERAOBJECT_BACKGROUND_IMAGE) : maxon::Int32(REDSHIFT_POSTEFFECTS_BACKGROUND_IMAGE);
+		const maxon::Int32 colour = own ? maxon::Int32(RSCAMERAOBJECT_BACKGROUND_COLOR) : maxon::Int32(REDSHIFT_POSTEFFECTS_BACKGROUND_COLOR);
+		if (HasRedshiftFile(background, image) || GetVectorParameter(background, colour, cinema::Vector(0.0)).GetLength() > 1e-4)
+		{
+			chain.notes.Append(FormatString("Camera \"@\": Redshift's camera background is not translated; the world is seen behind the scene.", name)) iferr_return;
+		}
 	}
 	return maxon::OK;
 }

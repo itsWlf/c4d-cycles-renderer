@@ -14,8 +14,10 @@
 #include "ocyclesscatter.h"
 
 #include "../ids.h"
+#include "../nodespace/path_commands.h"
 #include "../scene/parameters.h"
 #include "../scene/proxy_export.h"
+#include "../scene/splat_export.h"
 #include "scatter_object.h"
 
 namespace cyclesrender
@@ -54,8 +56,8 @@ static void GrowBounds(const cinema::BaseObject* op, const cinema::Matrix& mg, c
 	}
 }
 
-// Holds @p lock while in scope, taken by trying every millisecond: a computation of the copies may hold it for
-// seconds. With @p thread, gives up when Cinema 4D asks that thread to stop (IsHeld() is then false).
+// Holds @p lock while in scope, taken by trying every millisecond and sleeping in between, not by Lock(), which keeps a
+// processor core busy while it waits: a computation of the copies may hold it for seconds. With @p thread, gives up when Cinema 4D asks that thread to stop (IsHeld() is then false).
 class ComputeGuard
 {
 public:
@@ -82,6 +84,35 @@ private:
 	maxon::Bool _held = false;
 };
 
+// What the viewport draws of a result: the display rate's share of its copies. Made anew when the rate changes, over the
+// same result. Never changed after it was published.
+struct ScatterDrawing
+{
+	ScatterResultRef result;                          // what is drawn; keeps the copies the indices below point into
+	maxon::BaseArray<maxon::Int> copies;              // the copies drawn, as indices into the result's
+	maxon::BaseArray<cinema::Vector32> points;        // their places
+	maxon::BaseArray<maxon::Float32> colors;          // their colours, 3 floats each
+
+	ScatterDrawing() = default;
+	MAXON_DISALLOW_COPY_AND_ASSIGN(ScatterDrawing);
+};
+using ScatterDrawingRef = maxon::StrongRef<const ScatterDrawing>;
+
+// The parameters only the viewport reads (the Display tab).
+static const maxon::Int32 DISPLAY_PARAMETERS[] = { CYCLESSCATTER_DISPLAY, CYCLESSCATTER_DISPLAY_RATE, CYCLESSCATTER_DISPLAY_COLOR_MODE, CYCLESSCATTER_DISPLAY_COLOR };
+
+// The data of @p op in two: what the copies are computed from, and the parameters of the Display tab.
+static void SplitSettings(const cinema::BaseObject* op, cinema::BaseContainer& computed, cinema::BaseContainer& display)
+{
+	computed = op->GetDataInstanceRef();
+	display = cinema::BaseContainer();
+	for (const maxon::Int32 id : DISPLAY_PARAMETERS)
+	{
+		display.SetData(id, computed.GetData(id));
+		computed.RemoveData(id);
+	}
+}
+
 class ScatterObject : public cinema::ObjectData
 {
 	INSTANCEOF(ScatterObject, cinema::ObjectData)
@@ -93,6 +124,12 @@ public:
 	{
 		maxon::ScopedLock guard(_publishLock);
 		return _published;
+	}
+
+	ScatterDrawingRef GetDrawing() const
+	{
+		maxon::ScopedLock guard(_publishLock);
+		return _drawing;
 	}
 
 	maxon::Int GetEvaluations() const { return _evaluations.Get(); }
@@ -226,6 +263,27 @@ public:
 		return SUPER::GetDEnabling(node, id, t_data, flags, itemdesc);
 	}
 
+	// The CSV file is an asset of the scene while the distribution reads it: "Save Project with Assets" and Team Render take
+	// it along, of a sequence every file there is, numbered as a splat's (scene/splat_export.h). After the save only its
+	// name is kept, which is then found next to the document or in its "tex" folder.
+	virtual cinema::Bool Message(cinema::GeListNode* node, cinema::Int32 type, void* data) override
+	{
+		if (node && (type == MSG_GETALLASSETS || type == MSG_MULTI_CLEARSUGGESTEDFOLDER))
+		{
+			cinema::BaseObject* const op = static_cast<cinema::BaseObject*>(node);
+			cinema::BaseContainer& values = op->GetDataInstanceRef();
+			const cinema::Filename file = values.GetFilename(CYCLESSCATTER_FILE);
+			if (values.GetInt32(CYCLESSCATTER_MODE, CYCLESSCATTER_MODE_SURFACE) == CYCLESSCATTER_MODE_FILE && file.IsPopulated() && !HasUrlScheme(file))
+			{
+				if (type == MSG_MULTI_CLEARSUGGESTEDFOLDER)
+					values.SetFilename(CYCLESSCATTER_FILE, file.GetFile());
+				else if (data)
+					AddFileAssets(op, file, values.GetBool(CYCLESSCATTER_FILE_SEQUENCE), *static_cast<cinema::AssetData*>(data));
+			}
+		}
+		return SUPER::Message(node, type, data);
+	}
+
 	virtual cinema::BaseObject* GetVirtualObjects(cinema::BaseObject* op, const cinema::HierarchyHelp* hh) override
 	{
 		// The children as polygon objects, cloned only when one of them changed (which also marks them as the
@@ -242,18 +300,43 @@ public:
 		// GetVirtualObjects only when what it declared changed, and a surface below the scatter in the Object Manager,
 		// evaluated after it, then never reached it (docs/reference/c4d-sdk.md, "The Cycles Scatter object").
 		const maxon::UInt64 dependencies = ScatterDependencies(op, hh->GetDocument());
+		// A change of the Display tab alone moves no copy: only what is drawn of them is made again. (Anything else
+		// that marks the data as changed computes them again, also when every value is as it was: a file read anew.)
+		maxon::Bool dataDirty = op->IsDirty(cinema::DIRTYFLAGS::DATA);
+		if (dataDirty && _built)
+		{
+			cinema::BaseContainer computed;
+			cinema::BaseContainer display;
+			SplitSettings(op, computed, display);
+			if (computed == _builtSettings && !(display == _builtDisplay))
+			{
+				dataDirty = false;
+				_builtDisplay = display;
+				iferr (Publish(op, GetResult()))
+					dataDirty = true;
+			}
+		}
 		// (The last child removed: nothing else may say so.)
-		const maxon::Bool dirty = childrenDirty || (first == nullptr) != _cloneOfChild.IsEmpty() || op->CheckCache(hh) || op->IsDirty(cinema::DIRTYFLAGS::DATA) ||
+		const maxon::Bool dirty = childrenDirty || (first == nullptr) != _cloneOfChild.IsEmpty() || op->CheckCache(hh) || dataDirty ||
 			dependencies != _builtDependencies || !_built;
 		if (!dirty)
 			return hierarchy ? hierarchy : op->GetCache();
 		_builtDependencies = dependencies;
+		SplitSettings(op, _builtSettings, _builtDisplay);
 
 		maxon::Bool cancelled = false;
+		maxon::String problem;
 		iferr (const maxon::Bool built = Build(op, hh, first, childrenDirty ? hierarchy : nullptr, clones))
-			ApplicationOutput("Cycles Render: Scatter \"@\": its copies could not be computed: @", op->GetName(), err.GetMessage());
+			problem = FormatString("its copies could not be computed: @", err.GetMessage());
 		else
 			cancelled = !built;
+		if (problem.IsPopulated())
+		{
+			ApplicationOutput("Cycles Render: Scatter \"@\": @", op->GetName(), problem);
+			// The copies before are not those of the scene as it is now: none are shown, and the next change tries again.
+			iferr (PublishFailure(op, problem))
+				_built = false;
+		}
 		if (cancelled)
 		{
 			// Cinema 4D stopped the evaluation (a new value is coming): the copies before stay, and the next
@@ -274,7 +357,8 @@ public:
 
 	virtual void GetDimension(const cinema::BaseObject* op, cinema::Vector* mp, cinema::Vector* rad) const override
 	{
-		const ScatterResultRef result = GetResult();
+		// Switched off, it draws nothing and has no size of its own.
+		const ScatterResultRef result = IsScatterSwitchedOn(op) ? GetResult() : ScatterResultRef();
 		*mp = result ? (result->boundsLow + result->boundsHigh) * 0.5 : cinema::Vector(0.0);
 		*rad = result ? (result->boundsHigh - result->boundsLow) * 0.5 : cinema::Vector(0.0);
 	}
@@ -284,10 +368,11 @@ public:
 		if (drawpass != cinema::DRAWPASS::OBJECT)
 			return SUPER::Draw(op, drawpass, bd, bh);
 		const maxon::Int32 display = GetIntParameter(op, CYCLESSCATTER_DISPLAY, CYCLESSCATTER_DISPLAY_POINTS);
-		// The result drawn is held for the whole call: the next one may be published meanwhile.
-		const ScatterResultRef result = GetResult();
-		if (display == CYCLESSCATTER_DISPLAY_NONE || !result || result->drawCopies.IsEmpty() || !IsScatterSwitchedOn(op))
+		// What is drawn is held for the whole call: the next one may be published meanwhile.
+		const ScatterDrawingRef drawing = GetDrawing();
+		if (display == CYCLESSCATTER_DISPLAY_NONE || !drawing || drawing->copies.IsEmpty() || !IsScatterSwitchedOn(op))
 			return cinema::DRAWRESULT::SKIP;
+		const ScatterResult& result = *drawing->result;
 		const maxon::Bool custom = GetIntParameter(op, CYCLESSCATTER_DISPLAY_COLOR_MODE, CYCLESSCATTER_DISPLAY_COLOR_COPY) == CYCLESSCATTER_DISPLAY_COLOR_CUSTOM;
 		const cinema::Vector customColor = GetVectorParameter(op, CYCLESSCATTER_DISPLAY_COLOR, cinema::Vector(0.45, 0.8, 0.4));
 		bd->SetMatrix_Matrix(op, bh->GetMg());
@@ -296,18 +381,18 @@ public:
 			bd->SetPen(customColor, SET_PEN_USE_PROFILE_COLOR);
 			bd->SetPointSize(3.0);
 			// (At most SCATTER_MAX_COPIES points: the count fits an Int32.)
-			bd->DrawPointArray(maxon::Int32(result->drawPoints.GetCount()), result->drawPoints.GetFirst(), custom ? nullptr : result->drawColors.GetFirst(), custom ? 0 : 3, nullptr);
+			bd->DrawPointArray(maxon::Int32(drawing->points.GetCount()), drawing->points.GetFirst(), custom ? nullptr : drawing->colors.GetFirst(), custom ? 0 : 3, nullptr);
 			return cinema::DRAWRESULT::OK;
 		}
 		// Boxes: the bounds of the copy's source, turned and scaled as the copy; twelve lines each.
-		for (const maxon::Int index : result->drawCopies)
+		for (const maxon::Int index : drawing->copies)
 		{
-			const cinema::Matrix& m = result->copies.matrices[index];
-			const maxon::Int32 source = result->copies.sources[index];
-			if (source < 0 || source >= result->sources.GetCount())
+			const cinema::Matrix& m = result.copies.matrices[index];
+			const maxon::Int32 source = result.copies.sources[index];
+			if (source < 0 || source >= result.sources.GetCount())
 				continue;
-			const ScatterSource& box = result->sources[source];
-			bd->SetPen(custom ? customColor : ClampColor(result->copies.colors[index]), SET_PEN_USE_PROFILE_COLOR);
+			const ScatterSource& box = result.sources[source];
+			bd->SetPen(custom ? customColor : ClampColor(result.copies.colors[index]), SET_PEN_USE_PROFILE_COLOR);
 			cinema::Vector corner[8];
 			for (maxon::Int c = 0; c < 8; ++c)
 			{
@@ -327,6 +412,22 @@ public:
 	}
 
 private:
+	static void AddFileAssets(cinema::BaseObject* op, const cinema::Filename& file, maxon::Bool sequence, cinema::AssetData& assets)
+	{
+		assets.Add(file, op, CYCLESSCATTER_FILE);
+		if (!sequence)
+			return;
+		maxon::BaseArray<maxon::Int32> numbers;
+		iferr (ListSplatSequence(file, op->GetDocument(), numbers))
+			return;
+		for (const maxon::Int32 number : numbers)
+		{
+			const cinema::Filename other = GetSplatSequenceFile(file, number);
+			if (other.IsPopulated() && !(other == file))
+				assets.Add(other, op, NOTOK);
+		}
+	}
+
 	static cinema::Vector ClampColor(const cinema::Vector& c)
 	{
 		return cinema::Vector(maxon::Clamp01(c.x), maxon::Clamp01(c.y), maxon::Clamp01(c.z));
@@ -459,27 +560,37 @@ private:
 			return false;
 		result->dependencies = _builtDependencies;
 		result->builds = ++_builds;
-		PrepareDrawing(op, *result) iferr_return;
+		MeasureBounds(*result);
+		ScatterResultRef computed;
+		computed = std::move(result);
+		Publish(op, computed) iferr_return;
 		_built = true;
-		{
-			maxon::ScopedLock guard(_publishLock);
-			_published = std::move(result);
-		}
 		return true;
 	}
 
-	// What Draw needs: the copies drawn (the display rate's share, spread evenly over all of them: copy i is
-	// drawn when the fraction of i times the golden ratio is below the rate), their places and colours; and
-	// the bounds.
-	static maxon::Result<void> PrepareDrawing(const cinema::BaseObject* op, ScatterResult& result)
+	// Publishes a result without copies that says @p problem, as the answer to what was to be computed. Kept until
+	// something the copies follow from changes.
+	maxon::Result<void> PublishFailure(const cinema::BaseObject* op, const maxon::String& problem)
 	{
 		iferr_scope;
-		const maxon::Float64 rate = maxon::Clamp01(GetFloatParameter(op, CYCLESSCATTER_DISPLAY_RATE, 1.0));
+		maxon::StrongRef<ScatterResult> result = NewObj(ScatterResult) iferr_return;
+		result->warnings.Append(problem) iferr_return;
+		result->dependencies = _builtDependencies;
+		result->builds = ++_builds;
+		ScatterResultRef failed;
+		failed = std::move(result);
+		Publish(op, failed) iferr_return;
+		_built = true;
+		return maxon::OK;
+	}
+
+	// The bounds of the copies: each a cube of the largest source's half diagonal, scaled as the copy, around its place.
+	static void MeasureBounds(ScatterResult& result)
+	{
 		const ScatterCopies& copies = result.copies;
 		maxon::Float64 radius = 0.0;
 		for (const ScatterSource& source : result.sources)
 			radius = maxon::Max(radius, source.boxRadius.GetLength());
-		result.boundsLow = result.boundsHigh = cinema::Vector(0.0);
 		for (maxon::Int i = 0; i < copies.matrices.GetCount(); ++i)
 		{
 			const cinema::Vector p = copies.matrices[i].off;
@@ -488,16 +599,33 @@ private:
 			const cinema::Vector high = p + cinema::Vector(size);
 			result.boundsLow = i == 0 ? low : cinema::Vector(maxon::Min(result.boundsLow.x, low.x), maxon::Min(result.boundsLow.y, low.y), maxon::Min(result.boundsLow.z, low.z));
 			result.boundsHigh = i == 0 ? high : cinema::Vector(maxon::Max(result.boundsHigh.x, high.x), maxon::Max(result.boundsHigh.y, high.y), maxon::Max(result.boundsHigh.z, high.z));
+		}
+	}
+
+	// Publishes @p result with what Draw needs of it: the copies drawn (the display rate's share, spread evenly over all
+	// of them: copy i is drawn when the fraction of i times the golden ratio is below the rate), their places and colours.
+	maxon::Result<void> Publish(const cinema::BaseObject* op, const ScatterResultRef& result)
+	{
+		iferr_scope;
+		maxon::StrongRef<ScatterDrawing> drawing = NewObj(ScatterDrawing) iferr_return;
+		drawing->result = result;
+		const maxon::Float64 rate = maxon::Clamp01(GetFloatParameter(op, CYCLESSCATTER_DISPLAY_RATE, 1.0));
+		const ScatterCopies& copies = result->copies;
+		for (maxon::Int i = 0; i < copies.matrices.GetCount(); ++i)
+		{
 			const maxon::Float64 spread = maxon::Float64(i) * 0.6180339887498949;
 			if (rate < 1.0 && spread - maxon::Floor(spread) >= rate)
 				continue;
-			result.drawCopies.Append(i) iferr_return;
-			result.drawPoints.Append(cinema::Vector32(p)) iferr_return;
+			drawing->copies.Append(i) iferr_return;
+			drawing->points.Append(cinema::Vector32(copies.matrices[i].off)) iferr_return;
 			const cinema::Vector c = ClampColor(copies.colors[i]);
-			result.drawColors.Append(maxon::Float32(c.x)) iferr_return;
-			result.drawColors.Append(maxon::Float32(c.y)) iferr_return;
-			result.drawColors.Append(maxon::Float32(c.z)) iferr_return;
+			drawing->colors.Append(maxon::Float32(c.x)) iferr_return;
+			drawing->colors.Append(maxon::Float32(c.y)) iferr_return;
+			drawing->colors.Append(maxon::Float32(c.z)) iferr_return;
 		}
+		maxon::ScopedLock guard(_publishLock);
+		_published = result;
+		_drawing = std::move(drawing);
 		return maxon::OK;
 	}
 
@@ -505,11 +633,14 @@ private:
 	maxon::StrongRef<ScatterCloneRoot> _cloneRoot;              ///< the clones of the children (shared with the results made from them)
 	maxon::BaseArray<cinema::BaseObject*> _cloneOfChild;        ///< per child, its clone in _cloneRoot (null: none)
 	maxon::UInt64 _builtDependencies = 0;     ///< what the copies were computed from
+	cinema::BaseContainer _builtSettings;     ///< the object's data they were computed from (SplitSettings)
+	cinema::BaseContainer _builtDisplay;      ///< the Display tab's values at the last look
 	maxon::Bool _built = false;
 	maxon::Int _builds = 0;
 	// Shared between threads.
-	mutable maxon::Spinlock _publishLock;     ///< guards _published (held only to copy the reference)
+	mutable maxon::Spinlock _publishLock;     ///< guards _published and _drawing (held only to copy the references)
 	ScatterResultRef _published;              ///< the last result computed in full
+	ScatterDrawingRef _drawing;               ///< what the viewport draws of it
 	maxon::Spinlock _computeLock;             ///< held while the copies are computed (ComputeScatter)
 	maxon::AtomicInt _evaluations;
 };

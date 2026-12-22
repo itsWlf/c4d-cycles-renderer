@@ -25,6 +25,7 @@
 #include "../sdk_compat.h"
 #include "coords.h"
 #include "crs_builder_impl.h"
+#include "parameters.h"
 
 namespace cyclesrender
 {
@@ -67,8 +68,9 @@ maxon::Result<void> CrsBuilder::Count(const maxon::Char* what, maxon::Int count)
 maxon::Result<void> CrsBuilder::LeftOut(const maxon::String& sentence)
 {
 	iferr_scope;
-	if (!_result.leftOut.Contains(sentence))
+	if (!_said.Contains(sentence))
 	{
+		_said.Insert(sentence) iferr_return;
 		_result.leftOut.Append(sentence) iferr_return;
 	}
 	return maxon::OK;
@@ -76,8 +78,9 @@ maxon::Result<void> CrsBuilder::LeftOut(const maxon::String& sentence)
 
 // ---- The header's values -----------------------------------------------------------------------------------------
 
-CrsBuilder::CrsBuilder(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors)
-	: _doc(doc), _file(file), _result(result), _nodeColors(nodeColors), _writer(true)
+CrsBuilder::CrsBuilder(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors, maxon::Bool ownDocument,
+	cinema::BaseThread* cancel)
+	: _doc(doc), _file(file), _result(result), _nodeColors(nodeColors), _ownDocument(ownDocument), _cancel(cancel), _writer(true)
 {
 }
 
@@ -103,6 +106,11 @@ maxon::Bool CrsBuilder::Switch(maxon::Int item, const maxon::Char* key, maxon::B
 	return Number(item, key, fallback ? 1.0 : 0.0) != 0.0;
 }
 
+maxon::Int32 CrsBuilder::IntIn(maxon::Int item, const maxon::Char* key, maxon::Int32 low, maxon::Int32 high, maxon::Int32 fallback) const
+{
+	return maxon::Int32(maxon::ClampValue(Number(item, key, maxon::Float64(fallback)), maxon::Float64(low), maxon::Float64(high)));
+}
+
 maxon::String CrsBuilder::NameOf(maxon::Int item) const
 {
 	const maxon::String name = Text(item, "name");
@@ -114,9 +122,11 @@ const maxon::Char* CrsBuilder::BlobBytes(maxon::Int item, maxon::Int value, maxo
 	bytes = 0;
 	if (_tree.Kind(value) != JsonTree::KIND::NUMBER || _tree.Kind(Member(item, "blobs")) != JsonTree::KIND::NUMBER)
 		return nullptr;
-	const maxon::Int index = maxon::Int(Number(item, "blobs")) + maxon::Int(_tree.Number(value));
-	if (index < 0 || index >= _file.blobStart.GetCount())
+	// (Compared before it is cast: a damaged file may hold a number no integer holds.)
+	const maxon::Float64 number = Number(item, "blobs") + _tree.Number(value);
+	if (!(number >= 0.0) || number >= maxon::Float64(_file.blobStart.GetCount()))
 		return nullptr;
+	const maxon::Int index = maxon::Int(number);
 	bytes = _file.blobLength[index];
 	return _file.bytes.GetFirst() + _file.blobStart[index];
 }
@@ -213,13 +223,7 @@ maxon::Result<void> CrsBuilder::Place(cinema::BaseObject* op, maxon::Int item, c
 	{
 		cinema::BaseObject** const found = _objects.FindValue(Text(item, "parent"));
 		if (found)
-		{
 			parent = *found;
-		}
-		else
-		{
-			LeftOut(FormatString("\"@\": its parent \"@\" is not in the file before it; it is at the top of the hierarchy.", NameOf(item), Text(item, "parent"))) iferr_return;
-		}
 	}
 	if (parent)
 	{
@@ -235,6 +239,10 @@ maxon::Result<void> CrsBuilder::Place(cinema::BaseObject* op, maxon::Int item, c
 	// The file's matrix is the world's: the local one follows from the parent's.
 	op->SetMg(mg);
 	_objects.Insert(Text(item, "id"), op) iferr_return;
+	if (!parent && Has(item, "parent"))
+	{
+		LeftOut(FormatString("\"@\": its parent \"@\" is not in the file before it; it is at the top of the hierarchy.", NameOf(item), Text(item, "parent"))) iferr_return;
+	}
 	return maxon::OK;
 }
 
@@ -243,27 +251,88 @@ static maxon::String SlotName(maxon::Int slot)
 	return FormatString("Slot @", slot + 1);
 }
 
+// Whether @p above (nullptr: nothing) or an object above it hands a material to what is below it: a texture tag counts for
+// everything below its object, on top of which an object's own tags lie (scene_exporter.cpp, ExtendStack).
+static maxon::Bool HandsMaterialDown(cinema::BaseObject* above)
+{
+	for (; above; above = above->GetUp())
+	{
+		for (cinema::BaseTag* tag = above->GetFirstTag(); tag; tag = tag->GetNext())
+		{
+			if (tag->IsInstanceOf(Ttexture) && static_cast<cinema::TextureTag*>(tag)->GetMaterial())
+				return true;
+		}
+	}
+	return false;
+}
+
+// Blender's default surface: a Diffuse BSDF of 0.8, which is what Cycles renders for a slot without a material.
+maxon::Result<cinema::BaseMaterial*> CrsBuilder::DefaultMaterial()
+{
+	iferr_scope;
+	if (_defaultTried)
+		return _defaultMaterial;
+	_defaultTried = true;
+	TranslatedMaterial translated;
+	translated.name = "No Material"_s;
+	const maxon::Int surface = translated.graph.Add("ShaderNodeBsdfDiffuse") iferr_return;
+	translated.graph.SetInput(surface, "Color", cinema::Vector(0.8));
+	const maxon::Int output = translated.graph.Add("ShaderNodeOutputMaterial") iferr_return;
+	translated.graph.Link(NodeOutput { surface, "BSDF"_s }, output, "Surface") iferr_return;
+	CyclesGraphOptions options;
+	options.colors = _nodeColors;
+	ConvertReport report;
+	maxon::Result<cinema::BaseMaterial*> written = WriteCyclesMaterial(*_exporter, translated, options, report);
+	if (written == maxon::FAILED || !written.GetValue())
+	{
+		LeftOut("Blender's default material could not be made: an object without a material takes the one of the object above it."_s) iferr_return;
+		return _defaultMaterial;
+	}
+	_defaultMaterial = written.GetValue();
+	_doc->InsertMaterial(_defaultMaterial, _lastMaterial);
+	_lastMaterial = _defaultMaterial;
+	Count("materials for slots without one") iferr_return;
+	return _defaultMaterial;
+}
+
 // One texture tag per material slot; with several slots each restricted to the slot's polygon selection.
 maxon::Result<void> CrsBuilder::AssignMaterials(cinema::BaseObject* op, maxon::Int item, maxon::Int slots)
 {
 	iferr_scope;
 	const maxon::Int list = Member(item, "materials");
-	maxon::Int slot = 0;
-	for (maxon::Int entry = _tree.First(list); entry != NOTOK; entry = _tree.Next(entry), ++slot)
+	const maxon::Bool inherits = HandsMaterialDown(op->GetUp());
+	const maxon::Int count = maxon::Max(slots, _tree.Count(list));
+	maxon::Int entry = _tree.First(list);
+	for (maxon::Int slot = 0; slot < count; ++slot)
 	{
-		if (_tree.Kind(entry) != JsonTree::KIND::TEXT)
-			continue;   // an empty slot
-		cinema::BaseMaterial** const material = _materials.FindValue(_tree.Text(entry));
-		if (!material)
+		cinema::BaseMaterial* material = nullptr;
+		if (entry != NOTOK)
 		{
-			LeftOut(FormatString("\"@\": the material of slot @ was not built; the slot has none.", NameOf(item), slot + 1)) iferr_return;
-			continue;
+			if (_tree.Kind(entry) == JsonTree::KIND::TEXT)   // (null is an empty slot)
+			{
+				cinema::BaseMaterial** const found = _materials.FindValue(_tree.Text(entry));
+				if (found)
+				{
+					material = *found;
+				}
+				else
+				{
+					LeftOut(FormatString("\"@\": the material of slot @ was not built; the slot has none.", NameOf(item), slot + 1)) iferr_return;
+				}
+			}
+			entry = _tree.Next(entry);
 		}
+		if (!material && inherits && slot < slots)
+		{
+			material = DefaultMaterial() iferr_return;
+		}
+		if (!material)
+			continue;
 		cinema::TextureTag* const tag = cinema::TextureTag::Alloc();
 		if (!tag)
 			return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
 		op->InsertTag(tag, op->GetLastTag());
-		tag->SetMaterial(*material);
+		tag->SetMaterial(material);
 		tag->SetParameter(ConstDescIDLevel(TEXTURETAG_PROJECTION), TEXTURETAG_PROJECTION_UVW, cinema::DESCFLAGS_SET::NONE);
 		if (slots > 1)
 		{
@@ -273,26 +342,53 @@ maxon::Result<void> CrsBuilder::AssignMaterials(cinema::BaseObject* op, maxon::I
 	return maxon::OK;
 }
 
+// A field of an item's `visibility`, its parameter on the Cycles Object tag, and the value both have when nothing is said.
+struct VisibilityFlag
+{
+	const maxon::Char* key;
+	maxon::Int32 id;
+	maxon::Bool fallback;
+};
+
+static const VisibilityFlag VISIBILITY_FLAGS[] =
+{
+	{ "camera", CYCLESOBJECT_VISIBILITY_CAMERA, true }, { "diffuse", CYCLESOBJECT_VISIBILITY_DIFFUSE, true }, { "glossy", CYCLESOBJECT_VISIBILITY_GLOSSY, true },
+	{ "transmission", CYCLESOBJECT_VISIBILITY_TRANSMISSION, true }, { "volume_scatter", CYCLESOBJECT_VISIBILITY_VOLUME_SCATTER, true },
+	{ "shadow", CYCLESOBJECT_VISIBILITY_SHADOW, true }, { "holdout", CYCLESOBJECT_VISIBILITY_HOLDOUT, false },
+	{ "shadow_catcher", CYCLESOBJECT_VISIBILITY_SHADOW_CATCHER, false }
+};
+
+// Whether the nearest Cycles Object tag above @p op that sets the ray visibility hands it one that is not the default. That
+// tag sets every flag anew for its object and all below it (scene_exporter.cpp, InheritObjectTags).
+static maxon::Bool InheritsVisibility(cinema::BaseObject* op)
+{
+	for (cinema::BaseObject* above = op->GetUp(); above; above = above->GetUp())
+	{
+		const cinema::BaseTag* const tag = above->GetTag(ID_OBJECT_TAG);
+		if (!tag || !GetBoolParameter(tag, CYCLESOBJECT_VISIBILITY_ENABLE, false))
+			continue;
+		for (const VisibilityFlag& flag : VISIBILITY_FLAGS)
+		{
+			if (GetBoolParameter(tag, flag.id, flag.fallback) != flag.fallback)
+				return true;
+		}
+		return false;
+	}
+	return false;
+}
+
 // The item's `visibility` as a Cycles Object tag with its Visibility tab on.
 maxon::Result<void> CrsBuilder::ObjectTag(cinema::BaseObject* op, maxon::Int item)
 {
 	iferr_scope;
 	const maxon::Int visibility = Member(item, "visibility");
-	if (_tree.Kind(visibility) != JsonTree::KIND::OBJECT)
+	if (_tree.Kind(visibility) != JsonTree::KIND::OBJECT && !InheritsVisibility(op))
 		return maxon::OK;
 	cinema::BaseTag* const tag = op->MakeTag(ID_OBJECT_TAG);
 	if (!tag)
 		return LeftOut(FormatString("\"@\": the Cycles Object tag could not be made; its ray visibility is not set.", NameOf(item)));
-	struct Flag { const maxon::Char* key; maxon::Int32 id; maxon::Bool fallback; };
-	const Flag flags[] =
-	{
-		{ "camera", CYCLESOBJECT_VISIBILITY_CAMERA, true }, { "diffuse", CYCLESOBJECT_VISIBILITY_DIFFUSE, true }, { "glossy", CYCLESOBJECT_VISIBILITY_GLOSSY, true },
-		{ "transmission", CYCLESOBJECT_VISIBILITY_TRANSMISSION, true }, { "volume_scatter", CYCLESOBJECT_VISIBILITY_VOLUME_SCATTER, true },
-		{ "shadow", CYCLESOBJECT_VISIBILITY_SHADOW, true }, { "holdout", CYCLESOBJECT_VISIBILITY_HOLDOUT, false },
-		{ "shadow_catcher", CYCLESOBJECT_VISIBILITY_SHADOW_CATCHER, false }
-	};
 	tag->SetParameter(ConstDescIDLevel(CYCLESOBJECT_VISIBILITY_ENABLE), true, cinema::DESCFLAGS_SET::NONE);
-	for (const Flag& flag : flags)
+	for (const VisibilityFlag& flag : VISIBILITY_FLAGS)
 	{
 		tag->SetParameter(CreateDescID(cinema::DescLevel(flag.id)), Switch(visibility, flag.key, flag.fallback), cinema::DESCFLAGS_SET::NONE);
 	}
@@ -424,7 +520,11 @@ maxon::Result<maxon::Int> CrsBuilder::MeshNgons(maxon::Int item, cinema::Polygon
 	iferr_scope;
 	const maxon::Int32 plainCount = op->GetPolygonCount();
 	const maxon::Int32 pointCount = op->GetPointCount();
-	cinema::PolygonObject* const copy = static_cast<cinema::PolygonObject*>(op->GetClone(cinema::COPYFLAGS::NONE, nullptr));
+	cinema::PolygonObject* copy = static_cast<cinema::PolygonObject*>(op->GetClone(cinema::COPYFLAGS::NONE, nullptr));
+	finally
+	{
+		cinema::PolygonObject::Free(copy);
+	};
 	maxon::Bool made = false;
 	if (copy)
 	{
@@ -463,10 +563,9 @@ maxon::Result<maxon::Int> CrsBuilder::MeshNgons(maxon::Int item, cinema::Polygon
 	{
 		cinema::PolygonObject::Free(op);
 		op = copy;
+		copy = nullptr;
 		return ngonFaces.GetCount();
 	}
-	cinema::PolygonObject* unused = copy;
-	cinema::PolygonObject::Free(unused);
 
 	// Fans of triangles instead.
 	const maxon::Int32 first = maxon::Int32(polygons.GetCount());
@@ -496,6 +595,9 @@ static const maxon::Float64 SLOTS_MAXIMUM = 32767.0;
 maxon::Result<void> CrsBuilder::MeshItem(maxon::Int item)
 {
 	iferr_scope;
+	// (A second mesh in the place of the first would leave the objects built of the first as its Instances.)
+	if (_meshes.FindValue(Text(item, "id")))
+		return LeftOut(FormatString("The mesh \"@\" is in the file more than once; the first one is built.", Text(item, "id")));
 	maxon::Int pointFloats = 0, cornerCount = 0, faceCount = 0;
 	const maxon::Float32* const points = Blob<maxon::Float32>(item, "points", pointFloats);
 	const maxon::Int32* const cornerVerts = Blob<maxon::Int32>(item, "corner_verts", cornerCount);
@@ -645,7 +747,7 @@ maxon::Result<void> CrsBuilder::MeshTags(maxon::Int item, cinema::PolygonObject*
 		}
 		else
 		{
-			op->InsertTag(tag, lastUv ? lastUv : nullptr);
+			op->InsertTag(tag, lastUv);
 			lastUv = tag;
 		}
 		if (!lastUv)
@@ -670,8 +772,16 @@ maxon::Result<void> CrsBuilder::MeshTags(maxon::Int item, cinema::PolygonObject*
 			return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
 		tag->SetName(_tree.Text(_tree.Member(color, "name"_s)));
 		op->InsertTag(tag, op->GetLastTag());
-		if (!perPoint)
-			tag->SetPerPointMode(false);
+		if (!perPoint && !tag->SetPerPointMode(false))
+		{
+			// Still a value per point: the values per corner below would not fit its data.
+			cinema::VertexColorTag* unused = tag;
+			tag->Remove();
+			cinema::VertexColorTag::Free(unused);
+			LeftOut(FormatString("The mesh \"@\": a Vertex Color tag did not take the colour attribute \"@\" per face corner; it is left out.", meshName,
+				_tree.Text(_tree.Member(color, "name"_s)))) iferr_return;
+			continue;
+		}
 		cinema::VertexColorHandle handle = tag->GetDataAddressW();
 		if (perPoint)
 		{
@@ -754,20 +864,21 @@ maxon::Result<void> CrsBuilder::MeshTags(maxon::Int item, cinema::PolygonObject*
 	const maxon::Int slots = maxon::Int(maxon::ClampValue(Number(item, "slots", 1.0), 1.0, SLOTS_MAXIMUM));
 	maxon::Int indexCount = 0;
 	const maxon::Int32* const indices = Blob<maxon::Int32>(item, "material_indices", indexCount);
+	maxon::BaseArray<cinema::BaseSelect*> selections;
 	for (maxon::Int slot = 0; slots > 1 && slot < slots; ++slot)
 	{
 		cinema::SelectionTag* const tag = cinema::SelectionTag::Alloc(Tpolygonselection);
 		if (!tag)
 			return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
-		cinema::BaseSelect* const select = tag->GetWritableBaseSelect();
-		for (maxon::Int32 i = 0; select && i < polygonCount; ++i)
-		{
-			const maxon::Int32 index = indices && faces[i] < indexCount ? indices[faces[i]] : 0;
-			if (index == slot)
-				select->Select(i);
-		}
 		tag->SetName(SlotName(slot));
 		op->InsertTag(tag, op->GetLastTag());
+		selections.Append(tag->GetWritableBaseSelect()) iferr_return;
+	}
+	for (maxon::Int32 i = 0; selections.IsPopulated() && i < polygonCount; ++i)
+	{
+		const maxon::Int32 index = indices && faces[i] < indexCount ? indices[faces[i]] : 0;
+		if (index >= 0 && index < selections.GetCount() && selections[index])
+			selections[index]->Select(i);
 	}
 	return maxon::OK;
 }
@@ -790,15 +901,22 @@ maxon::Result<void> CrsBuilder::ObjectItem(maxon::Int item)
 		return Count("nulls");
 	}
 	// A second object of one mesh with the same materials is an Instance of the first (Blender's linked duplicates), unless
-	// the first has objects below it, which an Instance would show too.
+	// the first has objects below it, which an Instance would show too. Nor is an object with
+	// an empty slot one where an object above it would hand the Instance its material.
 	const maxon::String materials = _tree.Source(Member(item, "materials"));
 	const CrsFirstObject* const first = _firstOfMesh.FindValue(meshId);
-	if (first && first->materials == materials && !_parents.Contains(first->id) && !Has(item, "visibility") && !Has(item, "properties"))
+	maxon::Bool emptySlot = _tree.Count(Member(item, "materials")) < mesh->slots;
+	for (maxon::Int entry = _tree.First(Member(item, "materials")); entry != NOTOK; entry = _tree.Next(entry))
+		emptySlot = emptySlot || !_materials.FindValue(_tree.Text(entry));
+	cinema::BaseObject** const parent = _objects.FindValue(Text(item, "parent"));
+	const maxon::Bool takesParents = emptySlot && parent && HandsMaterialDown(*parent);
+	if (first && first->materials == materials && !takesParents && !_parents.Contains(first->id) && !Has(item, "visibility") && !Has(item, "properties"))
 	{
 		cinema::BaseObject* const instance = cinema::BaseObject::Alloc(Oinstance);
 		if (!instance)
 			return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
 		Place(instance, item, ObjectMatrix(m)) iferr_return;
+		ObjectTag(instance, item) iferr_return;
 		cinema::GeData link;
 		link.SetBaseList2D(first->op);
 		instance->SetParameter(ConstDescIDLevel(INSTANCEOBJECT_LINK), link, cinema::DESCFLAGS_SET::NONE);
@@ -811,7 +929,8 @@ maxon::Result<void> CrsBuilder::ObjectItem(maxon::Int item)
 	AssignMaterials(op, item, mesh->slots) iferr_return;
 	ObjectTag(op, item) iferr_return;
 	UserData(op, item) iferr_return;
-	if (!first)
+	// (An Instance shows the first object's own visibility and user data as well: one that has either is not a first.)
+	if (!first && !Has(item, "visibility") && !Has(item, "properties"))
 	{
 		CrsFirstObject entry;
 		entry.op = op;
@@ -895,6 +1014,7 @@ maxon::Result<void> CrsBuilder::VolumeItem(maxon::Int item)
 	if (!op)
 		return LeftOut(FormatString("The volume \"@\": a Volume Loader could not be made; it is left out.", NameOf(item)));
 	Place(op, item, VolumeMatrix(m)) iferr_return;
+	ObjectTag(op, item) iferr_return;
 	const maxon::String path = ResolvePath(Text(item, "path"));
 	op->SetParameter(ConstDescIDLevel(ID_VOLUMESEQUENCE_PATH), cinema::Filename(path), cinema::DESCFLAGS_SET::NONE);
 	// One unit of the file is a metre, as Blender reads it.
@@ -917,9 +1037,15 @@ maxon::Result<void> CrsBuilder::VolumeItem(maxon::Int item)
 	{
 		// Without a material Blender renders a volume with its default volume shader (a Principled Volume as it is added:
 		// density 1, grey 0.5), which the Cycles Object tag's Volume tab holds at its defaults.
-		cinema::BaseTag* const tag = op->MakeTag(ID_OBJECT_TAG);
+		cinema::BaseTag* const own = op->GetTag(ID_OBJECT_TAG);
+		cinema::BaseTag* const tag = own ? own : op->MakeTag(ID_OBJECT_TAG);
 		if (tag)
 			tag->SetParameter(ConstDescIDLevel(CYCLESOBJECT_VOLUME_ENABLE), true, cinema::DESCFLAGS_SET::NONE);
+		if (HandsMaterialDown(op->GetUp()))
+		{
+			LeftOut(FormatString("The volume \"@\" has no material and hangs below an object that has one: Blender renders it with its default volume, here it takes the "
+				"material of the object above it.", NameOf(item))) iferr_return;
+		}
 	}
 	return Count("Volume Loaders");
 }
@@ -1006,6 +1132,7 @@ maxon::Result<void> CrsBuilder::CurvesItem(maxon::Int item)
 		}
 	}
 	AssignMaterials(hair, item, 1) iferr_return;
+	ObjectTag(hair, item) iferr_return;
 	Count("Hair objects") iferr_return;
 	return Count("guides in them", count);
 }
@@ -1053,19 +1180,31 @@ maxon::Result<void> CrsBuilder::PointCloudItem(maxon::Int item)
 maxon::Result<void> CrsBuilder::Build()
 {
 	iferr_scope;
+	// (Until the header is known to be one, an error is the file's: the command line has an exit code of its own for it.)
+	_result.unreadable = true;
 	_tree.Parse(_file.header) iferr_return;
 	if (_tree.Kind(0) != JsonTree::KIND::OBJECT || Text(0, "op") != "scene_file"_s)
 		return maxon::IllegalArgumentError(MAXON_SOURCE_LOCATION, "the file's header is not that of a Cycles Render Scene (its \"op\" is not \"scene_file\")"_s);
+	_result.unreadable = false;
 
 	const maxon::Float64 metresPerUnit = Coords::FromDocument(_doc).GetScale();
 	_unitsPerMetre = metresPerUnit > 0.0 ? 1.0 / metresPerUnit : 100.0;
 	const maxon::Int render = Member(0, "render");
-	_width = maxon::Int(Number(render, "width", 0.0));
-	_height = maxon::Int(Number(render, "height", 0.0));
+	// Within Blender's own limits: 65536 pixels, and pixels up to 200 times as wide as high or as high as wide.
+	_width = IntIn(render, "width", 0, 65536, 0);
+	_height = IntIn(render, "height", 0, 65536, 0);
 	_pixelAspect = Number(render, "pixel_aspect", 1.0);
+	if (!(_pixelAspect >= 1.0 / 200.0 && _pixelAspect <= 200.0))
+	{
+		LeftOut("The file's pixel aspect is not one Blender has; the picture has square pixels."_s) iferr_return;
+		_pixelAspect = 1.0;
+	}
 
 	// The document's colours first: the material exporter reads them once, and a picture's colour space is chosen by them.
-	ColourManagement(Member(0, "settings")) iferr_return;
+	if (_ownDocument)
+	{
+		ColourManagement(Member(0, "settings")) iferr_return;
+	}
 	_exporter = NewObj(MaterialExporter, _writer, _doc) iferr_return;
 
 	const maxon::Int report = Member(0, "report");
@@ -1084,6 +1223,8 @@ maxon::Result<void> CrsBuilder::Build()
 	}
 	for (maxon::Int item = _tree.First(items); item != NOTOK; item = _tree.Next(item))
 	{
+		if (_cancel && _cancel->TestBreak())
+			return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
 		const maxon::String kind = Text(item, "kind");
 		if (kind == "image"_s)
 		{
@@ -1143,16 +1284,25 @@ maxon::Result<void> CrsBuilder::Build()
 	{
 		LightLinking(pending) iferr_return;
 	}
-	Settings() iferr_return;
+	if (_ownDocument)
+	{
+		Settings() iferr_return;
+	}
+	else
+	{
+		LeftOut("The file is added to a scene that is there: its render settings, colour management, picture size, frame rate, frame and active camera are left out, and its "
+			"colours are taken as they are written."_s) iferr_return;
+	}
 	return maxon::OK;
 }
 
-maxon::Result<void> BuildCrsDocument(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors)
+maxon::Result<void> BuildCrsDocument(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors, maxon::Bool ownDocument,
+	cinema::BaseThread* cancel)
 {
 	iferr_scope;
 	if (!doc)
 		return maxon::NullptrError(MAXON_SOURCE_LOCATION);
-	CrsBuilder builder(doc, file, result, nodeColors);
+	CrsBuilder builder(doc, file, result, nodeColors, ownDocument, cancel);
 	builder.Build() iferr_return;
 	return maxon::OK;
 }

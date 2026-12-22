@@ -85,10 +85,10 @@ constexpr cinema::VIDEOPOSTINFO RENDERER_INFO = cinema::VIDEOPOSTINFO::NONE;
 
 /// The grey that Cinema 4D's own renderers give an object without a material in a document with
 /// OCIO colour management, in render space. Measured with the Standard renderer (a plane under an
-/// infinite light, 2026-11-16): 2026.3 and 2027.0 take the 80 % grey as sRGB, 0.604 in linear
+/// infinite light): 2026.3 and 2027.0 take the 80 % grey as sRGB, 0.604 in linear
 /// light; 2024.5 takes it as it stands, 0.8 (its picture is 1.3 times as bright; the highlight is
-/// the same). With "Basic" colour management all of them give 0.604. 2025 [untested: its
-/// installation here has no Python] is taken to be like 2026.
+/// the same). With "Basic" colour management all of them give 0.604. 2025 is taken to be like 2026
+/// [untested].
 #if API_VERSION >= 2025000
 constexpr maxon::Float DEFAULT_GREY_OCIO = 0.604;
 #else
@@ -97,9 +97,8 @@ constexpr maxon::Float DEFAULT_GREY_OCIO = 0.8;
 
 /// Whether the Redshift that comes with this Cinema 4D takes a colour port's value as straight
 /// (colour and alpha apart) or as already multiplied by its alpha. Measured with Color Composite and
-/// Color Layer on colours with alpha below 1 (the test `redshift_nodes` of the local suite, 2026-11-16): the
-/// Redshift of 2027.0 multiplies (0.6 at alpha 0.8 composites as 0.48), those of 2026.3 and 2024.5
-/// do not (as 0.6). 2025 [untested: no Python here] is taken to be like 2026. A Redshift updated
+/// Color Layer on colours with alpha below 1: the Redshift of 2027.0 multiplies (0.6 at alpha 0.8 composites
+/// as 0.48), those of 2026.3 and 2024.5 do not (as 0.6). 2025 is taken to be like 2026 [untested]. A Redshift updated
 /// apart from Cinema 4D may differ [untested].
 #if API_VERSION >= 2027000
 constexpr maxon::Bool REDSHIFT_STRAIGHT_COLORS = true;
@@ -133,7 +132,8 @@ template <typename RESULT> MAXON_ATTRIBUTE_FORCE_INLINE auto OptOrDefault(RESULT
 
 /// An OCIO converter for the document's settings. From the 2025 SDK on an existing converter
 /// (previous, may be null) is initialised again; the 2024 SDK can only make a new one, so
-/// previous is deleted there. Either way the caller keeps only the returned converter.
+/// previous is deleted there. Either way the caller keeps only the returned converter. After an error
+/// previous must not be used again: it is gone with the 2024 SDK, and the others do not say what became of it.
 inline maxon::Result<cinema::OcioConverter*> InitOcioConverter(const cinema::BaseDocument* doc, cinema::OcioConverter* previous)
 {
 #if API_VERSION >= 2025000
@@ -210,8 +210,8 @@ inline CommandNodePath ToCommandNodePath(const maxon::NodePath& path)
 /// (temporary)": PREF_NAVIGATION_CTRLCMD_MODIFIER and PREF_NAVIGATION_CTRLCMD_TRACKBALL of
 /// description/prefsnavigation.h from the 2026 SDK on; the 2024 and 2025 SDKs do not name them, but
 /// Cinema 4D 2024.5 has the preference (measured: it reads 1065919, and Ctrl's trackball works as in
-/// 2027; the test `ipr_navigate` of the local suite). The IPR's navigation reads it by its number in every version
-/// (ipr/ipr_navigation.cpp); 2025 [untested: no Python there] is taken to have it too.
+/// 2027). The IPR's navigation reads it by its number in every version
+/// (ipr/ipr_navigation.cpp); 2025 is taken to have it too [untested].
 constexpr maxon::Int32 NAVIGATION_CTRL_MODIFIER = 1065917;
 constexpr maxon::Int32 NAVIGATION_CTRL_TRACKBALL = 1065918;
 

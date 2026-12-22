@@ -45,7 +45,11 @@ maxon::Result<void> ImagerChain::AppendLayer(const maxon::Char* effectName, maxo
 	iferr_scope;
 	const ImagerEffect* const effect = FindImagerEffect(maxon::String(effectName), source);
 	if (!effect)
+	{
+		// The generated table lost or renamed an effect: said in the console, as a tag's unknown layer.
+		unknown.Append(name) iferr_return;
 		return maxon::OK;
+	}
 	Layer layer;
 	layer.effect = effect;
 	layer.name = name;
@@ -116,7 +120,7 @@ maxon::Result<ImagerChain> ImagerChain::Read(const cinema::BaseObject* camera, c
 	chain.redshiftLayers = chain.layers.GetCount() - chain.octaneLayers;
 	if (chain.redshiftLayers > 0)
 	{
-		// Redshift's rendering space (1502): "ACEScg" by default and in every parity scene.
+		// Redshift's rendering space (1502): "ACEScg" by default.
 		const cinema::BaseVideoPost* const post = FindRedshiftRenderer(camera->GetDocument());
 		const maxon::String space = post ? GetStringParameter(post, REDSHIFT_RENDERER_OCIO_RENDER_SPACE) : maxon::String();
 		chain.redshiftAcescg = space.IsEmpty() || space == "ACEScg"_s;

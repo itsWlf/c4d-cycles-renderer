@@ -23,7 +23,7 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 /// A fingerprint of the settings of @p shader and of every shader inside it, folded into @p hash: made
 /// from the settings as Cinema 4D would save them (links count by the type and name of what they point
-/// to), so the same shader in the copy of the document a render works on gives the same fingerprint,
+/// to, and by its points where that is an object of points), so the same shader in the copy of the document a render works on gives the same fingerprint,
 /// and a changed value (a gradient's knot) another one. A bitmap shader counts with the time its file
 /// was last changed. Used for baked textures (MaterialExporter::GetBakedImageId) and the Cycles Fog's
 /// texture grid (scene/fog_export.h).
@@ -49,13 +49,15 @@ struct TextureMapping
 	maxon::Float64 lengthX = 1.0;      ///< 1 / tiles
 	maxon::Float64 lengthY = 1.0;
 	maxon::Bool tile = true;
+	maxon::Int32 side = 0;             ///< TEXTURETAG_SIDE_...; 0 is both sides. Not translated, only named
+	maxon::Bool seamless = false;      ///< every other tile mirrored. Not translated, only named
 	cinema::Matrix ml;                 ///< the tag's texture axes, in the object's space (projections other than UVW)
 
 	/// The settings of @p tag; for nullptr the plain UVW mapping.
 	static TextureMapping Read(const cinema::BaseTag* tag);
 	/// True when textures simply follow the UV coordinates.
 	maxon::Bool IsPlain() const;
-	/// A text that differs when the mapping does.
+	/// A text that differs when the mapping does in what is translated of it (side and seamless are not).
 	maxon::String GetKey() const;
 };
 
@@ -290,7 +292,8 @@ public:
 
 	//----------------------------------------------------------------------------------------
 	/// The id of the `image` item for a bitmap shader, or an empty string when @p shader is
-	/// not a bitmap shader with a file name. Empty as well for colours that Blender cannot load
+	/// not a bitmap shader with a file name. A movie or an image sequence is sent as its one file, with a warning.
+	/// Empty as well for colours that Blender cannot load
 	/// as Cinema 4D reads them (DocumentColors::ImageColorSpace gives no colour space): bake
 	/// the shader instead (GetBakedImageId), which gives exactly what Cinema 4D calculates with.
 	/// @param[in] colorData  True for colours (colour-managed), false for data such as bump heights.

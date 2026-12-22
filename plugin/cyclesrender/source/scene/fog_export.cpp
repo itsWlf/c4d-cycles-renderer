@@ -359,14 +359,26 @@ maxon::Result<maxon::Bool> ExportFogGrid(SceneWriter& writer, const Coords& coor
 			if (sampler)
 				cinema::C4DNoise::Free(sampler);
 		};
-		if (sampler)
-			sampler->InitFbm(21, 2.1, 0.5);
+		if (sampler && !sampler->InitFbm(21, 2.1, 0.5))
+		{
+			writer.Warn(FormatString("Fog \"@\": Cinema 4D's noise could not be made; the fog is left out.", fog->GetName()));
+			return false;
+		}
+		maxon::BaseArray<maxon::Float32> values;
+		iferr (values.Resize(maxon::Int(nx) * ny * nz))
+		{
+			writer.Warn(FormatString("Fog \"@\": there is not enough memory for its voxel grid (@ x @ x @); the fog is left out.", fog->GetName(), nx, ny, nz));
+			return false;
+		}
 		FogTexture texture;
 		if (shader && !texture.Init(shader, doc, projection))
+		{
 			writer.Warn(FormatString("Fog \"@\": its texture \"@\" could not be prepared for sampling and is left out.", fog->GetName(), shader->GetName()));
+			// Kept under another key, so that the next export tries the texture again (and says so again) instead of
+			// taking this grid for the textured one.
+			key = ~key;
+		}
 		stats.textured = texture.IsActive();
-		maxon::BaseArray<maxon::Float32> values;
-		values.Resize(maxon::Int(nx) * ny * nz) iferr_return;
 		maxon::ParallelFor::Dynamic(0, maxon::Int(nz), [&](maxon::Int k)
 		{
 			for (maxon::Int32 j = 0; j < ny; ++j)

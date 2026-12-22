@@ -27,8 +27,7 @@ enum
 	// Depth of field (Blender's camera, Depth of Field panel)
 	// Checked: on, with this tab's values, whatever the render settings say. Unchecked (the
 	// default, as Blender's): no depth of field for this camera, whatever its own values and the
-	// render settings say. (Until the maintainer's decision of 2026-11-12 this id was a choice of
-	// three; the tag was never released.)
+	// render settings say.
 	CYCLESCAMERA_DOF_ENABLE = 1000,
 	CYCLESCAMERA_DOF_FOCUS_OBJECT = 1001,      // its distance along the camera's view axis replaces the focus distance
 	CYCLESCAMERA_DOF_FOCUS_DISTANCE = 1002,    // document units
@@ -81,7 +80,7 @@ enum
 	CYCLESCAMERA_LENS_CUSTOM_CODE = 1121,      // text: the script
 	CYCLESCAMERA_LENS_CUSTOM_PARAMETERS = 1122, // text: the parameters' values
 
-	// The Color tab (0.3.0; the four after Exposure since 2026-12-01, after the Imager of
+	// The Color tab (0.3.0; the four after Exposure as in the Imager of
 	// OctaneRender's camera tag): the camera's base colour correction, applied to the scene-linear
 	// picture before the Imager's layers and before the view transform, whatever the Imager's switch
 	// says, in the order of these ids (docs/architecture.md, decision 48). 1300 to 1399 are kept for

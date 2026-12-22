@@ -12,6 +12,7 @@
 #include "tcyclescamera.h"
 
 #include "../ids.h"
+#include "../nodespace/path_commands.h"
 #include "camera_tag.h"
 #include "imager_tab.h"
 
@@ -139,7 +140,7 @@ public:
 	}
 
 	// The depth of field settings count only while "Depth of Field" is checked; the focus distance
-	// not while a focus object is set, whose distance counts instead (the maintainer, 2026-11-12).
+	// not while a focus object is set, whose distance counts instead.
 	virtual cinema::Bool GetDEnabling(const cinema::GeListNode* node, const cinema::DescID& id, const cinema::GeData& data,
 		cinema::DESCFLAGS_ENABLE flags, const cinema::BaseContainer* itemdesc) const override
 	{
@@ -168,7 +169,7 @@ public:
 		maxon::Float64 distance = 0.0;
 		if (!CameraFocusDistance(camera, distance))
 		{
-			const maxon::String message = FormatString("Cycles Render: the Cycles Camera tag on \"@\" sits on no camera; there is no focus distance to take.",
+			const maxon::String message = FormatString("Cycles Render: \"@\" is not a camera, so the Cycles Camera tag on it has no focus distance to take.",
 				camera ? camera->GetName() : maxon::String());
 			cinema::StatusSetText(message);
 			// (As a value, not as the format: an object's name may hold an "@".)
@@ -228,6 +229,23 @@ public:
 			const cinema::DescriptionPostSetValue* const set = static_cast<const cinema::DescriptionPostSetValue*>(data);
 			if (set->descid && set->descid->GetDepth() > 0)
 				ImagerParameterWasSet(item, (*set->descid)[0].id);
+		}
+		else if (item && (type == MSG_GETALLASSETS || type == MSG_MULTI_CLEARSUGGESTEDFOLDER))
+		{
+			// The script of a custom lens is an asset of the scene while the lens reads it: "Save Project with Assets" and
+			// Team Render take it along, and after the save only its name is kept, which is then found next to the document
+			// or in its "tex" folder.
+			cinema::BaseContainer& values = item->GetDataInstanceRef();
+			const cinema::Filename file = values.GetFilename(CYCLESCAMERA_LENS_CUSTOM_FILE);
+			if (values.GetInt32(CYCLESCAMERA_LENS_TYPE, CYCLESCAMERA_LENS_TYPE_CAMERA) == CYCLESCAMERA_LENS_TYPE_CUSTOM &&
+				values.GetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT) == CYCLESCAMERA_CUSTOM_SOURCE_FILE &&
+				file.IsPopulated() && !HasUrlScheme(file))
+			{
+				if (type == MSG_MULTI_CLEARSUGGESTEDFOLDER)
+					values.SetFilename(CYCLESCAMERA_LENS_CUSTOM_FILE, file.GetFile());
+				else if (data)
+					static_cast<cinema::AssetData*>(data)->Add(file, item, CYCLESCAMERA_LENS_CUSTOM_FILE);
+			}
 		}
 		return SUPER::Message(node, type, data);
 	}

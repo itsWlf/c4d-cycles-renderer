@@ -22,7 +22,8 @@ class MaterialExporter;
 /// shader node becomes the node-space node of its class, each parameter the port of its name, each wire the wire between
 /// those ports; a Cinema 4D shader wired into a Texture node's file becomes the file of that shader baked) and that material
 /// is translated as any Redshift node material (BuildRedshiftSurface, redshift_material.h). What cannot be copied (a node of
-/// another kind, a class the node space lacks) is named in the console.
+/// another kind, a class the node space lacks, a gradient, a Cinema 4D shader wired into anything but a file) is named in the
+/// console.
 ///
 /// @param[out] surface  The surface output of the nodes added to @p graph.
 /// @param[out] displacement  Where given: the output for the Material Output's Displacement, as BuildRedshiftSurface gives it.

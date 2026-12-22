@@ -55,6 +55,7 @@ struct OctaneEmission
 	cinema::Vector color;          ///< the constant colour, or the fallback beside @p colorOut
 	NodeOutput colorOut;           ///< a textured colour, or invalid
 	maxon::Float64 strength = 0.0; ///< the constant strength, or the fallback beside @p strengthOut
+	maxon::Bool transparent = true; ///< "Transparent emission": the surface's opacity dims the emission (measured with it on)
 	NodeOutput strengthOut;        ///< a strength computed in nodes (per object, one-sided), or invalid
 };
 
@@ -101,6 +102,24 @@ struct OctaneDisplacement
 /// Planck's luminance relative to 6500 K's over 3.863 without. An Octane light's blackbody is the same colour (scene/octane_light.h).
 cinema::Vector OctaneBlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize);
 
+/// How many shaders, Material Layers and materials are read for one worn material, a shared one counted each time it is used. A chain in
+/// which each shader reads the one before through two pins doubles with every shader, so the depth alone bounds no work; a material of
+/// hundreds of shaders stays far below this.
+static const maxon::Int OCTANE_VISITS_MAXIMUM = 20000;
+
+//----------------------------------------------------------------------------------------
+/// What the readers of one worn material and of the materials inside it share (OctaneShaders::Visit): the chain of what is being read
+/// just now, the outermost first, and how much was read.
+//----------------------------------------------------------------------------------------
+struct OctaneWork
+{
+	static const maxon::Int CHAIN_MAXIMUM = 128;            ///< more than the depth limits of the walks together allow
+
+	const cinema::BaseList2D* chain[CHAIN_MAXIMUM] = {};   ///< what is being read, the outermost first
+	maxon::Int chainCount = 0;                               ///< how many of @p chain count
+	maxon::Int visits = 0;                                   ///< how much was read in all
+};
+
 //----------------------------------------------------------------------------------------
 /// Translates the shaders of one Octane material, and names, once per material, whatever of it is not translated.
 /// Translated kinds (0.4.0): RGB Spectrum, Float, Image Texture (its file, colour space, legacy gamma, power, invert,
@@ -108,8 +127,9 @@ cinema::Vector OctaneBlackbodyColor(maxon::Float64 kelvin, maxon::Bool normalize
 /// Color Correction, Gradient, Comparison, the channel picker, merger, mapper and inverter, Checks, Falloff, Triplanar,
 /// Random Color, UVW Transform, RefShader, the reroutes and NodeGraph; the emissions and Round Edges for the material
 /// (Emission, RoundEdges); Noise, Turbulence, Marble, Ridged fractal and the Cinema 4D noise (look-alikes), the
-/// Sine, Triangle and Saw waves, Dirt and Curvature (look-alikes), W coordinate and Polygon side. Textures lie on the texture tag's projection, offset and tiles (MaterialExporter::GetCurrentMapping),
-/// which Octane follows as Cinema 4D does (measured). Every other Octane kind is named and stands for nothing: the channel's
+/// Sine, Triangle and Saw waves, Dirt and Curvature (look-alikes), W coordinate and Polygon side. Textures lie on the texture tag's
+/// projection, offset and tiles (MaterialExporter::GetCurrentMapping), which Octane follows as Cinema 4D does (measured for the offset
+/// and the tiles; the tag's projections are untested). Every other Octane kind is named and stands for nothing: the channel's
 /// own value counts.
 //----------------------------------------------------------------------------------------
 class OctaneShaders
@@ -135,7 +155,8 @@ public:
 	//----------------------------------------------------------------------------------------
 	/// The value of @p shader in linear Rec.709, its textures looked up at @p lookup (UV coordinates the caller computes: an
 	/// environment's direction, 0.4.0) instead of the UV map and the texture tag; a constant where it folds into one. Invalid
-	/// (named) when it cannot be translated. Colours are brought into the render space by the caller (Color, ToRenderSpace).
+	/// (named) when it cannot be translated. Colours are brought into the render space by the caller (Color, ToRenderSpace). A Cinema 4D
+	/// shader is looked up there too.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<OctaneValue> EvaluateAt(cinema::BaseShader* shader, const NodeOutput& lookup, const maxon::Char* channel);
 
@@ -177,7 +198,8 @@ public:
 	///   colour found by inverting Cycles' van de Hulst mapping, lowered as Octane's walk ending at its default depth darkens it), its
 	///   mean free path min(radius, 1) / density per channel in metres, its bias as a backward anisotropy;
 	/// - a Scattering medium under a diffuse transmission (@p diffuseTransmission) or dense (a scattering of 10 per metre or more) as the
-	///   subsurface too, from its coefficients, where @p subsurface allows (a surface that can scatter below itself);
+	///   subsurface too, from its coefficients, where @p subsurface allows (a surface that can scatter below itself; where it does not, a
+	///   Random Walk comes back as OctaneSurfaceMedium::subsurface without values, for the caller to name);
 	/// - a Volume Medium as in a volume object without a grid (Medium); any other kind named.
 	//----------------------------------------------------------------------------------------
 	maxon::Result<OctaneSurfaceMedium> SurfaceMedium(cinema::BaseShader* medium, maxon::Bool diffuseTransmission, maxon::Bool subsurface = true);
@@ -199,6 +221,36 @@ public:
 	/// another material (a Mix material's slot, which has shaders of its own for its console lines), which says so through SetWorn.
 	const cinema::BaseList2D* GetWorn() const { return _worn; }
 	void SetWorn(const cinema::BaseList2D* worn) { _worn = worn; }
+
+	/// Counts this reader's work with @p outer's, the reader of the material this one is inside of: a loop through both is seen, and
+	/// OCTANE_VISITS_MAXIMUM is for both together.
+	void ShareWork(const OctaneShaders& outer) { _work = outer._work; }
+
+	//----------------------------------------------------------------------------------------
+	/// While it lives, @p node (a shader, a Material Layer or a material) is being read: it stands in the chain, in which a second visit
+	/// to the same node is a loop. A visit that is a loop or comes after OCTANE_VISITS_MAXIMUM others must read nothing; the caller names
+	/// it.
+	//----------------------------------------------------------------------------------------
+	class Visit
+	{
+	public:
+		Visit(const OctaneShaders& shaders, const cinema::BaseList2D* node);
+		~Visit();
+
+		/// True when @p node is being read already: it is linked, through others, into itself.
+		maxon::Bool IsLoop() const { return _loop; }
+		/// True when the material has used up its visits.
+		maxon::Bool IsSpent() const { return _spent; }
+
+	private:
+		OctaneWork& _work;
+		maxon::Bool _loop = false;
+		maxon::Bool _spent = false;
+		maxon::Bool _listed = false;   ///< it stands in the chain
+	};
+
+	/// Names, once, that OCTANE_VISITS_MAXIMUM is reached.
+	void NameSpent();
 
 	/// An Octane colour as Blender calculates with it: Octane takes a stored colour as linear Rec.709 whatever the document's
 	/// colour settings (measured), so it is brought into the render space (DocumentColors::FromRec709).
@@ -226,9 +278,9 @@ public:
 	/// The other way: a colour of the render space (an image Blender converted on loading, a Cinema 4D shader) in linear Rec.709.
 	maxon::Result<NodeOutput> ToRec709(const NodeOutput& rendered);
 	/// @p a and @p b mixed by @p factor on colours (Mix, RGBA, factor not clamped); @p a and @p b may be outputs or, when
-	/// invalid, the constants beside them.
+	/// invalid, the constants beside them. @p factorOut, when valid, takes the factor's place: its grey, held to 0..1.
 	maxon::Result<NodeOutput> MixColor(maxon::Float64 factor, const NodeOutput& a, const cinema::Vector& aValue, const NodeOutput& b,
-		const cinema::Vector& bValue);
+		const cinema::Vector& bValue, const NodeOutput& factorOut = NodeOutput());
 
 private:
 	//----------------------------------------------------------------------------------------
@@ -286,7 +338,7 @@ private:
 	/// Color Correction in Octane's order (measured): invert, hue, saturation, brightness, gamma, contrast, gain and exposure,
 	/// then mixed with the input by the mask.
 	maxon::Result<OctaneValue> ColorCorrection(cinema::BaseShader* shader, const Walk& walk);
-	/// Gradient map: its gradient at the luminance of its input (or along U without one), with Octane's interpolations.
+	/// Gradient map: its gradient at the luminance of its input (at 0.5 without one), with Octane's interpolations.
 	maxon::Result<OctaneValue> GradientTexture(cinema::BaseShader* shader, const Walk& walk);
 	/// A Cinema 4D gradient as Octane looks it up at @p t (0 constant, 1 linear, 2 smooth step, 3 Hermite), in linear Rec.709: the Gradient
 	/// map's and the Volume Gradient's. Invalid without knots.
@@ -323,7 +375,8 @@ private:
 	maxon::Result<OctaneValue> PolygonSide(cinema::BaseShader* shader);
 
 	// --- octane_medium.cpp
-	/// A Volume Gradient (@p ramp) at @p value over its maximum, in linear Rec.709; @p value invalid stands for 1.
+	/// A Volume Gradient (@p ramp) at @p value over its maximum, in linear Rec.709; @p value invalid stands for 1. Invalid (named) for
+	/// another shader: the medium has no ramp then.
 	maxon::Result<OctaneValue> VolumeRamp(cinema::BaseShader* ramp, const NodeOutput& value);
 	/// A colour of the medium: its link (an Octane texture looked up at @p walk's place; a Cinema 4D shader is named) or its value.
 	maxon::Result<OctaneValue> MediumColor(cinema::BaseShader* medium, maxon::Int32 valueId, maxon::Int32 linkId, const Walk& walk, const maxon::Char* channel,
@@ -370,11 +423,11 @@ private:
 	maxon::Result<OctaneValue> Falloff(cinema::BaseShader* shader, const Walk& walk);
 
 	// --- octane_materialx_nodes.cpp
-	/// A generic Octane Shader (OCTANE_GENERIC_SHADER) that is a MaterialX texture node (0.4.0), by its node type: 95 of Octane's
+	/// A generic Octane Shader (OCTANE_GENERIC_SHADER) that is a MaterialX texture node, by its node type: 92 of Octane's
 	/// 145 kinds as Blender nodes (the arithmetic, constants and images with their colour space, texture coordinates and placement,
 	/// ramps and splits, the noises as look-alikes, position and normal, compositing, conditionals, colour corrections, the roughness
 	/// helpers), each as MaterialX defines it, which Octane follows (measured). Its inputs are read by pin id (octane_pins.h). The
-	/// other 50 kinds, and a generic shader of any other node type, are named and invalid.
+	/// other 53 kinds, and a generic shader of any other node type, are named and invalid.
 	maxon::Result<OctaneValue> MaterialXTexture(cinema::BaseShader* shader, const Walk& walk);
 	/// The reader of one MaterialX texture node (octane_materialx_nodes.cpp), which uses the walk and the values in nodes below.
 	friend class MaterialXNode;
@@ -408,6 +461,8 @@ private:
 	NodeOutput _volume;                        ///< the worn material's Volume (SetVolume)
 	NodeOutput _displacement;                  ///< the worn material's Displacement (SetDisplacement)
 	const cinema::BaseList2D* _worn = _material; ///< the material an object wears (SetWorn)
+	OctaneWork _ownWork;                       ///< used unless ShareWork() was called
+	OctaneWork* _work = &_ownWork;             ///< the work this reader counts in
 };
 
 } // namespace cyclesrender

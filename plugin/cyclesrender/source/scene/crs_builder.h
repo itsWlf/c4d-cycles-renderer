@@ -47,20 +47,25 @@ struct CrsBuildResult
 	maxon::BaseArray<Count> built;
 	maxon::BaseArray<maxon::String> leftOut;   ///< sentences: what of the file was not built or built otherwise
 	maxon::BaseArray<maxon::String> report;    ///< the file's own `report`: what Blender could not write
+	maxon::Bool unreadable = false;            ///< the build failed because the header is not JSON, or not a Cycles Render Scene's
 
-	/// "12 polygon objects, 3 Cycle Lights, ...", or "nothing".
+	/// "12 polygon objects, 3 Cycles Lights, ...", or "nothing".
 	maxon::String Summary() const;
 };
 
 //----------------------------------------------------------------------------------------
 /// Builds the scene of @p file into @p doc (an empty document; what it holds stays). Main thread: materials of Cycles nodes
 /// are written, and a picture's size may be read from disk.
-/// An error only for a header that is not JSON or a failure of Cinema 4D itself; whatever of the file has no place in a
-/// document is in @p result.
-//----------------------------------------------------------------------------------------
+/// An error only for a header that is not a Cycles Render Scene's (CrsBuildResult::unreadable), a failure of Cinema 4D itself
+/// or a cancel; whatever of the file has no place in a document, a material that cannot be written too, is in @p result.
 /// @param[in] nodeColors  Every colour of a material's nodes is stored through it (materials/cycles_graph_writer.h, ColorStore);
 ///                        nullptr: as it is.
-maxon::Result<void> BuildCrsDocument(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors = nullptr);
+/// @param[in] ownDocument False when @p doc is a scene of the user's the file is added to: its colour management, render
+///                        settings, frame rate, frame and view are then left as they are, which @p result says.
+/// @param[in] cancel      Tested between the items when given: maxon::OperationCancelledError then.
+//----------------------------------------------------------------------------------------
+maxon::Result<void> BuildCrsDocument(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors = nullptr,
+	maxon::Bool ownDocument = true, cinema::BaseThread* cancel = nullptr);
 
 } // namespace cyclesrender
 

@@ -16,8 +16,8 @@ namespace cyclesrender
 
 class OctaneShaders;
 
-/// How deep materials may be nested inside each other (a Mix inside a Mix, a Material Link in a Composite's slot, ...): deeper
-/// ones, and loops, render in Octane's default grey and are named.
+/// How deep materials may be nested inside each other (a Mix inside a Mix, a Material Link in a Composite's slot, ...; each material
+/// counts once): deeper ones, and loops, render in Octane's default grey and are named. The same bounds nested layer groups.
 static const maxon::Int OCTANE_MATERIAL_DEPTH = 8;
 
 //----------------------------------------------------------------------------------------
@@ -30,7 +30,7 @@ static const maxon::Int OCTANE_MATERIAL_DEPTH = 8;
 /// - Layered: its base (a slot of the Composite's kinds), the base's own Material Layer, then each Material Layer in the layer slots
 ///   from the first to the last, each over what is below it (measured; other shaders in a layer slot Octane ignores);
 /// - Null: transparent (measured: whatever its opacity); Shadow Catcher: Blender's shadow catcher (the object setting, asked for
-///   through OBJECT_SHADOW_CATCHER, material_export.h) on a transparent surface; Portal: transparent;
+///   through OBJECT_SHADOW_CATCHER, material_export.h) on a white diffuse surface; Portal: transparent;
 /// - a slot holding a Sub Material or a Material Link renders it; a RefShader or an Octane Material there renders as nothing in
 ///   Octane (measured), so transparent here;
 /// - OpenPBR, Physical Optics and Hair: octane_surfaces.h's; MaterialX Surface: octane_materialx.h's;

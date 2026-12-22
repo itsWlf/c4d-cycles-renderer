@@ -11,6 +11,7 @@
 
 #include "../ids.h"
 #include "../platform/process_stats.h"
+#include "../scene/proxy_export.h"
 #include "../session/blender_install.h"
 #include "settings.h"
 
@@ -32,7 +33,7 @@ namespace cyclesrender
 {
 
 // Keys inside the plugin's container in Cinema 4D's preferences. Never renumber, never reuse.
-// (prefs/devices.cpp uses 1010 to 1012, the IPR's test hook 9000 and 9001. 1006 to 1009 and 1013
+// (prefs/devices.cpp uses 1010 to 1012, the IPR's test hook 9000 and 9001. 1007 to 1009 and 1013
 // to 1019 have never been used; 1027 to 1029 are kept for further switches of the IPR, 1031 on for
 // further defaults of new render settings.)
 enum
@@ -43,6 +44,7 @@ enum
 	SETTING_BLENDER_MINOR = 1003,
 	SETTING_BLENDER_PATCH = 1004,
 	SETTING_BLENDER_VERSION_TEXT = 1005,
+	SETTING_BLENDER_STAMP = 1006,		///< the executable's date when its version was learned (FileStamp)
 	SETTING_IPR_SKIP_UNCHANGED = 1020,
 	SETTING_IPR_NAVIGATE = 1021,
 	SETTING_IPR_LIVE_UPDATES = 1022,	///< GetIprLiveUpdates()
@@ -60,18 +62,34 @@ static cinema::BaseContainer ReadSettings()
 	return stored ? *stored : cinema::BaseContainer();
 }
 
+// When the file at @p path was last written, as text; empty without a file.
+static cinema::String FileStamp(const cinema::Filename& path)
+{
+	return ProxyFileStamp(path);
+}
+
+// Whether the version stored with @p path still speaks of the file there: a Blender updated in its place (Steam, a
+// portable folder) has another date. Preferences of before the date was stored are believed.
+static maxon::Bool IsStoredVersionCurrent(const cinema::BaseContainer& settings, const cinema::Filename& path)
+{
+	return settings.FindIndex(SETTING_BLENDER_STAMP) == NOTOK || settings.GetString(SETTING_BLENDER_STAMP) == FileStamp(path);
+}
+
 // The Blender in use and its version, by path: GetBlenderInUse().
 static maxon::Spinlock g_inUseLock;
 // cinema::String like the Filename strings it is compared with: with the 2024 SDK (C++17) a
 // maxon::String compared with a cinema::String is ambiguous.
 static cinema::String g_inUsePath;
+static cinema::String g_inUseStamp;
 static BlenderInstall g_inUse;
 static maxon::Bool g_inUseKnown = false;
 
 static void RememberBlender(const cinema::Filename& path, const BlenderInstall& install)
 {
+	const cinema::String stamp = FileStamp(path);
 	maxon::ScopedLock guard(g_inUseLock);
 	g_inUsePath = path.GetString();
+	g_inUseStamp = stamp;
 	g_inUse = install;
 	g_inUseKnown = true;
 }
@@ -85,6 +103,7 @@ static void StoreBlender(const BlenderInstall& install, const cinema::Filename& 
 	settings.SetInt32(SETTING_BLENDER_MINOR, install.minor);
 	settings.SetInt32(SETTING_BLENDER_PATCH, install.patch);
 	settings.SetString(SETTING_BLENDER_VERSION_TEXT, install.versionText);
+	settings.SetString(SETTING_BLENDER_STAMP, FileStamp(path));
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
 	if (install.found)
 		RememberBlender(path, install);
@@ -104,13 +123,17 @@ cinema::Filename GetBlenderPathOrDetect()
 		return chosen;
 
 	// Nothing is stored: the look at the first start found none, or has not happened yet. Look
-	// again, once per session at most every few seconds, and use what is found for this session.
+	// again, at most every ten seconds until one is found, and use that one for this session.
 	// It is not stored from here: this runs on render threads, and the preferences are written
 	// on the main thread only.
 	static maxon::Spinlock lock;
 	static cinema::Filename detected;
 	static maxon::Float64 lookedAt = -1.0e30;
-	maxon::ScopedLock guard(lock);
+	// Looking runs each Blender it finds (about a second each): who asks meanwhile sleeps until the answer is there, where
+	// Lock() would keep a processor core busy.
+	while (!lock.AttemptLock())
+		cinema::GeSleep(10);
+	finally { lock.Unlock(); };
 	const maxon::Float64 now = maxon::TimeValue::GetTime().GetSeconds();
 	if (!detected.IsPopulated() && now - lookedAt > 10.0)
 	{
@@ -130,16 +153,29 @@ BlenderInstall GetBlenderInUse()
 	BlenderInstall install;
 	if (!path.IsPopulated())
 		return install;
+	BlenderInstall kept;
+	cinema::String keptStamp;
+	maxon::Bool known = false;
 	{
 		maxon::ScopedLock guard(g_inUseLock);
 		if (g_inUseKnown && g_inUsePath == path.GetString())
-			return g_inUse;
+		{
+			kept = g_inUse;
+			keptStamp = g_inUseStamp;
+			known = true;
+		}
 	}
+	// A Blender that is not supported is never started, so its hello cannot correct the version (NoteBlenderVersion): the
+	// file's date says whether another one was put in its place.
+	if (known && (kept.supported || keptStamp == FileStamp(path)))
+		return kept;
 
-	// The version stored with the path in the preferences (preferences of 0.1 have none), else ask the executable.
+	// The version stored with the path in the preferences (preferences of 0.1 have none) while the file is the same, else
+	// ask the executable.
 	const cinema::BaseContainer settings = ReadSettings();
 	install.executable = cinema::MaxonConvert(path, cinema::MAXONCONVERTMODE::NONE);
-	if (g_cyclesRenderBlender.IsEmpty() && settings.GetFilename(SETTING_BLENDER_PATH) == path && settings.GetInt32(SETTING_BLENDER_MAJOR) > 0)
+	if (g_cyclesRenderBlender.IsEmpty() && settings.GetFilename(SETTING_BLENDER_PATH) == path && settings.GetInt32(SETTING_BLENDER_MAJOR) > 0 &&
+		IsStoredVersionCurrent(settings, path))
 	{
 		install.found = true;
 		install.major = settings.GetInt32(SETTING_BLENDER_MAJOR);
@@ -212,6 +248,17 @@ cinema::String GetBlenderStatus()
 	const cinema::BaseContainer settings = ReadSettings();
 	if (settings.FindIndex(SETTING_BLENDER_STATUS) == NOTOK)
 		return DescribeBlender(BlenderInstall());
+	// The stored line is of the day the path was chosen: the Blender may be gone or another one since.
+	const cinema::Filename path = settings.GetFilename(SETTING_BLENDER_PATH);
+	if (path.IsPopulated())
+	{
+		BlenderInstall install;
+		install.executable = cinema::MaxonConvert(path, cinema::MAXONCONVERTMODE::NONE);
+		if (install.executable.IoDetect() != maxon::IODETECT::FILE)
+			return DescribeBlender(install);
+		if (g_cyclesRenderBlender.IsEmpty() && !IsStoredVersionCurrent(settings, path))
+			return DescribeBlender(GetBlenderInUse());
+	}
 	return settings.GetString(SETTING_BLENDER_STATUS);
 }
 

@@ -31,8 +31,9 @@ struct MeshMotion
 //----------------------------------------------------------------------------------------
 /// Exports @p op, in its local space, as two items:
 ///
-/// - the mesh @p meshId: polygons, every UVW tag, vertex maps and vertex colours (named
-///   after their tags, so materials can refer to them), and the material slot per polygon;
+/// - the mesh @p meshId: polygons, the UVW tags (up to the eight Blender has room for), vertex maps and
+///   vertex colours (named after their tags, so materials can refer to them), and the material slot per
+///   polygon. A tag that cannot be sent (data of another size, no name, a name taken) is named in a warning;
 /// - the points item @p meshId + ".points": positions and shading normals. These are all
 ///   that changes while a mesh deforms, so delta sync then sends this item alone. With
 ///   @p motion, and if any point moves, also the way each point goes while the shutter is open.
@@ -47,36 +48,28 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 	const MeshMaterials& materials = MeshMaterials(), const MeshMotion& motion = MeshMotion());
 
 //----------------------------------------------------------------------------------------
-/// A fingerprint of everything ExportMesh() reads from @p op. Two objects with the same
-/// fingerprint export the same mesh, which is how the clones of a generator are recognised
-/// as copies of each other.
-//----------------------------------------------------------------------------------------
-maxon::UInt64 HashMeshSource(const cinema::PolygonObject* op);
-
-//----------------------------------------------------------------------------------------
-/// HashMeshSource() and the rest of what ExportMesh() reads from @p op: the edges that break
-/// the Phong normals, the n-gons, and whether vertex colours are per point. Two objects with the
-/// same value export the same items for the same mesh id, slots and units.
-///
-/// @param[in] how  Where the arrays' content comes from (points, polygons, UVW, normal, vertex map and
-///                 vertex colour tags).
-///                 BYTES: a pass over the data itself, as HashMeshSource() does it: several times
-///                 cheaper than exporting the mesh, but 10 ms for a million quads, and in Cinema 4D
-///                 2027 asking a generated mesh's tag for its data or their number makes the tag build
-///                 them again and the view draw the mesh anew (measured: 11 ms more here and 20 ms more
-///                 in the next redraw for a plane of a million quads).
-///                 DATA_HASH: Cinema 4D's own hash of each array (VariableTag::GetDataHash), which it
-///                 keeps with the data: nothing per polygon, and no data is asked for (0.1 ms for the
-///                 same plane, 2024 and 2027). The two kinds of value do not compare with each other,
-///                 and in Cinema 4D 2027 a tag's data hash is another once its data were asked for
-///                 (SceneWriter::NoteMeshSource). Measurements: docs/reference/c4d-sdk.md, "Skipping
-///                 unchanged meshes in the IPR".
+/// Where HashMeshContent() takes the content of a mesh's arrays from (points, polygons, UVW, normal, vertex map
+/// and vertex colour tags). The two kinds of value do not compare with each other. Measurements:
+/// docs/reference/c4d-sdk.md, "Skipping unchanged meshes in the IPR".
 //----------------------------------------------------------------------------------------
 enum class MESHHASH
 {
+	/// A pass over the data itself: several times cheaper than exporting the mesh, but 10 ms for a million quads, and in
+	/// Cinema 4D 2027 asking a generated mesh's tag for its data or their number makes the tag build them again and the
+	/// view draw the mesh anew (measured: 11 ms more here and 20 ms more in the next redraw for a plane of a million quads).
 	BYTES,
+	/// Cinema 4D's own hash of each array (VariableTag::GetDataHash), which it keeps with the data: nothing per polygon, and
+	/// no data is asked for (0.1 ms for the same plane, 2024 and 2027). In Cinema 4D 2027 a tag's data hash is another once
+	/// its data were asked for (SceneWriter::NoteMeshSource).
 	DATA_HASH
 } MAXON_ENUM_LIST(MESHHASH);
+
+//----------------------------------------------------------------------------------------
+/// A fingerprint of everything ExportMesh() reads from @p op: its arrays and tags, the edges that break the
+/// Phong normals, the n-gons, and whether vertex colours are per point. Two objects with the same value
+/// export the same items for the same mesh id, slots and units, which is also how the clones of a generator
+/// are recognised as copies of each other.
+//----------------------------------------------------------------------------------------
 maxon::UInt64 HashMeshContent(const cinema::PolygonObject* op, MESHHASH how = MESHHASH::BYTES);
 
 //----------------------------------------------------------------------------------------

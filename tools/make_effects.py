@@ -50,6 +50,7 @@ INSTALL_CPP = os.path.join(HERE, "..", "plugin", "cyclesrender", "source", "sess
 # session/blender_install.cpp (checked when the tool runs) and VERSIONS in tools/make_nodes.py.
 VERSIONS = ["5.0", "5.1", "5.2", "5.3"]
 BLENDER = r"C:\Program Files\Blender Foundation\Blender {}\blender.exe"
+DUMP_TIMEOUT = 600      # seconds one Blender may take before it is taken for hung and ended
 
 # Blender's socket types -> the kind the plugin shows and sends: f a number, i a whole number, b a
 # switch, c a colour (sent as r, g, b), v a vector (two or three numbers, as many as the socket
@@ -272,13 +273,15 @@ def dump_all(executables):
     """Asks each Blender for its effects: {"5.2": dump, ...}, oldest first."""
     dumps = {}
     for blender in executables:
-        out = os.path.join(tempfile.gettempdir(), "cyclesrender_blender_effects_%d.json" % len(dumps))
-        if os.path.exists(out):
-            os.remove(out)
-        subprocess.run([blender, "-b", "--factory-startup", "--offline-mode", "--python", os.path.join(HERE, "dump_blender_effects.py"), "--", out]
-                       + sorted(set(PLAIN_NODES) | set(HELPER_NODES) | {k for spec in BUILT_EFFECTS.values() for k in spec["nodes"]}),
-                       check=True, stdout=subprocess.DEVNULL)
-        data = json.load(open(out, encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="cyclesrender_") as folder:
+            out = os.path.join(folder, "effects.json")
+            subprocess.run([blender, "-b", "--factory-startup", "--offline-mode", "--python", os.path.join(HERE, "dump_blender_effects.py"), "--", out]
+                           + sorted(set(PLAIN_NODES) | set(HELPER_NODES) | {k for spec in BUILT_EFFECTS.values() for k in spec["nodes"]}),
+                           check=True, stdout=subprocess.DEVNULL, timeout=DUMP_TIMEOUT)
+            if not os.path.exists(out):     # Blender ends with 0 after an error in the script too
+                sys.exit(f"{blender} wrote no list of its effects; its error is above.")
+            with open(out, encoding="utf-8") as file:
+                data = json.load(file)
         described = {node["name"]: node for node in data.get("nodes", [])}
         # The three sources as one list of effects; a plain node and a built effect are marked by their source.
         plain = []
@@ -347,6 +350,9 @@ def number_plan(kind, subtype, low, high, override):
 
 
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__)
+        return
     supported = plugin_versions()
     if supported != VERSIONS:
         sys.exit(f"VERSIONS {VERSIONS} differs from SUPPORTED_VERSIONS {supported} in session/blender_install.cpp: change both")

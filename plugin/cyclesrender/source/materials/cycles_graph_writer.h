@@ -2,8 +2,8 @@
 // A translated material written as a material of Cycles nodes (0.4.0): the Blender node graph a material translator made
 // (materials/material_export.h, MaterialExporter::Translate) becomes a new Cinema 4D material whose graph in the "Cycles"
 // node space holds the same nodes, values and wires. The mirror of cycles_node_material.h, which reads such a material back
-// into a NodeGraph: a material translated, written and read again sends Blender the same graph (the test
-// `convert_roundtrip` of the local suite; docs/architecture.md, "Converting a material").
+// into a NodeGraph: a material translated, written and read again sends Blender the same graph
+// (docs/architecture.md, "Converting a material").
 //
 // The writer knows nothing of Standard, Redshift or Octane materials: it gets a NodeGraph. What the commands that convert do
 // around it (which material, its name, the document, undo, where kept files go) is theirs.
@@ -67,7 +67,7 @@ struct FrozenTexel
 {
 	maxon::String image;            ///< the image item's id
 	maxon::String path;             ///< its file
-	maxon::Int32 width = 0;         ///< the size used; 0 when the picture could not be read (the socket kept its default)
+	maxon::Int32 width = 0;         ///< the size used; 0 when the picture could not be read (0 is then written for the step)
 	maxon::Int32 height = 0;
 };
 

@@ -104,6 +104,7 @@ JsonWriter& SceneWriter::BeginItem(const maxon::Char* kind, const maxon::String&
 {
 	DebugAssert(!_itemOpen, "Finish one scene item before opening the next.");
 	_itemOpen = true;
+	_itemDiscarded = false;
 
 	Item item;
 	item.id = id;
@@ -113,6 +114,7 @@ JsonWriter& SceneWriter::BeginItem(const maxon::Char* kind, const maxon::String&
 		// Out of memory: the caller's fields go to a writer that is thrown away.
 		_discarded = JsonWriter();
 		_discarded.BeginObject();
+		_itemDiscarded = true;
 		return _discarded;
 	}
 	stored.json.BeginObject();
@@ -123,7 +125,7 @@ JsonWriter& SceneWriter::BeginItem(const maxon::Char* kind, const maxon::String&
 
 void SceneWriter::SendWith(const maxon::String& id)
 {
-	if (!_itemOpen || _items.IsEmpty())
+	if (!_itemOpen || _itemDiscarded || _items.IsEmpty())
 		return;
 	// The other item is nearly always the one written just before.
 	for (maxon::Int i = _items.GetCount() - 2; i >= 0; --i)
@@ -138,7 +140,7 @@ void SceneWriter::SendWith(const maxon::String& id)
 
 void SceneWriter::NameItem(const maxon::String& name)
 {
-	if (!_items.IsEmpty())
+	if (!_itemDiscarded && !_items.IsEmpty())
 		_items[_items.GetCount() - 1].name = name;
 }
 
@@ -171,8 +173,10 @@ maxon::Result<void> ItemNames::Take(const SceneWriter& writer, maxon::Bool whole
 			_names[known->GetValue()].name = std::move(entry.name);
 			continue;
 		}
-		_index.Insert(entry.id, _names.GetCount()) iferr_return;
+		// The name first: an index without its name would lead past the end of the list.
+		const maxon::Int position = _names.GetCount();
 		_names.Append(std::move(entry)) iferr_return;
+		_index.Insert(_names[position].id, position) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -180,8 +184,12 @@ maxon::Result<void> ItemNames::Take(const SceneWriter& writer, maxon::Bool whole
 void SceneWriter::EndItem()
 {
 	_itemOpen = false;
-	if (_items.IsEmpty())
+	if (_itemDiscarded || _items.IsEmpty())
+	{
+		// (Its blobs, which nothing names, must not count as the next item's.)
+		_itemFirstBlob = _blobs.GetCount();
 		return;
+	}
 	Item& item = _items[_items.GetCount() - 1];
 	item.blobCount = _blobs.GetCount() - item.firstBlob;
 	item.json.EndObject();
@@ -304,6 +312,7 @@ maxon::Bool SceneWriter::KeepItem(const SyncState& state, const maxon::String& i
 	item.sourceAfter = signature;
 	iferr (_items.Append(std::move(item)))
 		return false;
+	_itemDiscarded = false;
 	return true;
 }
 
@@ -404,7 +413,7 @@ maxon::Result<maxon::Int> SceneWriter::KeepChanges(SyncState& state, maxon::Bool
 	return changes;
 }
 
-maxon::Result<void> SceneWriter::Send(BridgeClient& client, cinema::BaseThread* cancel)
+maxon::Result<void> SceneWriter::Send(BridgeClient& client, cinema::BaseThread* cancel, maxon::Float64 patience)
 {
 	iferr_scope;
 
@@ -451,7 +460,7 @@ maxon::Result<void> SceneWriter::Send(BridgeClient& client, cinema::BaseThread* 
 
 	// From now on this Blender may read the baked files; the removed items' files it drops.
 	NoteBakedFilesSent(&client, _bakedFiles, _removed, _clear);
-	const BridgeMessage reply = client.Request(request, BlobViews(views.GetFirst(), views.GetCount()), cancel) iferr_return;
+	const BridgeMessage reply = client.Request(request, BlobViews(views.GetFirst(), views.GetCount()), cancel, false, patience) iferr_return;
 
 	// The bridge reports problems that do not stop the render, such as a missing texture file.
 	for (const maxon::String& warning : GetJsonStrings(reply.header, "warnings"_s))

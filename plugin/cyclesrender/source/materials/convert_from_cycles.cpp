@@ -77,28 +77,67 @@ maxon::Result<void> ConvertNotes::Say(const maxon::String& text)
 	return maxon::OK;
 }
 
-// True when the Cycles graph of @p material holds a node of @p asset: the reader puts a Transparent BSDF on the surface of a
-// material with nothing wired into its Material Output (as Blender shows it), which a conversion must not take for the user's.
-static maxon::Result<maxon::Bool> HasCyclesNode(const cinema::BaseMaterial* material, const maxon::Id& asset)
+maxon::Bool IsBumpOnlyDisplacement(const CyclesGraphView& view)
+{
+	const CyclesMaterialSettings& settings = view.GetSettings();
+	for (maxon::Int i = 0; i < settings.names.GetCount(); ++i)
+	{
+		if (maxon::String(settings.names[i]) == "displacement_method"_s)
+			return settings.values[i] == "\"BUMP\""_s;
+	}
+	return true;
+}
+
+maxon::Result<void> SayDisplacementMethod(const CyclesGraphView& view, const maxon::String& target, ConvertNotes& notes)
+{
+	if (!IsBumpOnlyDisplacement(view))
+		return maxon::OK;
+	return notes.Say(FormatString("its Displacement setting is \"Bump Only\", with which Blender shows the height as a bump and leaves the surface where it is; @ material "
+		"displaces the surface.", WithArticle(target)));
+}
+
+// True when a Transparent BSDF of the user's is what feeds the Surface of a Material Output of @p material: the reader puts one of
+// its own on the surface of a material with nothing wired there (as Blender shows it), which a conversion must not take for the
+// user's. (One that stands in the graph unconnected does not count.)
+static maxon::Result<maxon::Bool> HasOwnTransparentSurface(const cinema::BaseMaterial* material)
 {
 	iferr_scope;
+	const CyclesNode* const transparent = FindCyclesNodeByType("ShaderNodeBsdfTransparent"_s);
 	const cinema::NodeMaterial* const nodes = static_cast<const cinema::NodeMaterial*>(material);
 	const maxon::nodes::NodesGraphModelRef model = nodes->GetGraph(maxon::Id(CYCLES_NODESPACE_ID)) iferr_return;
-	if (!model)
+	if (!model || !transparent)
 		return false;
 	maxon::Bool found = false;
-	model.GetViewRoot().GetInnerNodes(maxon::NODE_KIND::NODE, false, [&found, &asset](const maxon::GraphNode& node) -> maxon::Result<maxon::Bool>
+	model.GetViewRoot().GetInnerNodes(maxon::NODE_KIND::NODE, false, [&found, transparent](const maxon::GraphNode& node) -> maxon::Result<maxon::Bool>
 		{
 			iferr_scope;
 			const maxon::IdAndVersion id = OptOrDefault(node.GetValue<decltype(maxon::nodes::AssetId)>()) iferr_return;
-			found = id.Get<0>() == asset;
+			if (id.Get<0>() != maxon::Id(CYCLES_OUTPUT_NODE_ID))
+				return true;
+			const maxon::GraphNode inputs = node.GetInputs() iferr_return;
+			const maxon::GraphNode port = inputs.FindChild(maxon::Id("in.surface")) iferr_return;
+			if (!port.IsValid())
+				return true;
+			maxon::GraphNode wired;
+			port.GetConnections(maxon::PORT_DIR::INPUT, [&wired](const maxon::GraphConnection& connection) -> maxon::Result<maxon::Bool>
+				{
+					wired = connection.first;
+					return false;
+				}) iferr_return;
+			const maxon::GraphNode output = ThroughBorders(wired) iferr_return;
+			if (!output.IsValid())
+				return true;
+			const maxon::GraphNode source = output.GetAncestor(maxon::NODE_KIND::NODE) iferr_return;
+			const maxon::IdAndVersion asset = OptOrDefault(source.GetValue<decltype(maxon::nodes::AssetId)>()) iferr_return;
+			found = FindCyclesNode(asset.Get<0>()) == transparent;
 			return !found;
 		}) iferr_return;
 	return found;
 }
 
 // The material's own settings that differ from Blender's defaults (backface culling, a blended render method, ...): no target
-// has them; named in one line.
+// has them; named in one line. Not the displacement method: a target's displacement is a true one, and the writer that makes it
+// says where Blender's is not (SayDisplacementMethod).
 static maxon::Result<void> NameSettings(const CyclesGraphView& view, const maxon::String& target, ConvertNotes& notes)
 {
 	iferr_scope;
@@ -109,6 +148,8 @@ static maxon::Result<void> NameSettings(const CyclesGraphView& view, const maxon
 	maxon::String differing;
 	for (maxon::Int i = 0; i < settings.names.GetCount(); ++i)
 	{
+		if (maxon::String(settings.names[i]) == "displacement_method"_s)
+			continue;
 		const maxon::String name = "material:"_s + maxon::String(settings.names[i]);
 		for (maxon::Int p = 0; p < output->propertyCount; ++p)
 		{
@@ -184,7 +225,7 @@ maxon::Result<void> ConvertFromCyclesMaterial(cinema::BaseDocument* doc, cinema:
 	maxon::Bool empty = !view.surface.IsValid();
 	if (!empty && view.Is(view.surface.node, "ShaderNodeBsdfTransparent") && view.GetLabel(view.surface.node).IsEmpty())
 	{
-		const maxon::Bool ownTransparent = HasCyclesNode(material, maxon::Id("com.wolfnimations.cyclesrender.node.bsdftransparent")) iferr_return;
+		const maxon::Bool ownTransparent = HasOwnTransparentSurface(material) iferr_return;
 		empty = !ownTransparent;
 	}
 	if (empty)

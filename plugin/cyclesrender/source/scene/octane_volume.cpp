@@ -13,6 +13,7 @@
 #include "../materials/octane_nodes.h"
 #include "../session/json_writer.h"
 #include "fog_export.h"
+#include "octane_environment.h"
 #include "octane_ids.h"
 #include "octane_volume.h"
 #include "parameters.h"
@@ -24,6 +25,9 @@ namespace cyclesrender
 
 // The voxels a sampled grid has at most along the box's longest edge: the Cycles Fog's bound (fog_export.cpp).
 static const maxon::Int32 GRID_CELLS_MAXIMUM = 1024;
+// And in all: 2^27 (a cube of 512 along each edge), half a gigabyte of samples. A cube of the edge's bound alone would take eight
+// times that, and as much again in the grid.
+static const maxon::Float64 GRID_VOXELS_MAXIMUM = 134217728.0;
 
 maxon::Bool IsOctaneVolume(const cinema::BaseObject* op)
 {
@@ -66,7 +70,7 @@ static cinema::Filename Existing(const cinema::Filename& file, const cinema::Bas
 	return cinema::Filename();
 }
 
-cinema::Filename OctaneVolumeFile(const cinema::BaseObject* volume, const cinema::BaseDocument* doc, maxon::String& problem)
+cinema::Filename OctaneVolumeFile(const cinema::BaseObject* volume, const cinema::BaseDocument* doc, maxon::String& problem, maxon::String& note)
 {
 	cinema::Filename file = GetFilenameParameter(volume, VOLOBJ_VDB_FILE);
 	if (!file.IsPopulated())
@@ -98,8 +102,9 @@ cinema::Filename OctaneVolumeFile(const cinema::BaseObject* volume, const cinema
 			frame = maxon::ClampValue(frame, start, end);
 		}
 		const maxon::String name = file.GetFileString();
-		maxon::Int dot = name.GetLength();
-		name.FindLast('.', &dot);
+		maxon::Int dot = NOTOK;
+		if (!name.FindLast('.', &dot))
+			dot = name.GetLength();   // no extension: the number ends the name
 		maxon::Int last = dot;
 		while (last > 0 && name[last - 1] >= '0' && name[last - 1] <= '9')
 			--last;
@@ -111,6 +116,10 @@ cinema::Filename OctaneVolumeFile(const cinema::BaseObject* volume, const cinema
 			while (number.GetLength() < digits)
 				number = "0"_s + number;
 			file = file.GetDirectory() + cinema::Filename(name.GetPart(0, last) + number + name.GetPart(dot, name.GetLength() - dot));
+		}
+		else
+		{
+			note = FormatString("its .vdb sequence has no frame number at the end of the file name \"@\"; that file renders at every frame", name);
 		}
 	}
 	const cinema::Filename found = Existing(file, doc);
@@ -298,11 +307,25 @@ static maxon::Result<maxon::Bool> ExportSampledFog(SceneWriter& writer, Material
 	// The voxels: the object's voxel size over its render multiplier (assumed from its name, "Voxel mult. (Render)"; measured that
 	// a multiplier of 2 sharpens a gradient's steps), at most GRID_CELLS_MAXIMUM along the longest edge.
 	const maxon::Float64 longest = maxon::Max(size.x, maxon::Max(size.y, size.z));
-	maxon::Float64 voxel = GetFloatParameter(volume, VOLOBJ_VOXEL_SIZE, 5.0) / maxon::Max(GetFloatParameter(volume, VOLOBJ_VOXEL_MULTIPLIER, 1.0), 1.0);
-	voxel = maxon::Max(voxel, longest / maxon::Float64(GRID_CELLS_MAXIMUM));
+	const maxon::Float64 asked = GetFloatParameter(volume, VOLOBJ_VOXEL_SIZE, 5.0) / maxon::Max(GetFloatParameter(volume, VOLOBJ_VOXEL_MULTIPLIER, 1.0), 1.0);
+	maxon::Float64 voxel = maxon::Max(asked, longest / maxon::Float64(GRID_CELLS_MAXIMUM));
+	// (The cells along an edge shorter than a voxel are one, so a flat box counts by its other edges; each turn makes the voxel at
+	// least a hundredth larger, so this ends.)
+	const auto cells = [](maxon::Float64 edge, maxon::Float64 step) { return maxon::Max(1.0, maxon::Floor(edge / step + 0.5)); };
+	maxon::Float64 count = cells(size.x, voxel) * cells(size.y, voxel) * cells(size.z, voxel);
+	while (count > GRID_VOXELS_MAXIMUM)
+	{
+		voxel *= maxon::Max(1.01, maxon::Pow(count / GRID_VOXELS_MAXIMUM, 1.0 / 3.0));
+		count = cells(size.x, voxel) * cells(size.y, voxel) * cells(size.z, voxel);
+	}
 	const maxon::Int32 nx = maxon::Max(maxon::Int32(1), maxon::Int32(maxon::Floor(size.x / voxel + 0.5)));
 	const maxon::Int32 ny = maxon::Max(maxon::Int32(1), maxon::Int32(maxon::Floor(size.y / voxel + 0.5)));
 	const maxon::Int32 nz = maxon::Max(maxon::Int32(1), maxon::Int32(maxon::Floor(size.z / voxel + 0.5)));
+	if (voxel > asked)
+	{
+		writer.Warn(FormatString("Volume \"@\": its voxels of @ would make too large a grid of its texture; it is sampled in @ x @ x @ voxels of @.", volume->GetName(),
+			asked, nx, ny, nz, voxel));
+	}
 	const cinema::Vector cell(size.x / nx, size.y / ny, size.z / nz);
 	const cinema::Vector first = -size * 0.5 + cell * 0.5;
 
@@ -322,7 +345,13 @@ static maxon::Result<maxon::Bool> ExportSampledFog(SceneWriter& writer, Material
 			return false;
 		}
 		maxon::BaseArray<maxon::Float32> values;
-		values.Resize(maxon::Int(nx) * ny * nz) iferr_return;
+		// (A grid there is no memory for costs this volume, not the whole scene.)
+		iferr (values.Resize(maxon::Int(nx) * ny * nz))
+		{
+			writer.Warn(FormatString("Volume \"@\": there is not enough memory to sample its texture in @ x @ x @ voxels; the volume is left out. A larger voxel size needs less.",
+				volume->GetName(), nx, ny, nz));
+			return false;
+		}
 		maxon::ParallelFor::Dynamic(0, maxon::Int(nz), [&](maxon::Int k)
 		{
 			for (maxon::Int32 j = 0; j < ny; ++j)
@@ -338,16 +367,19 @@ static maxon::Result<maxon::Bool> ExportSampledFog(SceneWriter& writer, Material
 			}
 		});
 		texture.Free();
-		maxon::Volume grid = maxon::VolumeToolsInterface::CreateNewFloat32Volume(0.0f) iferr_return;
-		maxon::Matrix transform;
-		transform.sqmat.v1 = maxon::Vector(cell.x, 0.0, 0.0);
-		transform.sqmat.v2 = maxon::Vector(0.0, cell.y, 0.0);
-		transform.sqmat.v3 = maxon::Vector(0.0, 0.0, cell.z);
-		transform.off = maxon::Vector(first.x, first.y, first.z);
-		grid.SetGridTransform(transform) iferr_return;
-		grid.SetGridClass(maxon::GRIDCLASS::FOG) iferr_return;
-		grid.SetGridName("density"_s);
+		maxon::Volume grid;
+		const auto fill = [&]() -> maxon::Result<void>
 		{
+			iferr_scope;
+			grid = maxon::VolumeToolsInterface::CreateNewFloat32Volume(0.0f) iferr_return;
+			maxon::Matrix transform;
+			transform.sqmat.v1 = maxon::Vector(cell.x, 0.0, 0.0);
+			transform.sqmat.v2 = maxon::Vector(0.0, cell.y, 0.0);
+			transform.sqmat.v3 = maxon::Vector(0.0, 0.0, cell.z);
+			transform.off = maxon::Vector(first.x, first.y, first.z);
+			grid.SetGridTransform(transform) iferr_return;
+			grid.SetGridClass(maxon::GRIDCLASS::FOG) iferr_return;
+			grid.SetGridName("density"_s);
 			maxon::GridAccessorRef<maxon::Float32> access = maxon::GridAccessorCreationInterface::Create<maxon::Float32>() iferr_return;
 			access.InitWithWriteAccess(grid) iferr_return;
 			for (maxon::Int32 k = 0; k < nz; ++k)
@@ -364,6 +396,12 @@ static maxon::Result<maxon::Bool> ExportSampledFog(SceneWriter& writer, Material
 					}
 				}
 			}
+			return maxon::OK;
+		};
+		iferr (fill())
+		{
+			writer.Warn(FormatString("Volume \"@\": its voxel grid of @ x @ x @ could not be made and the volume is left out. @", volume->GetName(), nx, ny, nz, err.GetMessage()));
+			return false;
 		}
 		maxon::BaseArray<maxon::Volume> grids;
 		grids.Append(std::move(grid)) iferr_return;
@@ -426,12 +464,15 @@ maxon::Result<OctaneVolumeWritten> ExportOctaneVolume(SceneWriter& writer, Mater
 		VolumeSource source;
 		source.owner = volume;
 		source.mg = mg;
-		source.file = OctaneVolumeFile(volume, doc, problem);
+		maxon::String note;
+		source.file = OctaneVolumeFile(volume, doc, problem, note);
 		if (!source.file.IsPopulated())
 		{
 			writer.Warn(FormatString("Volume \"@\": @; it renders nothing.", name, problem));
 			return written;
 		}
+		if (note.IsPopulated())
+			writer.Warn(FormatString("Volume \"@\": @.", name, note));
 		source.fileScale = OctaneVolumeUnitScale(GetIntParameter(volume, VOLOBJ_VDB_UNIT, VOLOBJ_VDB_UNIT_METER));
 		if (GetBoolParameter(volume, VOLOBJ_MOTION_BLUR, false))
 			writer.Warn(FormatString("Volume \"@\": its velocity motion blur is not translated.", name));

@@ -50,11 +50,11 @@ maxon::Result<NodeOutput> RedshiftNodes::Displacement(const maxon::GraphNode& rs
 	}
 	// The height: the mean of the three channels, from the old range into the new one.
 	Term height = VMath("DOT_PRODUCT", Term::Of(texture), Term::Of(cinema::Vector(1.0 / 3.0))) iferr_return;
-	const maxon::Float64 oldMin = Setting(rs, "oldrange_min", 0.0, what, "") iferr_return;
-	const maxon::Float64 oldMax = Setting(rs, "oldrange_max", 1.0, what, "") iferr_return;
-	const maxon::Float64 newMin = Setting(rs, "newrange_min", 0.0, what, "") iferr_return;
-	const maxon::Float64 newMax = Setting(rs, "newrange_max", 1.0, what, "") iferr_return;
-	const maxon::Float64 scale = Setting(rs, "scale", 1.0, what, "") iferr_return;
+	const maxon::Float64 oldMin = Setting(rs, "oldrange_min", 0.0, what, " Displacement") iferr_return;
+	const maxon::Float64 oldMax = Setting(rs, "oldrange_max", 1.0, what, " Displacement") iferr_return;
+	const maxon::Float64 newMin = Setting(rs, "newrange_min", 0.0, what, " Displacement") iferr_return;
+	const maxon::Float64 newMax = Setting(rs, "newrange_max", 1.0, what, " Displacement") iferr_return;
+	const maxon::Float64 scale = Setting(rs, "scale", 1.0, what, " Displacement") iferr_return;
 	if (scale < 0.0)
 		Warn("the Displacement node at its Output has a negative Scale: the surface moves inwards by the full distance, where Redshift moves it less far."_s);
 	const maxon::Float64 oldWidth = maxon::Abs(oldMax - oldMin) > 1e-9 ? oldMax - oldMin : 1.0;

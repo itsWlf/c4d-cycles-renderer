@@ -36,7 +36,9 @@ The script
 
 1. checks that the version number stands in all three places: `plugin/cyclesrender/source/version.h`, `bridge/blender_manifest.toml` and `bridge/c4d_bridge/__init__.py`;
 2. builds the plugin in Release configuration for every supported Cinema 4D version (`tools/build_plugin.ps1 -Version all`; `-SkipBuild` uses the builds that are there, and stops when one is missing);
-3. writes `release/<version>/` as shown above, replacing what a previous run left there.
+3. writes `release/<version>/` as shown above, replacing what a previous run left there. `INSTALL.md` ends with the commit the packages were made from; when files differ from that commit the script warns and `INSTALL.md` says so, so commit first. (`made_by_make_release.txt` marks the folder as the script's own and is not for upload.)
+
+With Visual Studio 2022 add `-Generator "Visual Studio 17 2022" -Architecture x64`; they are handed to the build.
 
 ## Checklist for a release
 

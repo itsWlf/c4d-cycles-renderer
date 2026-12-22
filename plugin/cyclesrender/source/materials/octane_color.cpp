@@ -21,7 +21,7 @@ namespace cyclesrender
 // The contrast's S-curve: 0.5 + 0.5 tanh(k (2x - 1)) / tanh(k), symmetric about 0.5 (measured: x and 1 - x go to y and 1 - y).
 // Its k at contrast c, fitted to Octane's render at x = 0.25: 0.25: 0.248, 0.5: 0.479, 1: 0.905,
 // 2: 1.54, 4: 2.305, 10: 3.335. A look-alike: the fit leaves 0.01 up to a contrast of 1; above that Octane's curve is steeper
-// near 0.5 and flatter near 0 and 1 than one k gives (contrast 10: 0.124 at x = 0.4 against 0.15).
+// near 0.5 and flatter near 0 and 1 than one k gives (contrast 10: 0.124 at x = 0.4 against 0.208).
 static maxon::Float64 ContrastK(maxon::Float64 contrast)
 {
 	static const maxon::Float64 TABLE[][2] = { { 0.0, 0.0 }, { 0.25, 0.248 }, { 0.5, 0.479 }, { 1.0, 0.905 }, { 2.0, 1.54 }, { 4.0, 2.305 }, { 10.0, 3.335 } };
@@ -262,6 +262,8 @@ maxon::Result<OctaneValue> OctaneShaders::GradientRamp(const cinema::Gradient* g
 	ramp.BeginArray("elements");
 	if (interpolation == 3 || knots.GetCount() > 32)
 	{
+		if (knots.GetCount() > 32)
+			NotTranslated("a gradient of more than 32 knots is translated by 32 colours evenly along it, blended linearly (Blender's Color Ramp holds 32)."_s);
 		kind = "LINEAR";
 		const maxon::Float64 first = knots[0].position;
 		const maxon::Float64 last = knots[knots.GetCount() - 1].position;

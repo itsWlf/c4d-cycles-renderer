@@ -16,7 +16,7 @@ namespace
 // The script, run in a Python namespace of its own for each read. The plugin sets `cr_emitter` (the object) and
 // `cr_fields` (one letter per kind, in the order of the block), calls cr_read(), which walks the live particles once and
 // keeps their numbers as one block of 32-bit floats, column after column, returning their count (-1: no module `xparticles`,
-// -2: not an emitter); then it sets `cr_address` and `cr_size` (a block of its own, as text) and calls cr_copy(). The loop is
+// -2: not an emitter, -3: the module is there but failed to load); then it sets `cr_address` and `cr_size` (a block of its own, as text) and calls cr_copy(). The loop is
 // written for the fields asked (exec): one call per kind and particle is the cost (docs/reference/c4d-sdk.md, "X-Particles").
 const maxon::Char* const READER_SCRIPT =
 	"# SPDX-License-Identifier: Apache-2.0\n"
@@ -24,8 +24,12 @@ const maxon::Char* const READER_SCRIPT =
 	"# (plugin/cyclesrender/source/scene/xparticles_reader.cpp).\n"
 	"import array\n"
 	"import ctypes\n"
+	"_missing = False\n"
 	"try:\n"
 	"    import xparticles\n"
+	"except ImportError:\n"
+	"    xparticles = None\n"
+	"    _missing = True\n"
 	"except Exception:\n"
 	"    xparticles = None\n"
 	"\n"
@@ -68,7 +72,7 @@ const maxon::Char* const READER_SCRIPT =
 	"    global _block\n"
 	"    _block = None\n"
 	"    if xparticles is None:\n"
-	"        return -1\n"
+	"        return -1 if _missing else -3\n"
 	"    emitter = xparticles.ToEmitter(cr_emitter)\n"
 	"    if emitter is None:\n"
 	"        return -2\n"
@@ -189,7 +193,10 @@ maxon::Result<XPREAD> ReadXParticles(const cinema::BaseObject* emitter, const ma
 		const maxon::UInt64 address = maxon::UInt64(reinterpret_cast<maxon::UInt>(table.values.GetFirst()));
 		const maxon::UInt64 bytes = maxon::UInt64(total) * SIZEOF(maxon::Float32);
 		if (!python.SetString("cr_address"_s, maxon::String::UIntToString(address)) || !python.SetString("cr_size"_s, maxon::String::UIntToString(bytes)))
+		{
+			table.Reset();
 			return XPREAD::FAILED;
+		}
 		cinema::GeData copied;
 		if (!python.CallFunction("cr_copy"_s, &copied) || WholeNumber(copied, 0) != 1)
 		{

@@ -92,7 +92,6 @@ struct Surface
 	maxon::BaseArray<maxon::Bool> hasUv;              ///< 1 per triangle
 	maxon::BaseArray<cinema::Vector> tangentsU;       ///< 1 per triangle: the direction in which its U grows (dP/du), or 0 without UVs
 	maxon::BaseArray<cinema::Vector> tangentsV;       ///< 1 per triangle: the direction in which its V grows (dP/dv), or 0
-	maxon::BaseArray<maxon::Float64> cumulative;      ///< the area of the triangles up to and with this one
 	maxon::BaseArray<maxon::Float64> areas;           ///< 1 per triangle
 	maxon::Float64 largestArea = 0.0;
 	maxon::BaseArray<cinema::Vector> points;          ///< the surface's points (Vertices)
@@ -103,12 +102,14 @@ struct Surface
 	cinema::Vector low = cinema::Vector(0.0);         ///< bounds of the points
 	cinema::Vector high = cinema::Vector(0.0);
 	maxon::Bool vertexMapFound = false;
+	maxon::BaseArray<maxon::String> passedOver;       ///< the names of the objects with polygons that are not scattered over (CollectMeshes)
 };
 
 /// A polygon object of the surface and its global matrix.
 struct MeshPlace
 {
 	const cinema::PolygonObject* mesh = nullptr;
+	const cinema::BaseObject* origin = nullptr;   ///< the object of the document it is, or whose cache it lies in
 	cinema::Matrix mg;
 };
 
@@ -138,33 +139,71 @@ struct Placed
 };
 }
 
-// The polygon objects of @p op as the exporter's walk finds them (scene_exporter.cpp, Walk): a deform cache
-// or a cache stands for the object, and an object of the document consumed by a generator of the surface
-// (BIT_CONTROLOBJECT) is part of that generator's cache, not a surface of its own. Without @p deformed the
-// deform caches are passed over: the surface at rest.
-static maxon::Result<void> CollectMeshes(const cinema::BaseObject* op, const cinema::Matrix& mg, const cinema::BaseObject* root, maxon::Bool inDocument,
-	maxon::BaseArray<MeshPlace>& out, maxon::Bool deformed = true)
+// Whether @p op shows polygons: its caches, or itself where it has none. The objects below an object of the document
+// (@p inDocument) are not its own.
+static maxon::Bool HoldsPolygons(const cinema::BaseObject* op, maxon::Bool inDocument)
+{
+	const cinema::BaseObject* const cache = op->GetDeformCache() ? op->GetDeformCache() : op->GetCache();
+	if (cache ? HoldsPolygons(cache, false) : op->GetType() == Opolygon && static_cast<const cinema::PolygonObject*>(op)->GetPolygonCount() > 0)
+		return true;
+	for (const cinema::BaseObject* child = inDocument ? nullptr : op->GetDown(); child; child = child->GetNext())
+	{
+		if (HoldsPolygons(child, false))
+			return true;
+	}
+	return false;
+}
+
+// Whether a generator between @p op and @p root (@p root too) takes the objects below it as its input: what they show is
+// then part of that generator's cache.
+static maxon::Bool IsGeneratorInput(const cinema::BaseObject* op, const cinema::BaseObject* root)
+{
+	for (const cinema::BaseObject* up = op == root ? nullptr : op->GetUp(); up; up = up == root ? nullptr : up->GetUp())
+	{
+		if (up->GetInfo() & OBJECT_INPUT)
+			return true;
+	}
+	return false;
+}
+
+// The polygon objects of @p op: a deform cache or a cache stands for the object. Below the surface's own object
+// (@p root) an object of the document that is marked as controlled (BIT_CONTROLOBJECT) is passed over with what lies below
+// it. That is right for a generator's input, which is part of that generator's cache, but Cinema 4D marks an evaluated
+// primitive or generator itself too (docs/reference/c4d-sdk.md), so that a Cube in a Null gives no triangles. The rule
+// stays, because more triangles would move the copies of saved scenes; the objects passed over that way are collected in
+// @p passedOver for the console. @p origin is the object of the document @p op belongs to (@p op itself unless it lies in a
+// cache). Without @p deformed the deform caches are passed over: the surface at rest.
+static maxon::Result<void> CollectMeshes(const cinema::BaseObject* op, const cinema::Matrix& mg, const cinema::BaseObject* root, const cinema::BaseObject* origin,
+	maxon::BaseArray<MeshPlace>& out, maxon::BaseArray<maxon::String>* passedOver, maxon::Bool deformed)
 {
 	iferr_scope;
+	const maxon::Bool inDocument = op == origin;
 	if (inDocument && op != root && op->GetBit(BIT_CONTROLOBJECT))
+	{
+		if (passedOver && op->GetType() != Opolygon && !IsGeneratorInput(op, root) && HoldsPolygons(op, true))
+		{
+			passedOver->Append(maxon::String(op->GetName())) iferr_return;
+		}
 		return maxon::OK;
+	}
 	const cinema::BaseObject* cache = deformed ? op->GetDeformCache() : nullptr;
 	if (!cache)
 		cache = op->GetCache();
 	if (cache)
 	{
-		CollectMeshes(cache, cache == op->GetDeformCache() ? mg : mg * cache->GetMl(), root, false, out, deformed) iferr_return;
+		CollectMeshes(cache, cache == op->GetDeformCache() ? mg : mg * cache->GetMl(), root, origin, out, passedOver, deformed) iferr_return;
 	}
 	else if (op->GetType() == Opolygon)
 	{
 		MeshPlace place;
 		place.mesh = static_cast<const cinema::PolygonObject*>(op);
+		place.origin = origin;
 		place.mg = mg;
 		out.Append(place) iferr_return;
 	}
 	for (const cinema::BaseObject* child = op->GetDown(); child; child = child->GetNext())
 	{
-		CollectMeshes(child, mg * child->GetMl(), root, inDocument, out, deformed) iferr_return;
+		CollectMeshes(child, mg * child->GetMl(), root, inDocument ? child : origin, out, passedOver, deformed) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -214,15 +253,15 @@ static const cinema::UVWTag* FindUvwTag(const cinema::BaseObject* op)
 }
 
 // The surface @p root (an object of the document) in the axes of the scatter object, whose global matrix is
-// @p scatterMg. The vertex map counts on a mesh it belongs to: the tag's own polygon object, or the surface's
-// deformed copy with as many points.
+// @p scatterMg. The vertex map counts on a mesh it belongs to: the tag's own polygon object, or that object's
+// deformed copy with as many points. (A map of the surface's own object also counts on an object below it that happens to
+// have as many points: so it always did, and saved scenes keep their copies.)
 static maxon::Result<void> BuildSurface(const cinema::BaseObject* root, const cinema::Matrix& scatterMg, const cinema::VertexMapTag* vertexMap, Surface& surface)
 {
 	iferr_scope;
 	maxon::BaseArray<MeshPlace> meshes;
-	CollectMeshes(root, root->GetMg(), root, true, meshes) iferr_return;
+	CollectMeshes(root, root->GetMg(), root, root, meshes, &surface.passedOver, true) iferr_return;
 	const cinema::Matrix toScatter = ~scatterMg;
-	maxon::Float64 total = 0.0;
 	maxon::Bool first = true;
 	for (const MeshPlace& place : meshes)
 	{
@@ -237,7 +276,7 @@ static maxon::Result<void> BuildSurface(const cinema::BaseObject* root, const ci
 		const cinema::UVWTag* const uvwTag = FindUvwTag(mesh);
 		const cinema::ConstUVWHandle uvw = uvwTag && uvwTag->GetDataCount() == polygonCount ? uvwTag->GetDataAddressR() : nullptr;
 		const maxon::Float32* weights = nullptr;
-		if (vertexMap && vertexMap->GetDataCount() == pointCount && (vertexMap->GetObject() == mesh || vertexMap->GetObject() == root))
+		if (vertexMap && vertexMap->GetDataCount() == pointCount && (vertexMap->GetObject() == mesh || vertexMap->GetObject() == place.origin || vertexMap->GetObject() == root))
 		{
 			weights = vertexMap->GetDataAddressR();
 			surface.vertexMapFound = true;
@@ -323,8 +362,6 @@ static maxon::Result<void> BuildSurface(const cinema::BaseObject* root, const ci
 				}
 				surface.tangentsU.Append(tangentU) iferr_return;
 				surface.tangentsV.Append(tangentV) iferr_return;
-				total += 0.5 * length;
-				surface.cumulative.Append(total) iferr_return;
 				surface.areas.Append(0.5 * length) iferr_return;
 				surface.largestArea = maxon::Max(surface.largestArea, 0.5 * length);
 			}
@@ -335,7 +372,7 @@ static maxon::Result<void> BuildSurface(const cinema::BaseObject* root, const ci
 	// is kept then does not change with the deformation. (Points moved otherwise, by point level animation or a
 	// generator, have no rest: there the areas of the moment count.)
 	maxon::BaseArray<MeshPlace> rest;
-	CollectMeshes(root, root->GetMg(), root, true, rest, false) iferr_return;
+	CollectMeshes(root, root->GetMg(), root, root, rest, nullptr, false) iferr_return;
 	maxon::BaseArray<maxon::Float64> restAreas;
 	TriangleAreas(rest, toScatter, restAreas) iferr_return;
 	if (restAreas.GetCount() == surface.areas.GetCount())
@@ -441,6 +478,18 @@ private:
 	cinema::BaseShader* _shader = nullptr;
 	maxon::Float64 _time = 0.0;
 };
+}
+
+// Prepares @p sampler for @p shader and says when that fails; @p use names what the shader is for ("density").
+static maxon::Result<void> InitSampler(ShaderSampler& sampler, cinema::BaseShader* shader, const cinema::BaseDocument* doc, const maxon::String& use,
+	maxon::BaseArray<maxon::String>& warnings)
+{
+	iferr_scope;
+	if (!sampler.Init(shader, doc) && shader)
+	{
+		warnings.Append(FormatString("the shader \"@\" for its @ could not be prepared (a picture that is not found?); it is not used.", shader->GetName(), use)) iferr_return;
+	}
+	return maxon::OK;
 }
 
 // The object's own field list, or null when it has no layer to sample.
@@ -592,6 +641,12 @@ static const maxon::Int BLOCK = 4096;
 static const maxon::Int SURFACE_TRIES_PER_COPY = 16;
 static const maxon::Int SURFACE_MIN_CANDIDATES = 100000;
 static const maxon::Int SURFACE_MAX_CANDIDATES = 20000000;
+// Where most candidates fall away before they are judged (the triangles differ much in size, or a mesh fills little of its
+// box), more are tried, until SURFACE_TRIES_PER_COPY per copy were judged: up to this many times as many. A candidate a
+// triangle's area leaves out costs two random numbers; one inside a mesh's box costs a ray, so Volume tries fewer.
+static const maxon::Int SURFACE_MORE_TRIES = 256;
+static const maxon::Int SURFACE_MAX_MORE_CANDIDATES = 100000000;
+static const maxon::Int VOLUME_MORE_TRIES = 16;
 
 // The most candidates a Poisson distribution tries before it stops: about 2 s here (measured in the test,
 // docs/reference/c4d-sdk.md, "The Cycles Scatter object"); the console says when it was reached.
@@ -610,6 +665,9 @@ static Candidate SurfaceCandidate(const Surface& surface, maxon::UInt64 seed, ma
 	const maxon::Int triangles = surface.areas.GetCount();
 	const maxon::Int t = maxon::Min(triangles - 1, maxon::Int(Draw(seed, index, DRAW_TRIANGLE) * maxon::Float64(triangles)));
 	candidate.areaKept = Draw(seed, index, DRAW_AREA) * surface.largestArea < surface.areas[t];
+	// (Each number is drawn from a stream of its own: leaving the others out moves nothing.)
+	if (!candidate.areaKept)
+		return candidate;
 	const maxon::Float64 r = maxon::Sqrt(Draw(seed, index, DRAW_U));
 	const maxon::Float64 s = Draw(seed, index, DRAW_V);
 	const maxon::Float64 wa = 1.0 - r;
@@ -810,7 +868,7 @@ static Candidate VolumeCandidate(const Surface& surface, const InsideTest& insid
 // copy stays where it is as long as its place is still allowed: only the candidates whose test changes come or
 // go (and, with a fixed count, the last copies make way for places gained before them).
 // Surface makes Count copies: the first Count candidates that pass, however many it has to try (up to
-// SURFACE_TRIES_PER_COPY per copy; the console says when fewer found room); with "Restrictions Remove Copies"
+// SURFACE_TRIES_PER_COPY per copy, more where most fall away by area; the console says when fewer found room); with "Restrictions Remove Copies"
 // the first Count candidates kept by area are judged and those that fail are left out. Vertices judges every
 // point, Poisson tries until Samples candidates in a row are too close (the surface is full), or, with its limit
 // on, until Count copies are placed: both remove. Volume is Surface with places in the box of the mesh, kept by
@@ -827,7 +885,11 @@ static maxon::Result<void> PlaceOnSurface(const Surface& surface, const Settings
 	const maxon::Bool surfaceMode = !vertices && !poisson && !volume;
 	if (vertices ? surface.points.IsEmpty() : surface.areas.IsEmpty() || surface.largestArea <= 0.0)
 	{
-		warnings.Append("its surface has no polygons."_s) iferr_return;
+		// (With objects passed over the console has named them, and why.)
+		if (surface.passedOver.IsEmpty())
+		{
+			warnings.Append("its surface has no polygons."_s) iferr_return;
+		}
 		return maxon::OK;
 	}
 	InsideTest inside;
@@ -846,16 +908,22 @@ static maxon::Result<void> PlaceOnSurface(const Surface& surface, const Settings
 	const maxon::Bool poissonCapped = poisson && settings.poissonLimit;
 	const maxon::Int limit = vertices ? surface.points.GetCount() : poisson ? POISSON_MAX_CANDIDATES
 		: maxon::Min(SURFACE_MAX_CANDIDATES, maxon::Max(SURFACE_MIN_CANDIDATES, settings.count * SURFACE_TRIES_PER_COPY));
+	// Past the limit the same candidates go on, so a scatter that reaches its Count before it is not changed by this.
+	const maxon::Int ceiling = surfaceMode ? maxon::Min(SURFACE_MAX_MORE_CANDIDATES, limit * SURFACE_MORE_TRIES)
+		: volume ? maxon::Max(limit, maxon::Min(SURFACE_MAX_CANDIDATES, limit * VOLUME_MORE_TRIES)) : limit;
+	const maxon::Int judgedEnough = maxon::Min(SURFACE_MAX_CANDIDATES, settings.count * SURFACE_TRIES_PER_COPY);
 	// (A vertex map weighs places on the faces; inside a volume there are none.)
 	const maxon::Bool useVertexMap = surface.vertexMapFound && !volume;
 	const maxon::Float64 cosThreshold = settings.normalThreshold >= maxon::PI - 1e-9 ? -2.0 : maxon::Cos(settings.normalThreshold);
 	ShaderSampler density;
-	const maxon::Bool densityOn = density.Init(densityShader, doc);
+	InitSampler(density, densityShader, doc, "density"_s, warnings) iferr_return;
+	const maxon::Bool densityOn = density.IsActive();
 	const maxon::Bool fieldDensity = fields && settings.fieldsAffect != CYCLESSCATTER_FIELDS_AFFECT_SCALE;
 	const maxon::Bool fieldScale = fields && settings.fieldsAffect != CYCLESSCATTER_FIELDS_AFFECT_DENSITY;
 	KeepAwayGrid grid(poisson ? maxon::Max(settings.poissonRadius, settings.keepAway) : settings.keepAway);
 	maxon::Int failures = 0;
 	maxon::Int judged = 0;
+	maxon::Int kept = 0;
 	maxon::Bool done = (counted || poissonCapped) && settings.count <= 0;
 	maxon::Bool full = false;
 	maxon::Bool reachedCount = false;
@@ -863,14 +931,15 @@ static maxon::Result<void> PlaceOnSurface(const Surface& surface, const Settings
 	maxon::BaseArray<Candidate> block;
 	maxon::BaseArray<cinema::Vector> positions;
 	maxon::BaseArray<maxon::Float64> fieldValues;
-	for (maxon::Int start = 0; start < limit && !done; start += BLOCK)
+	maxon::Int end = 0;
+	for (maxon::Int start = 0; !done && (start < limit || (start < ceiling && kept < judgedEnough)); start = end)
 	{
 		if (thread && thread->TestBreak())
 		{
 			stats.cancelled = true;
 			return maxon::OK;
 		}
-		const maxon::Int end = maxon::Min(limit, start + BLOCK);
+		end = maxon::Min(start < limit ? limit : ceiling, start + BLOCK);
 		block.Reset();
 		positions.Reset();
 		for (maxon::Int i = start; i < end; ++i)
@@ -881,6 +950,7 @@ static maxon::Result<void> PlaceOnSurface(const Surface& surface, const Settings
 			++stats.candidates;
 			if (!candidate.areaKept)
 				continue;
+			++kept;
 			block.Append(candidate) iferr_return;
 			if (fields)
 			{
@@ -957,11 +1027,22 @@ static maxon::Result<void> PlaceOnSurface(const Surface& surface, const Settings
 	}
 	else if (poisson && !full && !reachedCount)
 	{
-		warnings.Append(FormatString("the Poisson distribution stopped after @ tries before the surface was full (raise the Radius, or limit the count).", POISSON_MAX_CANDIDATES)) iferr_return;
+		const maxon::String advice = kept * 2 < stats.candidates ? "most of them fell away because the triangles of its surface differ much in size: subdivide the large ones"_s
+			: "raise the Radius, or limit the count"_s;
+		warnings.Append(FormatString("the Poisson distribution stopped after @ tries before the surface was full (@).", POISSON_MAX_CANDIDATES, advice)) iferr_return;
 	}
-	if (fixedCount && placed.GetCount() < settings.count)
+	// Given up before enough candidates could be judged: the restrictions are not what is in the way.
+	const maxon::Bool uneven = counted && !done && kept < judgedEnough;
+	const maxon::String reason = volume ? "the mesh fills very little of the box around it; scatter in its parts one by one"_s
+		: "the triangles of its surface differ much in size; subdivide the large ones"_s;
+	if (uneven && (fixedCount ? placed.GetCount() : judged) < settings.count)
 	{
-		warnings.Append(FormatString("only @ of its @ copies found room after @ tries (the vertex map, shader, slope, fields or Keep Away leave too little of the surface).",
+		warnings.Append(FormatString(fixedCount ? "only @ of its @ copies were placed after @ tries (@)."_s : "only @ of its @ copies were considered after @ tries (@)."_s,
+			fixedCount ? placed.GetCount() : judged, settings.count, stats.candidates, reason)) iferr_return;
+	}
+	else if (fixedCount && placed.GetCount() < settings.count)
+	{
+		warnings.Append(FormatString("only @ of its @ copies found room after @ tries (the vertex map, shader, slope, fields or Spacing Radius leave too little of the surface).",
 			placed.GetCount(), settings.count, stats.candidates)) iferr_return;
 	}
 	return maxon::OK;
@@ -969,7 +1050,8 @@ static maxon::Result<void> PlaceOnSurface(const Surface& surface, const Settings
 
 // --- the CSV file ---------------------------------------------------------------------------------
 
-// Reads one number at @p p (a sign, digits, a point, an exponent), moving @p p past it.
+// Reads one number at @p p (a sign, digits, a point, an exponent), moving @p p past it. False when there is none, or one
+// too large to be a number.
 static maxon::Bool ReadNumber(const maxon::Char*& p, const maxon::Char* end, maxon::Float64& value)
 {
 	const maxon::Char* q = p;
@@ -1014,16 +1096,22 @@ static maxon::Bool ReadNumber(const maxon::Char*& p, const maxon::Char* end, max
 		maxon::Bool exponentDigits = false;
 		while (e < end && *e >= '0' && *e <= '9')
 		{
-			exponent = exponent * 10 + maxon::Int32(*e - '0');
+			// (Far past what a number can hold: more digits change nothing.)
+			if (exponent < 10000)
+				exponent = exponent * 10 + maxon::Int32(*e - '0');
 			exponentDigits = true;
 			++e;
 		}
 		if (exponentDigits)
 		{
-			number *= maxon::Pow(10.0, maxon::Float64(exponentSign * exponent));
+			if (number != 0.0)
+				number *= maxon::Pow(10.0, maxon::Float64(exponentSign * exponent));
 			q = e;
 		}
 	}
+	// Too large for a number (infinite): no place a copy could have.
+	if (!(number < 1.0e300))
+		return false;
 	value = sign * number;
 	p = q;
 	return true;
@@ -1071,7 +1159,8 @@ static maxon::Bool SequenceFileName(const cinema::Filename& name, maxon::Int32 f
 
 // One copy per line of the CSV file: x, y, z in document units and the scatter object's axes, then optionally
 // the rotation H, P, B in degrees (Cinema 4D's order), then a uniform scale or three. Separators: commas,
-// semicolons, tabs or spaces; a line with fewer than three numbers (a header, a comment) is skipped.
+// semicolons, tabs or spaces; a line with fewer than three numbers (a header, a comment) is skipped, and named in the
+// console unless it is the first.
 static maxon::Result<void> ReadCopiesFile(const cinema::BaseObject* scatter, const cinema::BaseDocument* doc, maxon::BaseArray<cinema::Matrix>& matrices,
 	maxon::BaseArray<maxon::String>& warnings)
 {
@@ -1108,6 +1197,16 @@ static maxon::Result<void> ReadCopiesFile(const cinema::BaseObject* scatter, con
 	}
 	const maxon::Char* p = bytes.GetFirst();
 	const maxon::Char* const end = p + bytes.GetCount();
+	// A UTF-8 byte order mark (Excel's "CSV UTF-8" writes one) belongs to no number. Before the mark was passed over, the
+	// line behind it was lost: its copy is added last, so that the other copies keep their numbers, and with them the
+	// children they show, in saved scenes.
+	const maxon::Bool marked = p && end - p >= 3 && maxon::UChar(p[0]) == 0xEF && maxon::UChar(p[1]) == 0xBB && maxon::UChar(p[2]) == 0xBF;
+	if (marked)
+		p += 3;
+	cinema::Matrix markedCopy;
+	maxon::Bool hasMarkedCopy = false;
+	maxon::Bool firstLine = true;
+	maxon::Bool decimalCommas = false;
 	maxon::Int skipped = 0;
 	while (p && p < end)
 	{
@@ -1148,23 +1247,52 @@ static maxon::Result<void> ReadCopiesFile(const cinema::BaseObject* scatter, con
 			m.sqmat.v2 *= scale.y;
 			m.sqmat.v3 *= scale.z;
 			m.off = cinema::Vector(numbers[0], numbers[1], numbers[2]);
-			matrices.Append(m) iferr_return;
+			if (marked && firstLine)
+			{
+				markedCopy = m;
+				hasMarkedCopy = true;
+			}
+			else
+			{
+				matrices.Append(m) iferr_return;
+			}
+			// "1,5;2,5;3,5": commas inside the values, semicolons between them.
+			maxon::Bool semicolon = false;
+			maxon::Bool comma = false;
+			for (const maxon::Char* s = p; s < lineEnd && !decimalCommas; ++s)
+			{
+				semicolon = semicolon || *s == ';';
+				comma = comma || (*s == ',' && s > p && s + 1 < lineEnd && s[-1] >= '0' && s[-1] <= '9' && s[1] >= '0' && s[1] <= '9');
+			}
+			decimalCommas = decimalCommas || (semicolon && comma);
 		}
-		else if (lineEnd > p)
+		else if (lineEnd > p && !firstLine)
 		{
 			++skipped;
 		}
+		if (lineEnd > p)
+			firstLine = false;
 		p = lineEnd;
 		while (p < end && (*p == '\n' || *p == '\r'))
 			++p;
+	}
+	if (hasMarkedCopy)
+	{
+		matrices.Append(markedCopy) iferr_return;
+	}
+	if (decimalCommas)
+	{
+		warnings.Append(FormatString("the file \"@\" has both commas and semicolons in a line: a comma is read as the end of a number, not as a decimal point; write decimals with a point.",
+			resolved.GetString())) iferr_return;
 	}
 	if (matrices.IsEmpty())
 	{
 		warnings.Append(FormatString("the file \"@\" holds no line of at least three numbers (x, y, z).", resolved.GetString())) iferr_return;
 	}
-	else if (skipped > 1)
+	else if (skipped > 0)
 	{
-		warnings.Append(FormatString("@ lines of the file \"@\" are not three to nine numbers and were skipped.", skipped, resolved.GetString())) iferr_return;
+		warnings.Append(FormatString(skipped == 1 ? "@ line of the file \"@\" is not three to nine numbers and was skipped."_s
+			: "@ lines of the file \"@\" are not three to nine numbers and were skipped."_s, skipped, resolved.GetString())) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -1449,6 +1577,18 @@ maxon::Result<void> ComputeScatter(cinema::BaseObject* scatter, const cinema::Ba
 			Surface surface;
 			BuildSurface(surfaceObject, scatter->GetMg(), vertexMap, surface) iferr_return;
 			stats.triangles = surface.normals.GetCount();
+			if (surface.passedOver.IsPopulated())
+			{
+				// The first three by name: a group may hold hundreds.
+				maxon::String names;
+				const maxon::Int count = surface.passedOver.GetCount();
+				for (maxon::Int i = 0; i < maxon::Min(count, maxon::Int(3)); ++i)
+					names += (i > 0 ? ", \""_s : "\""_s) + surface.passedOver[i] + "\""_s;
+				if (count > 3)
+					names += FormatString(" and @ more", count - 3);
+				warnings.Append(FormatString("it does not scatter over @: below the object linked as its surface only editable polygon objects count, no primitives or generators. "
+					"Make them editable, or link the primitive or generator itself.@", names, stats.triangles == 0 ? " It makes no copies."_s : maxon::String())) iferr_return;
+			}
 			if (vertexMap && !surface.vertexMapFound)
 			{
 				warnings.Append(FormatString("the vertex map \"@\" is not on its surface (or has another number of points); it is not used.", vertexMap->GetName())) iferr_return;
@@ -1469,9 +1609,9 @@ maxon::Result<void> ComputeScatter(cinema::BaseObject* scatter, const cinema::Ba
 			ShaderSampler position;
 			ShaderSampler scale;
 			ShaderSampler rotation;
-			position.Init(GetShaderParameter(scatter, CYCLESSCATTER_POSITION_SHADER, doc), doc);
-			scale.Init(GetShaderParameter(scatter, CYCLESSCATTER_SCALE_SHADER, doc), doc);
-			rotation.Init(GetShaderParameter(scatter, CYCLESSCATTER_ROTATION_SHADER, doc), doc);
+			InitSampler(position, GetShaderParameter(scatter, CYCLESSCATTER_POSITION_SHADER, doc), doc, "position"_s, warnings) iferr_return;
+			InitSampler(scale, GetShaderParameter(scatter, CYCLESSCATTER_SCALE_SHADER, doc), doc, "scale"_s, warnings) iferr_return;
+			InitSampler(rotation, GetShaderParameter(scatter, CYCLESSCATTER_ROTATION_SHADER, doc), doc, "rotation"_s, warnings) iferr_return;
 			const auto between = [](maxon::Float64 low, maxon::Float64 high, maxon::Float64 t) { return low + (high - low) * t; };
 			copies.matrices.EnsureCapacity(placed.GetCount()) iferr_return;
 			for (maxon::Int i = 0; i < placed.GetCount(); ++i)

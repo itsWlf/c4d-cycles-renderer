@@ -24,7 +24,7 @@ enum class IPRSTATE
 	STARTING,	///< Blender is being started and receives the scene
 	RUNNING,	///< rendering, and following every change of the document
 	PAUSED,		///< the render is held and changes of the document wait
-	FAILED		///< Blender is gone; GetMessage() says why. Start() begins afresh.
+	FAILED		///< nothing renders: Blender could not be started or is gone, or the scene could not be exported; GetMessage() says why. Start() begins afresh.
 } MAXON_ENUM_LIST(IPRSTATE);
 
 /// Which camera the IPR renders through.
@@ -132,14 +132,25 @@ private:
 /// What takes the lock: every method that changes anything, and every getter of what a step writes
 /// (the "for tests" getters of the last step, its counts, the followed items). What takes none: the
 /// getters of the window's state (GetState, GetMessage, GetEngine, GetPass, GetFraming, GetRegion,
-/// GetSize, GetStatus, GetDeviceText, the camera mode and lock, the priorities, the latency, the last
-/// whole export's figures, CanExportBlendFile, GetExportStatus, GetExportText): only the main thread writes
-/// those, under the lock, so the main thread reads them as they are. They are not for any other thread.
+/// GetSize, GetStatus, GetDeviceText, GetWaitingText, the camera mode and lock, the place, the priorities,
+/// the last whole export's figures, the counts of lights, of gated redraws and of settle exports,
+/// CanExportBlendFile, GetExportStatus, GetExportText): only the main thread writes those, under the lock,
+/// so the main thread reads them as they are. They are not for any other thread. (Nor do the getters of the
+/// last latency, which only a frame shown on the main thread sets: NoteFrame.)
 /// The names of what Blender holds (_blenderNames) are what a step writes, like the sync states.
-/// What a step on the evaluating thread writes: what Blender is known to hold (the sync states, the
-/// followed objects and their counters, the last view sent), the step's figures, the clock of the
-/// latency measurement, the warnings already printed, and a failure, which it only notes (Fail; the
-/// next Tick() makes it the window's). It never writes the state, the engine, the size or anything else
+/// What a step on the evaluating thread writes, all of it under the lock:
+/// - what Blender is known to hold: the sync states, the followed objects, their items and counters, the
+///   last view sent (_sentView);
+/// - the step's figures (_lastWhole, the _lastAlone... and _lastLights... figures, _lastChangeCount, the
+///   counts of steps sent and postponed) and the clock of the latency measurement;
+/// - what it leaves to a later call: that the scene has to be exported whole (_sceneDirty, _wholeNeeded) or
+///   from scratch (_resend), that a settle export is to come and since when things stand still
+///   (_settlePending, _activityTime), that a step is to be tried or looked at again (_retry, _recheck), when
+///   the next step may collect objects (_meshQuietUntil), and that the scene waits for Reload
+///   (_refreshWaiting);
+/// - the warnings already printed, that an export is under way (_exporting), and a failure, which it only
+///   notes (_deferredFailure: Fail; the next Tick() makes it the window's).
+/// It never writes the state, the engine, the size or anything else
 /// the window shows, never starts or ends the worker, and asks Cinema 4D only for values of objects of
 /// the document it was called for: never for the active document, a view or a view's camera, which
 /// belong to the main thread (the main thread notes the camera for it: FollowedCamera).
@@ -195,7 +206,8 @@ public:
 	//----------------------------------------------------------------------------------------
 	/// Ends the worker and Blender and deletes the controller. Main thread; called when Cinema 4D shuts
 	/// down. No thread finds the controller from then on, and a thread that is in FollowEvaluation() at
-	/// that moment is waited for (for the length of its step) before anything is deleted.
+	/// that moment is waited for (for the length of its step) before anything is deleted. Safe to call again:
+	/// without a controller it does nothing, and one that a late Get() made meanwhile is deleted too.
 	//----------------------------------------------------------------------------------------
 	static void Free();
 	//----------------------------------------------------------------------------------------
@@ -293,12 +305,13 @@ public:
 	/// The view's frame in pixels (BaseDraw::GetFrame), as the place last reported it; followed once it stood still
 	/// for a moment, as a window's size is. Main thread.
 	void SetViewSize(maxon::Int32 width, maxon::Int32 height);
-	/// The part of the view's size the IPR renders at in a view (0.25 to 2; the window's "IPR Resolution" choices,
+	/// The part of the view's size the IPR renders at in a view (0.1 to 2; the window's "IPR Resolution" choices,
 	/// of the view instead of the Render Settings): drawn scaled to the view.
 	void SetViewScale(maxon::Float64 scale);
 	maxon::Float64 GetViewScale() const { return _viewScale; }
 
-	/// Stops the render and ends Blender; the next Start() launches a fresh one.
+	/// Stops the render and ends Blender, at once and without asking it, so that this also gets rid of a Blender
+	/// that no longer answers; the next Start() launches a fresh one.
 	void RestartBlender();
 
 	/// Shows Blender's own window to the user, or hides it (Options > Show Blender Window).
@@ -426,6 +439,9 @@ public:
 	/// "Eevee on NVIDIA GeForce RTX 4090". Empty while nothing renders or no reply has come.
 	//----------------------------------------------------------------------------------------
 	maxon::String GetDeviceText() const;
+	/// What the window says while a request has been waiting for Blender's reply for longer than usual
+	/// (WAITING_SECONDS in the .cpp): for how long, and how to start another Blender. Empty otherwise.
+	maxon::String GetWaitingText() const;
 	/// The priority classes of Cinema 4D and of the IPR's Blender as last seen and set (FollowPriority),
 	/// as ranks of platform/process_stats.h; -1 while not known. For tests.
 	maxon::Int32 GetOwnPriority() const { return _ownPriority; }
@@ -545,6 +561,8 @@ private:
 	/// GetHDirty of everything but the objects' data, their matrices, the tags and the node bits, which
 	/// FollowStep() looks at object by object.
 	static maxon::UInt32 ReadOtherCounters(cinema::BaseDocument* doc);
+	/// Closes the frame block of a session that has ended.
+	void CloseReader();
 	/// Forgets what FollowStep() and the gate compare with (Blender's scene is no longer known).
 	void ForgetFollowed();
 	/// Remembers the objects of the document as the export that was just written saw them, and the items
@@ -585,6 +603,8 @@ private:
 	const cinema::BaseObject* FollowedCamera(cinema::BaseDocument* doc);
 	void PostSimple(const maxon::Char* op, const maxon::Char* key = nullptr, maxon::Bool value = false);
 	void PostPass();
+	/// Has Blender leave the live render and give the scene's memory back; it stays running for a quick next start.
+	void PostStop();
 	/// FollowEvaluation() inside the controller: takes the lock if it is free, and follows.
 	maxon::Bool FollowEvaluated(cinema::BaseDocument* doc, maxon::Bool optimized);
 	/// FollowStep() and FollowEvaluated() once they know the document.
@@ -692,7 +712,7 @@ private:
 	/// (each object before the objects below it): what FollowStep() compares.
 	struct FollowedNode
 	{
-		const cinema::BaseObject* object = nullptr;	///< compared with the document's, never dereferenced
+		const cinema::BaseObject* object = nullptr;	///< compared with the document's before anything reads it: only while the walk of the same call has found it there
 		maxon::UInt32 matrixDirty = 0;
 		maxon::UInt32 dataDirty = 0;			///< the object's own
 		maxon::UInt32 tagsDirty = 0;			///< its tags' (their number and order count too)
@@ -729,7 +749,7 @@ private:
 	maxon::Bool _anyLinking = false;			///< a light of the last whole export has an include or exclude list
 	maxon::Bool _recheck = false;					///< a step was followed that may have come before the evaluation of its change (a tool's): look again after the next one
 	maxon::Bool _resend = false;					///< the next whole export starts from an empty Blender scene
-	maxon::Float64 _meshQuietUntil = 0.0;	///< no step that collects objects again before this time (UnixTime)
+	maxon::Float64 _meshQuietUntil = 0.0;	///< no step that collects objects again before this time (SteadySeconds in the .cpp)
 	maxon::Int32 _lastAloneOwners = 0;
 	maxon::Int32 _lastAloneMeshes = 0;
 	maxon::Int32 _lastAloneKept = 0;
@@ -740,7 +760,7 @@ private:
 	maxon::UInt32 _otherCounters = 0;			///< ReadOtherCounters() at the last whole export
 	maxon::Bool _redrawn = false;					///< NoteRedraw() since the last Tick()
 	maxon::Bool _settlePending = false;
-	maxon::Float64 _activityTime = 0.0;		///< when the document last may have changed (UnixTime)
+	maxon::Float64 _activityTime = 0.0;		///< when the document last may have changed (SteadySeconds)
 	maxon::Int32 _gatedCount = 0;
 	maxon::Int32 _aloneCount = 0;
 	maxon::Int32 _settleCount = 0;
@@ -774,7 +794,7 @@ private:
 	maxon::Bool UsesLockedCamera() const { return _cameraLocked && _hasLockedCamera && _place == IPRPLACE::WINDOW; }
 	maxon::Int32 _windowWidth = 0;				///< the window's picture area, as last reported
 	maxon::Int32 _windowHeight = 0;
-	maxon::Float64 _windowSizeTime = 0.0;	///< when that size was first reported
+	maxon::Float64 _windowSizeTime = 0.0;	///< when that size was first reported (SteadySeconds); 0: follow at once
 	maxon::Bool _sizeDirty = false;				///< the image size may have to follow
 	maxon::Float64 _frameAspect = 16.0 / 9.0;
 	CameraFraming _framing;
@@ -813,7 +833,8 @@ private:
 	maxon::Int _priorityProcess = 0;			///< the Blender whose class FollowPriority() set last
 	maxon::Int32 _ownPriority = -1;				///< Cinema 4D's class then
 	maxon::Int32 _blenderPriority = -1;		///< the class given to Blender
-	maxon::Float64 _priorityTime = 0.0;		///< when FollowPriority() last looked
+	maxon::Int _priorityLooked = 0;				///< the Blender FollowPriority() last looked at, whether or not its class could be set
+	maxon::Float64 _priorityTime = 0.0;		///< when that was (SteadySeconds)
 	maxon::Int32 _askedDevice = 0;				///< the Render Settings' device last sent (CYCLES_DEVICE_...), for GetDeviceText()
 };
 

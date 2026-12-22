@@ -103,6 +103,13 @@ static OutputValues ComputeShown(const cinema::BaseContainer& own, const cinema:
 		shown.resolutionX = maxon::ClampValue(maxon::Int32(maxon::Float64(width) * 100.0 / shown.percentage + 0.5), maxon::Int32(1), MAX_RESOLUTION);
 	if (Scaled(shown.resolutionY, shown.percentage) != height)
 		shown.resolutionY = maxon::ClampValue(maxon::Int32(maxon::Float64(height) * 100.0 / shown.percentage + 0.5), maxon::Int32(1), MAX_RESOLUTION);
+	// Not every size is a whole resolution times the percentage: then the size itself, at 100 %.
+	if (Scaled(shown.resolutionX, shown.percentage) != width || Scaled(shown.resolutionY, shown.percentage) != height)
+	{
+		shown.resolutionX = maxon::Min(width, MAX_RESOLUTION);
+		shown.resolutionY = maxon::Min(height, MAX_RESOLUTION);
+		shown.percentage = 100;
+	}
 	if (maxon::Abs(shown.aspectX / shown.aspectY - aspect) > 1e-6 * aspect)
 	{
 		// Blender's aspect values start at 1: the wider side gets the ratio.
@@ -173,13 +180,16 @@ maxon::Bool SetOutputParameter(cinema::BaseList2D* videoPost, maxon::Int32 id, c
 	if (!renderData)
 		return true;
 
+	// Only what the edited field stands for: a height must not change because a width was typed.
 	const cinema::BaseContainer& data = renderData->GetDataInstanceRef();
-	SetRenderParameter(renderData, RDATA_XRES, Scaled(values.resolutionX, values.percentage), data.GetInt32(RDATA_XRES));
-	SetRenderParameter(renderData, RDATA_YRES, Scaled(values.resolutionY, values.percentage), data.GetInt32(RDATA_YRES));
+	if (id == CYCLES_OUTPUT_RESOLUTION_X || id == CYCLES_OUTPUT_PERCENTAGE)
+		SetRenderParameter(renderData, RDATA_XRES, Scaled(values.resolutionX, values.percentage), data.GetInt32(RDATA_XRES));
+	if (id == CYCLES_OUTPUT_RESOLUTION_Y || id == CYCLES_OUTPUT_PERCENTAGE)
+		SetRenderParameter(renderData, RDATA_YRES, Scaled(values.resolutionY, values.percentage), data.GetInt32(RDATA_YRES));
 	// Setting the pixel aspect this way also chooses Cinema 4D's preset for it (measured: 2 chose
 	// "Anamorphic"), as typing it into its own page does.
 	const maxon::Float64 aspect = values.aspectX / values.aspectY;
-	if (maxon::Abs(aspect - GetPixelAspect(data)) > 1e-9)
+	if ((id == CYCLES_OUTPUT_ASPECT_X || id == CYCLES_OUTPUT_ASPECT_Y) && maxon::Abs(aspect - GetPixelAspect(data)) > 1e-9)
 		renderData->SetParameter(CreateDescID(cinema::DescLevel(RDATA_PIXELASPECT)), cinema::GeData(aspect), cinema::DESCFLAGS_SET::NONE);
 	renderData->SetDirty(cinema::DIRTYFLAGS::DATA);
 	return true;

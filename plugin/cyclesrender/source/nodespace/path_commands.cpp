@@ -27,6 +27,32 @@ static maxon::Bool SameName(const maxon::String& a, const maxon::String& b)
 	return a.ToLower() == b.ToLower();
 }
 
+// The relative @p url as an absolute one: the file the render finds under that name (next to the document, in its "tex"
+// folder, in the search paths: GenerateTexturePath, as the exporter asks), so that a press changes the path and not the
+// file. Where nothing is found it is joined to @p folder, and the console says that no file is there.
+static maxon::Result<maxon::Url> MakeUrlAbsolute(const maxon::Url& url, const maxon::Url& folder)
+{
+	iferr_scope;
+	maxon::Url joined = (folder + url) iferr_return;
+	joined = joined.Normalize() iferr_return;
+	if (joined.IoDetect() == maxon::IODETECT::FILE)
+		return joined;
+	maxon::String name = url.GetPath();
+	if (name.StartsWith("./"_s))
+		name = name.GetPart(2, name.GetLength() - 2);
+	name.Replace("/"_s, "\\"_s) iferr_return;
+	cinema::Filename found;
+	if (cinema::GenerateTexturePath(cinema::MaxonConvert(folder), cinema::Filename(name), cinema::Filename(), &found) && found.IsPopulated())
+	{
+		const maxon::Url foundUrl = cinema::MaxonConvert(found, cinema::MAXONCONVERTMODE::NONE);
+		if (foundUrl.GetScheme() == maxon::URLSCHEME_FILESYSTEM && foundUrl.IoDetect() == maxon::IODETECT::FILE)
+			return foundUrl;
+	}
+	ApplicationOutput("Cycles Render: \"@\" was not found next to the document, in its \"tex\" folder or in the search paths; its path now names a file that does not exist: @", name,
+		cinema::MaxonConvert(joined).GetString());
+	return joined;
+}
+
 maxon::Result<maxon::Url> ChangePathKind(const maxon::Url& url, const maxon::Url& folder, maxon::Bool relative, maxon::String& problem)
 {
 	iferr_scope;
@@ -39,7 +65,12 @@ maxon::Result<maxon::Url> ChangePathKind(const maxon::Url& url, const maxon::Url
 	const maxon::Bool isRelative = url.GetScheme() == maxon::URLSCHEME_RELATIVE;
 	if (!isRelative && url.GetScheme() != maxon::URLSCHEME_FILESYSTEM)
 	{
-		problem = FormatString("\"@\" is no file on a disk (a file of the Asset Browser?); its path cannot be changed.", url.ToString(nullptr));
+		problem = FormatString("\"@\" is not a file on a disk (it may come from the Asset Browser), so its path cannot be changed.", url.ToString(nullptr));
+		return url;
+	}
+	if (isRelative == relative)
+	{
+		problem = relative ? "the path is relative already."_s : "the path is absolute already."_s;
 		return url;
 	}
 	if (!folder.IsPopulated())
@@ -49,22 +80,8 @@ maxon::Result<maxon::Url> ChangePathKind(const maxon::Url& url, const maxon::Url
 	}
 
 	if (!relative)
-	{
-		if (!isRelative)
-		{
-			problem = "the path is absolute already."_s;
-			return url;
-		}
-		maxon::Url joined = (folder + url) iferr_return;
-		joined = joined.Normalize() iferr_return;
-		return joined;
-	}
+		return MakeUrlAbsolute(url, folder);
 
-	if (isRelative)
-	{
-		problem = "the path is relative already."_s;
-		return url;
-	}
 	// Both as their parts: a drive ("C:") and folders, or a server and its shares.
 	if (url.GetAuthority() != folder.GetAuthority())
 	{
@@ -95,6 +112,12 @@ maxon::Result<maxon::Url> ChangePathKind(const maxon::Url& url, const maxon::Url
 		result.SetScheme(maxon::URLSCHEME_RELATIVE) iferr_return;
 	}
 	return result;
+}
+
+maxon::Bool HasUrlScheme(const cinema::Filename& file)
+{
+	maxon::Int mark = 0;
+	return file.GetString().Find("://"_s, &mark);
 }
 
 maxon::Result<cinema::Filename> ChangeFilenameKind(const cinema::Filename& file, const cinema::BaseDocument* doc, maxon::Bool relative, maxon::String& problem)
@@ -172,12 +195,11 @@ static maxon::Result<maxon::COMMANDRESULT> ExecutePathCommand(maxon::CommandData
 		}
 	}
 	if (g_cyclesRenderLogPathCommands)
-		ApplicationOutput("Cycles Render: \"@\" pressed: graph @, @ node path(s).", maxon::String(name), graph ? "given"_s : "missing"_s, paths.GetCount());
+		ApplicationOutput("Cycles Render: \"@\" pressed: graph @, node paths: @.", maxon::String(name), graph ? "given"_s : "missing"_s, paths.GetCount());
 	if (!graph || paths.IsEmpty())
 	{
-		// Cinema 4D did not hand over the node: nothing can be done, and the console says so.
-		ApplicationOutput("Cycles Render: \"@\" got no node to work on (graph @, @ path(s)).", maxon::String(name), graph ? "given"_s : "missing"_s,
-			paths.GetCount());
+		// Nothing can be done, and the console says so.
+		ApplicationOutput("Cycles Render: \"@\" changed nothing: Cinema 4D did not say which node the button belongs to.", maxon::String(name));
 		return maxon::COMMANDRESULT::SKIP;
 	}
 

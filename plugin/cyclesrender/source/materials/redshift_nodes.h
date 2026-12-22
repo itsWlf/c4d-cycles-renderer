@@ -4,14 +4,15 @@
 // inverse trigonometry, bias and gain, the vector and colour math, Color Composite and Color Layer,
 // Fresnel, State, Ramp and Scalar Ramp, TriPlanar, UV Projection, MatCap, Camera Map and others),
 // each measured against Redshift's own render, and the nodes that read data of the scene by name
-// (user data, vertex and point attributes). The list, with what each becomes, is in
-// docs/reference/c4d-sdk.md, "Redshift nodes".
+// (user data, vertex and point attributes). What each becomes, and what was measured, is in
+// docs/reference/c4d-sdk.md, "Redshift Standard Material" and "Redshift nodes that read the scene".
 
 #ifndef CYCLESRENDER_REDSHIFT_NODES_H__
 #define CYCLESRENDER_REDSHIFT_NODES_H__
 
 #include "c4d.h"
 #include "maxon/graph.h"
+#include "maxon/hashmap.h"
 
 #include "node_graph.h"
 
@@ -24,6 +25,7 @@ class MaterialExporter;
 /// Translates what is wired into a port of a Redshift node, node by node, into @p graph.
 /// A node it cannot translate is named in the console (through the exporter) and stands for
 /// nothing: the caller then uses the value set on its input.
+/// One object serves a whole material: a node wired into several inputs is translated once.
 //----------------------------------------------------------------------------------------
 class RedshiftNodes
 {
@@ -92,9 +94,12 @@ private:
 
 	/// What is wired into @p port; an invalid node when nothing is.
 	static maxon::Result<Source> Find(const maxon::GraphNode& port);
-	/// The Blender output for @p source, or invalid (named in a warning) when it cannot be translated.
+	/// The Blender output for @p source, or invalid (named in a warning) when it cannot be translated; what was made for
+	/// the same output before is used again.
 	/// @p depth counts the nodes on the way from the material, against graphs that loop.
 	maxon::Result<NodeOutput> Translate(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth);
+	/// Makes the Blender nodes for @p source, for Translate.
+	maxon::Result<NodeOutput> MakeNodes(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth);
 	/// A Texture node as an Image Texture, on its UV map, on the texture tag's projection or on @p vector (Blender UV
 	/// coordinates a projection node computes), with the node's own rotation, offset and scale and then the tag's offset and
 	/// length (measured, 0.3.0), its colour space (the node's, not @p colorData's, where it names one), colour
@@ -126,7 +131,7 @@ private:
 	/// Integer and Vector User Data nodes (what is known per particle and per clone, an object's
 	/// Object ID and display colour, and its own user data), the Vertex Attribute and the Point
 	/// Attribute node (a mesh's vertex maps and vertex colours).
-	maxon::Result<NodeOutput> SceneDataNodes(const Source& source, const maxon::String& name, const maxon::Char* what, maxon::Bool& handled);
+	maxon::Result<NodeOutput> SceneDataNodes(const Source& source, const maxon::String& name, const maxon::Char* what, maxon::Int depth, maxon::Bool& handled);
 	/// The Volume Scalar and Color Attribute nodes (redshift_volume.cpp): a grid of the volume by its name, a scalar through its
 	/// remap (linear, not clamped, measured). Invalid (named) without a channel.
 	maxon::Result<NodeOutput> VolumeAttribute(const Source& source, const maxon::String& name, const maxon::Char* what);
@@ -159,17 +164,17 @@ private:
 	/// The alpha of the colour @p source gives, for a Color Splitter's alpha output: of a Color User
 	/// Data node the alpha of what it reads, of a Vertex or Point Attribute node the vertex colour's.
 	/// @p known turns false for any other node: the alpha of its colour is not followed.
-	maxon::Result<Term> AlphaOf(const Source& source, const maxon::Char* what, maxon::Bool& known);
+	maxon::Result<Term> AlphaOf(const Source& source, const maxon::Char* what, maxon::Int depth, maxon::Bool& known);
 	/// A random number in 0..1 per object for @p seed, as the random nodes' "Input ID Mode" says:
 	/// the object's name key, its Object ID, or the node's User Data number, which may be wired
 	/// (a user data node reading a particle's id: one number per particle); the same number and
 	/// seed give the same value, as in Redshift.
-	maxon::Result<Term> RandomPerObject(const maxon::GraphNode& rsNode, maxon::Float64 seed, const maxon::Char* what, const maxon::Char* label);
+	maxon::Result<Term> RandomPerObject(const maxon::GraphNode& rsNode, maxon::Float64 seed, const maxon::Char* what, maxon::Int depth);
 	/// Redshift's colour jitter (measured): hue, saturation and value of the colour in linear
 	/// Rec.709 moved by the node's ranges at the random numbers of their seeds.
-	maxon::Result<Term> JitterColor(const maxon::GraphNode& rsNode, const Term& color, const maxon::Char* what, const maxon::Char* label);
+	maxon::Result<Term> JitterColor(const maxon::GraphNode& rsNode, const Term& color, const maxon::Char* what, const maxon::Char* label, maxon::Int depth);
 	/// The Brick node as a look-alike (redshift_lookalikes.cpp): the output of @p source that is wired (colour, gaps mask, displacement).
-	maxon::Result<NodeOutput> Brick(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth);
+	maxon::Result<NodeOutput> Brick(const Source& source, const maxon::Char* what);
 	/// The Maxon Noise node as a look-alike (redshift_noise.cpp, 0.3.0): per noise type the scenes use, Blender's Noise
 	/// or Voronoi Texture with the type's measured mean, spread and feature size; invalid (named) for another type.
 	maxon::Result<NodeOutput> MaxonNoise(const Source& source, const maxon::Char* what, maxon::Int depth);
@@ -188,17 +193,22 @@ private:
 	static maxon::Float64 PortNumber(const maxon::GraphNode& port, maxon::Float64 fallback);
 	static maxon::Result<maxon::GraphNode> Port(const maxon::GraphNode& rsNode, const maxon::Char* name);
 	static maxon::Result<maxon::Bool> IsWired(const maxon::GraphNode& port);
+	/// Says so when @p rsNode names a UV channel in its input @p port, which is not read. @p label as Setting's.
+	maxon::Result<void> NameUvChannel(const maxon::GraphNode& rsNode, const maxon::Char* what, const maxon::Char* label, const maxon::Char* port = "tspace_id") const;
 
 	// --- Terms: building expressions of Blender nodes (constant parts are folded where it is plain)
 	/// What the input @p name of @p rsNode holds: the translation of what is wired into it (alpha 1),
 	/// else its value with its alpha.
 	maxon::Result<Term> Input(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth);
-	/// The value set on an input, ignoring what is wired; names a wire as "only its value is translated".
+	/// The value set on an input, ignoring what is wired; names a wire as "only its value is translated". @p label is the node's
+	/// name after "a": " Texture", "n AO".
 	maxon::Result<maxon::Float64> Setting(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback, const maxon::Char* what, const maxon::Char* label);
-	/// The value of an input that is never wired in practice (a switch, a mode), without a warning.
-	maxon::Result<maxon::Float64> Value(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback);
+	/// The same for a switch or a mode, whose line about a wire names the node and not the material's input it leads to.
+	maxon::Result<maxon::Float64> Value(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback) const;
 	/// The same for a colour or vector (a number fills all three).
-	maxon::Result<cinema::Vector> VectorValue(const maxon::GraphNode& rsNode, const maxon::Char* name, const cinema::Vector& fallback);
+	maxon::Result<cinema::Vector> VectorValue(const maxon::GraphNode& rsNode, const maxon::Char* name, const cinema::Vector& fallback) const;
+	/// The port @p name of @p rsNode for Value and VectorValue; names what is wired into it as not translated.
+	maxon::Result<maxon::GraphNode> ValuePort(const maxon::GraphNode& rsNode, const maxon::Char* name) const;
 	/// Gives the input @p socket of the Blender node @p node a term: a constant as its value (its x when @p scalar), else a link.
 	maxon::Result<void> Set(maxon::Int node, const maxon::Char* socket, const Term& term, maxon::Bool scalar);
 	/// Blender's Math node; @p b and @p c as far as the operation uses them.
@@ -222,8 +232,9 @@ private:
 	/// A blend mode of Redshift's Color Composite (0 Base Color ... 16 Divide) on two colours.
 	maxon::Result<Term> Blend(maxon::Int mode, const Term& base, const Term& blend);
 	/// A vector of Blender's world space in Cinema 4D's axes, in document units for a @p point,
-	/// in world (0), object (1) or camera (2) space.
-	maxon::Result<Term> ToCinema(const Term& vector, maxon::Bool point, maxon::Int space);
+	/// in world (0), object (1) or camera (2) space. @p normal: it is a surface normal, which stays of length 1 and
+	/// perpendicular to the surface whatever the object's scale.
+	maxon::Result<Term> ToCinema(const Term& vector, maxon::Bool point, maxon::Int space, maxon::Bool normal = false);
 	/// The surface's tangent along its UV map (Blender's world space).
 	maxon::Result<Term> UvTangent();
 
@@ -235,6 +246,7 @@ private:
 	MaterialExporter& _exporter;
 	NodeGraph& _graph;
 	const cinema::BaseMaterial* _material;
+	maxon::HashMap<maxon::String, NodeOutput> _made;   ///< a node's path, its output and whether it is read as colours -> what was made for it
 };
 
 } // namespace cyclesrender

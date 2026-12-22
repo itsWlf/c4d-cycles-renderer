@@ -190,7 +190,7 @@ static maxon::Result<maxon::GraphNode> InputOf(const CopiedNode& copied, const m
 	return inputs.FindChild(id);
 }
 
-// The file of a Texture node's "tex0" (a Redshift file: its path a string inside it, read as the dome light's).
+// The file of a node's "tex0" (a Redshift file: its path a string inside it, read as the dome light's).
 static maxon::String TexturePath(cinema::GvNode* node, maxon::Int32 parameter)
 {
 	cinema::GeData data;
@@ -200,12 +200,15 @@ static maxon::String TexturePath(cinema::GvNode* node, maxon::Int32 parameter)
 	return maxon::String();
 }
 
-// Sets the file of the copy's Texture node: a path as a Url, as the node space keeps it.
+// Sets the file of a copied node (a Texture, Normal Map, Sprite or Camera Map node's "tex0"): a path as a Url, as the node space
+// keeps it.
 static maxon::Result<void> SetTextureFile(const CopiedNode& copied, const maxon::String& path)
 {
 	iferr_scope;
 	const maxon::GraphNode inputs = copied.node.GetInputs() iferr_return;
-	const maxon::GraphNode bundle = inputs.FindChild(maxon::Id(RS_NODE "texturesampler.tex0")) iferr_return;
+	maxon::Id bundleId;
+	bundleId.Init(copied.asset + ".tex0"_s) iferr_return;
+	const maxon::GraphNode bundle = inputs.FindChild(bundleId) iferr_return;
 	if (!bundle.IsValid())
 		return maxon::OK;
 	const maxon::GraphNode pathPort = bundle.FindChild(maxon::Id("path")) iferr_return;
@@ -220,14 +223,22 @@ static maxon::Result<void> SetTextureFile(const CopiedNode& copied, const maxon:
 	return maxon::OK;
 }
 
+// The parameters of Redshift's shaders have ids from the first number on; those below are the Xpresso node's own (measured).
+static const maxon::Int32 FIRST_SHADER_PARAMETER = 10000;
+static const maxon::Int32 END_SHADER_PARAMETERS = 50000;
+
 // Copies the parameters of a Redshift shader node into the copy's node, and keeps their names by id for the wires.
-static maxon::Result<void> CopyParameters(CopiedNode& copied)
+static maxon::Result<void> CopyParameters(MaterialExporter& exporter, const cinema::BaseMaterial* material, CopiedNode& copied)
 {
 	iferr_scope;
 	cinema::AutoAlloc<cinema::Description> description;
 	if (!description || !copied.source->GetDescription(description, cinema::DESCFLAGS_DESC::NONE))
 		return maxon::OK;
 	void* handle = description->BrowseInit();
+	finally
+	{
+		description->BrowseFree(handle);
+	};
 	const cinema::BaseContainer* settings = nullptr;
 	cinema::DescID id;
 	cinema::DescID group;
@@ -236,7 +247,7 @@ static maxon::Result<void> CopyParameters(CopiedNode& copied)
 		if (!settings || id.GetDepth() < 1)
 			continue;
 		const maxon::Int32 parameter = id[0].id;
-		if (parameter < 10000 || parameter >= 50000)
+		if (parameter < FIRST_SHADER_PARAMETER || parameter >= END_SHADER_PARAMETERS)
 			continue;
 		const maxon::String name = settings->GetString(cinema::DESC_NAME).ToLower();
 		copied.names.Insert(parameter, name) iferr_return;
@@ -255,30 +266,38 @@ static maxon::Result<void> CopyParameters(CopiedNode& copied)
 		cinema::GeData data;
 		if (!copied.source->GetParameter(CreateDescID(cinema::DescLevel(parameter)), data, cinema::DESCFLAGS_GET::NONE))
 			continue;
-		CopyValue(port, data) iferr_ignore("a parameter the port does not take keeps the port's default");
+		maxon::Bool taken = false;
+		iferr (taken = CopyValue(port, data))
+			taken = false;
+		// What the port does not take keeps the port's default. Named for the types that are no plain value (a gradient, a curve).
+		const maxon::Int type = data.GetType();
+		if (!taken && type != cinema::DA_NIL && type != cinema::DA_REAL && type != cinema::DA_LONG && type != cinema::DA_VECTOR && type != cinema::DA_STRING
+			&& type != cinema::DA_ALIASLINK)
+			exporter.Warn(FormatString("Material \"@\": the \"@\" of its \"@\" node is not translated; the default is used.", material->GetName(),
+				settings->GetString(cinema::DESC_NAME), copied.source->GetName()));
 	}
-	description->BrowseFree(handle);
 	return maxon::OK;
 }
 
 // Every node of the Xpresso graph below @p node, depth first (groups are walked into, not copied).
-static void Collect(cinema::GvNode* node, maxon::BaseArray<cinema::GvNode*>& found)
+static maxon::Result<void> Collect(cinema::GvNode* node, maxon::BaseArray<cinema::GvNode*>& found)
 {
+	iferr_scope;
 	for (; node; node = node->GetNext())
 	{
-		iferr (found.Append(node))
-			return;
-		Collect(node->GetDown(), found);
+		found.Append(node) iferr_return;
+		Collect(node->GetDown(), found) iferr_return;
 	}
+	return maxon::OK;
 }
 
 // Copies the graph's nodes into @p model; the Xpresso nodes that are not copied are named.
 static maxon::Result<void> CopyNodes(MaterialExporter& exporter, cinema::BaseMaterial* material, cinema::GvNode* root, const maxon::nodes::NodesGraphModelRef& model,
-	maxon::BaseArray<CopiedNode>& copied, maxon::BaseArray<cinema::GvNode*>& shaders)
+	maxon::BaseArray<CopiedNode>& copied)
 {
 	iferr_scope;
 	maxon::BaseArray<cinema::GvNode*> nodes;
-	Collect(root->GetDown(), nodes);
+	Collect(root->GetDown(), nodes) iferr_return;
 	for (cinema::GvNode* node : nodes)
 	{
 		const maxon::Int32 op = node->GetOperatorID();
@@ -297,7 +316,7 @@ static maxon::Result<void> CopyNodes(MaterialExporter& exporter, cinema::BaseMat
 		}
 		else if (op == REDSHIFT_GV_C4D_SHADER)
 		{
-			shaders.Append(node) iferr_return;
+			// (Read where it is wired into something: CopyWires.)
 			continue;
 		}
 		else
@@ -321,7 +340,7 @@ static maxon::Result<void> CopyNodes(MaterialExporter& exporter, cinema::BaseMat
 			continue;
 		if (op == REDSHIFT_GV_SHADER)
 		{
-			CopyParameters(entry) iferr_return;
+			CopyParameters(exporter, material, entry) iferr_return;
 		}
 		copied.Append(std::move(entry)) iferr_return;
 	}
@@ -363,7 +382,7 @@ static maxon::Result<void> CopyWires(MaterialExporter& exporter, cinema::BaseMat
 			if (from->GetOperatorID() == REDSHIFT_GV_C4D_SHADER && name == "tex0"_s)
 			{
 				// Redshift samples the shader into a picture of the node's Width x Height; it is baked here at the export's resolution.
-				cinema::BaseShader* const shader = static_cast<cinema::BaseShader*>(GetParameterData(from, REDSHIFT_GV_C4D_SHADER_LINK).GetLink(exporter.GetDocument()));
+				cinema::BaseShader* const shader = static_cast<cinema::BaseShader*>(GetParameterData(from, REDSHIFT_GV_C4D_SHADER_LINK).GetLink(exporter.GetDocument(), Xbase));
 				if (!shader)
 					continue;
 				const maxon::String image = exporter.GetBakedImageId(shader) iferr_return;
@@ -384,6 +403,12 @@ static maxon::Result<void> CopyWires(MaterialExporter& exporter, cinema::BaseMat
 					// A baked shader holds the render space's values already.
 					space.SetPortValue("RS_INPUT_COLORSPACE_RAW"_s) iferr_return;
 				}
+				continue;
+			}
+			if (from->GetOperatorID() == REDSHIFT_GV_C4D_SHADER)
+			{
+				exporter.Warn(FormatString("Material \"@\": the Cinema 4D shader node \"@\" wired into \"@\" of \"@\" is not translated (only one wired into a node's file is); "
+					"the value set there is used.", material->GetName(), from->GetName(), name, target.source->GetName()));
 				continue;
 			}
 			CopiedNode* const source = CopyOf(copied, from);
@@ -434,8 +459,7 @@ maxon::Result<maxon::Bool> BuildRedshiftShaderGraph(MaterialExporter& exporter, 
 	{
 		maxon::GraphTransaction transaction = model.BeginTransaction() iferr_return;
 		maxon::BaseArray<CopiedNode> copied;
-		maxon::BaseArray<cinema::GvNode*> shaders;
-		CopyNodes(exporter, material, root, model, copied, shaders) iferr_return;
+		CopyNodes(exporter, material, root, model, copied) iferr_return;
 		CopyWires(exporter, material, copied) iferr_return;
 		transaction.Commit() iferr_return;
 	}

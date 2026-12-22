@@ -3,8 +3,8 @@
 // Every rule is the inverse of the forward translation's (octane_surfaces.cpp, octane_nodes.cpp, octane_color.cpp,
 // octane_placement.cpp, octane_noise.cpp, octane_layers.cpp: Octane's materials and shaders as Blender's nodes, each measured against
 // Octane, docs/reference/c4d-sdk.md, "Octane"), so that the Octane material renders in Cycles Render as the original does
-// (the test `convert_to_octane` of the local suite). No header or library of Octane's: its materials and shaders are made by their plugin ids
-// (scene/octane_ids.h), and nothing here is called unless Octane is loaded (IsConvertTargetAvailable).
+// (measured: "Converting to an Octane material" there). No header or library of Octane's: its materials and shaders are made by their
+// plugin ids (scene/octane_ids.h), and nothing here is called unless Octane is loaded (IsConvertTargetAvailable).
 
 #ifndef CYCLESRENDER_OCTANE_WRITER_H__
 #define CYCLESRENDER_OCTANE_WRITER_H__
@@ -22,9 +22,9 @@ namespace cyclesrender
 /// are materials of their own, the Image Texture with its placement as an Image Texture with a Transform, Normal Map and Bump as
 /// OpenPBR's normal and bump, Displacement as Octane's Displacement node, and the colour and maths nodes as Octane's shaders. Every
 /// colour constant is brought from the render space into linear Rec.709, Octane's (DocumentColors::ToRec709). What has no Octane
-/// counterpart is left out and named, the input it fed keeping its own value. Appended to @p made, the main material first and the
-/// materials a Mix material links after it, named "A", "B", ... (the caller puts the main material's name in front); nothing when
-/// the surface would be empty (ConvertReport::empty, with the reason).
+/// counterpart is left out and named, the input it fed keeping its own value; a loop is cut where it closes, and named. Appended to
+/// @p made, the main material first and the materials a Mix material links after it, named "A", "B", ... (the caller puts the main
+/// material's name in front); nothing when the surface would be empty (ConvertReport::empty, with the reason).
 ///
 /// @param[in] exporter  The exporter that translated the material: its document (units, colour settings).
 //----------------------------------------------------------------------------------------

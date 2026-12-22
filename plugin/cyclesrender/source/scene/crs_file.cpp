@@ -92,7 +92,7 @@ CRSFILEERROR ReadCrsFile(const cinema::Filename& name, CrsFile& file, maxon::Str
 	const maxon::Url url = cinema::MaxonConvert(name, cinema::MAXONCONVERTMODE::NONE);
 	iferr (maxon::FileUtilities::ReadFileToMemory(url, file.bytes))
 	{
-		message = FormatString("The file @ could not be opened: @", shown, err);
+		message = FormatString("The file @ could not be opened: @", shown, err.GetMessage());
 		return CRSFILEERROR::MISSING;
 	}
 	const maxon::Int size = file.bytes.GetCount();
@@ -124,7 +124,7 @@ CRSFILEERROR ReadCrsFile(const cinema::Filename& name, CrsFile& file, maxon::Str
 	maxon::String why;
 	iferr (const maxon::Bool whole = ReadFrameFromMemory(file, CRS_PREFIX_LENGTH, maxon::Int64(frameLength), why))
 	{
-		message = FormatString("The Cycles Render Scene @ could not be read: @", shown, err);
+		message = FormatString("The Cycles Render Scene @ could not be read: @", shown, err.GetMessage());
 		return CRSFILEERROR::UNREADABLE;
 	}
 	else if (!whole)

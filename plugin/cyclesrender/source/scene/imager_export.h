@@ -74,7 +74,7 @@ struct ImagerChain
 	/// The Color tab's corrections after the exposure, before Redshift's layers and the tag's own; also independent of
 	/// the Imager tab's switch.
 	CameraColor color;
-	/// What of the camera's picture settings is not translated (a Redshift camera's tone mapping): a warning each.
+	/// What of the camera's picture settings is not translated (a Redshift camera's LUT, say): a warning each.
 	maxon::BaseArray<maxon::String> notes;
 	/// How many of the first layers were made from the Octane Camera tag's post processing (ReadOctanePost, 0.4.0): they are
 	/// built after the exposure and before the Octane Imager's corrections (Octane's order, measured), in linear Rec.709.
@@ -101,8 +101,8 @@ struct ImagerChain
 	};
 
 	/// Appends a layer of the table's effect @p effectName of source @p source (IMAGERLAYER_SOURCE_...), applied
-	/// in both engines at full opacity: the table's defaults, and @p given for the settings it names. Does nothing
-	/// when the table has no such effect (an error of the plugin's own: none is ever asked for that is not there).
+	/// in both engines at full opacity: the table's defaults, and @p given for the settings it names. When the table has
+	/// no such effect (an error of the plugin's own: none is ever asked for that is not there) @p name goes to `unknown`.
 	maxon::Result<void> AppendLayer(const maxon::Char* effectName, maxon::Int32 source, const maxon::String& name,
 		std::initializer_list<Given> given);
 
@@ -132,7 +132,8 @@ struct ImagerTarget
 /// Exposure node, there at 0 stops too, so that another exposure is another value and never another
 /// graph), then the layers of Octane's post processing (in linear Rec.709), then the Octane Imager's corrections (all of them
 /// while one is not neutral), then the Color tab's other corrections (all four, when one of them is not neutral, so that
-/// another value of one of them is never another graph; none while all are neutral), then per layer the effect and a Mix by the layer's opacity, then the output.
+/// another value of one of them is never another graph; none while all are neutral), then per layer the effect and a Mix by the layer's opacity
+/// (Redshift's layers first, in a document with Basic colour management converted into ACEScg before them and back after them), then the output.
 /// A layer for the other engine than @p target's is left out, as if it were switched off.
 /// What the Blender in use (@p target's blenderVersion) does not have is left out and
 /// named in a warning: an effect, a setting that is not at its default, a menu's option.

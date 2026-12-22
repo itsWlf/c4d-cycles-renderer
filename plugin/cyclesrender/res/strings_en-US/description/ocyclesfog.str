@@ -24,7 +24,7 @@ STRINGTABLE Ocyclesfog
 	CYCLESFOG_GRID_INFO                     "Voxels";
 
 	CYCLESFOG_GROUP_NOISE                   "Noise";
-	CYCLESFOG_NOISE_ENABLE                  "Vary the Density by a Noise";
+	CYCLESFOG_NOISE_ENABLE                  "Vary the Density with Noise";
 	CYCLESFOG_NOISE_TYPE                    "Noise";
 	CYCLESFOG_NOISE_SPACE                   "Space";
 	CYCLESFOG_NOISE_SPACE_OBJECT            "Object";

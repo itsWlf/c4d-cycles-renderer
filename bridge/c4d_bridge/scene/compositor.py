@@ -51,6 +51,24 @@ def active(scene):
     return getattr(scene, "compositor", None) is not None
 
 
+def is_alone(scene, header):
+    """True when a `scene` request changes the compositor and nothing else: its items are the
+    compositor's, what it removes is the attached tree's item, and no render pass is switched
+    (`view_layer`, which is the render's to know). Such a request changes the picture, not what is
+    rendered."""
+    if header.get("clear"):
+        return False
+    items, removed = header.get("items", ()), header.get("remove", ())
+    if not items and not removed:
+        return False
+    state = getattr(scene, "compositor", None)
+    if state is not None and state.passes:
+        return False
+    if any(item.get("kind") != "compositor" or item.get("view_layer") for item in items):
+        return False
+    return all(state is not None and item_id == state.item_id for item_id in removed)
+
+
 def build_compositor(scene, item, blobs):
     """A `compositor` item: the tree built anew, or only its values set when its structure is the
     one already attached."""

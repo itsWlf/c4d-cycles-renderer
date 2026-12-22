@@ -7,7 +7,8 @@
 //
 // Each tab has an "enable" checkbox; a tab that is not enabled changes nothing. An enabled tab
 // counts for the tag's object and everything below it, until another Cycles Object tag with
-// that tab enabled.
+// that tab enabled. Two tabs count for the tag's object alone: Instances, and Particles, which has
+// no checkbox.
 enum
 {
 	// Tabs

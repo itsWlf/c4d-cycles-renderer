@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // A material of Cycles nodes written as a Redshift node material (0.4.0). Every rule is the inverse of the forward
 // translation's (redshift_material.cpp, redshift_nodes.cpp: Redshift's nodes as Blender's, each measured against Redshift,
-// docs/reference/c4d-sdk.md), so that the Redshift material renders in Cycles Render as the original does (the test
-// `convert_redshift` of the local suite).
+// docs/reference/c4d-sdk.md), so that the Redshift material renders in Cycles Render as the original does
+// (docs/reference/c4d-sdk.md, "Converting to a Redshift material", has what was compared).
 
 #ifndef CYCLESRENDER_REDSHIFT_WRITER_H__
 #define CYCLESRENDER_REDSHIFT_WRITER_H__

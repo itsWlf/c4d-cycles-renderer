@@ -216,12 +216,16 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::VolumeEmission(const maxon::Gr
 	return VMath("MULTIPLY", emission, radiance);
 }
 
-// What of a Standard Volume is not translated, named.
+// The Extinction Falloff a new Standard Volume has.
+static const maxon::Float64 DEFAULT_FALLOFF = 0.2;
+
+// What of a Standard Volume is not translated, named. The default Extinction Falloff is no choice of the user's and is not named
+// (measured: at a density of 0.001 it changes nothing; a denser volume was not measured).
 static void NameUntranslated(const RedshiftNodes& nodes, maxon::Float64 shadowScale, maxon::Float64 falloff, const cinema::Vector& displacement)
 {
 	if (shadowScale != 1.0)
 		nodes.Warn(FormatString("the Shadow Density Scale (@) of its Standard Volume is not translated: Blender's shadows see the same density as the camera.", shadowScale));
-	if (falloff != 0.0)
+	if (falloff != 0.0 && maxon::Abs(falloff - DEFAULT_FALLOFF) > 1e-6)
 		nodes.Warn("the Multiscatter settings (Extinction Falloff) of its Standard Volume are not translated."_s);
 	if (displacement != cinema::Vector(0.0))
 		nodes.Warn("the Displacement of its Standard Volume is not translated."_s);
@@ -234,12 +238,6 @@ maxon::Result<NodeOutput> RedshiftNodes::StandardVolume(const maxon::GraphNode& 
 	const Term density = VolumeDensity(node, what) iferr_return;
 
 	// Extinction per metre at density 1, per channel.
-	const maxon::GraphNode transparencyPort = Port(node, "transmittance_color") iferr_return;
-	const maxon::GraphNode depthPort = Port(node, "depth") iferr_return;
-	const maxon::Bool transparencyWired = IsWired(transparencyPort) iferr_return;
-	const maxon::Bool depthWired = IsWired(depthPort) iferr_return;
-	if (transparencyWired || depthWired)
-		Warn("what is wired into the Transparency Color or Depth of its Standard Volume is not translated; their values are used."_s);
 	const cinema::Vector transparency = VectorValue(node, "transmittance_color", cinema::Vector(0.5)) iferr_return;
 	const maxon::Float64 depthValue = Value(node, "depth", 1.0) iferr_return;
 	const maxon::Float64 depth = maxon::Max(depthValue, 1e-6);

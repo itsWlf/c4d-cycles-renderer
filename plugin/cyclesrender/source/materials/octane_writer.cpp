@@ -6,14 +6,16 @@
 // sits there is named, and docs/reference/c4d-sdk.md, "Converting to an Octane material", has what was measured.
 //
 // Octane computes in linear Rec.709 (the forward walk does too, octane_nodes.h): a constant colour of the Cycles graph (render-space
-// numbers) is brought into Rec.709 here, and the forward translation brings the walk's result back into the render space. Linear
+// numbers) is brought into Rec.709 here, and the forward translation brings the walk's result back into the render space. A constant is
+// calculated on as Cycles does (on the render space's numbers) and held at 0 only where it is written into a parameter. Linear
 // steps (mixing, adding, scaling by a number) give the same either way; a step per channel on colours (a product of two colours, a
 // power, a clamp, a channel, a hue) is computed in Rec.709 by Octane and in the render space by Cycles, which differ where the render
-// space is not Rec.709 (ACEScg, the default): said once per material.
+// space is not Rec.709 (ACEScg, the default): said once per material. A Non-Color picture is the exception: its numbers are the file's
+// in both programs, so no matrix belongs between them (Value::data).
 //
-// A Cycles node that feeds several inputs of one material is made once and linked from each (Octane takes
-// one shader linked from several parameters and shaders, measured by the test `convert_to_octane` of the local suite: the there-and-back
-// and the cases whose nodes feed two inputs). Each material of a conversion (a Mix material's parts) has shaders of its own.
+// A Cycles node that feeds several inputs of one material is made once and linked from each (Octane takes one shader linked from
+// several parameters and shaders, measured: docs/reference/c4d-sdk.md, "Converting to an Octane material"). Each material of a
+// conversion (a Mix material's parts) has shaders of its own.
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
@@ -32,7 +34,10 @@ namespace cyclesrender
 static const maxon::Int MAX_DEPTH = 64;
 /// More shaders than this in one conversion is taken for a graph that branches too often to copy per use.
 static const maxon::Int MAX_SHADERS = 4000;
-/// The bound a Clamp shader is given for "no bound" (Octane's Clamp takes numbers both ways; its range was not measured).
+/// The same for the BSDFs and shader mixes: each place one is used makes materials of its own (a Mix Shader with a Transparent BSDF, or
+/// an Add Shader with an Emission, changes the material it is given), so a shared one is converted once per use.
+static const maxon::Int MAX_SURFACES = 1000;
+/// The bound a Clamp shader is given for "no bound" (measured: Minimum, Maximum, Darken and Lighten render right with it).
 static const maxon::Float64 UNBOUNDED = 1.0e6;
 /// The forward translation's Perlin look-alike (octane_noise.cpp): Blender's noise at 10.45 times the UV coordinates.
 static const maxon::Float64 OCTANE_PERLIN_FREQUENCY = 10.45;
@@ -49,24 +54,43 @@ maxon::Int GetOctanePinsWrittenDirectly()
 namespace
 {
 
-// A value: a constant (a colour of linear Rec.709, or a number in x, y and z), or the output of an Octane shader made.
+// A value: a constant (a colour of linear Rec.709, or a number in x, y and z), or the output of an Octane shader made; or none, where
+// the Cycles node has no Octane counterpart (failed: a constant is a value like any other).
 struct Value
 {
 	cinema::BaseShader* shader = nullptr;
-	cinema::Vector value;
-	maxon::Bool grey = true;   ///< equal channels (a number, a grey): the same in Rec.709 and the render space
+	cinema::Vector value;        ///< a constant's; a colour outside Rec.709 has a negative part here (held at 0 when written)
+	maxon::Bool grey = true;     ///< equal channels (a number, a grey): the same in Rec.709 and the render space
+	maxon::Bool data = false;    ///< a shader whose channels are the Cycles node's own numbers, not a colour of Rec.709 (a Non-Color picture)
+	maxon::Bool failed = false;  ///< no value: OctaneWriter::_problem says why
 
 	maxon::Bool IsConstant() const { return shader == nullptr; }
+	/// True when Octane's channels are Cycles' numbers as they stand.
+	maxon::Bool IsPlain() const { return grey || data; }
 	static Value Number(maxon::Float64 x) { Value v; v.value = cinema::Vector(x); return v; }
-	static Value Of(cinema::BaseShader* shader, maxon::Bool grey) { Value v; v.shader = shader; v.grey = grey; return v; }
+	static Value Of(cinema::BaseShader* made, maxon::Bool isGrey, maxon::Bool isData = false)
+	{
+		Value v;
+		v.shader = made;
+		v.grey = isGrey;
+		v.data = isData && !isGrey;
+		return v;
+	}
+	static Value Failed() { Value v; v.failed = true; return v; }
+};
+
+// What came of one Cycles output, kept for every other input it feeds.
+struct Memo
+{
+	Value value;
+	maxon::String problem;       ///< why the value failed
+	maxon::Bool active = false;  ///< being evaluated: met again, the nodes are wired in a loop
 };
 
 // A closure as an Octane material made for it.
 struct Surface
 {
 	cinema::BaseMaterial* material = nullptr;
-	/// An OpenPBR made for this closure alone, its opacity 1 and unlinked: a Mix Shader with a Transparent BSDF sets its opacity.
-	maxon::Bool opacityFree = false;
 	/// An OpenPBR made for this closure alone without emission: an Add Shader with an Emission gives it its emission.
 	maxon::Bool emissionFree = false;
 
@@ -114,7 +138,10 @@ private:
 	maxon::Result<void> Pair(cinema::BaseList2D* owner, maxon::Int32 valueId, maxon::Int32 linkId, const Value& value);
 
 	// --- colours and arithmetic (constants folded)
-	cinema::Vector ToOctane(const cinema::Vector& renderSpace);
+	cinema::Vector Held(const cinema::Vector& rec709);
+	Value Constant(const cinema::Vector& own, maxon::Bool grey) const;
+	cinema::Vector Numbers(const Value& x) const;
+	cinema::Vector OctaneWeights(const Value& x, const cinema::Vector& weights) const;
 	void PerChannel(const Value& a, const Value* b = nullptr, const Value* c = nullptr);
 	maxon::Result<Value> Arith(maxon::Int32 kind, const Value& a, const Value& b, maxon::Int cyclesNode = NOTOK);
 	maxon::Result<Value> Lerp(const Value& factor, const Value& a, const Value& b, maxon::Int cyclesNode = NOTOK);
@@ -125,10 +152,14 @@ private:
 	maxon::Result<Value> WeightedSum(const Value& x, const cinema::Vector& u, maxon::Int cyclesNode = NOTOK);
 	cinema::Vector RenderRow(maxon::Int index) const;
 	maxon::Result<Value> Channel(const Value& x, maxon::Int index, maxon::Int cyclesNode = NOTOK);
+	maxon::Result<Value> Merged(const Value (&parts)[3], maxon::Int cyclesNode = NOTOK);
 	maxon::Result<Value> Combined(const Value (&parts)[3], maxon::Int cyclesNode = NOTOK);
 
 	// --- the walk
-	maxon::Result<Value> Input(maxon::Int node, const maxon::Char* input, maxon::Int depth);
+	maxon::String KeyOf(const NodeOutput& from) const;
+	maxon::Result<Value> Input(maxon::Int node, const maxon::Char* input, maxon::Int depth, maxon::Bool luminanceTaken = false);
+	maxon::Result<Value> AsNumber(const NodeOutput& from, const Value& x, maxon::Bool luminanceTaken);
+	maxon::Result<void> CombineInputs(maxon::Int node, maxon::Int depth, Value (&parts)[3]);
 	maxon::Result<Value> ValueOf(const NodeOutput& from, maxon::Int depth);
 	maxon::Result<Value> MakeValue(const NodeOutput& from, maxon::Int depth);
 	maxon::Result<Value> Texture(const NodeOutput& from);
@@ -162,7 +193,10 @@ private:
 	maxon::BaseArray<maxon::String> _labels;              ///< the Cycles node's name of each (empty: none)
 	cinema::BaseMaterial* _target = nullptr;              ///< the material the shaders made now go into
 	maxon::Int _shaders = 0;
-	maxon::HashMap<maxon::String, Value> _values;         ///< the value made for (material, Cycles node, output)
+	maxon::Int _surfaces = 0;                             ///< how many times SurfaceOf walked into a shader
+	maxon::BaseArray<maxon::Int> _surfacePath;            ///< the shaders being walked, from the Material Output on
+	maxon::HashMap<maxon::String, Memo> _values;          ///< what came of (material, Cycles node, output), a failure too
+	maxon::Bool _unconfirmed = false;                     ///< a parameter Octane did not take has been named
 	maxon::String _problem;                               ///< why the last ValueOf or SurfaceOf gave nothing; empty: already said
 };
 
@@ -203,9 +237,15 @@ maxon::Result<cinema::BaseShader*> OctaneWriter::Make(maxon::Int32 type, maxon::
 	return shader;
 }
 
+// SetParameter answers whether the parameter was set; a plugin may answer no for one it did take, so the line says no more than that. The
+// first is named: another version of Octane that knows a parameter by another id would refuse it in every shader of the kind.
 void OctaneWriter::Set(cinema::BaseList2D* node, maxon::Int32 id, const cinema::GeData& data)
 {
-	node->SetParameter(CreateDescID(cinema::DescLevel(id)), data, cinema::DESCFLAGS_SET::NONE);
+	if (node->SetParameter(CreateDescID(cinema::DescLevel(id)), data, cinema::DESCFLAGS_SET::NONE) || _unconfirmed)
+		return;
+	_unconfirmed = true;
+	_notes.Say(FormatString("Octane did not confirm a setting written into its \"@\" (parameter @); if the converted material looks different, compare "
+		"that node's settings with the Cycles node's.", node->GetTypeName(), id)) iferr_ignore("Said once at most.");
 }
 
 void OctaneWriter::SetLink(cinema::BaseList2D* node, maxon::Int32 id, cinema::BaseList2D* linked)
@@ -249,7 +289,7 @@ maxon::Result<void> OctaneWriter::Pin(cinema::BaseMaterial* material, maxon::Int
 	if (!value.IsConstant())
 		return PinLink(material, pin, value.shader);
 	if (color)
-		return SetPin(material, pin, cinema::GeData(value.value), cinema::DTYPE_VECTOR);
+		return SetPin(material, pin, cinema::GeData(value.grey ? value.value : Held(value.value)), cinema::DTYPE_VECTOR);
 	return SetPin(material, pin, cinema::GeData(cinema::Float(value.value.x)), cinema::DTYPE_REAL);
 }
 
@@ -267,7 +307,7 @@ maxon::Result<cinema::BaseShader*> OctaneWriter::AsShader(const Value& value)
 		return shader;
 	}
 	cinema::BaseShader* const shader = Make(OCTANE_RGB_SPECTRUM) iferr_return;
-	Set(shader, OCTANE_RGB_COLOR, cinema::GeData(value.value));
+	Set(shader, OCTANE_RGB_COLOR, cinema::GeData(Held(value.value)));
 	return shader;
 }
 
@@ -293,10 +333,9 @@ maxon::Result<void> OctaneWriter::Pair(cinema::BaseList2D* owner, maxon::Int32 v
 
 // ---- Colours and arithmetic ---------------------------------------------------------------------------------------------------
 
-// A colour of the render space as Octane's (linear Rec.709), held at 0 below: an ACEScg colour outside Rec.709 has a negative part.
-cinema::Vector OctaneWriter::ToOctane(const cinema::Vector& renderSpace)
+// A colour of linear Rec.709 as it is written, held at 0 below: an ACEScg colour outside Rec.709 has a negative part.
+cinema::Vector OctaneWriter::Held(const cinema::Vector& rec709)
 {
-	const cinema::Vector rec709 = _colors.ToRec709(renderSpace);
 	const cinema::Vector held(maxon::Max(0.0, rec709.x), maxon::Max(0.0, rec709.y), maxon::Max(0.0, rec709.z));
 	if (held != rec709 && maxon::Min(rec709.x, maxon::Min(rec709.y, rec709.z)) < -1e-4)
 	{
@@ -305,10 +344,33 @@ cinema::Vector OctaneWriter::ToOctane(const cinema::Vector& renderSpace)
 	return held;
 }
 
+// A constant of the Cycles node's own numbers (the render space's), and back: what is folded per channel is folded on these.
+Value OctaneWriter::Constant(const cinema::Vector& own, maxon::Bool grey) const
+{
+	Value constant;
+	constant.grey = grey;
+	constant.value = grey ? own : _colors.ToRec709(own);
+	return constant;
+}
+
+cinema::Vector OctaneWriter::Numbers(const Value& x) const
+{
+	return x.IsPlain() ? x.value : _colors.FromRec709(x.value);
+}
+
+// Weights @p weights on the Cycles node's own numbers as weights on Octane's channels of @p x: (M c) . w = c . (M^T w), c Octane's Rec.709
+// colour, M FromRec709; a Non-Color picture's channels are those numbers already.
+cinema::Vector OctaneWriter::OctaneWeights(const Value& x, const cinema::Vector& weights) const
+{
+	if (x.data)
+		return weights;
+	return RenderRow(0) * weights.x + RenderRow(1) * weights.y + RenderRow(2) * weights.z;
+}
+
 // Said once per material where a step per channel meets a colour in a document whose render space is not Rec.709.
 void OctaneWriter::PerChannel(const Value& a, const Value* b, const Value* c)
 {
-	if (_colors.IsRec709() || (a.grey && (!b || b->grey) && (!c || c->grey)))
+	if (_colors.IsRec709() || (a.IsPlain() && (!b || b->IsPlain()) && (!c || c->IsPlain())))
 		return;
 	_notes.Say("Octane computes colours in linear Rec.709, this document in its render space: products, powers, clamps, channels and hues of "
 		"colours differ a little (sums and mixes do not)."_s) iferr_ignore("Said once at most.");
@@ -322,6 +384,12 @@ maxon::Result<Value> OctaneWriter::Arith(maxon::Int32 kind, const Value& a, cons
 	{
 		Value folded;
 		folded.grey = a.grey && b.grey;
+		if (kind == OCTANE_MULTIPLY && !a.grey && !b.grey)
+		{
+			const cinema::Vector u = Numbers(a);
+			const cinema::Vector v = Numbers(b);
+			return Constant(cinema::Vector(u.x * v.x, u.y * v.y, u.z * v.z), false);
+		}
 		if (kind == OCTANE_MULTIPLY)
 			folded.value = cinema::Vector(a.value.x * b.value.x, a.value.y * b.value.y, a.value.z * b.value.z);
 		else
@@ -348,7 +416,7 @@ maxon::Result<Value> OctaneWriter::Arith(maxon::Int32 kind, const Value& a, cons
 	cinema::BaseShader* const shader = Make(kind, cyclesNode) iferr_return;
 	Link(shader, ARITH_TEXTURE1, a) iferr_return;
 	Link(shader, ARITH_TEXTURE2, b) iferr_return;
-	return Value::Of(shader, a.grey && b.grey);
+	return Value::Of(shader, a.grey && b.grey, a.IsPlain() && b.IsPlain());
 }
 
 // (1 - f) a + f b, per component (forward: MixTexture: amount 0 is texture 1, 1 texture 2, measured).
@@ -374,7 +442,7 @@ maxon::Result<Value> OctaneWriter::Lerp(const Value& factor, const Value& a, con
 	Pair(shader, MIX_AMOUNT, MIX_AMOUNT_LINK, factor) iferr_return;
 	Link(shader, MIX_TEXTURE1, a) iferr_return;
 	Link(shader, MIX_TEXTURE2, b) iferr_return;
-	return Value::Of(shader, a.grey && b.grey && factor.grey);
+	return Value::Of(shader, a.grey && b.grey && factor.grey, a.IsPlain() && b.IsPlain() && factor.IsPlain());
 }
 
 // Per component between the two (forward: ClampTexture).
@@ -383,18 +451,18 @@ maxon::Result<Value> OctaneWriter::Clamped(const Value& x, const Value& low, con
 	iferr_scope;
 	if (x.IsConstant() && low.IsConstant() && high.IsConstant())
 	{
-		Value folded;
-		folded.grey = x.grey && low.grey && high.grey;
-		folded.value = cinema::Vector(maxon::Min(maxon::Max(x.value.x, low.value.x), high.value.x), maxon::Min(maxon::Max(x.value.y, low.value.y), high.value.y),
-			maxon::Min(maxon::Max(x.value.z, low.value.z), high.value.z));
-		return folded;
+		const cinema::Vector v = Numbers(x);
+		const cinema::Vector lowest = Numbers(low);
+		const cinema::Vector highest = Numbers(high);
+		return Constant(cinema::Vector(maxon::Min(maxon::Max(v.x, lowest.x), highest.x), maxon::Min(maxon::Max(v.y, lowest.y), highest.y),
+			maxon::Min(maxon::Max(v.z, lowest.z), highest.z)), x.grey && low.grey && high.grey);
 	}
 	PerChannel(x, &low, &high);
 	cinema::BaseShader* const shader = Make(OCTANE_CLAMP, cyclesNode) iferr_return;
 	Pair(shader, CLAMP_INPUT, CLAMP_INPUT_LINK, x) iferr_return;
 	Pair(shader, CLAMP_MIN, CLAMP_MIN_LINK, low) iferr_return;
 	Pair(shader, CLAMP_MAX, CLAMP_MAX_LINK, high) iferr_return;
-	return Value::Of(shader, x.grey && low.grey && high.grey);
+	return Value::Of(shader, x.grey && low.grey && high.grey, x.IsPlain() && low.IsPlain() && high.IsPlain());
 }
 
 // 1 - x per component (forward: InvertTexture). The same in Rec.709 and the render space: white is white in both.
@@ -409,29 +477,35 @@ maxon::Result<Value> OctaneWriter::Inverted(const Value& x, maxon::Int cyclesNod
 	}
 	cinema::BaseShader* const shader = Make(OCTANE_INVERT, cyclesNode) iferr_return;
 	Link(shader, INVERT_TEXTURE, x) iferr_return;
-	return Value::Of(shader, x.grey);
+	return Value::Of(shader, x.grey, x.data);
 }
 
-// x^exponent per component: Color Correction's gamma (forward: ColorCorrection, gamma is x^gamma, measured).
+static cinema::Vector PowerOf(const cinema::Vector& x, maxon::Float64 exponent)
+{
+	return cinema::Vector(x.x > 0.0 ? maxon::Pow(x.x, exponent) : 0.0, x.y > 0.0 ? maxon::Pow(x.y, exponent) : 0.0, x.z > 0.0 ? maxon::Pow(x.z, exponent) : 0.0);
+}
+
+// x^exponent per component of Octane's colour: Color Correction's gamma (forward: ColorCorrection, gamma is x^gamma, measured).
 maxon::Result<Value> OctaneWriter::Power(const Value& x, maxon::Float64 exponent, maxon::Int cyclesNode)
 {
 	iferr_scope;
 	if (x.IsConstant())
 	{
 		Value folded = x;
-		folded.value = cinema::Vector(x.value.x > 0.0 ? maxon::Pow(x.value.x, exponent) : 0.0, x.value.y > 0.0 ? maxon::Pow(x.value.y, exponent) : 0.0,
-			x.value.z > 0.0 ? maxon::Pow(x.value.z, exponent) : 0.0);
+		folded.value = PowerOf(x.value, exponent);
 		return folded;
 	}
 	PerChannel(x);
 	cinema::BaseShader* const shader = Make(OCTANE_COLOR_CORRECTION, cyclesNode) iferr_return;
 	Link(shader, CC_TEXTURE, x) iferr_return;
 	Set(shader, CC_GAMMA, cinema::GeData(cinema::Float(exponent)));
-	return Value::Of(shader, x.grey);
+	return Value::Of(shader, x.grey, x.data);
 }
 
 // The luminance as a grey: the Channel picker's Y of its RGB to XYZ conversion (forward: Convert 9, "the Y of a colour is its Rec.709
-// luminance", measured), which is Blender's RGB to BW in any render space (the luminance does not depend on the primaries' numbers).
+// luminance", measured), which is Blender's RGB to BW in any render space (the luminance does not depend on the primaries' numbers). A
+// Non-Color picture's numbers Blender weighs by the render space's luminance (ACEScg 0.27, 0.67, 0.06 against 0.21, 0.72, 0.07 here): the
+// same for a grey picture, which nearly all are that feed a number, and not worth a Multiply in front of each.
 maxon::Result<Value> OctaneWriter::Luminance(const Value& x, maxon::Int cyclesNode)
 {
 	iferr_scope;
@@ -486,16 +560,37 @@ cinema::Vector OctaneWriter::RenderRow(maxon::Int index) const
 	return cinema::Vector(part(columns[0]), part(columns[1]), part(columns[2]));
 }
 
-// One channel of the render space as a grey: the Channel picker's own in a Rec.709 space, else a weighted sum of Rec.709's.
+// One channel of the render space as a grey: the Channel picker's own in a Rec.709 space and of a Non-Color picture, else a weighted sum
+// of Rec.709's.
 maxon::Result<Value> OctaneWriter::Channel(const Value& x, maxon::Int index, maxon::Int cyclesNode)
 {
 	iferr_scope;
-	if (x.IsConstant() || x.grey || !_colors.IsRec709())
+	if (x.grey)
+		return x;
+	if (x.IsConstant())
+	{
+		const cinema::Vector own = Numbers(x);
+		return Value::Number(index == 0 ? own.x : (index == 1 ? own.y : own.z));
+	}
+	if (!x.data && !_colors.IsRec709())
 		return WeightedSum(x, RenderRow(index), cyclesNode);
 	cinema::BaseShader* const shader = Make(OCTANE_CHANNEL_PICKER, cyclesNode) iferr_return;
 	Link(shader, PICKER_INPUT, x) iferr_return;
 	Set(shader, PICKER_CHANNEL, cinema::GeData(cinema::Int32(index)));
 	return Value::Of(shader, true);
+}
+
+// Three numbers as the channels of one colour, as they stand: Octane's Channel merger.
+maxon::Result<Value> OctaneWriter::Merged(const Value (&parts)[3], maxon::Int cyclesNode)
+{
+	iferr_scope;
+	cinema::BaseShader* const shader = Make(OCTANE_CHANNEL_MERGER, cyclesNode) iferr_return;
+	const maxon::Int32 ids[3] = { MERGER_RED, MERGER_GREEN, MERGER_BLUE };
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		Link(shader, ids[i], parts[i]) iferr_return;
+	}
+	return Value::Of(shader, false);
 }
 
 // A colour of three numbers of the render space (Cycles' Combine Color and Combine XYZ) as Octane's Rec.709: the Channel merger in a
@@ -506,21 +601,10 @@ maxon::Result<Value> OctaneWriter::Combined(const Value (&parts)[3], maxon::Int 
 	if (parts[0].IsConstant() && parts[1].IsConstant() && parts[2].IsConstant())
 	{
 		const cinema::Vector own(parts[0].value.x, parts[1].value.x, parts[2].value.x);
-		Value folded;
-		folded.grey = own.x == own.y && own.y == own.z;
-		folded.value = folded.grey ? own : ToOctane(own);
-		return folded;
+		return Constant(own, own.x == own.y && own.y == own.z);
 	}
 	if (_colors.IsRec709())
-	{
-		cinema::BaseShader* const shader = Make(OCTANE_CHANNEL_MERGER, cyclesNode) iferr_return;
-		const maxon::Int32 ids[3] = { MERGER_RED, MERGER_GREEN, MERGER_BLUE };
-		for (maxon::Int i = 0; i < 3; ++i)
-		{
-			Link(shader, ids[i], parts[i]) iferr_return;
-		}
-		return Value::Of(shader, false);
-	}
+		return Merged(parts, cyclesNode);
 	Value sums[2] = { Value::Number(0.0), Value::Number(0.0) };
 	for (maxon::Int j = 0; j < 3; ++j)
 	{
@@ -545,9 +629,9 @@ maxon::Result<Value> OctaneWriter::Combined(const Value (&parts)[3], maxon::Int 
 
 // ---- The walk: values ---------------------------------------------------------------------------------------------------------
 
-// An input of a Cycles node: what is wired into it, converted; else (or when that has no Octane shader) its own value, a colour brought
-// into Rec.709.
-maxon::Result<Value> OctaneWriter::Input(maxon::Int node, const maxon::Char* input, maxon::Int depth)
+// An input of a Cycles node: what is wired into it, converted (into a number input as a number: AsNumber); else (or when that has no
+// Octane shader) its own value, a colour brought into Rec.709.
+maxon::Result<Value> OctaneWriter::Input(maxon::Int node, const maxon::Char* input, maxon::Int depth, maxon::Bool luminanceTaken)
 {
 	iferr_scope;
 	const NodeOutput wire = _view.GetWire(node, input);
@@ -562,22 +646,26 @@ maxon::Result<Value> OctaneWriter::Input(maxon::Int node, const maxon::Char* inp
 			label = definition->inputs[i].label;
 		}
 	}
+	const maxon::Bool number = kind != 'c' && kind != 'v';
 	Value constant;
-	if (kind == 'c' || kind == 'v')
+	if (number)
 	{
-		const cinema::Vector own = _view.GetVector(node, input);
-		constant.grey = own.x == own.y && own.y == own.z;
-		constant.value = constant.grey ? own : ToOctane(own);
+		constant = Value::Number(_view.GetFloat(node, input));
 	}
 	else
 	{
-		constant = Value::Number(_view.GetFloat(node, input));
+		const cinema::Vector own = _view.GetVector(node, input);
+		constant = Constant(own, own.x == own.y && own.y == own.z);
 	}
 	if (!wire.IsValid())
 		return constant;
 	const Value wired = ValueOf(wire, depth + 1) iferr_return;
-	if (!wired.IsConstant())
+	if (!wired.failed)
+	{
+		if (number)
+			return AsNumber(wire, wired, luminanceTaken);
 		return wired;
+	}
 	if (_problem.IsPopulated())
 	{
 		_notes.Say(FormatString("@; the @ input of @ keeps its own value.", _problem, maxon::String(label), Words(node))) iferr_return;
@@ -586,25 +674,86 @@ maxon::Result<Value> OctaneWriter::Input(maxon::Int node, const maxon::Char* inp
 	return constant;
 }
 
+// What came of an output is kept per material: the shaders belong to the material they were made in.
+maxon::String OctaneWriter::KeyOf(const NodeOutput& from) const
+{
+	return FormatString("@|@|", reinterpret_cast<maxon::UInt>(_target), from.node) + from.socket;
+}
+
+// A value wired into a number input, as Blender makes a number of it: a colour's luminance, the mean of a vector's three numbers (in the
+// render space; Cycles' conversions between its sockets). @p luminanceTaken: the Octane shader it goes into takes a colour's luminance by
+// itself (Gradient map and Comparison, measured), so a colour goes in as it is.
+maxon::Result<Value> OctaneWriter::AsNumber(const NodeOutput& from, const Value& x, maxon::Bool luminanceTaken)
+{
+	iferr_scope;
+	if (x.grey)
+		return x;
+	maxon::Bool vector = false;
+	const CyclesNode* const definition = _view.GetDefinition(from.node);
+	for (maxon::Int i = 0; definition && i < definition->outputCount; ++i)
+	{
+		if (from.socket == maxon::String(definition->outputs[i].identifier))
+			vector = definition->outputs[i].kind == 'v';
+	}
+	if (x.IsConstant())
+	{
+		if (!vector)
+			return Luminance(x);
+		const cinema::Vector own = Numbers(x);
+		return Value::Number((own.x + own.y + own.z) / 3.0);
+	}
+	if (!vector && luminanceTaken)
+		return x;
+	// Made once per output and material, as the value itself.
+	const maxon::String key = KeyOf(from) + "|number"_s;
+	if (const Memo* const known = _values.FindValue(key))
+		return known->value;
+	Memo memo;
+	if (vector)
+	{
+		memo.value = WeightedSum(x, OctaneWeights(x, cinema::Vector(1.0 / 3.0))) iferr_return;
+	}
+	else
+	{
+		memo.value = Luminance(x) iferr_return;
+	}
+	_values.Insert(key, memo) iferr_return;
+	return memo.value;
+}
+
+// One value per Cycles output and material, linked from every input it feeds there. Every result is kept, a constant and a failure (with
+// its problem, which each input it feeds names) too: a node wired twice from the one before it, again and again, would otherwise be
+// evaluated 2^n times. A loop is cut at the wire that closes it, as if that wire were not there, and so is one that nests too deeply; the
+// values of the nodes around it are those of the graph without that wire, whichever input asks for them, so they are kept as well.
 maxon::Result<Value> OctaneWriter::ValueOf(const NodeOutput& from, maxon::Int depth)
 {
 	iferr_scope;
 	_problem = maxon::String();
+	const maxon::String key = KeyOf(from);
+	if (const Memo* const known = _values.FindValue(key))
+	{
+		if (known->active)
+		{
+			_problem = FormatString("the nodes are wired in a loop at @", Words(from.node));
+			return Value::Failed();
+		}
+		_problem = known->problem;
+		return known->value;
+	}
 	if (depth > MAX_DEPTH)
 	{
-		_problem = "the nodes are nested too deeply (or in a loop)"_s;
-		return Value();
+		_problem = "the nodes are nested too deeply"_s;
+		return Value::Failed();
 	}
-	// One shader per Cycles output and material, linked from every input it feeds there.
-	const maxon::String key = FormatString("@|@|", reinterpret_cast<maxon::UInt>(_target), from.node) + from.socket;
-	if (const Value* const known = _values.FindValue(key))
-		return *known;
-	const Value value = MakeValue(from, depth) iferr_return;
-	if (!value.IsConstant())
-	{
-		_values.Insert(key, value) iferr_return;
-	}
-	return value;
+	Memo memo;
+	memo.active = true;
+	_values.Insert(key, memo) iferr_return;
+	memo.value = MakeValue(from, depth) iferr_return;
+	if (memo.value.failed)
+		memo.problem = _problem;
+	memo.active = false;
+	_values.Insert(key, memo) iferr_return;
+	return memo.value;
 }
 
 maxon::Result<Value> OctaneWriter::MakeValue(const NodeOutput& from, maxon::Int depth)
@@ -628,7 +777,7 @@ maxon::Result<Value> OctaneWriter::MakeValue(const NodeOutput& from, maxon::Int 
 		// RGB Spectrum: its colour as stored, linear Rec.709 (forward: RgbSpectrum).
 		const cinema::Vector own = _view.GetOutputValue(node, "Color");
 		cinema::BaseShader* const shader = Make(OCTANE_RGB_SPECTRUM, node) iferr_return;
-		Set(shader, OCTANE_RGB_COLOR, cinema::GeData(ToOctane(own)));
+		Set(shader, OCTANE_RGB_COLOR, cinema::GeData(Held(_colors.ToRec709(own))));
 		return Value::Of(shader, own.x == own.y && own.y == own.z);
 	}
 	if (_view.Is(node, "ShaderNodeValue"))
@@ -642,7 +791,7 @@ maxon::Result<Value> OctaneWriter::MakeValue(const NodeOutput& from, maxon::Int 
 	if (handled)
 		return value;
 	_problem = FormatString("@ has no Octane counterpart", Words(node));
-	return Value();
+	return Value::Failed();
 }
 
 // The decomposition of a placement M uv + t into the Transform Octane looks a texture up through: D R(-r) (uv - c - T) + c, D the
@@ -661,6 +810,13 @@ maxon::Result<cinema::BaseShader*> OctaneWriter::Placement(const UvPlacement& pl
 	if (d0 < 1e-9 || d1 < 1e-9)
 	{
 		_notes.Say(FormatString("@ is scaled to nothing; @ is looked up on the UV map.", Words(node), maxon::String(what))) iferr_return;
+		return nullptr;
+	}
+	if (m[0][0] * m[1][1] - m[0][1] * m[1][0] < 0.0)
+	{
+		// What Octane's Transform does at a negative scale was not measured.
+		_notes.Say(FormatString("@ is mirrored (a negative scale), which is not converted to Octane's Transform; @ is looked up on the UV map.", Words(node),
+			maxon::String(what))) iferr_return;
 		return nullptr;
 	}
 	// Rows: (cos, -sin) d0 and (sin, cos) d1 of the angle psi = -r.
@@ -703,7 +859,7 @@ maxon::Result<Value> OctaneWriter::Texture(const NodeOutput& from)
 	if (!image)
 	{
 		_problem = FormatString("@ names no file", Words(node));
-		return Value();
+		return Value::Failed();
 	}
 	const maxon::Bool alpha = from.socket == "Alpha"_s;
 	cinema::BaseShader* const shader = Make(OCTANE_IMAGE_TEXTURE, node) iferr_return;
@@ -805,7 +961,7 @@ maxon::Result<Value> OctaneWriter::Texture(const NodeOutput& from)
 	{
 		_notes.Say(FormatString("@ shows its pixels unfiltered (Closest); Octane's Image Texture filters them.", Words(node))) iferr_return;
 	}
-	return Value::Of(shader, alpha);
+	return Value::Of(shader, alpha, image->colorspace == "Non-Color"_s);
 }
 
 // The Color Ramp as Octane's Gradient map (forward: GradientTexture): its knots in the render space (Octane takes a Cinema 4D gradient's
@@ -817,7 +973,7 @@ maxon::Result<Value> OctaneWriter::Ramp(const NodeOutput& from, maxon::Int depth
 	if (from.socket == "Alpha"_s)
 	{
 		_problem = FormatString("the Alpha output of @ has no Octane counterpart (the Gradient map has a colour output only)", Words(node));
-		return Value();
+		return Value::Failed();
 	}
 	maxon::BaseArray<CyclesGraphView::Stop> stops;
 	maxon::String interpolation;
@@ -825,9 +981,9 @@ maxon::Result<Value> OctaneWriter::Ramp(const NodeOutput& from, maxon::Int depth
 	if (stops.IsEmpty())
 	{
 		_problem = FormatString("@ has no stops", Words(node));
-		return Value();
+		return Value::Failed();
 	}
-	const Value fac = Input(node, "Fac", depth) iferr_return;
+	const Value fac = Input(node, "Fac", depth, true) iferr_return;
 	cinema::BaseShader* const shader = Make(OCTANE_GRADIENT, node) iferr_return;
 	Link(shader, GRADMAP_INPUT, fac) iferr_return;
 	maxon::Int32 mode = 1;
@@ -846,6 +1002,7 @@ maxon::Result<Value> OctaneWriter::Ramp(const NodeOutput& from, maxon::Int depth
 	}
 	Set(shader, GRADMAP_INTERPOLATION, cinema::GeData(mode));
 	maxon::Bool alpha = false;
+	maxon::Bool grey = true;
 	cinema::GeData data(CUSTOMDATATYPE_GRADIENT, cinema::DEFAULTVALUE);
 	cinema::Gradient* const gradient = static_cast<cinema::Gradient*>(data.GetCustomDataTypeWritableI(CUSTOMDATATYPE_GRADIENT));
 	if (!gradient)
@@ -854,6 +1011,7 @@ maxon::Result<Value> OctaneWriter::Ramp(const NodeOutput& from, maxon::Int depth
 	for (const CyclesGraphView::Stop& stop : stops)
 	{
 		alpha = alpha || stop.alpha != 1.0;
+		grey = grey && stop.color.x == stop.color.y && stop.color.y == stop.color.z;
 		const cinema::Vector color = _colors.Uninput(stop.color);
 		maxon::GradientKnot knot;
 		knot.col = maxon::Color(color.x, color.y, color.z);
@@ -868,8 +1026,7 @@ maxon::Result<Value> OctaneWriter::Ramp(const NodeOutput& from, maxon::Int depth
 	{
 		_notes.Say(FormatString("the alpha of the stops of @ is left out (Octane's Gradient map has colours only).", Words(node))) iferr_return;
 	}
-	PerChannel(fac);
-	return Value::Of(shader, false);
+	return Value::Of(shader, grey);
 }
 
 // The Noise Texture as Octane's Noise of the type Perlin, a look-alike (the inverse of octane_noise.cpp's Perlin
@@ -883,7 +1040,7 @@ maxon::Result<Value> OctaneWriter::Noise(const NodeOutput& from)
 	if (dimensions != "3D"_s && dimensions != "2D"_s)
 	{
 		_problem = FormatString("@ is a noise of @, which Octane's Noise is not", Words(node), dimensions);
-		return Value();
+		return Value::Failed();
 	}
 	maxon::String left;
 	auto leftOut = [&left](const maxon::String& what) { left += (left.IsPopulated() ? ", "_s : maxon::String()) + what; };
@@ -950,7 +1107,7 @@ maxon::Result<Value> OctaneWriter::Mix(const NodeOutput& from, maxon::Int depth)
 	if (type == "ROTATION"_s)
 	{
 		_problem = FormatString("@ mixes rotations, which Octane has no shader for", Words(node));
-		return Value();
+		return Value::Failed();
 	}
 	const maxon::Bool perAxis = type == "VECTOR"_s && _view.GetOption(node, "factor_mode") == "NON_UNIFORM"_s;
 	if (perAxis)
@@ -1041,8 +1198,9 @@ maxon::Result<Value> OctaneWriter::MathNode(const NodeOutput& from, maxon::Int d
 	iferr_scope;
 	const maxon::Int node = from.node;
 	const maxon::String op = _view.GetOption(node, "operation");
-	const Value a = Input(node, "Value", depth) iferr_return;
-	const Value b = Input(node, "Value_001", depth) iferr_return;
+	const maxon::Bool compares = op == "LESS_THAN"_s || op == "GREATER_THAN"_s;
+	const Value a = Input(node, "Value", depth, compares) iferr_return;
+	const Value b = Input(node, "Value_001", depth, compares) iferr_return;
 	Value result;
 	maxon::Bool done = true;
 	if (op == "ADD"_s)
@@ -1079,9 +1237,9 @@ maxon::Result<Value> OctaneWriter::MathNode(const NodeOutput& from, maxon::Int d
 	{
 		result = Power(a, op == "SQRT"_s ? 0.5 : b.value.x, node) iferr_return;
 	}
-	else if (op == "LESS_THAN"_s || op == "GREATER_THAN"_s)
+	else if (compares)
 	{
-		// Comparison of the luminances (greys here): A < B (0) or A > B (1), "if true" 1, "if false" 0 (forward: Comparison).
+		// Comparison of the luminances: A < B (0) or A > B (1), "if true" 1, "if false" 0 (forward: Comparison).
 		if (a.IsConstant() && b.IsConstant())
 		{
 			result = Value::Number((op == "LESS_THAN"_s ? a.value.x < b.value.x : a.value.x > b.value.x) ? 1.0 : 0.0);
@@ -1104,7 +1262,7 @@ maxon::Result<Value> OctaneWriter::MathNode(const NodeOutput& from, maxon::Int d
 	if (!done)
 	{
 		_problem = FormatString("@ (@) has no Octane shader@", Words(node), op, op == "DIVIDE"_s || op == "POWER"_s ? " for what is wired into its second value"_s : maxon::String());
-		return Value();
+		return Value::Failed();
 	}
 	if (_view.GetSwitch(node, "use_clamp"))
 	{
@@ -1114,27 +1272,23 @@ maxon::Result<Value> OctaneWriter::MathNode(const NodeOutput& from, maxon::Int d
 }
 
 // The Vector Math node: Add, Subtract, Multiply, Scale, Multiply Add, Minimum, Maximum, a division by a constant, a dot product with a
-// constant (exact: the forward translation's ToRec709 and ToRenderSpace chains are made of these and Combine XYZ).
+// constant, typed or wired (exact: the forward translation's ToRec709 and ToRenderSpace chains are made of these and Combine XYZ).
 maxon::Result<Value> OctaneWriter::VectorMathNode(const NodeOutput& from, maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::Int node = from.node;
 	const maxon::String op = _view.GetOption(node, "operation");
-	if (op == "DOT_PRODUCT"_s && (!_view.GetWire(node, "Vector").IsValid() || !_view.GetWire(node, "Vector_001").IsValid()))
-	{
-		// v . w on the render space's numbers with w constant (the Cycles node's own numbers, not brought into Rec.709): (M c) . w =
-		// c . (M^T w), c Octane's Rec.709 colour, M FromRec709.
-		const maxon::Bool firstConstant = !_view.GetWire(node, "Vector").IsValid();
-		const cinema::Vector w = _view.GetVector(node, firstConstant ? "Vector" : "Vector_001");
-		const Value v = Input(node, firstConstant ? "Vector_001" : "Vector", depth) iferr_return;
-		if (!v.IsConstant())
-		{
-			const cinema::Vector r0 = RenderRow(0), r1 = RenderRow(1), r2 = RenderRow(2);
-			return WeightedSum(v, cinema::Vector(r0.x * w.x + r1.x * w.y + r2.x * w.z, r0.y * w.x + r1.y * w.y + r2.y * w.z, r0.z * w.x + r1.z * w.y + r2.z * w.z), node);
-		}
-	}
 	const Value a = Input(node, "Vector", depth) iferr_return;
 	const Value b = Input(node, "Vector_001", depth) iferr_return;
+	if (op == "DOT_PRODUCT"_s && (a.IsConstant() || b.IsConstant()))
+	{
+		// v . w on the Cycles node's own numbers, w the constant; a typed w as typed, without the way through Rec.709 and back.
+		const maxon::Bool firstConstant = a.IsConstant();
+		const maxon::Char* const constantInput = firstConstant ? "Vector" : "Vector_001";
+		const cinema::Vector w = _view.GetWire(node, constantInput).IsValid() ? Numbers(firstConstant ? a : b) : _view.GetVector(node, constantInput);
+		const Value& v = firstConstant ? b : a;
+		return WeightedSum(v, OctaneWeights(v, w), node);
+	}
 	if (op == "ADD"_s)
 		return Arith(OCTANE_ADD, a, b, node);
 	if (op == "SUBTRACT"_s)
@@ -1156,7 +1310,14 @@ maxon::Result<Value> OctaneWriter::VectorMathNode(const NodeOutput& from, maxon:
 		return Clamped(a, Value::Number(-UNBOUNDED), b, node);
 	if (op == "MAXIMUM"_s)
 		return Clamped(a, b, Value::Number(UNBOUNDED), node);
-	if (op == "DIVIDE"_s && b.IsConstant() && b.value.x != 0.0 && b.value.y != 0.0 && b.value.z != 0.0)
+	if (op == "DIVIDE"_s && a.IsConstant() && b.IsConstant())
+	{
+		// Cycles gives 0 where the divisor is 0.
+		const cinema::Vector u = Numbers(a);
+		const cinema::Vector v = Numbers(b);
+		return Constant(cinema::Vector(v.x != 0.0 ? u.x / v.x : 0.0, v.y != 0.0 ? u.y / v.y : 0.0, v.z != 0.0 ? u.z / v.z : 0.0), a.grey && b.grey);
+	}
+	if (op == "DIVIDE"_s && b.IsConstant() && (b.grey ? b.value.x != 0.0 : maxon::Min(b.value.x, maxon::Min(b.value.y, b.value.z)) > 0.0))
 	{
 		// The divisor is a vector of the render space; as a factor per channel it is taken in Rec.709 numbers as they stand (a grey: exact).
 		Value inverse;
@@ -1165,7 +1326,20 @@ maxon::Result<Value> OctaneWriter::VectorMathNode(const NodeOutput& from, maxon:
 		return Arith(OCTANE_MULTIPLY, a, inverse, node);
 	}
 	_problem = FormatString("@ (@) has no Octane shader", Words(node), op);
-	return Value();
+	return Value::Failed();
+}
+
+// The three numbers a Combine Color or Combine XYZ node makes its colour or vector of.
+maxon::Result<void> OctaneWriter::CombineInputs(maxon::Int node, maxon::Int depth, Value (&parts)[3])
+{
+	iferr_scope;
+	const maxon::Bool color = _view.Is(node, "ShaderNodeCombineColor");
+	const maxon::Char* const inputs[3] = { color ? "Red" : "X", color ? "Green" : "Y", color ? "Blue" : "Z" };
+	for (maxon::Int i = 0; i < 3; ++i)
+	{
+		parts[i] = Input(node, inputs[i], depth) iferr_return;
+	}
+	return maxon::OK;
 }
 
 // The colour nodes: Invert, Hue/Saturation/Value, Gamma, Brightness/Contrast, Separate and Combine (Color, XYZ), Map Range, Clamp,
@@ -1214,7 +1388,7 @@ maxon::Result<Value> OctaneWriter::ColorNode(const NodeOutput& from, maxon::Int 
 		Set(shader, CC_MASK, cinema::GeData(cinema::Float(maxon::Clamp01(_view.GetFloat(node, "Fac")))));
 		if (hue != 0.0)
 			PerChannel(color);
-		return Value::Of(shader, color.grey);
+		return Value::Of(shader, color.grey, color.data);
 	}
 	if (_view.Is(node, "ShaderNodeGamma"))
 	{
@@ -1223,7 +1397,10 @@ maxon::Result<Value> OctaneWriter::ColorNode(const NodeOutput& from, maxon::Int 
 		{
 			_notes.Say(FormatString("what is wired into the Gamma of @ is left out; its value is used.", Words(node))) iferr_return;
 		}
-		return Power(color, _view.GetFloat(node, "Gamma"), node);
+		const maxon::Float64 gamma = _view.GetFloat(node, "Gamma");
+		if (color.IsConstant())
+			return Constant(PowerOf(Numbers(color), gamma), color.grey);
+		return Power(color, gamma, node);
 	}
 	if (_view.Is(node, "ShaderNodeBrightContrast"))
 	{
@@ -1263,12 +1440,8 @@ maxon::Result<Value> OctaneWriter::ColorNode(const NodeOutput& from, maxon::Int 
 		// each input gives its own channel, a grey gives it).
 		const maxon::Bool color = _view.Is(node, "ShaderNodeCombineColor");
 		const maxon::String mode = color ? _view.GetOption(node, "mode") : "RGB"_s;
-		const maxon::Char* const inputs[3] = { color ? "Red" : "X", color ? "Green" : "Y", color ? "Blue" : "Z" };
 		Value parts[3];
-		for (maxon::Int i = 0; i < 3; ++i)
-		{
-			parts[i] = Input(node, inputs[i], depth) iferr_return;
-		}
+		CombineInputs(node, depth, parts) iferr_return;
 		if (mode == "RGB"_s)
 			return Combined(parts, node);
 		// HSV, HSL: the Channel merger's conversions (2 HSV to RGB, 4 HSL to RGB), which give Rec.709's numbers.
@@ -1292,7 +1465,7 @@ maxon::Result<Value> OctaneWriter::ColorNode(const NodeOutput& from, maxon::Int 
 		{
 			_problem = FormatString("@ (@, @) has no Octane counterpart; only a linear one of numbers has", Words(node), _view.GetOption(node, "data_type"),
 				_view.GetOption(node, "interpolation_type"));
-			return Value();
+			return Value::Failed();
 		}
 		for (const maxon::Char* input : { "From Min", "From Max", "To Min", "To Max" })
 		{
@@ -1331,13 +1504,13 @@ maxon::Result<Value> OctaneWriter::ColorNode(const NodeOutput& from, maxon::Int 
 		return Luminance(color, node);
 	}
 	handled = false;
-	return Value();
+	return Value::Failed();
 }
 
 // ---- The walk: surfaces -------------------------------------------------------------------------------------------------------
 
-// True when @p from becomes an OpenPBR made for it alone whose opacity is 1 and unlinked (SurfaceOf then gives opacityFree): a Principled
-// BSDF without alpha, or one of the plain BSDFs.
+// True when @p from becomes an OpenPBR made for it alone whose opacity is 1 and unlinked, so that a Mix Shader with a Transparent BSDF can
+// set its opacity: a Principled BSDF without alpha, or one of the plain BSDFs.
 maxon::Bool OctaneWriter::OwnOpenPbr(const NodeOutput& from) const
 {
 	if (!from.IsValid())
@@ -1359,12 +1532,22 @@ maxon::Result<Surface> OctaneWriter::SurfaceOf(const NodeOutput& from, maxon::In
 	_problem = maxon::String();
 	if (!from.IsValid())
 		return Surface();
-	if (depth > MAX_DEPTH)
+	if (_surfacePath.Contains(from.node))
 	{
-		_problem = "the shaders are nested too deeply (or in a loop)"_s;
+		_problem = FormatString("the shaders are wired in a loop at @", Words(from.node));
 		return Surface();
 	}
-	return MakeSurface(from, depth);
+	if (depth > MAX_DEPTH)
+	{
+		_problem = "the shaders are nested too deeply"_s;
+		return Surface();
+	}
+	if (++_surfaces > MAX_SURFACES)
+		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("more than @ shaders to convert: the graph branches too often to be copied per use", MAX_SURFACES));
+	_surfacePath.Append(from.node) iferr_return;
+	const Surface surface = MakeSurface(from, depth) iferr_return;
+	_surfacePath.Pop();
+	return surface;
 }
 
 maxon::Result<Surface> OctaneWriter::MakeSurface(const NodeOutput& from, maxon::Int depth)
@@ -1405,7 +1588,25 @@ maxon::Result<void> OctaneWriter::NormalOf(cinema::BaseMaterial* material, maxon
 			_notes.Say(FormatString("@ is in the space \"@\", which Octane's normal map is not (tangent space); it is left out.", Words(map), space)) iferr_return;
 			return maxon::OK;
 		}
-		const Value color = Input(map, "Color", depth + 1) iferr_return;
+		// The normal pin takes the picture's numbers as they stand, so a colour put together of three numbers (a picture whose green is
+		// turned over) goes in as those three, not as the colour of Rec.709 they are elsewhere.
+		const NodeOutput picture = _view.GetWire(map, "Color");
+		const maxon::Bool combined = _view.Is(picture.node, "ShaderNodeCombineXYZ")
+			|| (_view.Is(picture.node, "ShaderNodeCombineColor") && _view.GetOption(picture.node, "mode") == "RGB"_s);
+		Value color;
+		if (combined)
+		{
+			Value parts[3];
+			CombineInputs(picture.node, depth + 2, parts) iferr_return;
+			if (!parts[0].IsConstant() || !parts[1].IsConstant() || !parts[2].IsConstant())
+			{
+				color = Merged(parts, picture.node) iferr_return;
+			}
+		}
+		else
+		{
+			color = Input(map, "Color", depth + 1) iferr_return;
+		}
 		if (color.IsConstant())
 		{
 			_notes.Say(FormatString("@ has no picture wired into its Color; it is left out.", Words(map))) iferr_return;
@@ -1434,7 +1635,7 @@ maxon::Result<void> OctaneWriter::NormalOf(cinema::BaseMaterial* material, maxon
 		const Value height = Input(bump, "Height", depth + 1) iferr_return;
 		if (height.IsConstant())
 		{
-			_notes.Say(FormatString("@ has no height wired into it, so it bumps nothing; it is left out.", Words(bump))) iferr_return;
+			_notes.Say(FormatString("@ has no height wired into it that varies, so it bumps nothing; it is left out.", Words(bump))) iferr_return;
 			return maxon::OK;
 		}
 		if (_view.GetWire(bump, "Distance").IsValid() || _view.GetWire(bump, "Strength").IsValid())
@@ -1590,7 +1791,6 @@ maxon::Result<Surface> OctaneWriter::OpenPbr(maxon::Int node, maxon::Int depth)
 	}
 	Surface surface;
 	surface.material = material;
-	surface.opacityFree = alpha.IsConstant() && alpha.value.x >= 1.0;
 	surface.emissionFree = strength.IsConstant() && strength.value.x == 0.0;
 	return surface;
 }
@@ -1705,9 +1905,32 @@ maxon::Result<Surface> OctaneWriter::Lobe(maxon::Int node, maxon::Int depth)
 		emissionFree = false;
 	}
 	NormalOf(material, node, "Normal", false, depth) iferr_return;
+
+	// What is wired where only a value is written, and what is not written at all.
+	const maxon::Bool glass = _view.Is(node, "ShaderNodeBsdfGlass") || _view.Is(node, "ShaderNodeBsdfRefraction");
+	const maxon::Bool metal = _view.Is(node, "ShaderNodeBsdfAnisotropic") || _view.Is(node, "ShaderNodeBsdfMetallic");
+	const maxon::Char* const valueInput = glass ? "IOR" : "Anisotropy";
+	if ((glass || metal) && _view.GetWire(node, valueInput).IsValid())
+	{
+		_notes.Say(FormatString("what is wired into the @ of @ is left out (OpenPBR takes a value there); its value is used.", maxon::String(valueInput),
+			Words(node))) iferr_return;
+	}
+	maxon::String left;
+	auto leftOut = [&left](const maxon::Char* what) { left += (left.IsPopulated() ? ", "_s : maxon::String()) + maxon::String(what); };
+	if (glass && (_view.GetFloat(node, "Anisotropy") != 0.0 || _view.GetWire(node, "Anisotropy").IsValid()))
+		leftOut("Anisotropy");
+	if (_view.GetFloat(node, "Rotation") != 0.0 || _view.GetWire(node, "Rotation").IsValid())
+		leftOut("Rotation");
+	if (_view.GetWire(node, "Tangent").IsValid())
+		leftOut("Tangent");
+	if (_view.GetFloat(node, "Thin Film Thickness") > 0.0 || _view.GetWire(node, "Thin Film Thickness").IsValid())
+		leftOut("Thin Film");
+	if (left.IsPopulated())
+	{
+		_notes.Say(FormatString("the @ of @ @ not converted to Octane; left out.", left, Words(node), left.Find(", "_s, nullptr) ? "are"_s : "is"_s)) iferr_return;
+	}
 	Surface surface;
 	surface.material = material;
-	surface.opacityFree = true;
 	surface.emissionFree = emissionFree;
 	return surface;
 }
@@ -1741,9 +1964,7 @@ maxon::Result<Surface> OctaneWriter::MixShader(maxon::Int node, maxon::Int depth
 			factor = Inverted(factor) iferr_return;
 		}
 		Pin(surface.material, PBR_OPACITY, factor, false) iferr_return;
-		Surface result = surface;
-		result.opacityFree = false;
-		return result;
+		return surface;
 	}
 
 	Surface a = SurfaceOf(first, depth + 1) iferr_return;
@@ -1780,7 +2001,7 @@ maxon::Result<Surface> OctaneWriter::MixShader(maxon::Int node, maxon::Int depth
 	}
 	else
 	{
-		// A texture counts by its red channel (forward: ReadFactor); the factor is a grey.
+		// A texture counts by its red channel (forward: ReadFactor); the factor is a grey (Input makes a number of a colour).
 		const Value amount = Inverted(factor) iferr_return;
 		Link(material, MIXMAT_AMOUNT_LINK, amount) iferr_return;
 	}
@@ -1819,6 +2040,12 @@ maxon::Result<Surface> OctaneWriter::AddShader(maxon::Int node, maxon::Int depth
 				"left out.", Words(node))) iferr_return;
 			return surface;
 		}
+		// The emission alone; the other is not walked a second time (nested Add Shaders would double the walk at each).
+		if (_problem.IsPopulated())
+		{
+			_notes.Say(FormatString("@; the Add Shader's @ shader is left out.", _problem, emissionFirst ? "second"_s : "first"_s)) iferr_return;
+		}
+		return SurfaceOf(emission, depth + 1);
 	}
 	const Surface a = SurfaceOf(first, depth + 1) iferr_return;
 	if (a.IsValid())
@@ -1852,24 +2079,54 @@ maxon::Result<void> OctaneWriter::Displacement(cinema::BaseMaterial* material, c
 		return maxon::OK;
 	}
 	const maxon::Int node = from.node;
-	const NodeOutput height = _view.GetWire(node, "Height");
+	NodeOutput height = _view.GetWire(node, "Height");
 	if (!height.IsValid())
+	{
+		_notes.Say(FormatString("nothing is wired into the Height of @, and Octane displaces by a picture only; the surface is not displaced.", Words(node))) iferr_return;
 		return maxon::OK;
+	}
+	// The picture itself, or its red channel (what the forward translation writes: Octane takes the red channel).
+	if (_view.Is(height.node, "ShaderNodeSeparateColor") && height.socket == "Red"_s && _view.GetOption(height.node, "mode") == "RGB"_s)
+	{
+		const NodeOutput separated = _view.GetWire(height.node, "Color");
+		if (_view.Is(separated.node, "ShaderNodeTexImage"))
+			height = separated;
+	}
 	if (!_view.Is(height.node, "ShaderNodeTexImage") || height.socket != "Color"_s)
 	{
 		_notes.Say(FormatString("the height of @ is not a picture of an Image Texture, from which alone Octane displaces; the surface is not displaced.", Words(node))) iferr_return;
 		return maxon::OK;
 	}
-	cinema::BaseMaterial* const kind = material;
 	maxon::Int32 pin = NOTOK;
-	if (kind->GetType() == OCTANE_MIX_MATERIAL)
+	if (material->GetType() == OCTANE_MIX_MATERIAL)
 		pin = MIXMAT_DISPLACEMENT;
-	else if (kind->GetType() == OCTANE_NULL_MATERIAL)
+	else if (material->GetType() == OCTANE_NULL_MATERIAL)
 		pin = NULLMAT_DISPLACEMENT;
 	const Target target(*this, material);
 	const Value picture = Texture(height) iferr_return;
-	if (picture.IsConstant())
+	if (picture.failed)
+	{
+		_notes.Say(FormatString("@; the surface is not displaced.", _problem)) iferr_return;
+		_problem = maxon::String();
 		return maxon::OK;
+	}
+	const ImageInfo* const image = _view.GetImage(height.node);
+	if (image && image->colorspace == "sRGB"_s)
+	{
+		_notes.Say(FormatString("Octane displaces by the numbers stored in the picture of @, Blender by the colours it reads from them: the heights differ "
+			"(set the picture's colour space to Non-Color for the same in both).", Words(height.node))) iferr_return;
+	}
+	for (const maxon::Char* input : { "Midlevel", "Scale" })
+	{
+		if (_view.GetWire(node, input).IsValid())
+		{
+			_notes.Say(FormatString("what is wired into the @ of @ is left out; its value is used.", maxon::String(input), Words(node))) iferr_return;
+		}
+	}
+	if (_view.GetWire(node, "Normal").IsValid())
+	{
+		_notes.Say(FormatString("the normal wired into @ is left out (Octane displaces along the surface's own).", Words(node))) iferr_return;
+	}
 	cinema::BaseShader* const shader = Make(OCTANE_DISPLACEMENT, node) iferr_return;
 	SetLink(shader, DISPLACEMENT_TEXTURE, picture.shader);
 	const maxon::Float64 metresPerUnit = Coords::FromDocument(_exporter.GetDocument()).Length(1.0);
@@ -1889,6 +2146,7 @@ maxon::Result<void> OctaneWriter::Displacement(cinema::BaseMaterial* material, c
 	}
 	_notes.Say("its displacement is Octane's Displacement node (the picture's red channel): Octane displaces finely over each polygon, Blender moves the points the "
 		"mesh has as the material's Displacement Method says."_s) iferr_return;
+	SayDisplacementMethod(_view, "Octane"_s, _notes) iferr_return;
 	return maxon::OK;
 }
 

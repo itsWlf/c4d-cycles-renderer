@@ -36,7 +36,7 @@ struct ScatterSource
 	cinema::Vector boxRadius = cinema::Vector(0.0);
 };
 
-/// What the scatter object computed at one evaluation, with what the viewport draws of it. Never changed after
+/// What the scatter object computed at one evaluation. Never changed after
 /// it was published: the object publishes a new one each time it computes again, and a reader keeps the one it
 /// took (ScatterResultRef) for as long as it reads, on any thread.
 struct ScatterResult
@@ -48,10 +48,7 @@ struct ScatterResult
 	ScatterStats stats;
 	maxon::Int builds = 0;                            ///< times the copies were computed since the object was made (for tests)
 	maxon::UInt64 dependencies = 0;                   ///< ScatterDependencies() when they were computed
-	// The viewport: the copies drawn (the display rate's share), their places and colours (3 floats each), the bounds.
-	maxon::BaseArray<maxon::Int> drawCopies;
-	maxon::BaseArray<cinema::Vector32> drawPoints;
-	maxon::BaseArray<maxon::Float32> drawColors;
+	// The bounds of the copies, in the scatter's axes (what is drawn of them is the object's own: ScatterDrawing).
 	cinema::Vector boundsLow = cinema::Vector(0.0);
 	cinema::Vector boundsHigh = cinema::Vector(0.0);
 	// What the sources' clones live in.
@@ -75,7 +72,7 @@ using ScatterResultRef = maxon::StrongRef<const ScatterResult>;
 /// viewport and from Cinema 4D's renderers, and it has the green "enabled" check. At every evaluation it
 /// computes its copies when anything they follow from changed (its parameters and children, the surface,
 /// the vertex map, the shaders, the effectors and fields, its own place; scatter_distribution.h,
-/// ScatterDependencies): the children are cloned as polygon objects once, the copies are matrices in its
+/// ScatterDependencies; a change of the Display tab alone computes nothing again): the children are cloned as polygon objects once, the copies are matrices in its
 /// axes with a MoGraph colour each. Its cache is an empty Null: the copies are no geometry in Cinema 4D;
 /// the viewport draws them as points or boxes (Display tab), and the exporter sends one `instancer` per
 /// polygon object of each child (scene/scene_exporter.h).

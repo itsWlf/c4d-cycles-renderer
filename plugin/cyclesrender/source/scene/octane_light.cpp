@@ -42,7 +42,7 @@ static const maxon::Float64 SPOT_AREA = 0.591;
 // 0.00155 per watt whatever the light's direction (pitch -90 to +60 measured alike), as a sun of this strength per watt of radiance.
 static const maxon::Float64 DIRECTIONAL_STRENGTH = 0.01605;
 // The analytic light ("Use analytics") at its default spread of 60 degrees: Octane's light under it over Blender's with that spread
-// (0.159 against 1.174 on the test's floor; other spreads untested: Octane's narrower ones are dimmer, Blender's brighter).
+// (0.159 against 1.174 on a floor below it; other spreads untested: Octane's narrower ones are dimmer, Blender's brighter).
 static const maxon::Float64 ANALYTIC_FACTOR = 0.1352;
 
 const cinema::BaseTag* FindOctaneLightTag(const cinema::BaseObject* light)
@@ -64,14 +64,7 @@ maxon::Bool IsOctaneLight(const cinema::BaseObject* light)
 
 const cinema::BaseTag* FindOctaneDaylightTag(const cinema::BaseObject* light)
 {
-	if (!light || light->GetType() != Olight)
-		return nullptr;
-	for (const cinema::BaseTag* tag = light->GetFirstTag(); tag; tag = tag->GetNext())
-	{
-		if (tag->GetType() == OCTANE_DAYLIGHT_TAG)
-			return tag;
-	}
-	return nullptr;
+	return FindOctaneDaylight(light);
 }
 
 maxon::Bool OctaneFollowsLightLists(const cinema::BaseDocument* doc)
@@ -131,7 +124,8 @@ static cinema::Vector RadiancePerWatt(const cinema::BaseObject* light, const cin
 	if (GetIntParameter(tag, LIGHTTAG_TYPE, 0) == LIGHTTAG_TYPE_TEXTURE)
 	{
 		const cinema::Vector value = constant ? texture : cinema::Vector(TEXTURE_FACTOR);
-		// Measured once: a texture of 0.5 with the light's colour (1, 0.5, 0.25) renders (0.70, 0.35, 0.175), twice the light's colour.
+		// Measured once: a texture of 0.5 with the light's colour (1, 0.5, 0.25) renders (0.70, 0.35, 0.175): texture times colour times
+		// 1.4, twice the factor of a texture alone.
 		return useLight ? Times(value, lightColor) * (2.0 * TEXTURE_FACTOR) : value * TEXTURE_FACTOR;
 	}
 	const cinema::Vector body = OctaneBlackbodyColor(GetFloatParameter(tag, LIGHTTAG_TEMPERATURE, 6500.0), GetBoolParameter(tag, LIGHTTAG_NORMALIZE, true)) /
@@ -383,9 +377,14 @@ maxon::Bool TranslateOctaneLight(const cinema::BaseObject* light, const Coords& 
 				{
 					out.spread = maxon::ClampValue(GetFloatParameter(tag, LIGHTTAG_ANALYTIC_SPREAD, 60.0), 1.0, 180.0) * maxon::PI / 180.0;
 					out.energy *= ANALYTIC_FACTOR;
+					warn(FormatString("Light \"@\": Octane's analytic light is rendered as an area light with Blender's spread of its spread angle; its cutoff "
+						"hardness, falloff radius and \"Normalize power\" are not translated (a look-alike).", name));
 				}
-				warn(FormatString("Light \"@\": Octane's analytic light is rendered as an area light with Blender's spread of its spread angle; its cutoff "
-					"hardness, falloff radius and \"Normalize power\" are not translated (a look-alike).", name));
+				else
+				{
+					warn(FormatString("Light \"@\": Octane's analytic light is not translated for this shape, which Blender renders as a point light without a spread; it shines "
+						"as without \"Use analytics\".", name));
+				}
 			}
 			break;
 		}
@@ -462,7 +461,7 @@ maxon::Bool TranslateOctaneDaylightLight(const cinema::BaseObject* light, const 
 		return false;
 	}
 	// A visible environment (the tag's type) lights nothing.
-	if (GetIntParameter(tag, DAYLIGHT_SLOT, 0) == 1)
+	if (GetIntParameter(tag, DAYLIGHT_SLOT, ENVTAG_SLOT_PRIMARY) == ENVTAG_SLOT_VISIBLE)
 		return false;
 	const cinema::Vector shines = mg.sqmat.v3.GetLength() > 0.0 ? mg.sqmat.v3.GetNormalized() : cinema::Vector(0.0, -1.0, 0.0);
 	const maxon::Float64 elevation = maxon::ASin(maxon::ClampValue(-shines.y, -1.0, 1.0)) * 180.0 / maxon::PI;

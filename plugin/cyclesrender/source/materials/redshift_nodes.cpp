@@ -304,6 +304,22 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 		Warn(FormatString("the nodes plugged into @ are nested too deeply (or in a loop); the value set on the input is used.", maxon::String(what)));
 		return NodeOutput();
 	}
+	// A node that feeds several inputs is made once. Without this a chain whose nodes each take the one before on two inputs
+	// doubles with every step. What gave nothing is asked again: its warning names the input.
+	const maxon::String key = source.node.GetPath().ToString() + "|"_s + source.output + (colorData ? "|colour"_s : "|data"_s);
+	if (const NodeOutput* const known = _made.FindValue(key))
+		return *known;
+	const NodeOutput output = MakeNodes(source, colorData, what, depth) iferr_return;
+	if (output.IsValid())
+	{
+		_made.Insert(key, output) iferr_return;
+	}
+	return output;
+}
+
+maxon::Result<NodeOutput> RedshiftNodes::MakeNodes(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth)
+{
+	iferr_scope;
 	const maxon::String name = ShortName(source.node) iferr_return;
 	const maxon::GraphNode& rs = source.node;
 	// The Redshift node's name labels the nodes made for it (a material converted to Cycles nodes, node_graph.h; never sent).
@@ -324,9 +340,11 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 	}
 	if (name == "rscolorconstant"_s)
 	{
-		const maxon::Int node = _graph.Add("ShaderNodeRGB") iferr_return;
 		const maxon::GraphNode port = InputPort(rs, RS_NODE "rscolorconstant"_s, "color") iferr_return;
 		const PortValue value = ReadValue(port);
+		if (source.output == "outalpha"_s)
+			return Output(Term::Number(value.alpha), true);
+		const maxon::Int node = _graph.Add("ShaderNodeRGB") iferr_return;
 		_graph.SetOutputJson(node, "Color", FormatString("[@, @, @, 1.0]", JsonNumber(value.vector.x), JsonNumber(value.vector.y), JsonNumber(value.vector.z)));
 		return NodeOutput { node, "Color"_s };
 	}
@@ -369,9 +387,8 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 	{
 		const maxon::Int node = _graph.Add("ShaderNodeMath") iferr_return;
 		_graph.SetProperty(node, "operation", name == "rsmathsin"_s ? "SINE"_s : name == "rsmathcos"_s ? "COSINE"_s : "TANGENT"_s);
-		const maxon::GraphNode port = InputPort(rs, maxon::String(RS_NODE) + name, "isradians") iferr_return;
-		const PortValue radians = ReadValue(port);
-		if (radians.found && radians.number == 0.0)
+		const maxon::Float64 radians = Value(rs, "isradians", 1.0) iferr_return;
+		if (radians == 0.0)
 		{
 			// The input is in degrees.
 			const maxon::Int convert = _graph.Add("ShaderNodeMath") iferr_return;
@@ -393,9 +410,8 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 		Feed(rs, "old_max", node, "From Max", false, what, depth) iferr_return;
 		Feed(rs, "new_min", node, "To Min", false, what, depth) iferr_return;
 		Feed(rs, "new_max", node, "To Max", false, what, depth) iferr_return;
-		const maxon::GraphNode port = InputPort(rs, RS_NODE "rsmathrange"_s, "clamp") iferr_return;
-		const PortValue clamp = ReadValue(port);
-		_graph.SetProperty(node, "clamp", !clamp.found || clamp.number != 0.0);
+		const maxon::Float64 clamp = Value(rs, "clamp", 1.0) iferr_return;
+		_graph.SetProperty(node, "clamp", clamp != 0.0);
 		return NodeOutput { node, "Result"_s };
 	}
 
@@ -493,7 +509,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 				return Output(Term::Number(value.found ? value.alpha : 1.0), true);
 			}
 			maxon::Bool known = false;
-			const Term alpha = AlphaOf(from, what, known) iferr_return;
+			const Term alpha = AlphaOf(from, what, depth, known) iferr_return;
 			if (!known)
 			{
 				Warn(FormatString("the alpha output of a Color Splitter plugged into @ is translated only for a colour that comes straight from a "
@@ -530,7 +546,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 	}
 
 	// Colour correction: gamma, then contrast, then hue and saturation, then level (measured
-	// against Redshift: docs/reference/c4d-sdk.md, "Redshift nodes").
+	// against Redshift: docs/reference/c4d-sdk.md, "Redshift Standard Material").
 	if (name == "rscolorcorrection"_s)
 	{
 		return ColorCorrection(rs, colorData, what, depth);
@@ -553,7 +569,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 	}
 	if (!handled)
 	{
-		result = SceneDataNodes(source, name, what, handled) iferr_return;
+		result = SceneDataNodes(source, name, what, depth, handled) iferr_return;
 	}
 	if (!handled)
 	{
@@ -568,7 +584,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Translate(const Source& source, maxon::
 
 //----------------------------------------------------------------------------------------
 // Redshift's Color Correct, measured against Redshift's own render of a constant colour
-// (docs/reference/c4d-sdk.md, "Redshift nodes"): gamma g gives x^(1/g); contrast c is Schlick's
+// (docs/reference/c4d-sdk.md, "Redshift Standard Material"): gamma g gives x^(1/g); contrast c is Schlick's
 // gain with a = 1 - c around 0.5 (x / (k (1 - 2x) + 1) below 0.5 and 1 - (1 - x) / (k (2x - 1) + 1)
 // above, k = 1/a - 2; 0.5 changes nothing); hue is a turn of the HSV hue in degrees; saturation
 // multiplies the HSV saturation; level multiplies the colour; in this order. Written with Blender's
@@ -744,6 +760,26 @@ static maxon::Vector2d PairValue(const maxon::GraphNode& port, const maxon::Vect
 	return fallback;
 }
 
+// The colour space a node names for its file ("tex0" > "colorspace"); empty when it names none.
+static maxon::Result<maxon::String> FileSpace(const maxon::GraphNode& node, const maxon::String& asset)
+{
+	iferr_scope;
+	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
+	const maxon::Id bundleId = MakeId(maxon::String(RS_NODE) + asset + ".tex0"_s) iferr_return;
+	const maxon::GraphNode bundle = inputs.FindChild(bundleId) iferr_return;
+	if (!bundle.IsValid())
+		return maxon::String();
+	const maxon::GraphNode port = bundle.FindChild(maxon::Id("colorspace")) iferr_return;
+	if (!port.IsValid())
+		return maxon::String();
+	ifnoerr (const maxon::Opt<const maxon::String&> text = port.GetEffectivePortValue<maxon::String>())
+	{
+		if (text)
+			return *text;
+	}
+	return maxon::String();
+}
+
 maxon::Result<RedshiftNodes::Term> RedshiftNodes::MaterialUv()
 {
 	iferr_scope;
@@ -779,20 +815,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureSampler(const maxon::GraphNode& 
 
 	// The file's colour space is the node's own, whatever input the node is plugged into (measured, 0.3.0:
 	// a grey of 128 renders 0.502 with "RAW" and 0.216 with "sRGB" or no space set, also into a Color Maker's numbers).
-	maxon::String space;
-	const maxon::GraphNode bundle = inputs.FindChild(maxon::Id(RS_NODE "texturesampler.tex0")) iferr_return;
-	if (bundle.IsValid())
-	{
-		const maxon::GraphNode spacePort = bundle.FindChild(maxon::Id("colorspace")) iferr_return;
-		if (spacePort.IsValid())
-		{
-			ifnoerr (const maxon::Opt<const maxon::String&> text = spacePort.GetEffectivePortValue<maxon::String>())
-			{
-				if (text)
-					space = *text;
-			}
-		}
-	}
+	const maxon::String space = FileSpace(node, "texturesampler"_s) iferr_return;
 	maxon::Bool asColor = colorData;
 	if (space == "RS_INPUT_COLORSPACE_RAW"_s)
 		asColor = false;
@@ -814,6 +837,14 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureSampler(const maxon::GraphNode& 
 	const maxon::GraphNode offsetPort = inputs.FindChild(maxon::Id(RS_NODE "texturesampler.offset")) iferr_return;
 	const maxon::Vector2d scale = PairValue(scalePort, maxon::Vector2d(1.0));
 	const maxon::Vector2d offset = PairValue(offsetPort, maxon::Vector2d(0.0));
+	const maxon::Bool scaleWired = IsWired(scalePort) iferr_return;
+	const maxon::Bool offsetWired = IsWired(offsetPort) iferr_return;
+	if (scaleWired || offsetWired)
+		Warn(FormatString("the scale and offset of a Texture node plugged into @ are wired; only their values are translated.", maxon::String(what)));
+	if (!vector)
+	{
+		NameUvChannel(node, what, " Texture") iferr_return;
+	}
 	const maxon::Float64 rotate = Setting(node, "rotate", 0.0, what, " Texture") iferr_return;
 	const TextureMapping& mapping = vector ? TextureMapping() : _exporter.GetCurrentMapping();
 	ProjectedUv projected;
@@ -903,12 +934,6 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureSampler(const maxon::GraphNode& 
 	}
 	const cinema::Vector multiplier = VectorValue(node, "color_multiplier", cinema::Vector(1.0)) iferr_return;
 	const cinema::Vector added = VectorValue(node, "color_offset", cinema::Vector(0.0)) iferr_return;
-	const maxon::GraphNode multiplierPort = Port(node, "color_multiplier") iferr_return;
-	const maxon::GraphNode addedPort = Port(node, "color_offset") iferr_return;
-	const maxon::Bool multiplierWired = IsWired(multiplierPort) iferr_return;
-	const maxon::Bool addedWired = IsWired(addedPort) iferr_return;
-	if (multiplierWired || addedWired)
-		Warn(FormatString("the colour multiplier and offset of a Texture node plugged into @ are wired; only their values are translated.", maxon::String(what)));
 	if (multiplier != cinema::Vector(1.0) || added != cinema::Vector(0.0))
 	{
 		color = VMath("MULTIPLY_ADD", color, Term::Of(multiplier), Term::Of(added)) iferr_return;
@@ -992,22 +1017,30 @@ maxon::Result<maxon::Bool> RedshiftNodes::IsWired(const maxon::GraphNode& port)
 	return source.node.IsValid();
 }
 
-maxon::Result<maxon::Float64> RedshiftNodes::Value(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback)
+maxon::Result<maxon::GraphNode> RedshiftNodes::ValuePort(const maxon::GraphNode& rsNode, const maxon::Char* name) const
 {
 	iferr_scope;
-	const maxon::Id asset = AssetOf(rsNode) iferr_return;
-	const maxon::GraphNode port = InputPort(rsNode, asset.ToString(), name) iferr_return;
-	const PortValue value = ReadValue(port);
-	if (!value.found)
-		return fallback;
-	return value.isVector ? value.vector.x : value.number;
+	const maxon::GraphNode port = Port(rsNode, name) iferr_return;
+	const maxon::Bool wired = IsWired(port) iferr_return;
+	if (wired)
+	{
+		const maxon::String kind = ShortName(rsNode) iferr_return;
+		Warn(FormatString("what is wired into the input \"@\" of its \"@\" node is not translated; the value set on that input is used.", maxon::String(name), kind));
+	}
+	return port;
 }
 
-maxon::Result<cinema::Vector> RedshiftNodes::VectorValue(const maxon::GraphNode& rsNode, const maxon::Char* name, const cinema::Vector& fallback)
+maxon::Result<maxon::Float64> RedshiftNodes::Value(const maxon::GraphNode& rsNode, const maxon::Char* name, maxon::Float64 fallback) const
 {
 	iferr_scope;
-	const maxon::Id asset = AssetOf(rsNode) iferr_return;
-	const maxon::GraphNode port = InputPort(rsNode, asset.ToString(), name) iferr_return;
+	const maxon::GraphNode port = ValuePort(rsNode, name) iferr_return;
+	return PortNumber(port, fallback);
+}
+
+maxon::Result<cinema::Vector> RedshiftNodes::VectorValue(const maxon::GraphNode& rsNode, const maxon::Char* name, const cinema::Vector& fallback) const
+{
+	iferr_scope;
+	const maxon::GraphNode port = ValuePort(rsNode, name) iferr_return;
 	const PortValue value = ReadValue(port);
 	if (!value.found)
 		return fallback;
@@ -1230,7 +1263,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Output(const Term& term, maxon::Bool sc
 //----------------------------------------------------------------------------------------
 // Redshift's blend modes on two colours, numbered as the Color Composite's "comp_mode" (the Color
 // Layer's modes are the same functions, its "Normal" being 1 here). Measured on constant colours
-// rendered by Redshift (docs/reference/c4d-sdk.md, "Redshift nodes"): all but Soft Light are
+// rendered by Redshift (docs/reference/c4d-sdk.md, "Redshift Standard Material"): all but Soft Light are
 // Blender's Mix blend types; Hard Light is Overlay with the inputs swapped, Divide is blend / base,
 // Soft Light is Photoshop's (base - (1 - 2s) base (1 - base) below 0.5, base + (2s - 1)(sqrt(base) -
 // base) above), Burn and Dodge clamp at 0 and 1 as Blender's do.
@@ -1279,7 +1312,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::Blend(maxon::Int mode, const T
 //----------------------------------------------------------------------------------------
 // More math: inverse trigonometry, logarithm, bias and gain, and the colour and vector
 // versions of the scalar operations. Measured against Redshift's render of constants
-// (docs/reference/c4d-sdk.md, "Redshift nodes").
+// (docs/reference/c4d-sdk.md, "Redshift Standard Material").
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> RedshiftNodes::MoreMath(const Source& source, const maxon::String& name, maxon::Bool colorData, const maxon::Char* what,
 	maxon::Int depth, maxon::Bool& handled)
@@ -1477,7 +1510,7 @@ static const maxon::Char* const LAYER_PORTS[7][6] = { RS_LAYER(1), RS_LAYER(2), 
 
 //----------------------------------------------------------------------------------------
 // Colour nodes: Color Composite, Color Layer, Golaem HSL, Shader Switch. The rules were
-// measured on constant colours rendered by Redshift (docs/reference/c4d-sdk.md, "Redshift nodes").
+// measured on constant colours rendered by Redshift (docs/reference/c4d-sdk.md, "Redshift Standard Material").
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> RedshiftNodes::ColorNodes(const Source& source, const maxon::String& name, maxon::Bool colorData, const maxon::Char* what,
 	maxon::Int depth, maxon::Bool& handled)
@@ -1681,14 +1714,15 @@ maxon::Result<NodeOutput> RedshiftNodes::ColorNodes(const Source& source, const 
 // A vector of Blender's world space in Redshift's: Cinema 4D's axes and units (positions), in the
 // space the State node's "trans_space" names (0 world, 1 object, 2 camera; 3, a reference object,
 // is treated as world by the caller).
-maxon::Result<RedshiftNodes::Term> RedshiftNodes::ToCinema(const Term& vector, maxon::Bool point, maxon::Int space)
+maxon::Result<RedshiftNodes::Term> RedshiftNodes::ToCinema(const Term& vector, maxon::Bool point, maxon::Int space, maxon::Bool normal)
 {
 	iferr_scope;
 	Term value = vector;
 	if (space == 1 || space == 2)
 	{
 		const maxon::Int transform = _graph.Add("ShaderNodeVectorTransform") iferr_return;
-		_graph.SetProperty(transform, "vector_type", point ? "POINT"_s : "VECTOR"_s);
+		// (A normal needs its own type: as a "VECTOR" it takes the object's inverse scale and loses its length of 1.)
+		_graph.SetProperty(transform, "vector_type", point ? "POINT"_s : normal ? "NORMAL"_s : "VECTOR"_s);
 		_graph.SetProperty(transform, "convert_from", "WORLD"_s);
 		_graph.SetProperty(transform, "convert_to", space == 1 ? "OBJECT"_s : "CAMERA"_s);
 		Set(transform, "Vector", value, false) iferr_return;
@@ -1719,7 +1753,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::UvTangent()
 //----------------------------------------------------------------------------------------
 // Utility nodes: Fresnel, IOR To Metal Tints, Surface Tangent, State,
 // Ray Switch, WireFrame, AO. Measured on spheres rendered by Redshift (docs/reference/c4d-sdk.md,
-// "Redshift nodes").
+// "Redshift Standard Material").
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> RedshiftNodes::UtilityNodes(const Source& source, const maxon::String& name, maxon::Bool colorData, const maxon::Char* what,
 	maxon::Int depth, maxon::Bool& handled)
@@ -1912,13 +1946,16 @@ maxon::Result<NodeOutput> RedshiftNodes::UtilityNodes(const Source& source, cons
 		const maxon::Int geometry = _graph.Add("ShaderNodeNewGeometry") iferr_return;
 		Term vector;
 		maxon::Bool point = false;
+		maxon::Bool normal = false;
 		if (output == "normal"_s || output == "normal_nobump"_s)
 		{
 			vector = Term::Of(NodeOutput { geometry, "Normal"_s });
+			normal = true;
 		}
 		else if (output == "normal_geom"_s)
 		{
 			vector = Term::Of(NodeOutput { geometry, "True Normal"_s });
+			normal = true;
 		}
 		else if (output == "tangent"_s || output == "bitangent"_s)
 		{
@@ -1951,7 +1988,7 @@ maxon::Result<NodeOutput> RedshiftNodes::UtilityNodes(const Source& source, cons
 			Warn(FormatString("the \"@\" output of a State node plugged into @ is not translated; the value set on the input is used.", output, maxon::String(what)));
 			return NodeOutput();
 		}
-		const Term result = ToCinema(vector, point, space) iferr_return;
+		const Term result = ToCinema(vector, point, space, normal) iferr_return;
 		return Output(result, false);
 	}
 
@@ -2011,7 +2048,8 @@ maxon::Result<NodeOutput> RedshiftNodes::UtilityNodes(const Source& source, cons
 
 	// AO: Blender's Ambient Occlusion node between the dark and the bright colour. Redshift's spread
 	// and falloff shape its cone of samples, which Blender's cosine-weighted hemisphere lacks; only
-	// the distance (0: unlimited) and "same object only" are taken.
+	// the distance (0: unlimited, as 1000 m here) and "same object only" are taken. "Invert Normal" samples inside the object in
+	// Redshift; its picture was not measured, so it stays a swap of the two colours, and is named.
 	if (name == "ambientocclusion"_s)
 	{
 		const maxon::Float64 mode = Value(rs, "outputmode", 0.0) iferr_return;
@@ -2023,6 +2061,9 @@ maxon::Result<NodeOutput> RedshiftNodes::UtilityNodes(const Source& source, cons
 		const maxon::Float64 distance = Setting(rs, "maxdistance", 0.0, what, "n AO") iferr_return;
 		const maxon::Float64 local = Value(rs, "sameobjectonly", 0.0) iferr_return;
 		const maxon::Float64 invert = Value(rs, "invert", 0.0) iferr_return;
+		if (invert != 0.0)
+			Warn(FormatString("\"Invert Normal\" of an AO node plugged into @ is not translated: Redshift looks for occlusion inside the object; here the bright and the dark "
+				"colour are swapped instead.", maxon::String(what)));
 		const maxon::Float64 spread = Value(rs, "spread", 0.8) iferr_return;
 		const maxon::Float64 falloff = Value(rs, "falloff", 1.0) iferr_return;
 		if (spread != 0.8 || falloff != 1.0)
@@ -2091,6 +2132,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::RampPosition(const maxon::Grap
 	}
 	else
 	{
+		NameUvChannel(rs, what, label) iferr_return;
 		// The UV coordinates as the texture tag places them (measured: a Ramp repeats with the tag's tiles).
 		const Term uv = MaterialUv() iferr_return;
 		const Term u = Component(uv, 0) iferr_return;
@@ -2263,9 +2305,14 @@ static maxon::String ChildId(const maxon::GraphNode& bundle, const maxon::Char* 
 	return fallback;
 }
 
+// Blender's Color Ramp holds this many stops; two stops this far apart stand for a step.
+static const maxon::Int RAMP_STOPS = 32;
+static const maxon::Float64 RAMP_STEP = 1e-5;
+
 // A gradient bundle (the Ramp's "ramp", the Brick's colours): smooth, linear and step gradients
 // without bias are Blender's Ease, Linear and Constant ramps exactly; any other is the gradient
-// evaluated as Redshift does (measured) at 32 positions joined by straight lines.
+// evaluated as Redshift does (measured) at 32 positions at most, joined by straight lines: at every knot, twice at a
+// step, where a bias bends a straight segment, and with what is left evenly inside the curved segments.
 maxon::Result<NodeOutput> RedshiftNodes::Gradient(const maxon::GraphNode& port, const Term& t, const maxon::Char* what, const maxon::Char* label)
 {
 	iferr_scope;
@@ -2298,8 +2345,21 @@ maxon::Result<NodeOutput> RedshiftNodes::Gradient(const maxon::GraphNode& port, 
 			plain = false;
 	}
 	const maxon::Char* blenderKind = kind == "smoothknot"_s ? "EASE" : kind == "linearknot"_s ? "LINEAR" : kind == "none"_s ? "CONSTANT" : nullptr;
-	if (!blenderKind || knots.GetCount() > 32)
+	if (!blenderKind || knots.GetCount() > RAMP_STOPS)
 		plain = false;
+	// The stops a gradient that is not plain needs, and its curved segments.
+	auto bends = [](const RampKnot& knot) -> maxon::Bool { return knot.interpolation == "blend"_s || (knot.interpolation == "linearknot"_s && knot.bias != 0.5); };
+	maxon::Int needed = knots.GetCount();
+	maxon::Int curved = 0;
+	for (maxon::Int i = 0; i + 1 < knots.GetCount(); ++i)
+	{
+		if (knots[i + 1].position <= knots[i].position)
+			continue;
+		if (knots[i].interpolation == "none"_s || bends(knots[i]))
+			++needed;
+		else if (knots[i].interpolation != "linearknot"_s)
+			++curved;
+	}
 	maxon::String elements;
 	auto element = [&elements](maxon::Float64 position, const cinema::Vector& color)
 	{
@@ -2310,12 +2370,47 @@ maxon::Result<NodeOutput> RedshiftNodes::Gradient(const maxon::GraphNode& port, 
 		for (const RampKnot& knot : knots)
 			element(knot.position, knot.color);
 	}
+	else if (needed <= RAMP_STOPS)
+	{
+		blenderKind = "LINEAR";
+		const maxon::Int inside = curved > 0 ? (RAMP_STOPS - needed) / curved : 0;
+		for (maxon::Int i = 0; i < knots.GetCount(); ++i)
+		{
+			const RampKnot& a = knots[i];
+			element(a.position, a.color);
+			if (i + 1 >= knots.GetCount())
+				break;
+			const maxon::Float64 end = knots[i + 1].position;
+			const maxon::Float64 width = end - a.position;
+			if (width <= 0.0)
+				continue;
+			if (a.interpolation == "none"_s)
+			{
+				element(maxon::Max(a.position, end - RAMP_STEP), a.color);
+			}
+			else if (bends(a))
+			{
+				const maxon::Float64 bend = a.position + width * maxon::ClampValue(a.bias, 1e-4, 1.0 - 1e-4);
+				element(bend, EvaluateRamp(knots, bend));
+			}
+			else if (a.interpolation != "linearknot"_s)
+			{
+				for (maxon::Int step = 1; step <= inside; ++step)
+				{
+					const maxon::Float64 position = a.position + width * maxon::Float64(step) / maxon::Float64(inside + 1);
+					element(position, EvaluateRamp(knots, position));
+				}
+			}
+		}
+	}
 	else
 	{
+		Warn(FormatString("the gradient of a@ node plugged into @ needs more stops than Blender's Color Ramp holds (32); it is read at 32 even positions, so a thin line "
+			"in it can be lost.", maxon::String(label), maxon::String(what)));
 		blenderKind = "LINEAR";
 		const maxon::Float64 first = knots[0].position;
 		const maxon::Float64 last = knots[knots.GetCount() - 1].position;
-		const maxon::Int steps = last > first ? 31 : 0;
+		const maxon::Int steps = last > first ? RAMP_STOPS - 1 : 0;
 		for (maxon::Int step = 0; step <= steps; ++step)
 		{
 			const maxon::Float64 position = steps ? first + (last - first) * maxon::Float64(step) / maxon::Float64(steps) : first;
@@ -2343,10 +2438,10 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureNodes(const Source& source, cons
 	iferr_scope;
 	const maxon::GraphNode& rs = source.node;
 	handled = true;
+	if (source.output == "outalpha"_s && (name == "matcap"_s || name == "uvprojection"_s || name == "triplanar"_s))
+		Warn(FormatString("the alpha output of the \"@\" node plugged into @ is not translated; its colour is used.", name, maxon::String(what)));
 
-	// Ramp: a Color Ramp at the ramp's position. Smooth, linear and step gradients without bias are
-	// Blender's Ease, Linear and Constant ramps exactly; any other is the gradient evaluated as
-	// Redshift does (measured) at 32 positions joined by straight lines. The node's "Interpolation
+	// Ramp: a Color Ramp at the ramp's position (Gradient). The node's "Interpolation
 	// Type" changes nothing in Redshift (measured): each knot's interpolation counts.
 	if (name == "rsramp"_s)
 	{
@@ -2451,7 +2546,17 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureNodes(const Source& source, cons
 	// proportions are the document's render resolution, which the IPR's "Fit Window" changes.
 	if (name == "cameramap"_s)
 	{
-		const maxon::String image = FileImage(rs, name, colorData, what, "Camera Map") iferr_return;
+		// The file's colour space is the node's where it names one, as a Texture node's.
+		const maxon::String space = FileSpace(rs, name) iferr_return;
+		maxon::Bool asColor = colorData;
+		if (space == "RS_INPUT_COLORSPACE_RAW"_s)
+			asColor = false;
+		else if (space == "RS_INPUT_COLORSPACE_SRGB"_s)
+			asColor = true;
+		else if (space.IsPopulated())
+			Warn(FormatString("the colour space \"@\" of a Camera Map node plugged into @ is not translated; the file is read as @.", space, maxon::String(what),
+				colorData ? "colours"_s : "data"_s));
+		const maxon::String image = FileImage(rs, name, asColor, what, "Camera Map") iferr_return;
 		if (image.IsEmpty())
 			return NodeOutput();
 		const maxon::Int coordinates = _graph.Add("ShaderNodeTexCoord") iferr_return;
@@ -2657,7 +2762,7 @@ maxon::Result<NodeOutput> RedshiftNodes::TextureNodes(const Source& source, cons
 		Term p = ToCinema(Term::Of(NodeOutput { geometry, "Position"_s }), true, space) iferr_return;
 		p = VMath("ADD", p, Term::Of(offset)) iferr_return;
 		p = VMath("MULTIPLY", p, Term::Of(scale)) iferr_return;
-		const Term n = ToCinema(Term::Of(NodeOutput { geometry, "Normal"_s }), false, space) iferr_return;
+		const Term n = ToCinema(Term::Of(NodeOutput { geometry, "Normal"_s }), false, space, true) iferr_return;
 		const Term a = VMath("ABSOLUTE", n) iferr_return;
 		const Term ax = Component(a, 0) iferr_return;
 		const Term ay = Component(a, 1) iferr_return;

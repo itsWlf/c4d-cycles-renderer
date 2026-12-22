@@ -39,11 +39,12 @@ maxon::Float64 ReadStandardFalloff(const cinema::BaseObject* light, const Coords
 
 //----------------------------------------------------------------------------------------
 /// Eevee evaluates no light node trees: turns the falloff of @p values into a power and a custom
-/// distance (BlenderLight::eeveeCutoff) and clears it. Step and Linear are matched halfway along
-/// their ramp and end at the radius (Eevee's custom distance fades a light as (1 - (d/c)^4)^2,
-/// measured, which the power makes up for there); None and Inverse Square Clamped stay matched at
-/// the radius; the inverse square is left to Eevee's own Light Threshold. Every approximation is
-/// named in a warning.
+/// distance (BlenderLight::eeveeCutoff) and clears it. Step and Linear are matched at half the radius
+/// and end at the radius (Eevee's custom distance fades a light as (1 - (d/c)^4)^2, measured, which
+/// the power makes up for there); None and Inverse Square Clamped stay matched at the radius (1 m for a
+/// photometric one). Each of these is named in a warning. The inverse square is left to Eevee's own Light
+/// Threshold: that its last 0.01 is not taken off is not named. Called after the Cycles Light tag's Eevee
+/// settings were read into @p values: a custom distance of theirs wins.
 //----------------------------------------------------------------------------------------
 void FalloffForEevee(const cinema::BaseObject* light, BlenderLight& values, SceneWriter& writer);
 

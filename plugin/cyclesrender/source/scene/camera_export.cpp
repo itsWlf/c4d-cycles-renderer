@@ -7,6 +7,7 @@
 
 #include "c4d.h"
 #include "ocamera.h"
+#include "orscamera.h"
 #include "tcyclescamera.h"
 
 #include "../tags/camera_tag.h"
@@ -19,8 +20,10 @@
 namespace cyclesrender
 {
 
-// Without a clipping plane set on the camera, these limits (in metres) are used. Cycles does
-// not care; Eevee's depth buffer loses precision when the range is much wider.
+// Without a clipping plane set on the camera, these limits (in metres) are used. Cycles renders with
+// any range; Eevee's depth buffer loses precision when the range is much wider. Both get the same limits,
+// so that a camera cuts the scene alike in both: in Cycles too a near clipping under 1 cm is raised to
+// 1 cm while no far clipping is set (MAX_CLIP_RANGE below 10 km), and never under 1 mm.
 static const maxon::Float64 DEFAULT_CLIP_START = 0.01;
 static const maxon::Float64 DEFAULT_CLIP_END = 10000.0;
 // The smallest clip_start sent, and the widest range (clip_end / clip_start). Measured with Eevee
@@ -34,12 +37,14 @@ static const maxon::Float64 MAX_CLIP_RANGE = 1e6;
 
 // Blender's clip range, in metres, for a camera that clips as Cinema 4D's does (every camera but an
 // orthographic one that clips nothing, below). A near clipping of 0 clips nothing in front of a
-// perspective camera: the default start then. The start is kept where Eevee renders right.
+// perspective camera: the default start then, or a tenth of the way to a far clipping nearer than ten times
+// that. The start is kept where Eevee renders right, and the end always beyond the start.
 static void ClipRange(const Coords& coords, const CameraValues& camera, maxon::Float64& start, maxon::Float64& end)
 {
 	end = camera.farEnabled ? coords.Length(camera.farClip) : DEFAULT_CLIP_END;
-	start = camera.nearEnabled && camera.nearClip > 0.0 ? coords.Length(camera.nearClip) : DEFAULT_CLIP_START;
+	start = camera.nearEnabled && camera.nearClip > 0.0 ? coords.Length(camera.nearClip) : maxon::Min(DEFAULT_CLIP_START, 0.1 * end);
 	start = maxon::Max(start, maxon::Max(MIN_CLIP_START, end / MAX_CLIP_RANGE));
+	end = maxon::Max(end, start * 1.001);
 }
 
 // Where Cinema 4D clips nothing (its fixed views, a parallel camera without near clipping),
@@ -51,9 +56,6 @@ static const maxon::Float64 UNCLIPPED_DEPTH = 10000.0;
 // whatever the resolution.
 static const maxon::Float64 PARALLEL_WIDTH_AT_ZOOM_1 = 1024.0;
 
-// Cinema 4D's spherical camera (the Spherical tab of a camera; ocamera.h).
-static const maxon::Int32 SPHERICAL_MAPPING_LATLONG = 0;
-static const maxon::Int32 SPHERICAL_GIZMO_DOME = 1;
 
 //----------------------------------------------------------------------------------------
 // Cinema 4D's fixed views (CAMERA_PROJECTION Left to Dimetric). The camera's own rotation does
@@ -133,7 +135,22 @@ static maxon::Float64 SensorScale(const CameraFraming& framing)
 	return framing.frameWidth > 0.0 ? maxon::Float64(framing.width) / framing.frameWidth : 1.0;
 }
 
-// Cinema 4D's spherical camera as Blender's equirectangular panorama (the test camera_tag,
+// Whether @p projection is a parallel one: Parallel or one of the fixed views. Cinema 4D's cameras have no other besides
+// Perspective; a Redshift camera has four more under the same id (orscamera.h, RSCAMERAOBJECT_PROJECTION_SPHERICAL and the
+// three after it).
+static maxon::Bool IsParallelProjection(maxon::Int32 projection)
+{
+	if (projection == Pparallel)
+		return true;
+	for (const FixedView& view : FIXED_VIEWS)
+	{
+		if (view.projection == projection)
+			return true;
+	}
+	return false;
+}
+
+// Cinema 4D's spherical camera as Blender's equirectangular panorama (measured
 // against the Standard renderer). Longitude grows towards the camera's right in both. Cinema 4D's
 // latitude range is upside down against the picture: with "Fit Frame" the picture's top is
 // -(Lat Min) and its bottom -(Lat Max).
@@ -142,8 +159,8 @@ static void ReadSphericalCamera(const cinema::BaseObject* camera, CameraValues& 
 	values.kind = CAMERAKIND::PANORAMIC;
 	values.panorama = PanoramaValues();
 	values.panorama.type = CYCLESCAMERA_PANORAMA_EQUIRECTANGULAR;
-	if (GetIntParameter(camera, CAMERAOBJECT_SPC_PROJECTION_MAPPING, SPHERICAL_MAPPING_LATLONG) != SPHERICAL_MAPPING_LATLONG ||
-		GetIntParameter(camera, CAMERAOBJECT_SPC_GIZMO, 0) == SPHERICAL_GIZMO_DOME)
+	if (GetIntParameter(camera, CAMERAOBJECT_SPC_PROJECTION_MAPPING, SPC_MAPPING_LATLONG) != SPC_MAPPING_LATLONG ||
+		GetIntParameter(camera, CAMERAOBJECT_SPC_GIZMO, SPC_GIZMO_LATLONG) == SPC_GIZMO_DOME)
 		values.notes |= CAMERANOTE::SPHERICAL_MAPPING;
 	if (GetBoolParameter(camera, CAMERAOBJECT_SPC_FULL_RANGE_ENABLE, false))
 		return;
@@ -167,6 +184,18 @@ static void ReadSphericalCamera(const cinema::BaseObject* camera, CameraValues& 
 	values.panorama.latitudeMax = -latMin;
 }
 
+// A Redshift camera's projection "Spherical" as the whole equirectangular panorama: its mappings are a lat-long picture and
+// three cube layouts (orscamera.h, RSCAMERAOBJECT_MAPPING), and the header lists no range of angles for it. That its middle
+// looks along the camera's axis, as Cinema 4D's and Blender's do, is assumed [not compared with Redshift].
+static void ReadRedshiftSphericalCamera(const cinema::BaseObject* camera, CameraValues& values)
+{
+	values.kind = CAMERAKIND::PANORAMIC;
+	values.panorama = PanoramaValues();
+	values.panorama.type = CYCLESCAMERA_PANORAMA_EQUIRECTANGULAR;
+	if (GetIntParameter(camera, RSCAMERAOBJECT_MAPPING, RSCAMERAOBJECT_MAPPING_LATITUDE_LONGITUDE) != RSCAMERAOBJECT_MAPPING_LATITUDE_LONGITUDE)
+		values.notes |= CAMERANOTE::SPHERICAL_MAPPING;
+}
+
 // The Cycles Camera tag's Lens tab.
 static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObject* camera, CameraValues& values)
 {
@@ -178,7 +207,7 @@ static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObj
 	values.mg = camera->GetMg();
 	values.obliqueX = 0.0;
 	values.obliqueY = 0.0;
-	values.notes &= ~(CAMERANOTE::SPHERICAL_CROPPED | CAMERANOTE::SPHERICAL_MAPPING | CAMERANOTE::SPHERICAL_PARALLEL);
+	values.notes &= ~(CAMERANOTE::SPHERICAL_CROPPED | CAMERANOTE::SPHERICAL_MAPPING | CAMERANOTE::SPHERICAL_PARALLEL | CAMERANOTE::PROJECTION);
 	values.clipsBehind = true;
 	values.nearEnabled = GetBoolParameter(camera, CAMERAOBJECT_NEAR_CLIPPING_ENABLE, false);
 	values.farEnabled = GetBoolParameter(camera, CAMERAOBJECT_FAR_CLIPPING_ENABLE, false);
@@ -240,7 +269,7 @@ static const CAMERANOTE REDSHIFT_BOKEH_NOTES = CAMERANOTE::BOKEH_IMAGE | CAMERAN
 static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseContainer& data, CameraValues& values)
 {
 	// A tagged camera has depth of field only while the box is checked, as Blender's camera; the
-	// camera's own values and the render setting then no longer count (the maintainer, 2026-11-12).
+	// camera's own values and the render setting then no longer count.
 	// Redshift's own depth of field of the camera (already in values, ON) still counts with the box unchecked, as
 	// Redshift's exposure counts beside the tag's Color tab (0.3.0; docs/architecture.md, decision 43); so does
 	// the Octane Camera tag's thin lens (0.4.0).
@@ -303,6 +332,17 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cy
 		if (spherical)
 			ReadSphericalCamera(camera, values);
 	}
+	else if (!IsParallelProjection(projection))
+	{
+		// A Redshift camera's own: "Spherical" is Blender's equirectangular panorama; for "Fisheye", "Cylindrical" and "Stereo
+		// Spherical" no exact counterpart is known (how Redshift lays them out was not measured), so the camera's lens as a
+		// perspective one, named. Any other number stays a perspective view too, never a parallel one.
+		values.kind = CAMERAKIND::PERSPECTIVE;
+		if (camera->GetType() == Orscamera && projection == RSCAMERAOBJECT_PROJECTION_SPHERICAL)
+			ReadRedshiftSphericalCamera(camera, values);
+		else
+			values.notes |= CAMERANOTE::PROJECTION;
+	}
 	else
 	{
 		values.kind = CAMERAKIND::ORTHOGRAPHIC;
@@ -340,6 +380,14 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cy
 	{
 		const cinema::BaseContainer& data = tag->GetDataInstanceRef();
 		ReadTagLens(data, camera, values);
+		// The depth of field read above was for a perspective lens: gone when the tag's lens is another one (an f-number means
+		// another aperture on Blender's orthographic camera). The tag's own still counts.
+		if (values.kind != CAMERAKIND::PERSPECTIVE && values.dof == CAMERADOF::ON)
+		{
+			values.dof = CAMERADOF::RENDER_SETTINGS;
+			values.autoFocus = false;
+			values.notes &= ~REDSHIFT_BOKEH_NOTES;
+		}
 		ReadTagDepthOfField(tag, data, values);
 	}
 	return values;
@@ -619,9 +667,11 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 	if (unclipped)
 	{
 		// Seen from the moved camera: from the camera's own plane, UNCLIPPED_DEPTH behind it, to
-		// the far clipping or as far again beyond it.
-		json.Float("clip_start", DEFAULT_CLIP_START);
-		json.Float("clip_end", UNCLIPPED_DEPTH + (camera.farEnabled ? coords.Length(camera.farClip) : UNCLIPPED_DEPTH));
+		// the far clipping or as far again beyond it. The start is kept within Eevee's range of the end, as ClipRange's
+		// (it cuts a few centimetres off 10 km behind the camera).
+		const maxon::Float64 clipEnd = UNCLIPPED_DEPTH + (camera.farEnabled ? coords.Length(camera.farClip) : UNCLIPPED_DEPTH);
+		json.Float("clip_start", maxon::Max(DEFAULT_CLIP_START, clipEnd / MAX_CLIP_RANGE));
+		json.Float("clip_end", clipEnd);
 	}
 	else
 	{
@@ -664,6 +714,11 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 		writer.Warn(FormatString("Camera \"@\": only the spherical camera's lat-long mapping is translated; it is rendered as lat-long.", camera.name));
 	if ((camera.notes & CAMERANOTE::SPHERICAL_PARALLEL) != CAMERANOTE::NONE)
 		writer.Warn(FormatString("Camera \"@\": the spherical camera works with the perspective projection only; it is rendered as a parallel view.", camera.name));
+	if ((camera.notes & CAMERANOTE::PROJECTION) != CAMERANOTE::NONE)
+	{
+		writer.Warn(FormatString("Camera \"@\": its projection (a Redshift camera's Fisheye, Cylindrical or Stereo Spherical) is not translated; it is rendered as a "
+			"perspective camera of its focal length. The Lens tab of a Cycles Camera tag has Blender's panoramas.", camera.name));
+	}
 	if (eevee && camera.kind == CAMERAKIND::PANORAMIC)
 		writer.Warn(FormatString("Camera \"@\": Eevee has no panoramic camera; Eevee renders it as a perspective camera. Choose Cycles to render the panorama.", camera.name));
 	if (camera.HasDepthOfField(depthOfField))

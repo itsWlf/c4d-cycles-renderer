@@ -1,0 +1,15 @@
+# Text is stored with LF whatever the contributor's git settings are; the working copy gets the line ends of the system.
+* text=auto
+
+*.c4d      binary
+*.preview  binary
+*.png      binary
+
+# Written by the tools in tools/ (docs/development.md, "Generated files"): folded in a diff on GitHub.
+plugin/cyclesrender/res/description/vpcyclesrender.*                    linguist-generated
+plugin/cyclesrender/res/strings_en-US/description/vpcyclesrender.str    linguist-generated
+plugin/cyclesrender/res/nodes/*.json                                    linguist-generated
+plugin/cyclesrender/source/videopost/render_settings_table.h            linguist-generated
+plugin/cyclesrender/source/nodespace/cycles_nodes_table.h               linguist-generated
+plugin/cyclesrender/source/tags/imager_effects_table.h                  linguist-generated
+docs/reference/cycles-nodes.md                                          linguist-generated

@@ -32,6 +32,20 @@ static maxon::Float64 PinNumber(const cinema::BaseContainer* values, maxon::Int3
 	return fallback;
 }
 
+// Whether a digit stands in the file name @p name before its extension.
+static maxon::Bool HasDigitBeforeExtension(const maxon::String& name)
+{
+	maxon::Int end = NOTOK;
+	if (!name.FindLast('.', &end))
+		end = name.GetLength();
+	for (maxon::Int i = 0; i < end; ++i)
+	{
+		if (name[i] >= '0' && name[i] <= '9')
+			return true;
+	}
+	return false;
+}
+
 maxon::Result<maxon::Bool> ReadOctaneSplatSource(const cinema::BaseObject* splat, const cinema::BaseDocument* doc, const DocumentColors& colors, SplatSource& source,
 	maxon::BaseArray<maxon::String>& notes, maxon::String& problem)
 {
@@ -53,9 +67,15 @@ maxon::Result<maxon::Bool> ReadOctaneSplatSource(const cinema::BaseObject* splat
 	sequence.holdMissing = false;
 	SplatFrameFile file;
 	const maxon::Bool shown = FindSplatFrameFile(GetFilenameParameter(splat, OCTSPLAT_FILE), sequence, doc, file);
-	// (No line for a sequence whose file has no number in its name: Octane shows that file at every frame too, measured.)
+	// (No line for a sequence whose file has no number in its name: Octane shows that file at every frame too, measured. A name
+	// with a number that was not taken for the frame's has one too long to read: that is said.)
 	maxon::String aside;
 	DescribeSplatFrameFile(name, " of Octane's Gaussian Splat"_s, file, problem, aside);
+	if (shown && file.unnumbered && HasDigitBeforeExtension(file.named.GetFileString()))
+	{
+		notes.Append(FormatString("Splat \"@\": the number in the file name \"@\" has more digits than a frame number is read with (nine); the file itself is shown at every frame.",
+			name, file.named.GetFileString())) iferr_return;
+	}
 	if (!shown)
 		return false;
 	const cinema::Filename found = file.found;

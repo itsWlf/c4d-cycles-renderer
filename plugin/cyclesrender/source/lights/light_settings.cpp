@@ -91,7 +91,7 @@ static void SetName(cinema::Description* description, maxon::Int32 id, const max
 	}
 }
 
-void ShowLightSettings(const cinema::BaseContainer& data, cinema::Description* description)
+void ShowLightSettings(const cinema::BaseContainer& data, cinema::Description* description, maxon::Bool ownType)
 {
 	const maxon::Int32 type = data.GetInt32(CYCLESLIGHT_TYPE, CYCLESLIGHT_TYPE_POINT);
 	const maxon::Int32 shape = data.GetInt32(CYCLESLIGHT_SHAPE, CYCLESLIGHT_SHAPE_SQUARE);
@@ -120,18 +120,18 @@ void ShowLightSettings(const cinema::BaseContainer& data, cinema::Description* d
 	SetHidden(description, CYCLESLIGHT_SPREAD, !area);
 
 	// Settings: a portal is an area light only, and has no bounces.
-	const maxon::Bool portal = area && data.GetBool(CYCLESLIGHT_PORTAL, false);
-	SetHidden(description, CYCLESLIGHT_PORTAL, !area);
+	const maxon::Bool portal = ownType && area && data.GetBool(CYCLESLIGHT_PORTAL, false);
+	SetHidden(description, CYCLESLIGHT_PORTAL, ownType && !area);
 	SetHidden(description, CYCLESLIGHT_MAX_BOUNCES, portal);
 
 	// Eevee: a sun has no custom distance and no absolute resolution limit.
-	SetHidden(description, CYCLESLIGHT_GROUP_EEVEE_DISTANCE, sun);
-	SetHidden(description, CYCLESLIGHT_EEVEE_SHADOW_ABSOLUTE, sun);
+	SetHidden(description, CYCLESLIGHT_GROUP_EEVEE_DISTANCE, ownType && sun);
+	SetHidden(description, CYCLESLIGHT_EEVEE_SHADOW_ABSOLUTE, ownType && sun);
 }
 
-maxon::Bool IsLightSettingActive(const cinema::BaseContainer& data, maxon::Int32 id)
+maxon::Bool IsLightSettingActive(const cinema::BaseContainer& data, maxon::Int32 id, maxon::Bool ownType)
 {
-	const maxon::Bool portal = data.GetInt32(CYCLESLIGHT_TYPE, CYCLESLIGHT_TYPE_POINT) == CYCLESLIGHT_TYPE_AREA && data.GetBool(CYCLESLIGHT_PORTAL, false);
+	const maxon::Bool portal = ownType && data.GetInt32(CYCLESLIGHT_TYPE, CYCLESLIGHT_TYPE_POINT) == CYCLESLIGHT_TYPE_AREA && data.GetBool(CYCLESLIGHT_PORTAL, false);
 	switch (id)
 	{
 		case CYCLESLIGHT_TEMPERATURE: return data.GetBool(CYCLESLIGHT_USE_TEMPERATURE, false);

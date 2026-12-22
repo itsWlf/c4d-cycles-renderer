@@ -6,6 +6,7 @@
 #include "../materials/baked_files.h"
 #include "../session/json.h"
 #include "../videopost/output_settings.h"
+#include "../videopost/render_settings_map.h"
 #include "blend_export.h"
 #include "camera_export.h"
 #include "coords.h"
@@ -22,7 +23,8 @@ maxon::Result<void> SessionFolders(maxon::BaseArray<maxon::String>& folders)
 	return maxon::OK;
 }
 
-maxon::Result<void> DescribeDocumentForBlendFile(cinema::BaseDocument* doc, maxon::Bool depthOfField, maxon::Bool eevee, BlendExport& what)
+maxon::Result<void> DescribeDocumentForBlendFile(cinema::BaseDocument* doc, maxon::Bool depthOfField, maxon::Bool eevee, BlendExport& what,
+	maxon::Float64 autoFocusDistance)
 {
 	iferr_scope;
 	what.width = 1280;
@@ -41,7 +43,11 @@ maxon::Result<void> DescribeDocumentForBlendFile(cinema::BaseDocument* doc, maxo
 	what.cameraName = maxon::String();
 	if (const cinema::BaseObject* const object = FindRenderCamera(doc))
 	{
-		const CameraValues camera = CameraValues::Read(object);
+		// Read as the renders read it: Cycles 4D's camera tag only while the Render Settings' "Camera and Object Tags" is on.
+		const ExportSettings settings = GetExportSettings(GetDocumentRenderSettings(doc), what.width, what.height);
+		CameraValues camera = CameraValues::Read(object, settings.cycles4dTags);
+		if (camera.autoFocus && autoFocusDistance >= 0.0)
+			camera.focusDistance = autoFocusDistance;
 		SceneWriter writer(false);
 		ExportCamera(writer, Coords::FromDocument(doc), camera, depthOfField, eevee, CameraFraming::Full(what.width, what.height, what.pixelAspect)) iferr_return;
 		// "[{...}]": the one item's object.
@@ -102,12 +108,12 @@ BlendExportResult ReadBlendExportReply(const maxon::DataDictionary& reply)
 	return result;
 }
 
-maxon::Result<BlendExportResult> SaveBlendFile(BridgeClient& client, const BlendExport& what, cinema::BaseThread* cancel)
+maxon::Result<BlendExportResult> SaveBlendFile(BridgeClient& client, const BlendExport& what)
 {
 	iferr_scope;
 	JsonWriter request;
 	WriteBlendExportRequest(request, what);
-	const BridgeMessage reply = client.Request(request, BlobViews(), cancel) iferr_return;
+	const BridgeMessage reply = client.Request(request) iferr_return;
 	return ReadBlendExportReply(reply.header);
 }
 

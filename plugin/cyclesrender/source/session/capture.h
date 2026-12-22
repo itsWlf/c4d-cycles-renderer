@@ -18,7 +18,8 @@ maxon::Bool IsCapturing();
 ///   request   the JSON header of a request, followed by " blobs=[<byte lengths>]"
 ///   reply     the JSON header of the bridge's reply
 ///   scene     one line of SceneExporter::GetListing() per exported item, before each scene request
-/// Tests read the file to check what was sent without a Blender-side probe.
+/// Tests read the file to check what was sent without a Blender-side probe. There is no lock: two threads
+/// that write at the same moment can lose a line, which is then said in the console.
 //----------------------------------------------------------------------------------------
 void Capture(const maxon::Char* kind, const maxon::String& text);
 

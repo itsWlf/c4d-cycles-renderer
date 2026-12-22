@@ -44,7 +44,7 @@ maxon::Bool ApplyPreset(cinema::BaseContainer& data, maxon::Int32 preset);
 
 //----------------------------------------------------------------------------------------
 /// Sends a `settings` request: engine, device, the document's render colour space, and every
-/// setting that maps onto a Blender property (the table in render_settings_map.cpp).
+/// setting that maps onto a Blender property (the generated table, render_settings_table.h).
 /// @param[out] warnings  Receives what the bridge could not honour, in words for the user.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> SendRenderSettings(BridgeClient& client, const cinema::BaseContainer& data, const cinema::BaseDocument* doc,
@@ -57,7 +57,7 @@ maxon::Result<void> SendRenderSettings(BridgeClient& client, const cinema::BaseC
 ///                            whatever the settings say; NOTOK to follow the settings.
 /// @param[in] blenderVersion  The Blender that receives it, as BlenderVersionCode(): a setting it
 ///                            does not have is left out (named in @p warnings unless it is at its
-///                            default). 0: not known, everything is sent.
+///                            default or belongs to the engine that does not render). 0: not known, everything is sent.
 /// @return                    The engine the request selects.
 //----------------------------------------------------------------------------------------
 maxon::Int32 WriteRenderSettings(JsonWriter& request, const cinema::BaseContainer& data, const cinema::BaseDocument* doc,
@@ -67,7 +67,8 @@ maxon::Int32 WriteRenderSettings(JsonWriter& request, const cinema::BaseContaine
 /// those marked as advanced. For GetDDescription().
 void HideSettingsOfOtherEngine(const cinema::BaseContainer& data, cinema::Description* description);
 
-/// False when the setting depends on another one that is switched off. For GetDEnabling().
+/// False when the setting depends on another one that is switched off, or on one that is itself disabled so.
+/// For GetDEnabling().
 maxon::Bool IsSettingEnabled(const cinema::BaseContainer& data, maxon::Int32 id);
 
 /// The Cycles Render settings of the document's active render settings, or the defaults when
@@ -92,7 +93,8 @@ enum class SETTINGBYPATH
 /// The inverse of WriteRenderSettings() for one value (0.4.0: a Cycles Render Scene's `settings.values`): sets in
 /// @p data the setting whose Blender property is @p path ("cycles.samples", relative to Blender's scene), from the value
 /// as the protocol carries it: a number or a switch in @p number, or with @p isText an option's name in @p text.
-/// "render.motion_blur_shutter" sets the page's shutter, which is sent in another way.
+/// "render.motion_blur_shutter" and "render.motion_blur_position" set the page's Shutter and Position, which steer the
+/// export and are not sent as properties.
 //----------------------------------------------------------------------------------------
 SETTINGBYPATH SetRenderSettingByPath(cinema::BaseContainer& data, const maxon::String& path, maxon::Bool isText, maxon::Float64 number,
 	const maxon::String& text);

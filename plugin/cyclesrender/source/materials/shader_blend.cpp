@@ -2,9 +2,9 @@
 // The blend modes of the Fusion and Layer shaders as Blender nodes (ShaderTranslator::Blend, shader_translate.h).
 //
 // Measured with the Standard renderer of Cinema 4D 2027.0.0 (docs/reference/c4d-sdk.md, "Materials and shaders",
-// "Fusion and Layer blend modes": a base gradient a
-// along U and a blend gradient b along V mixed by each mode, the operands rendered alone too, grey and coloured, at
-// amounts 1 and 0.5, through the Fusion shader and the Layer shader alike, render-space values of an OCIO document).
+// "Fusion and Layer blend modes": a base gradient a along U and a blend gradient b along V mixed by each mode, the
+// operands rendered alone too, grey and coloured, at amounts 1 and 0.5, through the Fusion shader and the Layer shader
+// alike, render-space values of an OCIO document).
 // Every mode is the base mixed with its result by the amount, Levr aside; at full strength, per channel:
 //   Normal b; Multiply ab; Screen 1 - (1 - a)(1 - b); Overlay a < 0.5: 2ab, else 1 - 2(1 - a)(1 - b); Hard Light the
 //   same with b deciding; Soft Light a < 0.5: b (a + 0.5), else 1 - (1 - b)(1.5 - a); Add a + b and Subtract a - b
@@ -297,7 +297,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Blend(maxon::Int32 layerBlendMode, c
 		}
 		case cinema::BlendLevr:
 		{
-			if (amount < 0.999)
+			if (amount < LEVR_FULL_AMOUNT)
 				return NodeOutput();
 			full = Levr(base, top) iferr_return;
 			break;

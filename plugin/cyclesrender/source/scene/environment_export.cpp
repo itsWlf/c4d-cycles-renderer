@@ -3,8 +3,10 @@
 // the plain default world of the Render Settings; what the camera sees and what lights the scene may
 // come from two of them, joined by a Light Path node (environment_export.h).
 //
-// Reading order: the parts each add their nodes to one graph and hand back their Background's output
-// (AddBackground, AddPanorama, AddSkyObject, AddDome, AddEnvironment); ExportWorldItem joins them.
+// Reading order: the parts each add their nodes to one graph and hand back their Background's output: plain colours and
+// panoramas (AddBackground, AddPanorama), a Sky (AddSkyObject), Redshift's domes and Sun & Sky (AddDomeLook to
+// DomeVisibility, AddDomeWorld), the Background object, the Cycles Environment (AddEnvironment), the two fogs;
+// ExportWorldItem joins them.
 
 #include "c4d.h"
 #include "maxon/url.h"
@@ -66,13 +68,18 @@ static maxon::Result<NodeOutput> AddBackground(NodeGraph& graph, const cinema::V
 	return NodeOutput { background, "Background"_s };
 }
 
+// The first Blender whose Eevee tells a diffuse ray from a reflection in the world (measured: 5.0 does not, 5.1 to 5.3 do).
+static const maxon::Int32 EEVEE_WORLD_RAYS_VERSION = 501;
+
+// The sun's angular diameter: Redshift's disc and the softness of its suns were not measured.
+static const maxon::Float64 SUN_DIAMETER = 0.53 * maxon::PI / 180.0;
+
 // A panorama image's colour, turned with the object that carries it.
-// @param[in] tint           Multiplies the image's colour (1: nothing added for it).
 // @param[in] asBlender      False for a Sky object's panorama (mirrored in X against Blender's); true for a map that runs as
 //                           Blender's does (a Redshift dome without Flip Horizontal).
 // @param[in] projection     The Environment Texture's projection (Blender's identifier).
 // @param[in] interpolation  Its interpolation, or empty for Blender's default.
-static maxon::Result<NodeOutput> AddPanoramaColor(NodeGraph& graph, const maxon::String& image, const cinema::Matrix& skyMg, const cinema::Vector& tint, maxon::Bool asBlender,
+static maxon::Result<NodeOutput> AddPanoramaColor(NodeGraph& graph, const maxon::String& image, const cinema::Matrix& skyMg, maxon::Bool asBlender,
 	const maxon::String& projection, const maxon::String& interpolation)
 {
 	iferr_scope;
@@ -108,27 +115,16 @@ static maxon::Result<NodeOutput> AddPanoramaColor(NodeGraph& graph, const maxon:
 		graph.SetProperty(environment, "interpolation", interpolation);
 	graph.Link(NodeOutput { coordinates, "Generated"_s }, mapping, "Vector") iferr_return;
 	graph.Link(NodeOutput { mapping, "Vector"_s }, environment, "Vector") iferr_return;
-	if (tint == cinema::Vector(1.0))
-		return NodeOutput { environment, "Color"_s };
-	// A coloured tint: the image times the colour.
-	const maxon::Int mix = graph.Add("ShaderNodeMix") iferr_return;
-	graph.SetProperty(mix, "data_type", "RGBA"_s);
-	graph.SetProperty(mix, "blend_type", "MULTIPLY"_s);
-	graph.SetInput(mix, "Factor_Float", 1.0);
-	graph.SetInput(mix, "B_Color", tint);
-	graph.Link(NodeOutput { environment, "Color"_s }, mix, "A_Color") iferr_return;
-	return NodeOutput { mix, "Result_Color"_s };
+	return NodeOutput { environment, "Color"_s };
 }
 
-// A panorama image as a Background, turned with the object that carries it (AddPanoramaColor).
-// @param[in] tint           Multiplies the image (a strength and a colour).
-static maxon::Result<NodeOutput> AddPanorama(NodeGraph& graph, const maxon::String& image, const cinema::Matrix& skyMg, const cinema::Vector& tint, maxon::Bool asBlender,
+// A Sky object's or a Cycles Environment's panorama image as a Background, turned with that object (AddPanoramaColor).
+// @param[in] strength       Multiplies the image.
+static maxon::Result<NodeOutput> AddPanorama(NodeGraph& graph, const maxon::String& image, const cinema::Matrix& skyMg, maxon::Float64 strength,
 	const maxon::String& projection = "EQUIRECTANGULAR"_s, const maxon::String& interpolation = maxon::String())
 {
 	iferr_scope;
-	const maxon::Float64 strength = maxon::Max(tint.x, maxon::Max(tint.y, tint.z));
-	const cinema::Vector color = strength > 0.0 && tint != cinema::Vector(strength) ? tint / strength : cinema::Vector(1.0);
-	const NodeOutput picture = AddPanoramaColor(graph, image, skyMg, color, asBlender, projection, interpolation) iferr_return;
+	const NodeOutput picture = AddPanoramaColor(graph, image, skyMg, false, projection, interpolation) iferr_return;
 	const maxon::Int background = graph.Add("ShaderNodeBackground") iferr_return;
 	graph.SetInput(background, "Strength", strength);
 	graph.Link(picture, background, "Color") iferr_return;
@@ -170,16 +166,9 @@ static maxon::Result<NodeOutput> AddSkyObject(MaterialExporter& materials, NodeG
 		return AddBackground(graph, color, 1.0);
 	}
 	NoteImage(images, image);
-	return AddPanorama(graph, image, skyMg, cinema::Vector(1.0), false);
+	return AddPanorama(graph, image, skyMg, 1.0);
 }
 
-// A Redshift dome light: its map as a spherical panorama turned with the light, times its Intensity and
-// 2^exposure; without a map, its colour times its Intensity. Measured with Redshift 2027.0.0, seen by the camera
-// (a probe render of a dome): the Intensity (REDSHIFT_LIGHT_DOME_MULTIPLIER, 12024) multiplies the map and
-// the colour alike (2: 2.000, 0.3: 0.300), the exposure only the map (a colour of 0.5 at Intensity 2 and exposure 1
-// shows 1.0); before 0.3.0 neither the Intensity was read nor the exposure kept off the colour. In a document with
-// Basic colour management Redshift decodes the colour as a colour parameter (0.5 shows 0.214, 2 shows 4.95: the curve
-// continued above 1), not the map.
 // The path of a dome light's map (a URL), or empty. The texture is a parameter of Redshift's own file type
 // (REDSHIFT_FILE_TYPE), and the path one of its parts: both levels of the id must name their type, or nothing comes back.
 static maxon::String DomeMapPath(const cinema::BaseObject* dome)
@@ -252,12 +241,15 @@ static maxon::Result<DomeLook> AddRedshiftSkyLook(MaterialExporter& materials, N
 // Physical Sun linked to the sky lights nothing by itself, measured: the sky renders it), shining from where the sun
 // stands, times the sky's Intensity Multiplier, seen by the rays the sky's contributions let see it. Blender's own sun
 // disc is left out (Eevee has none): the light serves both engines alike.
-static void AddSkySun(MaterialExporter& materials, const cinema::BaseObject* sky, const cinema::Matrix& mg, const DomeContributions& contributions, maxon::Int index)
+// @param[in] multiplier     The "Light Multiplier" render setting, which counts for the sun as for a Physical Sun of no sky.
+static void AddSkySun(MaterialExporter& materials, const cinema::BaseObject* sky, const cinema::Matrix& mg, const DomeContributions& contributions, maxon::Int index,
+	maxon::Float64 multiplier)
 {
 	cinema::Vector sun;
 	const maxon::Float64 elevation = SkySunElevation(sky, mg, materials.GetDocument(), sun);
 	const RedshiftSkyFit fit = GetRedshiftSkyFit(GetIntParameter(sky, REDSHIFT_SKY_MODEL, 2), elevation);
-	const cinema::Vector irradiance = RedshiftSkyColor(materials.GetColors(), fit.sunIrradiance) * maxon::Max(0.0, GetFloatParameter(sky, REDSHIFT_SKY_MULTIPLIER, 1.0));
+	const cinema::Vector irradiance = RedshiftSkyColor(materials.GetColors(), fit.sunIrradiance) * maxon::Max(0.0, GetFloatParameter(sky, REDSHIFT_SKY_MULTIPLIER, 1.0)) *
+		multiplier;
 	const maxon::Float64 strength = maxon::Max(irradiance.x, maxon::Max(irradiance.y, irradiance.z));
 	if (strength <= 0.0 || contributions.diffuse + contributions.reflection + contributions.transmission <= 0.0)
 		return;
@@ -265,7 +257,7 @@ static void AddSkySun(MaterialExporter& materials, const cinema::BaseObject* sky
 	light.type = BLENDERLIGHT::SUN;
 	light.energy = strength;
 	light.color = irradiance / strength;
-	light.angle = 0.53 * maxon::PI / 180.0;          // the sun's own size (Redshift's disc and its softness were not measured)
+	light.angle = SUN_DIAMETER;
 	light.useShadow = GetBoolParameter(sky, REDSHIFT_SKY_CAST_SHADOW, true);
 	light.rayVisibility = true;
 	light.visibleCamera = false;
@@ -290,17 +282,26 @@ static void NameSkyLimits(MaterialExporter& materials, const cinema::BaseObject*
 		if (differs)
 			left += left.IsEmpty() ? maxon::String(what) : ", "_s + maxon::String(what);
 	};
-	note(GetFloatParameter(sky, REDSHIFT_SKY_TURBIDITY, 2.0) != 2.0, "Turbidity");
-	note(GetVectorParameter(sky, REDSHIFT_SKY_GROUND_COLOR, cinema::Vector(0.484529)) != cinema::Vector(0.484529), "Ground Color");
-	note(GetFloatParameter(sky, REDSHIFT_SKY_HORIZON_HEIGHT, 0.0) != 0.0 || GetFloatParameter(sky, REDSHIFT_SKY_HORIZON_BLUR, 0.1) != 0.1, "the horizon");
-	note(GetFloatParameter(sky, REDSHIFT_SKY_REDBLUE_SHIFT, 0.0) != 0.0 || GetFloatParameter(sky, REDSHIFT_SKY_SATURATION, 1.0) != 1.0, "the Color Adjustment");
-	note(GetVectorParameter(sky, REDSHIFT_SKY_TINT, cinema::Vector(1.0)) != cinema::Vector(1.0), "the sun's Tint");
+	// The defaults as the description showed them, rounded: a stored one may differ in a later digit.
+	const auto number = [sky](maxon::Int32 id, maxon::Float64 normal) -> maxon::Bool
+	{
+		return maxon::Abs(GetFloatParameter(sky, id, normal) - normal) > 1e-4;
+	};
+	const auto color = [sky](maxon::Int32 id, maxon::Float64 normal) -> maxon::Bool
+	{
+		return (GetVectorParameter(sky, id, cinema::Vector(normal)) - cinema::Vector(normal)).GetLength() > 1e-4;
+	};
+	note(number(REDSHIFT_SKY_TURBIDITY, 2.0), "Turbidity");
+	note(color(REDSHIFT_SKY_GROUND_COLOR, 0.484529), "Ground Color");
+	note(number(REDSHIFT_SKY_HORIZON_HEIGHT, 0.0) || number(REDSHIFT_SKY_HORIZON_BLUR, 0.1), "the horizon");
+	note(number(REDSHIFT_SKY_REDBLUE_SHIFT, 0.0) || number(REDSHIFT_SKY_SATURATION, 1.0), "the Color Adjustment");
+	note(color(REDSHIFT_SKY_TINT, 1.0), "the sun's Tint");
 	note(GetBoolParameter(sky, REDSHIFT_SKY_ENABLE_MOON, true) || GetBoolParameter(sky, REDSHIFT_SKY_ENABLE_STARS, true), "the Night Sky");
 	note(GetBoolParameter(sky, REDSHIFT_SKY_NONPHYSICAL, false), "Non-Physical Intensity");
 	note(GetBoolParameter(sky, REDSHIFT_SKY_FORCE_ALPHA_ZERO, false), "Force Alpha To Zero");
 	maxon::Bool linked = false;
 	GetRedshiftSkySunDirection(sky, cinema::Matrix(), materials.GetDocument(), linked);
-	note(!linked, "the sun's place without a linked sun light (taken from Altitude and Azimuth)");
+	note(!linked, "the sun's place without a Physical Sun that Redshift joined to the sky (taken from Altitude and Azimuth)");
 	SceneWriter& writer = materials.GetWriter();
 	writer.Warn(FormatString("Sun & Sky \"@\": rendered as Blender's Sky Texture and a sun light fitted to Redshift's sky; a look-alike (docs/reference/c4d-sdk.md, \"Redshift's Sun & Sky\").",
 		sky->GetName()));
@@ -308,6 +309,34 @@ static void NameSkyLimits(MaterialExporter& materials, const cinema::BaseObject*
 		writer.Warn(FormatString("Sun & Sky \"@\": not translated: @.", sky->GetName(), left));
 }
 
+// What of a dome map's file settings (Redshift's file type, drsfile.h) is not read, named. The map is read as a file of
+// colours, which is what no colour space, "auto" and sRGB ask for (as a Texture node's: materials/redshift_nodes.cpp).
+static void NameDomeMapSettings(SceneWriter& writer, const cinema::BaseObject* dome)
+{
+	const auto part = [dome](maxon::Int32 id, maxon::Int32 type) -> cinema::GeData
+	{
+		cinema::GeData data;
+		dome->GetParameter(CreateDescID(cinema::DescLevel(REDSHIFT_LIGHT_DOME_TEX0, REDSHIFT_FILE_TYPE, 0), cinema::DescLevel(id, type, 0)), data, cinema::DESCFLAGS_GET::NONE);
+		return data;
+	};
+	const cinema::GeData space = part(REDSHIFT_FILE_COLORSPACE, cinema::DTYPE_STRING);
+	const maxon::String spaceName = space.GetType() == cinema::DA_STRING ? maxon::String(space.GetString()) : maxon::String();
+	maxon::Int position = 0;
+	if (spaceName.IsPopulated() && spaceName != "RS_INPUT_COLORSPACE_SRGB"_s && !spaceName.ToLower().Find("auto"_s, &position))
+	{
+		writer.Warn(FormatString("Light \"@\": the Color Space \"@\" of its dome map is not translated; the file is read as colours.", dome->GetName(), spaceName));
+	}
+	const cinema::GeData animation = part(REDSHIFT_FILE_ANIMATION_MODE, cinema::DTYPE_LONG);
+	if (animation.GetType() == cinema::DA_LONG && animation.GetInt32() != REDSHIFT_FILE_ANIMATION_MODE_OFF)
+		writer.Warn(FormatString("Light \"@\": the animation of its dome map is not translated; the one file is used at every frame.", dome->GetName()));
+}
+
+// A Redshift dome light: its map as a spherical panorama turned with the light, times its Intensity and
+// 2^exposure; without a map, its colour times its Intensity. Measured with Redshift 2027.0.0, seen by the camera
+// (a probe render of a dome): the Intensity (REDSHIFT_LIGHT_DOME_MULTIPLIER, 12024) multiplies the map and
+// the colour alike (2: 2.000, 0.3: 0.300), the exposure only the map (a colour of 0.5 at Intensity 2 and exposure 1
+// shows 1.0). In a document with Basic colour management Redshift decodes the colour as a colour parameter (0.5 shows
+// 0.214, 2 shows 4.95: the curve continued above 1), not the map. A Sun & Sky has a look of its own (AddRedshiftSkyLook).
 static maxon::Result<DomeLook> AddDomeLook(MaterialExporter& materials, NodeGraph& graph, const cinema::BaseObject* dome, const cinema::Matrix& domeMg, maxon::String& images)
 {
 	iferr_scope;
@@ -343,10 +372,11 @@ static maxon::Result<DomeLook> AddDomeLook(MaterialExporter& materials, NodeGrap
 	{
 		writer.Warn(FormatString("Light \"@\": the Hue, Saturation and Gamma of its dome map are not translated; the map is used as it is.", dome->GetName()));
 	}
+	NameDomeMapSettings(writer, dome);
 	// With a texture the colour is not used by Redshift; the exposure scales the image.
-	// A dome map runs the other way round than a Sky object's panorama (measured against Redshift:
-	// the test `redshift_dome` of the local suite); "Flip Horizontal" turns it back.
-	look.color = AddPanoramaColor(graph, image, domeMg, cinema::Vector(1.0), !GetBoolParameter(dome, REDSHIFT_LIGHT_DOME_FLIP_HORIZONTAL, false),
+	// A dome map runs the other way round than a Sky object's panorama (measured against Redshift);
+	// "Flip Horizontal" turns it back.
+	look.color = AddPanoramaColor(graph, image, domeMg, !GetBoolParameter(dome, REDSHIFT_LIGHT_DOME_FLIP_HORIZONTAL, false),
 		"EQUIRECTANGULAR"_s, maxon::String()) iferr_return;
 	look.strength = intensity * maxon::Pow(2.0, GetFloatParameter(dome, REDSHIFT_LIGHT_DOME_EXPOSURE0, 0.0));
 	return look;
@@ -563,43 +593,62 @@ static maxon::Result<NodeOutput> AddShaderSum(NodeGraph& graph, const maxon::Bas
 	return sum;
 }
 
-// What Blender cannot do of a dome that lights the scene, named once per dome.
+// What Blender cannot do of a dome that lights the scene, or of a Sun & Sky (@p dome an Orssky), named once per dome.
 static void NameDomeLimits(MaterialExporter& materials, const cinema::BaseObject* dome, const DomeContributions& contributions, maxon::Bool mapped)
 {
 	SceneWriter& writer = materials.GetWriter();
 	const maxon::String name = dome->GetName();
 	const maxon::Bool eevee = materials.IsEevee();
-	if (!GetBoolParameter(dome, REDSHIFT_LIGHT_SHADOW, true))
+	// The two kinds have their settings under ids of their own, and the lines their names.
+	const maxon::Bool sky = dome->GetType() == Orssky;
+	const maxon::String kind = sky ? "Sun & Sky"_s : "Light"_s;
+	const maxon::String noun = sky ? "sky"_s : "dome"_s;
+	if (sky && !GetBoolParameter(dome, REDSHIFT_SKY_CAST_SHADOW, true))
+		writer.Warn(FormatString("Sun & Sky \"@\": \"Cast Shadow\" off is translated for its sun only; Blender's world always casts shadows.", name));
+	if (!sky && !GetBoolParameter(dome, REDSHIFT_LIGHT_SHADOW, true))
 		writer.Warn(FormatString("Light \"@\": a dome light without shadows (\"Cast Shadow\" off) is not translated; Blender's world always casts them.", name));
-	if (GetFloatParameter(dome, REDSHIFT_LIGHT_VOLUME_RAY_CONTRIBUTION_SCALE, 1.0) != 1.0 || GetFloatParameter(dome, REDSHIFT_LIGHT_SINGLE_SCATTERING_RAY_CONTRIBUTION_SCALE, 1.0) != 1.0 ||
-		GetFloatParameter(dome, REDSHIFT_LIGHT_MULTIPLE_SCATTERING_RAY_CONTRIBUTION_SCALE, 1.0) != 1.0)
+	// (A sky's volume contributions have ids of their own, which the plugin does not know.)
+	if (!sky && (GetFloatParameter(dome, REDSHIFT_LIGHT_VOLUME_RAY_CONTRIBUTION_SCALE, 1.0) != 1.0 || GetFloatParameter(dome, REDSHIFT_LIGHT_SINGLE_SCATTERING_RAY_CONTRIBUTION_SCALE, 1.0) != 1.0 ||
+		GetFloatParameter(dome, REDSHIFT_LIGHT_MULTIPLE_SCATTERING_RAY_CONTRIBUTION_SCALE, 1.0) != 1.0))
 	{
 		writer.Warn(FormatString("Light \"@\": the dome's Volume, Single and Multiple Scattering contributions are not translated; it lights volumes as by its Diffuse contribution.", name));
 	}
 	const maxon::Bool apart = contributions.reflection != contributions.diffuse || contributions.transmission != contributions.diffuse;
-	if (eevee && materials.GetBlenderVersion() != 0 && materials.GetBlenderVersion() < 501 &&
-		(contributions.reflection != contributions.diffuse || contributions.transmission != contributions.diffuse))
+	if (eevee && materials.GetBlenderVersion() != 0 && materials.GetBlenderVersion() < EEVEE_WORLD_RAYS_VERSION && apart)
 	{
-		writer.Warn(FormatString("Light \"@\": Eevee of Blender 5.0 does not tell reflection from diffuse light in the world; the dome's Diffuse contribution counts for its Reflection and Transmission too.", name));
+		writer.Warn(FormatString("@ \"@\": Eevee of Blender 5.0 does not tell reflection from diffuse light in the world; the @'s Diffuse contribution counts for its Reflection and Transmission too.", kind, name, noun));
 	}
 	else if (eevee && contributions.transmission != contributions.reflection)
 	{
-		writer.Warn(FormatString("Light \"@\": Eevee does not tell refraction from reflection in the world; the dome's Reflection contribution counts for its Transmission too.", name));
+		writer.Warn(FormatString("@ \"@\": Eevee does not tell refraction from reflection in the world; the @'s Reflection contribution counts for its Transmission too.", kind, name, noun));
 	}
 	if (eevee && contributions.gi != 1.0 && contributions.diffuse > 0.0)
-		writer.Warn(FormatString("Light \"@\": the dome's Global Illumination contribution is not translated for Eevee, whose world light does not bounce.", name));
+		writer.Warn(FormatString("@ \"@\": the @'s Global Illumination contribution is not translated for Eevee, whose world light does not bounce.", kind, name, noun));
 	if (!eevee && mapped && apart && contributions.reflection > 0.0 && contributions.transmission > 0.0)
 	{
-		writer.Warn(FormatString("Light \"@\": with a map, Cycles lights rough reflections and refractions by the dome's Diffuse contribution where it samples the map as a light; its Reflection and Transmission contributions are exact in sharp ones.",
-			name));
+		writer.Warn(FormatString("@ \"@\": @, Cycles lights rough reflections and refractions by the @'s Diffuse contribution where it samples the world as a light; its Reflection and Transmission contributions are exact in sharp ones.",
+			kind, name, sky ? "with a sky"_s : "with a map"_s, noun));
 	}
+}
+
+// What Blender cannot do of a dome as the camera sees it, named once per dome that asks for the camera's role.
+static void NameDomeCameraLimits(MaterialExporter& materials, const cinema::BaseObject* dome)
+{
+	if (dome->GetType() == Orssky)
+		return;
+	SceneWriter& writer = materials.GetWriter();
+	if (GetBoolParameter(dome, REDSHIFT_LIGHT_DOME_ALPHAREPLACEENABLE, false))
+		writer.Warn(FormatString("Light \"@\": the dome's \"Replace Alpha Channel\" is not translated; Blender's world gives the picture no alpha of its own.", dome->GetName()));
+	// (Whether the older Redshift hides the dome then was not measured; the newer one's page does not have the switch.)
+	if (!IsRedshift2026OrNewer(dome) && !GetBoolParameter(dome, REDSHIFT_DOME_BACKGROUND_SWITCH, true))
+		writer.Warn(FormatString("Light \"@\": the dome's \"Background\" switched off is not translated; the camera sees the dome.", dome->GetName()));
 }
 
 // The domes of a role (WorldPart kind DOME): every dome of @p domes that asks for it, added. For the camera each times
 // its Camera contribution, for the light each times AddDomeLightScale. Each dome's look is added to the graph once
 // (@p looks, by the dome's place in @p domes).
 static maxon::Result<NodeOutput> AddDomeRole(MaterialExporter& materials, NodeGraph& graph, const maxon::Block<const WorldPart>& domes, maxon::Bool camera,
-	maxon::BaseArray<DomeLook>& looks, maxon::BaseArray<maxon::Bool>& looked, maxon::Int& path, maxon::String& images)
+	maxon::BaseArray<DomeLook>& looks, maxon::BaseArray<maxon::Bool>& looked, maxon::Int& path, maxon::String& images, maxon::Float64 lightMultiplier)
 {
 	iferr_scope;
 	maxon::BaseArray<NodeOutput> shaders;
@@ -622,7 +671,7 @@ static maxon::Result<NodeOutput> AddDomeRole(MaterialExporter& materials, NodeGr
 			if (dome->GetType() == Orssky)
 			{
 				NameSkyLimits(materials, dome);
-				AddSkySun(materials, dome, domes[i].mg, contributions, i);
+				AddSkySun(materials, dome, domes[i].mg, contributions, i, lightMultiplier);
 				// Redshift's sky lights diffuse surfaces only through its GI (measured: with GI off the plane got 0 from the
 				// sky, its sun as before); what a reflection shows of it then was not measured and stays.
 				const cinema::BaseVideoPost* const redshift = FindRedshiftRenderer(materials.GetDocument());
@@ -633,19 +682,12 @@ static maxon::Result<NodeOutput> AddDomeRole(MaterialExporter& materials, NodeGr
 						dome->GetName()));
 				}
 			}
-			else
-			{
-				NameDomeLimits(materials, dome, contributions, looks[i].color.IsValid());
-			}
+			NameDomeLimits(materials, dome, light, looks[i].color.IsValid());
 			// Eevee of Blender 5.0 lights diffuse surfaces from the world as its reflections (measured: its Is Diffuse Ray
 			// changed nothing, its Is Glossy Ray both; 5.1 to 5.3 tell them apart): one scale for both, the Diffuse one.
-			if (materials.IsEevee() && materials.GetBlenderVersion() != 0 && materials.GetBlenderVersion() < 501)
+			if (materials.IsEevee() && materials.GetBlenderVersion() != 0 && materials.GetBlenderVersion() < EEVEE_WORLD_RAYS_VERSION)
 				light.reflection = light.transmission = light.diffuse;
 			scale = AddDomeLightScale(graph, path, light, materials.IsEevee()) iferr_return;
-		}
-		else if (GetBoolParameter(dome, REDSHIFT_LIGHT_DOME_ALPHAREPLACEENABLE, false))
-		{
-			materials.GetWriter().Warn(FormatString("Light \"@\": the dome's \"Replace Alpha Channel\" is not translated; Blender's world gives the picture no alpha of its own.", dome->GetName()));
 		}
 		if (camera)
 			scale.constant *= looks[i].cameraScale;
@@ -931,7 +973,7 @@ const cinema::BaseObject* GetEnvironmentSunLight(const cinema::BaseObject* envir
 	const cinema::BaseList2D* const linked = data.GetType() == cinema::DA_ALIASLINK ? data.GetLink(doc) : nullptr;
 	if (!linked)
 		return nullptr;
-	const cinema::Int32 type = linked->GetType();
+	const maxon::Int32 type = linked->GetType();
 	if (type != Olight && type != Orslight && type != ID_LIGHT_OBJECT)
 	{
 		notALight = true;
@@ -1129,7 +1171,7 @@ static maxon::Result<NodeOutput> AddEnvironment(MaterialExporter& materials, Nod
 				projection = "EQUIRECTANGULAR"_s;
 			const maxon::String interpolation = HdriOption(environment, CYCLESENV_HDRI_INTERPOLATION) iferr_return;
 			// Turned as a Sky object's panorama is, so that one file shows the same on either.
-			return AddPanorama(graph, image, mg, cinema::Vector(strength), false, projection, interpolation);
+			return AddPanorama(graph, image, mg, strength, projection, interpolation);
 		}
 		case CYCLESENV_TYPE_MATERIAL:
 			return AddEnvironmentMaterial(materials, graph, environment, defaultColor, defaultStrength);
@@ -1141,20 +1183,13 @@ static maxon::Result<NodeOutput> AddEnvironment(MaterialExporter& materials, Nod
 	}
 }
 
-// One part's world, or black for a role nothing fills.
+// One part's world, or black for a role nothing fills. (Redshift's domes are AddDomeWorld's: added up, with their contributions.)
 static maxon::Result<NodeOutput> AddPart(MaterialExporter& materials, NodeGraph& graph, const WorldPart& part, const cinema::Vector& defaultColor,
 	maxon::Float64 defaultStrength, maxon::String& images)
 {
 	switch (part.kind)
 	{
 		case WORLDPART::SKY: return AddSkyObject(materials, graph, part.object, part.mg, part.material, images);
-		case WORLDPART::DOME:
-		{
-			// A dome alone, as it looks (ExportWorldItem adds the domes of a role with their contributions).
-			iferr_scope;
-			const DomeLook look = AddDomeLook(materials, graph, part.object, part.mg, images) iferr_return;
-			return AddDomeBackground(graph, look, NodeNumber { NodeOutput(), 1.0 });
-		}
 		case WORLDPART::ENVIRONMENT: return AddEnvironment(materials, graph, part.object, part.mg, defaultColor, defaultStrength, images);
 		case WORLDPART::BACKGROUND: return AddBackgroundObject(materials, graph, part.object, part.material);
 		case WORLDPART::OCTANE: return AddOctaneEnvironment(materials, graph, part.object, part.mg);
@@ -1277,7 +1312,7 @@ static maxon::Result<NodeOutput> AddCameraSplit(NodeGraph& graph, const NodeOutp
 
 // The world when Redshift dome lights fill one role or both (0.3.0): per role every dome that asks for it.
 static maxon::Result<NodeOutput> AddDomeWorld(MaterialExporter& materials, NodeGraph& graph, const WorldPart& camera, const WorldPart& lighting,
-	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String& read)
+	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String& read, maxon::Float64 lightMultiplier)
 {
 	iferr_scope;
 	maxon::BaseArray<DomeLook> looks;
@@ -1288,10 +1323,15 @@ static maxon::Result<NodeOutput> AddDomeWorld(MaterialExporter& materials, NodeG
 		done = false;
 	maxon::Int path = NOTOK;
 	const maxon::Bool bothDomes = camera.kind == WORLDPART::DOME && lighting.kind == WORLDPART::DOME;
+	for (const WorldPart& part : domes)
+	{
+		if (camera.kind == WORLDPART::DOME && GetDomeRoles(part.object).camera)
+			NameDomeCameraLimits(materials, part.object);
+	}
 	NodeOutput lights;
 	if (lighting.kind == WORLDPART::DOME)
 	{
-		lights = AddDomeRole(materials, graph, domes, false, looks, looked, path, read) iferr_return;
+		lights = AddDomeRole(materials, graph, domes, false, looks, looked, path, read, lightMultiplier) iferr_return;
 	}
 	else
 	{
@@ -1303,7 +1343,7 @@ static maxon::Result<NodeOutput> AddDomeWorld(MaterialExporter& materials, NodeG
 	NodeOutput seen;
 	if (camera.kind == WORLDPART::DOME)
 	{
-		seen = AddDomeRole(materials, graph, domes, true, looks, looked, path, read) iferr_return;
+		seen = AddDomeRole(materials, graph, domes, true, looks, looked, path, read, lightMultiplier) iferr_return;
 	}
 	else
 	{
@@ -1318,7 +1358,7 @@ maxon::Bool IsSetUpForRedshift(const cinema::BaseDocument* doc)
 }
 
 maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart& camera, const WorldPart& lighting, const WorldPart& fog,
-	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images)
+	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images, maxon::Float64 lightMultiplier)
 {
 	iferr_scope;
 
@@ -1330,7 +1370,7 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	WorldVisibility visibility;
 	if ((camera.kind == WORLDPART::DOME || lighting.kind == WORLDPART::DOME) && domes.GetCount() > 0)
 	{
-		surface = AddDomeWorld(materials, graph, camera, lighting, domes, defaultColor, defaultStrength, read) iferr_return;
+		surface = AddDomeWorld(materials, graph, camera, lighting, domes, defaultColor, defaultStrength, read, lightMultiplier) iferr_return;
 		if (lighting.kind == WORLDPART::DOME && !materials.IsEevee())
 			visibility = DomeVisibility(domes);
 	}
@@ -1338,8 +1378,8 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	{
 		// (Set up for Octane, 0.4.0: Octane's default environment, a uniform white, unless the Render Settings' world is set.)
 		// No environment for either role: the Render Settings' world (a colour parameter, read as any). A scene set up
-		// for Redshift is black there, as Redshift renders it (0.3.0, for the maintainer to confirm: measured on
-		// RS_Parity_PyroSmoke, Redshift's background 0 where the default world gave 0.0039 and lit the scene), while the
+		// for Redshift is black there, as Redshift renders it (measured on a scene of its own: Redshift's
+		// background 0 where the default world gave 0.0039 and lit the scene), while the
 		// Render Settings' world is untouched; one set there counts. Set up for Redshift: Redshift's renderer in the
 		// render data and a Redshift light switched on (the renderer alone does not tell: every new document of Cinema
 		// 4D 2027 holds it, measured).

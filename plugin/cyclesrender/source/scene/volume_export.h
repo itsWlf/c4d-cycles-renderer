@@ -36,9 +36,9 @@ struct VolumeSource
 ///
 /// - Grids a Volume Loader read from a file are not written again: the item names that file.
 /// - Any other grids (Volume Builder, Pyro without a cache on disk) are saved to a .vdb file
-///   in <preferences>/cyclesrender/volumes. Nothing is written while the grids are the same
-///   objects as at the last export, so a volume that stands still is saved and sent once per
-///   render job; a new file replaces and deletes the one before.
+///   (SaveVolumeFile). Nothing is written while the grids are the same objects as at the last
+///   export, so a volume that stands still is saved and sent once per render job; a new file of
+///   the same item replaces the one before.
 ///
 /// Only fog volumes render; a signed distance field is skipped (Cinema 4D meshes those).
 /// The file keeps Cinema 4D's axes and units; the item's matrix converts them. A volume
@@ -53,7 +53,8 @@ struct VolumeSource
 ///
 /// @param[in] id          Id of the `volume` item; its own material item is `<id>.material`.
 /// @param[in] materialId  The material to render it in, or empty for its own.
-/// @return                False when there is no fog grid and nothing was written.
+/// @return                False when there is no fog grid and nothing was written (grids that are all distance fields: with
+///                        a warning).
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coords, cinema::BaseDocument* doc, const maxon::String& id,
 	const VolumeSource& source, const maxon::String& materialId = maxon::String());
@@ -66,18 +67,27 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 cinema::Filename FindVolumeFile(const maxon::String& id, maxon::UInt64 sourceKey);
 
 //----------------------------------------------------------------------------------------
-/// Saves @p volumes into <preferences>/cyclesrender/volumes, in a file named after @p id and its
-/// content, as ExportVolume() saves the grids of a Volume Builder: the file saved before for @p id is
-/// deleted, and FindVolumeFile() gives the new one while @p sourceKey stays the same. The grids keep
+/// Saves @p volumes in a file named after @p id and its content, as ExportVolume() saves the grids of a
+/// Volume Builder, in a folder of this running Cinema 4D's own below <preferences>/cyclesrender/volumes
+/// (`session-<process id>-<time>`, with a lock file, as the baked textures': materials/baked_files.h). The
+/// file saved before for @p id is deleted (one Blender is reading: at a later save, or at the end), and
+/// FindVolumeFile() gives the new one while @p sourceKey stays the same. A render job works on a copy of the
+/// document with ids of its own, so the last file of each of its volumes stays until Cinema 4D quits. The grids keep
 /// the axes and units Cinema 4D gives them (Coords::RawMatrix places them). Also for the noise of a
 /// Cycles Fog (fog_export.h).
 //----------------------------------------------------------------------------------------
 maxon::Result<cinema::Filename> SaveVolumeFile(const maxon::String& id, maxon::BaseArray<maxon::Volume>& volumes, maxon::UInt64 sourceKey);
 
-/// Deletes the .vdb files this process wrote. Call when the plugin is unloaded.
+/// Deletes the .vdb files this process wrote and its folder. Call when the plugin is unloaded, once no Blender the
+/// plugin started runs any more. A file that cannot be deleted then goes at the next start.
 void FreeVolumeFiles();
 
-/// The folder SaveVolumeFile() writes into (<preferences>/cyclesrender/volumes): its files do not last, so a
+/// At start-up, once the preferences folder is known (C4DPL_STARTACTIVITY): deletes the .vdb files that sessions which are
+/// not running any more left behind (a crash), and those that lie in the volumes folder itself, where they were written
+/// before each session had a folder. Says in the console when it fails.
+void RemoveVolumeFilesOfEarlierSessions();
+
+/// The folder the session folders of SaveVolumeFile() lie in (<preferences>/cyclesrender/volumes): their files do not last, so a
 /// Blender file saved from a scene gets copies of the volumes it holds from there (scene/blend_export.h).
 cinema::Filename GetVolumeFilesFolder();
 

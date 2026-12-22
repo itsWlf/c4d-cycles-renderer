@@ -24,7 +24,7 @@ enum class RENDERSPACE
 /// The colour settings of a document, read once, and what they mean for the export, so that
 /// Blender calculates with the numbers Cinema 4D's own renderers calculate with. Every rule
 /// here is measured against the Standard renderer (docs/reference/c4d-sdk.md, "Colour
-/// management"; the test colour, of the local suite).
+/// management").
 ///
 /// OCIO (the default): colour parameters are stored in the render space, which Blender is
 /// told to work in (render_settings_map.cpp, BlenderWorkingSpace); Blender converts images

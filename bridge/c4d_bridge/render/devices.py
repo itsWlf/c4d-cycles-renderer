@@ -56,7 +56,8 @@ def use_cycles_device(scene, device, device_type=None, device_ids=None):
 
     device_type: a back end (OPTIX, CUDA, HIP, ONEAPI, METAL), "NONE" for no GPU, or None for the
     first that lists a device. device_ids: Blender's ids of the devices to use (of that back end,
-    and the CPU next to it as in Blender's preferences); None for every device of the back end.
+    and the CPU next to it as in Blender's preferences); None for every device of the back end,
+    an empty list for none of them (the CPU renders, with a warning).
     Returns (device used, back end used or "NONE", names of the devices in use, warnings). Every
     case where "GPU" or "AUTO" ends on the CPU comes with a warning, except "AUTO" with "NONE",
     which is the user's own choice of no GPU."""
@@ -90,7 +91,7 @@ def use_cycles_device(scene, device, device_type=None, device_ids=None):
     candidates = [d for d in preferences.devices if d.type in (backend, 'CPU')]
     if device_ids is not None:
         wanted = set(device_ids)
-        if not any(d.id in wanted for d in candidates):
+        if wanted and not any(d.id in wanted for d in candidates):
             warnings.append(f"None of the devices chosen in the Cycles Render preferences is one of this computer's {backend} devices; "
                             f"every {backend} device is used.")
             device_ids = None

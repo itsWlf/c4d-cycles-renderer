@@ -47,10 +47,6 @@ struct SplatSource
 	maxon::String label;                ///< the object's name, for messages and the item's `name`
 };
 
-/// Whether @p splat (a Cycles Splat) is switched on by its green check in the Object Manager (the object's deform mode,
-/// as for the Cycles Proxy). The check counts for the object itself only, not for the objects below it.
-maxon::Bool IsSplatSwitchedOn(const cinema::BaseObject* splat);
-
 /// The half turn a Cycles Splat's "Coordinate Conversion" stands for (CYCLESSPLAT_CONVERSION_...): the identity, or
 /// the file's (x, y, z) taken as (x, -y, -z) (Rotate X 180) or as (-x, -y, z) (Rotate Z 180) before it is placed.
 cinema::Matrix GetSplatTurn(maxon::Int32 conversion);
@@ -58,11 +54,6 @@ cinema::Matrix GetSplatTurn(maxon::Int32 conversion);
 /// Document units per unit of a Cycles Splat's file: one unit is a metre (100 in a centimetre document, where
 /// OctaneRender's object puts the same file at the same size).
 maxon::Float64 GetSplatUnit(const cinema::BaseDocument* doc);
-
-/// The file a Cycles Splat names, as found on disk as a bitmap's is: as it is named, next to the document, in its "tex"
-/// folder, in the search paths (GenerateTexturePath). False when none is chosen (@p named empty) or it is not found.
-/// This is the file named, whatever the frame: a sequence's file of a frame is FindSplatFrameFile's.
-maxon::Bool FindSplatFile(const cinema::BaseObject* splat, const cinema::BaseDocument* doc, cinema::Filename& named, cinema::Filename& found);
 
 /// A numbered file sequence, as a Cycles Splat describes it and OctaneRender's Gaussian Splat object is read into
 /// (octane_splat.h). The file named is one of the sequence: the last run of digits in its name, before the extension, is
@@ -122,7 +113,8 @@ maxon::Result<void> ListSplatSequence(const cinema::Filename& named, const cinem
 
 //----------------------------------------------------------------------------------------
 /// The file a splat object shows at the document's frame: @p named itself, or with @p sequence on the file of the
-/// frame's number, each looked for as FindSplatFile() does.
+/// frame's number, each looked for as a bitmap is: as it is named, next to the document,
+/// in its "tex" folder, in the search paths (GenerateTexturePath).
 /// @param[in] numbers   ListSplatSequence()'s answer where the caller has it (the object keeps one for the viewport);
 ///                      nullptr: the folder is listed here when a missing file's stand-in must be looked for.
 /// @return              False when nothing is shown: no file named, the file not found (and none held), outside the range.

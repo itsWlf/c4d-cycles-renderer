@@ -13,8 +13,13 @@
 #include "octane_layers.h"
 #include "octane_material.h"
 #include "octane_nodes.h"
+#include "octane_pins.h"
 
 namespace cyclesrender
+{
+
+// The types of this file, in an unnamed namespace: two types of one name in two files would be taken for one by the linker.
+namespace
 {
 
 //----------------------------------------------------------------------------------------
@@ -42,14 +47,14 @@ struct OctaneLayout
 	maxon::Int32 index, filmIor, coatingIndex, anisotropy, anisotropyLink, anisotropyRotationLink, useAnisotropy;
 	maxon::Int32 bumpLink, bumpHeight, useBump, normalLink, useNormal;
 	maxon::Int32 transmissionType, brdfModel, diffuseBrdfModel, metallicMode;
-	maxon::Int32 emission, useEmission, medium, useMedium, displacement, useDisplacement, roundEdges, useRoundEdges, materialLayer, useMaterialLayer;
+	maxon::Int32 emission, useEmission, medium, useMedium, displacement, useDisplacement, roundEdges, useRoundEdges;
 	maxon::Int32 sheenBump, sheenNormal, coatingBump, coatingNormal, coatingIndexLink, indexLink, inverseIorLink, reflectionLink, dispersion;
 	maxon::Int32 matte, smooth, fakeShadows, affectAlpha, thinWall, priority;
 };
 
 // The Octane Material (description/OctaneMaterial.h). The metallic channel's switch (OCT_MAT_USE_SPECULAR_MAP) is left out:
 // measured, it changes nothing.
-static const OctaneLayout OCTANE_MATERIAL_LAYOUT =
+const OctaneLayout OCTANE_MATERIAL_LAYOUT =
 {
 	{ OCTMAT_DIFFUSE_COLOR, OCTMAT_DIFFUSE_FLOAT, OCTMAT_DIFFUSE_LINK, OCTMAT_DIFFUSE_MIX, OCTMAT_USE_DIFFUSE },
 	{ OCTMAT_SPECULAR_COLOR, OCTMAT_SPECULAR_FLOAT, OCTMAT_SPECULAR_LINK, OCTMAT_SPECULAR_MIX, OCTMAT_USE_SPECULAR },
@@ -66,37 +71,39 @@ static const OctaneLayout OCTANE_MATERIAL_LAYOUT =
 	OCTMAT_BUMP_LINK, OCTMAT_BUMP_HEIGHT, OCTMAT_USE_BUMP, OCTMAT_NORMAL_LINK, OCTMAT_USE_NORMAL,
 	OCTMAT_TRANSMISSION_TYPE, OCTMAT_BRDF_MODEL, OCTMAT_DIFFUSE_BRDF_MODEL, OCTMAT_METALLIC_MODE,
 	OCTMAT_EMISSION, OCTMAT_USE_EMISSION, OCTMAT_MEDIUM, OCTMAT_USE_MEDIUM, OCTMAT_DISPLACEMENT, OCTMAT_USE_DISPLACEMENT, OCTMAT_ROUNDEDGE,
-	OCTMAT_USE_ROUNDEDGES, OCTMAT_MATERIAL_LAYER, OCTMAT_USE_MATERIAL_LAYER,
+	OCTMAT_USE_ROUNDEDGES,
 	OCTMAT_SHEEN_BUMP_LINK, OCTMAT_SHEEN_NORMAL_LINK, OCTMAT_COATING_BUMP_LINK, OCTMAT_COATING_NORMAL_LINK, OCTMAT_COATING_INDEX_LINK, OCTMAT_INDEX_LINK,
 	OCTMAT_INVERSE_IOR_LINK, OCTMAT_REFLECTION_LINK, OCTMAT_DISPERSION,
 	OCTMAT_MATTE, OCTMAT_SMOOTH, OCTMAT_FAKESHADOW, OCTMAT_AFFECT_ALPHA, OCTMAT_THIN_WALL, OCTMAT_PRIORITY
 };
 
 // The Octane Material part of a Sub Material shader (description/OctaneSubMaterial.h): a value and a link per channel, no
-// float and no mix; the switches SUBMAT_USE_* (1471 on). Reached through the Composite and Layered materials' slots
+// float and no mix; the switches SUBMAT_USE_*. Reached through the Composite and Layered materials' slots
 // (octane_layers.cpp); its transmission colour (1444) is in the container only, not in the description (dumped).
-static const OctaneLayout SUB_MATERIAL_LAYOUT =
+const OctaneLayout SUB_MATERIAL_LAYOUT =
 {
 	// Switched off, a channel is its default value (measured on the albedo: 0.7; the others' defaults taken likewise, untested).
-	{ SUBMAT_DIFFUSE_VALUE, NOTOK, SUBMAT_DIFFUSE_LINK, NOTOK, 1471, 0.7 },
-	{ SUBMAT_SPECULAR_VALUE, NOTOK, SUBMAT_SPECULAR_LINK, NOTOK, 1472, 1.0 },
-	{ SUBMAT_ROUGHNESS_VALUE, NOTOK, SUBMAT_ROUGHNESS_LINK, NOTOK, 1474, 0.0 },
+	{ SUBMAT_DIFFUSE_VALUE, NOTOK, SUBMAT_DIFFUSE_LINK, NOTOK, SUBMAT_USE_DIFFUSE, 0.7 },
+	{ SUBMAT_SPECULAR_VALUE, NOTOK, SUBMAT_SPECULAR_LINK, NOTOK, SUBMAT_USE_SPECULAR, 1.0 },
+	{ SUBMAT_ROUGHNESS_VALUE, NOTOK, SUBMAT_ROUGHNESS_LINK, NOTOK, SUBMAT_USE_ROUGHNESS, 0.0 },
 	{ SUBMAT_METALLIC_VALUE, NOTOK, SUBMAT_METALLIC_LINK, NOTOK, NOTOK },
-	{ SUBMAT_OPACITY_VALUE, NOTOK, SUBMAT_OPACITY_LINK, NOTOK, 1483, 1.0 },
+	{ SUBMAT_OPACITY_VALUE, NOTOK, SUBMAT_OPACITY_LINK, NOTOK, SUBMAT_USE_OPACITY, 1.0 },
 	// Its transmission is a link only: the colour in the container (1444) is not used (measured: a Specular Sub Material of 0.5 there
 	// renders clear glass).
-	{ NOTOK, NOTOK, SUBMAT_TRANSMISSION_LINK, NOTOK, 1484, 0.0 },
-	{ SUBMAT_SHEEN_VALUE, NOTOK, SUBMAT_SHEEN_LINK, NOTOK, 1478, 0.0 },
+	{ NOTOK, NOTOK, SUBMAT_TRANSMISSION_LINK, NOTOK, SUBMAT_USE_TRANSMISSION, 0.0 },
+	{ SUBMAT_SHEEN_VALUE, NOTOK, SUBMAT_SHEEN_LINK, NOTOK, SUBMAT_USE_SHEEN, 0.0 },
 	{ SUBMAT_SHEEN_ROUGHNESS, NOTOK, SUBMAT_SHEEN_ROUGHNESS_LINK, NOTOK, NOTOK },
-	{ SUBMAT_COATING_VALUE, NOTOK, SUBMAT_COATING_LINK, NOTOK, 1479, 0.0 },
+	{ SUBMAT_COATING_VALUE, NOTOK, SUBMAT_COATING_LINK, NOTOK, SUBMAT_USE_COATING, 0.0 },
 	{ SUBMAT_COATING_ROUGHNESS, NOTOK, SUBMAT_COATING_ROUGHNESS_LINK, NOTOK, NOTOK },
-	{ SUBMAT_FILMWIDTH_VALUE, NOTOK, SUBMAT_FILMWIDTH_LINK, NOTOK, 1480, 0.0 },
-	SUBMAT_INDEX, SUBMAT_FILMINDEX, SUBMAT_COATING_INDEX, SUBMAT_ANISOTROPY, 1518, SUBMAT_ANISOTROPY_ROTATION_LINK, 1477,
-	SUBMAT_BUMP_LINK, SUBMAT_BUMP_HEIGHT, 1481, SUBMAT_NORMAL_LINK, 1482,
+	{ SUBMAT_FILMWIDTH_VALUE, NOTOK, SUBMAT_FILMWIDTH_LINK, NOTOK, SUBMAT_USE_FILM, 0.0 },
+	SUBMAT_INDEX, SUBMAT_FILMINDEX, SUBMAT_COATING_INDEX, SUBMAT_ANISOTROPY, SUBMAT_ANISOTROPY_LINK, SUBMAT_ANISOTROPY_ROTATION_LINK, SUBMAT_USE_ANISOTROPY,
+	SUBMAT_BUMP_LINK, SUBMAT_BUMP_HEIGHT, SUBMAT_USE_BUMP, SUBMAT_NORMAL_LINK, SUBMAT_USE_NORMAL,
 	SUBMAT_TRANSMISSION_TYPE, SUBMAT_BRDF_MODEL, SUBMAT_DIFFUSE_BRDF_MODEL, SUBMAT_METALLIC_MODE,
-	SUBMAT_EMISSION_LINK, 1486, SUBMAT_MEDIUM_LINK, 1487, SUBMAT_DISPLACEMENT_LINK, NOTOK, SUBMAT_ROUNDEDGE_LINK, 1491, SUBMAT_MATERIAL_LAYER, 1489,
-	1467, 1468, 1469, 1470, 1521, 1520, 1466, 1409, 1432,
-	1435, 1433, 1431, 1434, 1503, 1507
+	SUBMAT_EMISSION_LINK, SUBMAT_USE_EMISSION, SUBMAT_MEDIUM_LINK, SUBMAT_USE_MEDIUM, SUBMAT_DISPLACEMENT_LINK, NOTOK, SUBMAT_ROUNDEDGE_LINK,
+	SUBMAT_USE_ROUNDEDGES,
+	SUBMAT_SHEEN_BUMP_LINK, SUBMAT_SHEEN_NORMAL_LINK, SUBMAT_COATING_BUMP_LINK, SUBMAT_COATING_NORMAL_LINK, SUBMAT_COATING_INDEX_LINK, SUBMAT_INDEX_LINK,
+	SUBMAT_INVERSE_IOR_LINK, SUBMAT_REFLECTION_LINK, SUBMAT_DISPERSION,
+	SUBMAT_MATTE, SUBMAT_SMOOTH, SUBMAT_FAKESHADOW, SUBMAT_AFFECT_ALPHA, SUBMAT_THIN_WALL, SUBMAT_PRIORITY
 };
 
 //----------------------------------------------------------------------------------------
@@ -220,6 +227,8 @@ private:
 	cinema::BaseList2D* _node;
 };
 
+} // namespace
+
 //----------------------------------------------------------------------------------------
 // Building blocks
 //----------------------------------------------------------------------------------------
@@ -283,11 +292,6 @@ maxon::Float64 OctaneOrenNayarDarkening(maxon::Float64 roughness)
 	return 1.0 - 0.5 * s / (s + 0.33);
 }
 
-static maxon::Float64 OrenNayarDarkening(maxon::Float64 roughness)
-{
-	return OctaneOrenNayarDarkening(roughness);
-}
-
 // A colour times a constant.
 static maxon::Result<Input> Tinted(OctaneShaders& shaders, const Input& color, maxon::Float64 factor)
 {
@@ -330,7 +334,7 @@ static maxon::Result<void> SetSpecular(OctaneShaders& shaders, maxon::Int bsdf, 
 }
 
 // Bump and normal map as Blender's Bump and Normal Map nodes: the bump's height texture read as numbers, its height in metres
-// as the Bump node's distance (untested: the unit), the normal map in tangent space read as numbers (Octane reads normal maps at
+// as the Bump node's distance (measured: the height is in metres), the normal map in tangent space read as numbers (Octane reads normal maps at
 // gamma 1, its manual says). Invalid when neither is there.
 static maxon::Result<NodeOutput> BumpAndNormal(OctaneShaders& shaders, const ChannelReader& read, maxon::Int32 bumpLink, maxon::Int32 useBump,
 	maxon::Int32 heightId, maxon::Int32 normalLink, maxon::Int32 useNormal)
@@ -417,6 +421,23 @@ static maxon::Result<Input> GlassColor(OctaneShaders& shaders, const Input& colo
 		squared.texture = NodeOutput { multiply, "Vector"_s };
 	}
 	return squared;
+}
+
+// The largest of the three channels of @p color, in nodes.
+static maxon::Result<NodeOutput> LargestChannel(NodeGraph& graph, const NodeOutput& color)
+{
+	iferr_scope;
+	const maxon::Int separate = graph.Add("ShaderNodeSeparateXYZ") iferr_return;
+	graph.Link(color, separate, "Vector") iferr_return;
+	const maxon::Int first = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(first, "operation", "MAXIMUM"_s);
+	graph.Link(NodeOutput { separate, "X"_s }, first, "Value") iferr_return;
+	graph.Link(NodeOutput { separate, "Y"_s }, first, "Value_001") iferr_return;
+	const maxon::Int second = graph.Add("ShaderNodeMath") iferr_return;
+	graph.SetProperty(second, "operation", "MAXIMUM"_s);
+	graph.Link(NodeOutput { first, "Value"_s }, second, "Value") iferr_return;
+	graph.Link(NodeOutput { separate, "Z"_s }, second, "Value_001") iferr_return;
+	return NodeOutput { second, "Value"_s };
 }
 
 // A colour over its largest component (a grey is white), for the colour of what transmits, whose strength is the weight.
@@ -626,7 +647,9 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 		// 0.5 renders 0.524 = 0.96 x 0.5 + 0.04; GlassColor), and a black one (the default) lets everything through, whatever the float
 		// (measured: 1.0).
 		transmission = read.Channel(layout.transmission, true, "Transmission", cinema::Vector(1.0)) iferr_return;
-		if (!transmission.IsTextured() && transmission.value == cinema::Vector(0.0))
+		// The colour itself is asked: the channel reader has put the float in a black one's place.
+		const maxon::Bool black = layout.transmission.color != NOTOK && GetVectorParameter(node, layout.transmission.color, cinema::Vector(1.0)) == cinema::Vector(0.0);
+		if (!transmission.IsTextured() && (black || transmission.value == cinema::Vector(0.0)))
 			transmission.value = cinema::Vector(1.0);
 	}
 	else if (type == OCTMAT_TYPE_DIFFUSE || type == OCTMAT_TYPE_UNIVERSAL)
@@ -634,9 +657,28 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 		transmission = read.Channel(layout.transmission, true, "Transmission", cinema::Vector(0.0)) iferr_return;
 		transmits = transmission.IsTextured() || transmission.Largest() > 0.0;
 	}
+	// How much of a Diffuse or Universal surface transmits is the largest component of the transmission's colour, and what transmits has
+	// the colour over it (measured on constants); a texture is taken apart the same way, or it would count twice.
+	Input strength = transmission;
+	if (!glass && transmission.IsTextured())
+	{
+		strength.texture = LargestChannel(graph, transmission.texture) iferr_return;
+		const maxon::Int over = graph.Add("ShaderNodeVectorMath") iferr_return;
+		graph.SetProperty(over, "operation", "DIVIDE"_s);
+		graph.Link(transmission.texture, over, "Vector") iferr_return;
+		graph.Link(strength.texture, over, "Vector_001") iferr_return;
+		transmission.texture = NodeOutput { over, "Vector"_s };
+	}
 	const maxon::Int32 transmissionKind = read.Integer(layout.transmissionType, 1);
 	cinema::BaseShader* const mediumShader = read.Switch(layout.useMedium, true) ? read.Link(layout.medium) : nullptr;
 	const OctaneSurfaceMedium medium = OctaneMediumOf(shaders, node, mediumShader, transmits, !glass && (transmissionKind == 1 || transmissionKind == 3)) iferr_return;
+	if (medium.subsurface && transmission.IsTextured())
+		shaders.NotTranslated("a texture in its transmission does not tint what scatters below the surface; the medium's own colour is used there."_s);
+	// Where the surface transmits it is two BSDFs mixed, and the opacity counts for both: it is laid over the finished mix then.
+	const maxon::Bool notOpaque = opacity.IsTextured() || opacity.Mean() < 1.0;
+	const maxon::Bool cutOut = notOpaque && transmits && !glass;
+	if (emission.valid && !emission.transparent && notOpaque)
+		shaders.NotTranslated("\"Transparent emission\" off of its emission is not translated; its opacity dims the emission."_s);
 
 	// --- the opaque surface (or the glass)
 	const maxon::Int bsdf = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
@@ -660,10 +702,13 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 		{
 			// The Diffuse type's roughness is the diffuse lobe's. Octane's own model keeps the energy (measured face on: 0.5 at roughness
 			// 1, as at 0), Blender's Diffuse Roughness does not (0.83 of it at 1, 0.89 at 0.5), so it is left at 0; the "Oren-Nayar"
-			// model darkens (OrenNayarDarkening).
-			if (read.Integer(layout.diffuseBrdfModel, 0) == 2 && !roughness.IsTextured())
+			// model darkens (OctaneOrenNayarDarkening).
+			const maxon::Bool orenNayar = read.Integer(layout.diffuseBrdfModel, 0) == 2;
+			if (orenNayar && roughness.IsTextured())
+				shaders.NotTranslated("a texture in the roughness of the \"Oren-Nayar\" diffuse model is not translated; the diffuse colour is not darkened by it."_s);
+			if (orenNayar && !roughness.IsTextured())
 			{
-				base = Tinted(shaders, base, OrenNayarDarkening(roughness.Mean())) iferr_return;
+				base = Tinted(shaders, base, OctaneOrenNayarDarkening(roughness.Mean())) iferr_return;
 			}
 		}
 		SetColor(graph, bsdf, "Base Color", base) iferr_return;
@@ -709,7 +754,7 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 	}
 
 	// Opacity: the mean of its colour as alpha (measured: 0.5 over a uniform white lets half through).
-	SetNumber(shaders, bsdf, "Alpha", opacity) iferr_return;
+	SetNumber(shaders, bsdf, "Alpha", cutOut ? Input::Of(1.0) : opacity) iferr_return;
 	SetEmission(graph, bsdf, emission) iferr_return;
 	if (normal.IsValid())
 	{
@@ -757,6 +802,25 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 		{
 			graph.Link(normal, transmitting, "Normal") iferr_return;
 		}
+		if (emission.valid)
+		{
+			// The emission on both sides of the mix, so that it is whole whatever the transmission.
+			const maxon::Int emit = graph.Add("ShaderNodeEmission") iferr_return;
+			graph.SetInput(emit, "Color", emission.color);
+			graph.SetInput(emit, "Strength", emission.strength);
+			if (emission.colorOut.IsValid())
+			{
+				graph.Link(emission.colorOut, emit, "Color") iferr_return;
+			}
+			if (emission.strengthOut.IsValid())
+			{
+				graph.Link(emission.strengthOut, emit, "Strength") iferr_return;
+			}
+			const maxon::Int add = graph.Add("ShaderNodeAddShader") iferr_return;
+			graph.Link(transmittingOut, add, maxon::Int(0)) iferr_return;
+			graph.Link(NodeOutput { emit, "Emission"_s }, add, 1) iferr_return;
+			transmittingOut = NodeOutput { add, "Shader"_s };
+		}
 	}
 	else
 	{
@@ -777,7 +841,15 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 		// The emission on both sides of the mix, so that it is whole whatever the transmission.
 		SetEmission(graph, transmitting, emission) iferr_return;
 	}
-	return MixTransmission(shaders, bsdf, transmittingOut, transmission);
+	const NodeOutput mixed = MixTransmission(shaders, bsdf, transmittingOut, strength) iferr_return;
+	if (!cutOut)
+		return mixed;
+	const maxon::Int transparent = graph.Add("ShaderNodeBsdfTransparent") iferr_return;
+	graph.SetInput(transparent, "Color", cinema::Vector(1.0));
+	PinInput amount;
+	amount.value = opacity.value;
+	amount.texture = opacity.texture;
+	return MixShaders(shaders, NodeOutput { transparent, "BSDF"_s }, mixed, amount);
 }
 
 //----------------------------------------------------------------------------------------
@@ -787,7 +859,7 @@ static maxon::Result<NodeOutput> BuildOctaneTypes(OctaneShaders& shaders, cinema
 // Standard Surface (Autodesk's names, as Redshift's Standard Material, redshift_material.cpp), measured face on under a uniform
 // white: base colour x weight as the colour (a metal too: 0.8, 0.5, 0.2 at weight 0.8 renders 0.64, 0.4, 0.16), the specular
 // weight x 0.5 as Specular IOR Level and its colour as the tint, roughness as it is (measured), IOR, metalness; its default
-// diffuse model is "Oren-Nayar" (OrenNayarDarkening). Its "use" switches (the Base and Specular layer's measured) change nothing.
+// diffuse model is "Oren-Nayar" (OctaneOrenNayarDarkening). Its "use" switches (the Base and Specular layer's measured) change nothing.
 static maxon::Result<NodeOutput> BuildStandardSurface(OctaneShaders& shaders, cinema::BaseList2D* node)
 {
 	iferr_scope;
@@ -858,15 +930,27 @@ static maxon::Result<NodeOutput> BuildStandardSurface(OctaneShaders& shaders, ci
 	{
 		base = Tinted(shaders, base, weight.Mean()) iferr_return;
 	}
-	if (read.Integer(STDMAT_DIFFUSE_BRDF_MODEL, 2) == 2 && !diffuseRoughness.IsTextured() && metalness.Mean() < 1.0)
+	const maxon::Bool orenNayar = read.Integer(STDMAT_DIFFUSE_BRDF_MODEL, 2) == 2 && (metalness.IsTextured() || metalness.Mean() < 1.0);
+	if (orenNayar && diffuseRoughness.IsTextured())
+		shaders.NotTranslated("a texture in the diffuse roughness of the \"Oren-Nayar\" model is not translated; the base colour is not darkened by it."_s);
+	if (orenNayar && !diffuseRoughness.IsTextured())
 	{
 		// The darkening is the diffuse's; a metal's colour is its reflection (measured undarkened) and is mixed by metalness below.
-		const maxon::Float64 darkening = OrenNayarDarkening(maxon::Clamp01(diffuseRoughness.Mean()));
-		base = Tinted(shaders, base, metalness.IsTextured() ? darkening : 1.0 - (1.0 - darkening) * (1.0 - metalness.Mean())) iferr_return;
+		const maxon::Float64 darkening = OctaneOrenNayarDarkening(maxon::Clamp01(diffuseRoughness.Mean()));
+		if (metalness.IsTextured() && darkening < 1.0)
+		{
+			const NodeOutput kept = KeptWithMetal(shaders, metalness.texture, darkening) iferr_return;
+			base.texture = TimesOutput(graph, base.texture, base.value, kept) iferr_return;
+		}
+		else
+		{
+			base = Tinted(shaders, base, 1.0 - (1.0 - darkening) * (1.0 - metalness.Mean())) iferr_return;
+		}
 	}
 	if (subsurface.IsTextured() || subsurface.Mean() > 0.0)
 	{
-		const NodeOutput mixed = shaders.MixColor(maxon::Clamp01(subsurface.Mean()), base.texture, base.value, subsurfaceColor.texture, subsurfaceColor.value) iferr_return;
+		const NodeOutput mixed = shaders.MixColor(maxon::Clamp01(subsurface.Mean()), base.texture, base.value, subsurfaceColor.texture, subsurfaceColor.value,
+			subsurface.texture) iferr_return;
 		base.value = base.value + (subsurfaceColor.value - base.value) * maxon::Clamp01(subsurface.Mean());
 		base.texture = mixed;
 	}
@@ -960,7 +1044,10 @@ static maxon::Result<NodeOutput> BuildChannelSet(OctaneShaders& shaders, cinema:
 	{
 		// SUBMAT_MAT1_TYPE: 1 Diffuse, 2 Glossy, 4 Specular, 8 Metallic, 16 Toon, 32 Universal, 64 Standard Surface (whose ids are
 		// Standard Surface's own).
-		switch (GetIntParameter(node, SUBMAT_TYPE, 32))
+		const maxon::Int32 type = GetIntParameter(node, SUBMAT_TYPE, 32);
+		if (type != 1 && type != 2 && type != 4 && type != 8 && type != 16 && type != 32 && type != 64)
+			shaders.NotTranslated(FormatString("the type of a Sub Material (@) is not known; it renders as Universal.", type));
+		switch (type)
 		{
 			case 1: return BuildOctaneTypes(shaders, node, SUB_MATERIAL_LAYOUT, OCTMAT_TYPE_DIFFUSE);
 			case 2: return BuildOctaneTypes(shaders, node, SUB_MATERIAL_LAYOUT, OCTMAT_TYPE_GLOSSY);
@@ -1012,6 +1099,7 @@ maxon::Result<maxon::Bool> BuildOctaneSurface(MaterialExporter& exporter, NodeGr
 	if (!IsOctaneMaterial(material))
 		return false;
 	OctaneShaders shaders(exporter, graph, material);
+	const OctaneShaders::Visit visit(shaders, material);   // so that a material inside it that holds it is a loop
 	surface = BuildOctaneMaterialSurface(shaders, material, 0) iferr_return;
 	volume = shaders.GetVolume();
 	displacement = shaders.GetDisplacement();

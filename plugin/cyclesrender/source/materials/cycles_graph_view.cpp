@@ -382,7 +382,6 @@ static maxon::Result<void> Walk(const CyclesGraphView& view, const NodeOutput& v
 		Unknown(placement, "its coordinates come through too many nodes"_s);
 		return maxon::OK;
 	}
-	placement.nodes.Append(node) iferr_return;
 	const maxon::String name = view.NodeName(node);
 	if (view.Is(node, "ShaderNodeTexCoord"))
 	{

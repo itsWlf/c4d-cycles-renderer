@@ -72,9 +72,10 @@ enum class BLENDERAREA
 //----------------------------------------------------------------------------------------
 /// A light in Blender's terms, as it is sent (protocol/protocol.md, `light`): lengths in metres,
 /// angles in radians, colours in Blender's working space. The defaults are those of a point
-/// light Blender 5.2.3 adds. Translated lights fill only the first block; the plugin's own light
-/// and the Cycles Light tag also the others, and only then are those fields sent (a light
-/// without them gets Blender's defaults).
+/// light Blender 5.2.3 adds. Translated lights fill the first blocks and, where theirs says so (a Redshift
+/// area light, an Octane light, a cyLight tag), the ray visibility and the soft falloff; the plugin's own
+/// light and the Cycles Light tag also the others. A block is sent only when its switch is set (a light
+/// without it gets Blender's defaults).
 //----------------------------------------------------------------------------------------
 struct BlenderLight
 {
@@ -92,8 +93,8 @@ struct BlenderLight
 	/// Area: Blender's spread (full angle). Sent when blenderSettings is set or it is narrower than
 	/// Blender's default (a Redshift area light's "Spread").
 	maxon::Float64 spread = maxon::PI;
-	/// Area: the light shines to both sides (a Redshift area light's "Bi-Directional"). Blender's area
-	/// light shines to one, so a second item, BackLightId(), shines the other way.
+	/// Area: the light shines to both sides (a Redshift area light's "Bi-Directional", an Octane light's "Double
+	/// sided"). Blender's area light shines to one, so a second item, BackLightId(), shines the other way.
 	maxon::Bool twoSided = false;
 
 	/// Cinema 4D's falloff of a translated standard light (scene/light_falloff.h). The energy makes the
@@ -107,7 +108,7 @@ struct BlenderLight
 	/// Light Multiplier) and its colour's brightest channel c; zero for the other falloffs.
 	maxon::Float64 falloffCutoff = 0.0;
 	/// Metres, for Eevee only: Blender's custom distance (`use_custom_distance`, `cutoff_distance`)
-	/// that ends a translated falloff; 0 for none. Not sent when the Eevee settings are (eeveeSettings).
+	/// that ends a translated falloff; 0 for none. The Eevee settings' own custom distance wins while it is on.
 	maxon::Float64 eeveeCutoff = 0.0;
 
 	/// Area: a beam (0.5.0; Octane's spotlight distribution, scene/octane_light.cpp): what the light emits in a direction at the angle
@@ -158,8 +159,8 @@ struct BlenderLight
 };
 
 //----------------------------------------------------------------------------------------
-/// What Cinema 4D's standard light or Redshift light @p light is in Blender's terms (only the
-/// first block of BlenderLight is filled). Warnings go to @p writer when one is given.
+/// What Cinema 4D's standard light, Redshift light or Octane light @p light is in Blender's terms (what it
+/// fills: BlenderLight). Warnings go to @p writer when one is given.
 ///
 /// Cinema 4D's standard lights have no physical unit: at 100 % brightness a white diffuse
 /// surface facing the light renders as 1.0, at any distance unless a falloff is set. Blender
@@ -179,7 +180,9 @@ struct BlenderLight
 /// Approximated, each named in the console: "Spread" (Blender's profile fitted to Redshift's;
 /// Blender's edge is soft), the decays "None" and "Linear" (matched at one distance) and a
 /// cylinder (a sphere as bright from its side); not translated, named: a mesh shape, a texture,
-/// the spot's falloff curve, the sun's sky, portals and IES profiles.
+/// the spot's falloff curve, a sphere or cylinder seen by the camera, portals and IES profiles (an IES light
+/// is a point light of its own intensity, exposure and colour). A standard light's settings without a
+/// translation are named too (its Details, Visibility, Shadow and Noise tabs: NameStandardLightLimits).
 ///
 /// Shadows: a standard light always casts them, whatever its "Shadow" type, also
 /// "None", Cinema 4D's default (the Standard renderer casts none then); a Cycles Light tag's

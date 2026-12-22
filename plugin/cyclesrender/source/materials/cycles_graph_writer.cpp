@@ -211,7 +211,7 @@ public:
 
 	maxon::BaseArray<PlannedNode> nodes;
 	maxon::BaseArray<PlannedWire> wires;
-	maxon::Int output = NOTOK;          ///< the planned Material Output (a world's: its World Output)
+	maxon::Int output = NOTOK;          ///< the planned Material Output (a world's: its World Output); of several the first with something wired in
 
 private:
 	maxon::Result<void> Note(const maxon::String& text);
@@ -309,6 +309,28 @@ maxon::Result<void> GraphPlan::Make()
 		nodes.Append(std::move(node)) iferr_return;
 	}
 	Wires() iferr_return;
+	// A graph of a translation has one output. One read from a Cycles Render Scene can have several (Blender allows one
+	// per engine), and the first may stand unwired: the one that shows something counts.
+	auto isWired = [this](maxon::Int node) -> maxon::Bool
+	{
+		for (const PlannedWire& wire : wires)
+		{
+			if (wire.to == node)
+				return true;
+		}
+		return false;
+	};
+	if (output != NOTOK && !isWired(output))
+	{
+		for (maxon::Int i = output + 1; i < nodes.GetCount(); ++i)
+		{
+			if (nodes[i].definition == nodes[output].definition && isWired(i))
+			{
+				output = i;
+				break;
+			}
+		}
+	}
 	MaterialSettings() iferr_return;
 	Reads() iferr_return;
 	return maxon::OK;
@@ -636,7 +658,8 @@ maxon::Result<void> GraphPlan::Wires()
 	return maxon::OK;
 }
 
-// The material's own settings (the item's `props`) are settings of the Material Output here.
+// The material's own settings (the item's `props`) are settings of the Material Output here: of every one of them, since
+// the reader takes them from the output that counts for the engine that renders.
 maxon::Result<void> GraphPlan::MaterialSettings()
 {
 	iferr_scope;
@@ -659,7 +682,13 @@ maxon::Result<void> GraphPlan::MaterialSettings()
 				maxon::String(property->label))) iferr_return;
 			continue;
 		}
-		Set(nodes[output], property->identifier, fitted) iferr_return;
+		for (PlannedNode& node : nodes)
+		{
+			if (node.definition == nodes[output].definition)
+			{
+				Set(node, property->identifier, fitted) iferr_return;
+			}
+		}
 	}
 	return maxon::OK;
 }
@@ -781,9 +810,16 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 	{
 		if (image->origin == ImageInfo::ORIGIN::BAKED || image->origin == ImageInfo::ORIGIN::PIXELS)
 		{
-			// A file of this session: to the keeper, which answers where it lasts.
+			// A file of this session: to the keeper, which answers where it lasts. Once per picture, which several nodes can
+			// show (a baked bump is three Image Texture nodes of one).
 			maxon::String kept;
-			if (_options.keeper)
+			for (const KeptFile& known : _report.kept)
+			{
+				if (known.image == id)
+					kept = known.path;
+			}
+			const maxon::Bool again = kept.IsPopulated();
+			if (_options.keeper && !again)
 			{
 				const maxon::String suggested = KeptFileName(_translated.name, id, image->path);
 				kept = _options.keeper->Keep(*image, suggested) iferr_return;
@@ -791,11 +827,14 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 			if (kept.IsPopulated())
 			{
 				path = kept;
-				++_report.files;
-				KeptFile copy;
-				copy.image = id;
-				copy.path = kept;
-				_report.kept.Append(std::move(copy)) iferr_return;
+				if (!again)
+				{
+					++_report.files;
+					KeptFile copy;
+					copy.image = id;
+					copy.path = kept;
+					_report.kept.Append(std::move(copy)) iferr_return;
+				}
 			}
 			else
 			{
@@ -967,7 +1006,8 @@ maxon::Result<void> GraphPlan::Curves(PlannedNode& node, const JsonValue& value)
 			rounded = rounded || handle != "VECTOR"_s;
 			knots.Append(maxon::Vector2d((point.Item(0).Number() - areaMin.x) / size.x, (point.Item(1).Number() - areaMin.y) / size.y)) iferr_return;
 		}
-		if (rounded)
+		// (Two rounded points are a straight line in Blender too: a curve nobody touched.)
+		if (rounded && knots.GetCount() > 2)
 		{
 			Note(FormatString("curve @ of the @ node has rounded points, which the conversion writes as points joined by straight lines.",
 				maxon::String(property->label), NodeName(node))) iferr_return;
@@ -978,6 +1018,25 @@ maxon::Result<void> GraphPlan::Curves(PlannedNode& node, const JsonValue& value)
 		{
 			low = maxon::Vector2d(maxon::Min(low.x, knot.x), maxon::Min(low.y, knot.y));
 			high = maxon::Vector2d(maxon::Max(high.x, knot.x), maxon::Max(high.y, knot.y));
+		}
+		// The spline is flat outside its first and last knot, where Blender goes on in the slope of the curve's ends unless its
+		// "extend" says otherwise.
+		if (knots.GetCount() >= 2 && (extend.text.IsEmpty() || extend.text == "EXTRAPOLATED"_s))
+		{
+			maxon::Int first = 0;
+			maxon::Int last = 0;
+			for (maxon::Int k = 1; k < knots.GetCount(); ++k)
+			{
+				if (knots[k].x < knots[first].x)
+					first = k;
+				if (knots[k].x > knots[last].x)
+					last = k;
+			}
+			if (knots[first].x > low.x + 1.0e-4 || knots[last].x < high.x - 1.0e-4)
+			{
+				Note(FormatString("curve @ of the @ node ends inside its area; beyond its first and last point it is flat, where Blender goes on in the curve's slope.",
+					maxon::String(property->label), NodeName(node))) iferr_return;
+			}
 		}
 		PortValue curve;
 		curve.spline = maxon::SplineMapper::Create() iferr_return;

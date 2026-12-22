@@ -6,10 +6,12 @@
 For each node type that can be put into a material's node tree: its type name, its label,
 its colour tag, its input and output sockets (identifier, name, kind, default) and its own
 properties (the dropdowns and switches on the node itself), which of those settings show and hide
-which sockets, and the node's place in Blender's Add menu. tools\\make_nodes.py turns the
-file into the table the plugin builds its Cinema 4D nodes from.
+which sockets, and the node's place in Blender's Add menu; and the types Blender would not create in
+a material's node tree, with its reason. tools\\make_nodes.py turns the file into the table the plugin
+builds its Cinema 4D nodes from.
 """
 
+import itertools
 import json
 import sys
 
@@ -72,16 +74,20 @@ def describe(node):
             if prop.type in ("INT", "FLOAT"):
                 described["ui"] = number_ui(prop)
             entry["properties"].append(described)
-    entry["show"] = availability(node, entry)
+    entry["show"], entry["show_any"], entry["show_unclear"] = availability(node, entry)
     return entry
 
 
 def availability(node, entry):
-    """Which sockets a setting of the node shows and hides: {"in:<identifier>": {property: [values]}}.
+    """Which sockets a setting of the node shows and hides: {"in:<identifier>": {property: [values]}}, the
+    sockets of these that one of the settings shows by itself, and those neither reading describes.
 
     Blender switches sockets on and off with the dropdowns on the node (Mix: one set of inputs per
     data type). Each dropdown and switch is tried value by value, the others left at their defaults;
-    a socket no single setting brings up is looked for with two settings at once.
+    a socket no single setting brings up is looked for with two settings at once. Where several settings
+    act on one socket, every combination of them is tried: the socket shows when each has one of its values
+    (Voronoi Texture: Position), or when any has (Sky Texture: Vector, for the sky types without a sun disc
+    and for every type with the disc off).
     """
     def state():
         result = {"in:" + s.identifier: s.enabled for s in node.inputs}
@@ -134,8 +140,28 @@ def availability(node, entry):
                     break
             if socket in shown:
                 break
+    # Several settings on one socket: do all of them have to agree, or is one enough?
+    show_any, unclear = [], []
+    for socket, rule in shown.items():
+        if len(rule) < 2:
+            continue
+        combinations = list(itertools.product(*[choices[name] for name in rule]))
+        if len(combinations) > 2000:
+            unclear.append(socket)
+            continue
+        every = one = True
+        for values in combinations:
+            put(dict(zip(rule, values)))
+            enabled = bool(state().get(socket))
+            fits = [value in rule[name] for name, value in zip(rule, values)]
+            every = every and enabled == all(fits)
+            one = one and enabled == any(fits)
+        if one and not every:
+            show_any.append(socket)
+        elif not every:
+            unclear.append(socket)
     put({})
-    return shown
+    return shown, show_any, unclear
 
 
 def menus():
@@ -165,17 +191,19 @@ def main():
     material.use_nodes = True     # still needed in 5.2 for a node tree to exist
     tree = material.node_tree
     nodes = []
+    failed = {}
     for name in sorted(dir(bpy.types)):
         if not name.startswith("ShaderNode") or name in ("ShaderNode", "ShaderNodeTree", "ShaderNodeCustomGroup", "ShaderNodeGroup"):
             continue
         try:
             node = tree.nodes.new(name)
-        except Exception:   # noqa: BLE001  (not for this kind of tree, or abstract)
+        except Exception as error:   # noqa: BLE001  (not for this kind of tree, or abstract)
+            failed[name] = str(error)
             continue
         nodes.append(describe(node))
         tree.nodes.remove(node)
     with open(output, "w", encoding="utf-8") as file:
-        json.dump({"blender": bpy.app.version_string, "nodes": nodes, "menus": menus()}, file, indent=1)
+        json.dump({"blender": bpy.app.version_string, "nodes": nodes, "failed": failed, "menus": menus()}, file, indent=1)
     print("NODES", len(nodes))
 
 

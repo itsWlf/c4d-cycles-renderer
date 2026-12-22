@@ -80,8 +80,10 @@ class FrameBlock:
         if self.size != (width, height):
             self._resize(width, height)
         index = 1 - self.latest
-        self._seq[index] += 1
-        struct.pack_into("<Q", self.state, _BUFFER_SEQ[index], self._seq[index])  # odd: being written
+        # Odd: being written. Set, not counted up: a write that ended early (an error between begin() and end()) left it
+        # odd, and counting up would call this write finished and every later one unfinished.
+        self._seq[index] |= 1
+        struct.pack_into("<Q", self.state, _BUFFER_SEQ[index], self._seq[index])
         return index, self.buffers[index]
 
     def end(self, index):

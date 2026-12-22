@@ -105,9 +105,26 @@ void IprImageArea::SetFrame(Frame& frame, cinema::BaseDocument* doc, maxon::Floa
 	_cameraAspect = cameraAspect;
 	Convert(doc);
 	if (sizeChanged && _framed)
+	{
 		FrameImage();
-	else
-		Redraw();
+		return;
+	}
+	// The point in the middle of the area is given in pixels of the frame: the same place in the new one.
+	// (@p frame holds the previous frame now.)
+	if (sizeChanged && frame.width > 0 && frame.height > 0)
+	{
+		_centerX *= maxon::Float64(_frame.width) / maxon::Float64(frame.width);
+		_centerY *= maxon::Float64(_frame.height) / maxon::Float64(frame.height);
+	}
+	Redraw();
+}
+
+void IprImageArea::FollowColours(cinema::BaseDocument* doc)
+{
+	if (!doc || !_display || _transform.IsCurrent(doc))
+		return;
+	Convert(doc);
+	Redraw();
 }
 
 // The view transform is an arbitrary colour-to-colour function and far too slow to call per
@@ -116,7 +133,7 @@ void IprImageArea::SetFrame(Frame& frame, cinema::BaseDocument* doc, maxon::Floa
 static const maxon::Int LUT_SIZE = 48;
 static const maxon::Float32 LUT_SCALE = 512.0f;					// resolution near black
 static const maxon::Float32 LUT_MAX_VALUE = 32.0f;				// brighter scene values clip
-static const maxon::Float32 LUT_LOG_RANGE = 13.9999120f;	// log2(LUT_MAX_VALUE * LUT_SCALE + 1)
+static const maxon::Float32 LUT_LOG_RANGE = 14.0000881f;	// log2(LUT_MAX_VALUE * LUT_SCALE + 1)
 
 // Scene value -> position 0..1 along one axis of the table.
 static inline maxon::Float32 LutPosition(maxon::Float32 value)
@@ -134,37 +151,68 @@ DisplayTransform::~DisplayTransform()
 		DeleteObj(_converter);
 }
 
-maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc, maxon::Bool report)
+namespace
 {
-	iferr_scope;
+/// What a document's colour settings ask of the display.
+struct DisplaySettings
+{
+	maxon::Bool ocio = false;			///< the document's OCIO view transform
+	maxon::Bool curve = false;		///< "Basic": the sRGB curve
+	RedshiftViewChoice redshift;	///< Redshift's view before that curve
+	maxon::String key;						///< all of it, to tell whether a table still fits
+};
+}
 
+static DisplaySettings ReadDisplaySettings(cinema::BaseDocument* doc)
+{
+	DisplaySettings settings;
 	// Without a document: as for "Basic" colour management with Linear Workflow, which is what
 	// this did for every document without OCIO before.
 	const DocumentColors colors(doc);
-	const maxon::Bool ocio = doc && colors.IsOcio();
+	settings.ocio = doc && colors.IsOcio();
 	// "Basic" colour management: the frame holds the numbers Cinema 4D calculates with. The
 	// Picture Viewer shows a final frame of them through the sRGB curve with Linear Workflow on
 	// and as they are with it off (measured); the window does the same.
-	const maxon::Bool curve = !doc || colors.CurveOnScreen();
+	settings.curve = !doc || colors.CurveOnScreen();
 	// Redshift's view before that curve, as a final frame of the document gets it (redshift_view.h).
-	const RedshiftViewChoice redshift = doc && !ocio && curve ? GetRedshiftView(doc, GetDocumentRenderSettings(doc)) : RedshiftViewChoice();
+	if (doc && !settings.ocio && settings.curve)
+		settings.redshift = GetRedshiftView(doc, GetDocumentRenderSettings(doc));
 
-	// Rebuild only when the document's colour settings changed.
-	maxon::String key = curve ? "srgb"_s : "plain"_s;
-	if (ocio)
+	settings.key = settings.curve ? "srgb"_s : "plain"_s;
+	if (settings.ocio)
 	{
 		maxon::CString render;
 		maxon::CString display;
 		maxon::CString view;
 		maxon::CString thumbnails;
 		doc->GetActiveOcioColorSpacesNames(render, display, view, thumbnails);
-		key = FormatString("@|@|@", render, display, view);
+		// (With the configuration: two of them can use the same names. Asked for through a const document, which hands
+		// out its settings for reading only.)
+		const cinema::BaseDocument* const reading = doc;
+		settings.key = FormatString("@|@|@|@", render, display, view, reading->GetDataInstanceRef().GetFilename(cinema::DOCUMENT_OCIO_CONFIG).GetString());
 	}
-	else if (redshift.acts)
+	else if (settings.redshift.acts)
 	{
-		key = "redshift|"_s + redshift.Key();
+		settings.key = "redshift|"_s + settings.redshift.Key();
 	}
-	if (key == _key && _lut.GetCount() == LUT_SIZE * LUT_SIZE * LUT_SIZE)
+	return settings;
+}
+
+maxon::Bool DisplayTransform::IsCurrent(cinema::BaseDocument* doc) const
+{
+	return ReadDisplaySettings(doc).key == _key;
+}
+
+maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc, maxon::Bool report)
+{
+	iferr_scope;
+
+	const DisplaySettings settings = ReadDisplaySettings(doc);
+	const maxon::Bool ocio = settings.ocio;
+	const maxon::Bool curve = settings.curve;
+	const RedshiftViewChoice& redshift = settings.redshift;
+	// Rebuild only when the document's colour settings changed.
+	if (settings.key == _key && _lut.GetCount() == LUT_SIZE * LUT_SIZE * LUT_SIZE)
 		return maxon::OK;
 
 	_lut.Resize(LUT_SIZE * LUT_SIZE * LUT_SIZE) iferr_return;
@@ -185,6 +233,8 @@ maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc, maxon::B
 	{
 		iferr (_converter = InitOcioConverter(doc, _converter))
 			_converter = nullptr;
+		if (!_converter && report)
+			ApplicationOutput("Cycles Render IPR: the document's OCIO view transform could not be set up; the picture is shown with the sRGB curve instead.");
 	}
 	maxon::Bool viewed = false;
 	if (redshift.acts)
@@ -212,7 +262,7 @@ maxon::Result<void> DisplayTransform::Update(cinema::BaseDocument* doc, maxon::B
 		for (cinema::Vector32& color : _lut)
 			color = cinema::Vector32(LinearToSrgb(color.x), LinearToSrgb(color.y), LinearToSrgb(color.z));
 	}
-	_key = key;
+	_key = settings.key;
 	return maxon::OK;
 }
 
@@ -340,9 +390,9 @@ cinema::BaseBitmap* CreateFrameBitmap(const Frame& frame, maxon::Int32 x0, maxon
 		maxon::Bool viewed = false;
 		if (choice.acts)
 		{
+			// The picture then goes out as a render without Redshift's view.
 			iferr (redshift.Prepare(choice))
-			{
-			}
+				ApplicationOutput("Cycles Render IPR: @", err.GetMessage());
 			viewed = redshift.IsReady();
 		}
 		for (maxon::Int32 y = 0; y < height; ++y)

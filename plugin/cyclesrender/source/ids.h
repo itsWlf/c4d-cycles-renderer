@@ -49,7 +49,7 @@ static const cinema::Int32 ID_OBJECT_TAG = 1073899;
 static const cinema::Int32 ID_CYCLES_MATERIAL = 1073908;
 
 /// The command "Cycles World Material": a material of Cycles nodes set up as a world, for the Cycles
-/// Environment's Material type (materials/cycles_material.h). Issued by the maintainer, 2026-11-23.
+/// Environment's Material type (materials/cycles_material.h).
 static const cinema::Int32 ID_CYCLES_WORLD_MATERIAL = 1074759;
 
 /// The "Cycles Native Material": a material edited in Blender's own Shader Editor and kept as
@@ -71,8 +71,7 @@ static const cinema::Int32 ID_LIGHT_TAG = 1073986;
 /// The "Cycles Light" object: a light with Blender's own types and settings
 /// (lights/light_object.h). Stored in scene files.
 static const cinema::Int32 ID_LIGHT_OBJECT = 1073987;
-/// The "Cycles Fog" object: a box that renders as a volume (objects/fog_object.h). The maintainer
-/// calls it "Cycles Fog Object". Stored in scene files.
+/// The "Cycles Fog" object: a box that renders as a volume (objects/fog_object.h). Stored in scene files.
 static const cinema::Int32 ID_FOG_OBJECT = 1073988;
 /// The "Cycles Environment" object: the world's colour, sky texture or HDRI (objects/environment_object.h).
 /// Stored in scene files.
@@ -85,24 +84,22 @@ static const cinema::Int32 ID_SCATTER_OBJECT = 1074728;
 /// Stored in scene files.
 static const cinema::Int32 ID_PROXY_OBJECT = 1074729;
 
-/// The "Cycles Splat" object (0.4.0; objects/splat_object.h): names a Gaussian splat file (.ply, .spz, .splat), which
-/// Blender 5.3 and newer render at the object's place. Stored in scene files. Issued by the maintainer, 2026-12-09 ("The ID
-/// for the Cycles Splat object is 1075995").
+/// The "Cycles Splat" object (objects/splat_object.h): names a Gaussian splat file (.ply, .spz, .splat), which
+/// Blender 5.3 and newer render at the object's place. Stored in scene files.
 static const cinema::Int32 ID_SPLAT_OBJECT = 1075995;
 
 /// The command "Cycles Camera": adds a camera with a Cycles Camera tag, as the IPR window's menu
 /// "Objects" does (ipr/ipr_add.h). Listed in the plugin's submenu of the Extensions menu
-/// (plugin_menu.h). Issued by the maintainer, 2026-11-24.
+/// (plugin_menu.h).
 static const cinema::Int32 ID_CAMERA_COMMAND = 1074797;
 
 /// The scene saver "Blender (*.blend)" of Cinema 4D's File > Export (scene/blend_saver.h): the document as a .blend
 /// file, written by a Blender of its own. It has a description of its own (its options, res/description/
-/// fcyclesblendexport), so it cannot share an id with another hook that has one. Issued by the maintainer, 2026-12-03.
+/// fcyclesblendexport), so it cannot share an id with another hook that has one.
 static const cinema::Int32 ID_BLEND_SAVER = 1075613;
 
-/// The four convert commands (0.4.0; materials/convert_command.h), issued by the maintainer on 2026-12-03 as
-/// proposed: each a command of its own, so that each can have a shortcut and a place in a palette (commands are one plugin
-/// type: two cannot share an id). The menus list those that are registered (GetConvertCommandIds).
+/// The four convert commands (materials/convert_command.h): each a command of its own, so that each can have a shortcut
+/// and a place in a palette (commands are one plugin type: two cannot share an id). The menus list those that are registered (GetConvertCommandIds).
 /// "Convert to Cycles Material": the materials selected in the Material Manager (Standard, Redshift, Standard node and Octane
 /// materials) each converted to a new material of Cycles nodes beside it.
 static const cinema::Int32 ID_CONVERT_TO_CYCLES_MATERIAL = 1075614;
@@ -113,28 +110,25 @@ static const cinema::Int32 ID_CONVERT_TO_REDSHIFT_MATERIAL = 1075615;
 /// Mix material and its parts) (materials/convert_from_cycles.h, octane_writer.h).
 static const cinema::Int32 ID_CONVERT_TO_OCTANE_MATERIAL = 1075616;
 /// "Convert to Standard Node Material": a material of Cycles nodes converted to a node material of Cinema 4D's Standard node
-/// space (not registered yet).
+/// space.
 static const cinema::Int32 ID_CONVERT_TO_STANDARD_NODE_MATERIAL = 1075617;
 
 /// The command "Viewport IPR" (0.4.0; ipr/viewport_ipr.h): starts the IPR in the view it is called for (the active
 /// view), or stops it there; its submenu holds pause, the engine, the pass and "Show in Window" as entries of the same id
 /// (CommandData::GetSubContainer), which need none of their own. In the menu "Cycles" of every view's menu bar, the Extensions
 /// menu's "Cycles Render" submenu and the IPR window's menu "Viewport". Registered only while the viewport IPR is available
-/// (prefs/settings.h, IsViewportIprAvailable: not in a released build). Issued by the maintainer, 2026-12-08 ("PluginID to
-/// start and stop the render").
+/// (prefs/settings.h, IsViewportIprAvailable: not in a released build).
 static const cinema::Int32 ID_VIEWPORT_IPR_COMMAND = 1075933;
 
 /// The command "Create Cycles Proxy" (0.4.0; objects/proxy_command.h): the selected objects, with what is below them and the
 /// materials they use, written into a .blend file by a Blender of its own, and a Cycles Proxy linked to that file put where they
 /// were, the originals switched off, in one undo step. In the menus "Cycles" (main menu bar, views' menu bar), the Extensions
-/// menu's "Cycles Render" submenu and the IPR window's File menu. Issued by the maintainer, 2026-12-08 ("Here is a plugin ID for
-/// the create Proxy command: 1075943").
+/// menu's "Cycles Render" submenu and the IPR window's File menu.
 static const cinema::Int32 ID_CREATE_PROXY_COMMAND = 1075943;
 
 /// The scene loader "Cycles Render Scene (*.crs)" (0.4.0; scene/crs_loader.h): Cinema 4D's File > Open and Merge open the
 /// file Blender's File > Export > "Cycles Render Scene (.crs)" writes (protocol/protocol.md, "A Cycles Render Scene file") and
-/// build the document from it. For the loader only. It has no description (no options). Issued by the maintainer, 2026-12-08
-/// ("Here's a pluginID 1075944").
+/// build the document from it. For the loader only. It has no description (no options).
 static const cinema::Int32 ID_CRS_LOADER = 1075944;
 
 /// The scene hook that tells the IPR the document was evaluated during a modal loop

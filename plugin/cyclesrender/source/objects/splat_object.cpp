@@ -55,9 +55,27 @@ class SplatObject : public cinema::ObjectData
 public:
 	static cinema::NodeData* Alloc() { return NewObjClear(SplatObject); }
 
+	// A file's sample as the viewport draws it, in the object's axes and document units. Never changed once a stand-in
+	// that refers to it is published.
+	struct PlacedSample
+	{
+		maxon::Int64 count = 0;                       // the splats in the frame's file
+		maxon::Int32 shDegree = 0;                    // the degree of its harmonics
+		maxon::String problem;                        // why there is no sample of it, or empty
+		maxon::BaseArray<cinema::Vector32> points;    // the sample in the object's axes and document units
+		maxon::BaseArray<maxon::Float32> colors;      // linear values for the viewport, three per point
+		maxon::Float32 firstColor[3] = { 0.0f, 0.0f, 0.0f };   // the first point's colour as the file has it (a display value)
+		cinema::Vector centre;                        // the box, in the object's axes and document units
+		cinema::Vector radius;
+		maxon::Bool ownBox = false;                   // the box is the sample's (false: the default cube)
+
+		PlacedSample() = default;
+		MAXON_DISALLOW_COPY_AND_ASSIGN(PlacedSample);
+	};
+
 	// What the viewport and the Attribute Manager show of the file of the document's frame: read when it is first asked
 	// for, kept until the object names another file or the file changes. Copies of the object (undo, a render's
-	// document) read their own when they are asked, which a render's never is.
+	// document) read their own when they are asked, which a render's never is. Never changed once it is published.
 	struct StandIn
 	{
 		maxon::Bool found = false;                    // a file is chosen and the frame's was found
@@ -68,17 +86,16 @@ public:
 		maxon::Int32 last = 0;
 		maxon::Int listed = 0;                        // the files there are of the sequence
 		maxon::Int inRange = 0;                       // those of them within the range
-		maxon::Int64 count = 0;                       // the splats in the frame's file
-		maxon::Int32 shDegree = 0;                    // the degree of its harmonics
-		maxon::String problem;                        // why there is no sample of it, or empty
-		maxon::BaseArray<cinema::Vector32> points;    // the sample in the object's axes and document units
-		maxon::BaseArray<maxon::Float32> colors;      // linear values for the viewport, three per point
-		maxon::Float32 firstColor[3] = { 0.0f, 0.0f, 0.0f };   // the first point's colour as the file has it (a display value)
-		cinema::Vector centre;                        // the box, in the object's axes and document units
-		cinema::Vector radius;
-		maxon::Bool ownBox = false;                   // the box is the sample's (false: the default cube)
 		maxon::Int kept = 0;                          // the samples kept (the files of a sequence shown so far)
+		maxon::Int reads = 0;                         // how often this object read a file since it was made
+		maxon::StrongRef<const PlacedSample> sample;  // the points and the box; always set in a published stand-in
+
+		StandIn() = default;
+		MAXON_DISALLOW_COPY_AND_ASSIGN(StandIn);
 	};
+
+	// A stand-in as a reader holds it: whole and alive while held, whatever another thread reads meanwhile.
+	using StandInRef = maxon::StrongRef<const StandIn>;
 
 	// The sample of one file, as kept.
 	struct KeptSample
@@ -89,137 +106,20 @@ public:
 		maxon::Int64 used = 0;                        // when it was last shown (a counter)
 	};
 
-	// The stand-in for the object as it is now, at its document's frame. Three costs, each paid as seldom as it can be:
-	// - Nothing at all (a redraw): the object's data counter, its document and the frame are as at the last call, and
-	//   the last look at the disk is younger than SPLAT_CHECK_INTERVAL.
-	// - Another frame of a sequence, nothing else changed: the frame's file is looked for (its name is the named file's
-	//   with another number) and its sample is taken from those kept; only a file not shown before is read. Playing or
-	//   scrubbing through a sequence so reads each file once, and not again on the way back.
-	// - The object changed, or the interval is over: the folder is listed again for a sequence, the date of the frame's
-	//   file is looked at, and the file is read when its name, its date or the number of points asked for is another
-	//   than at its last read.
-	// The caller holds no lock: it uses what is returned before it calls again (the viewport and the Attribute Manager
-	// call from the main thread).
-	const StandIn& GetStandIn(const cinema::BaseObject* op) const
+	// The stand-in for the object as it is now, at its document's frame. Any thread may ask: Cinema 4D draws on a
+	// drawing thread while the main thread asks for the status lines (docs/reference/c4d-sdk.md). One thread at a time
+	// looks at the disk; another that asks meanwhile does not wait for it (a large file takes seconds) and gets the last
+	// stand-in published, which is an empty reference when there was none yet.
+	StandInRef GetStandIn(const cinema::BaseObject* op) const
 	{
-		maxon::ScopedLock guard(_lock);
-		const cinema::BaseDocument* const doc = op->GetDocument();
-		const maxon::UInt32 dirty = op->GetDirty(cinema::DIRTYFLAGS::DATA);
-		const maxon::Int32 now = cinema::GeGetTimer();
-		const maxon::Int32 frame = doc ? doc->GetTime().GetFrame(doc->GetFps()) : 0;
-		// `looked`: nothing but the frame can have changed since the disk was last looked at.
-		const maxon::Bool looked = _valid && dirty == _dirty && doc == _doc && maxon::UInt32(now - _checked) < maxon::UInt32(SPLAT_CHECK_INTERVAL);
-		if (looked && frame == _frame)
-			return _standIn;
-		_frame = frame;
-		if (!looked)
+		if (_updateLock.AttemptLock())
 		{
-			_dirty = dirty;
-			_doc = doc;
-			_checked = now;
+			finally { _updateLock.Unlock(); };
+			iferr (Update(op))
+				_valid = false; // Out of memory: the stand-in before stays, and the next call looks again.
 		}
-		const cinema::BaseContainer& data = op->GetDataInstanceRef();
-		const cinema::Filename named = data.GetFilename(CYCLESSPLAT_FILE);
-		const SplatSequence sequence = ReadSplatSequence(op);
-		const maxon::Int32 limit = maxon::ClampValue(data.GetInt32(CYCLESSPLAT_DISPLAY_COUNT, SPLAT_DEFAULT_DISPLAY_COUNT), maxon::Int32(100), maxon::Int32(1000000));
-		// The samples kept are those of this file name, this document folder and this number of points.
-		const maxon::String keptFor = FormatString("@|@|@", named.GetString(), doc ? doc->GetDocumentPath().GetString() : maxon::String(), limit);
-		maxon::Bool list = !looked || !_valid;
-		if (!_valid || !(keptFor == _keptFor))
-		{
-			_kept.Reset();
-			_keptFor = keptFor;
-			list = true;
-		}
-		if (list)
-		{
-			_numbers.Flush();
-			if (sequence.on)
-			{
-				iferr (ListSplatSequence(named, doc, _numbers))
-					_numbers.Flush();
-			}
-		}
-		_valid = true;
-
-		StandIn& standIn = _standIn;
-		const maxon::Bool has = FindSplatFrameFile(named, sequence, doc, standIn.file, sequence.on ? &_numbers : nullptr);
-		standIn.chosen = named.IsPopulated();
-		standIn.found = has;
-		standIn.sequence = sequence.on;
-		standIn.first = maxon::Min(sequence.first, sequence.last);
-		standIn.last = maxon::Max(sequence.first, sequence.last);
-		standIn.listed = _numbers.GetCount();
-		standIn.inRange = 0;
-		for (const maxon::Int32 number : _numbers)
-			standIn.inRange += number >= standIn.first && number <= standIn.last ? 1 : 0;
-
-		// The frame's sample: one kept, or read now.
-		const SplatSample* sample = &_none;
-		maxon::String placed;
-		if (has)
-		{
-			const maxon::String path = standIn.file.found.GetString();
-			maxon::Int at = NOTOK;
-			for (maxon::Int i = 0; i < _kept.GetCount() && at == NOTOK; ++i)
-				at = _kept[i].path == path ? i : NOTOK;
-			// A kept file's date is looked at only with the object's other looks at the disk, never for a frame alone.
-			const maxon::String stamp = at != NOTOK && looked ? _kept[at].stamp : ProxyFileStamp(standIn.file.found);
-			if (at != NOTOK && !(_kept[at].stamp == stamp))
-			{
-				_kept.Erase(at) iferr_ignore("Erasing an element of the array cannot fail.");
-				at = NOTOK;
-			}
-			if (at == NOTOK)
-			{
-				KeptSample read;
-				read.path = path;
-				read.stamp = stamp;
-				iferr (ReadSplatSample(standIn.file.found, limit, read.sample))
-					read.sample.problem = "The file could not be read: out of memory."_s;
-				++_reads;
-				maxon::Bool appended = true;
-				iferr (_kept.Append(std::move(read)))
-					appended = false;
-				if (appended)
-					at = _kept.GetCount() - 1;
-				else
-					_kept.Reset();
-			}
-			if (at != NOTOK)
-			{
-				_kept[at].used = ++_clock;
-				// Over the limit: the longest unused goes, never the one shown.
-				maxon::Int points = 0;
-				for (const KeptSample& kept : _kept)
-					points += kept.sample.points.GetCount();
-				while (_kept.GetCount() > 1 && (points > SPLAT_KEPT_POINTS || _kept.GetCount() > SPLAT_KEPT_FILES))
-				{
-					maxon::Int oldest = at == 0 ? 1 : 0;
-					for (maxon::Int i = 0; i < _kept.GetCount(); ++i)
-						oldest = i != at && _kept[i].used < _kept[oldest].used ? i : oldest;
-					points -= _kept[oldest].sample.points.GetCount();
-					_kept.Erase(oldest) iferr_ignore("Erasing an element of the array cannot fail.");
-					at -= oldest < at ? 1 : 0;
-				}
-				sample = &_kept[at].sample;
-				placed = FormatString("@|@", path, stamp);
-			}
-		}
-		standIn.kept = _kept.GetCount();
-		// Put into the object's axes only when the sample, the conversion or the unit is another.
-		const maxon::Int32 conversion = data.GetInt32(CYCLESSPLAT_CONVERSION, CYCLESSPLAT_CONVERSION_NONE);
-		const maxon::Float64 unit = GetSplatUnit(doc);
-		placed = FormatString("@|@|@|@", placed, limit, conversion, unit);
-		if (!(placed == _placed))
-		{
-			_placed = placed;
-			standIn.count = sample->count;
-			standIn.shDegree = sample->shDegree;
-			standIn.problem = sample->problem;
-			Place(standIn, *sample, GetSplatTurn(conversion), unit);
-		}
-		return standIn;
+		maxon::ScopedLock guard(_publishLock);
+		return _published;
 	}
 
 	virtual cinema::Bool Init(cinema::GeListNode* node, cinema::Bool isCloneInit) override
@@ -268,7 +168,7 @@ public:
 		}
 		if (parameter == CYCLESSPLAT_NOTE)
 		{
-			data = cinema::GeData("Rendered by Blender 5.3 and newer; an older Blender shows nothing of it."_s);
+			data = cinema::GeData("Blender 5.3 and newer render the splats; an older Blender does not show them."_s);
 			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 			return true;
 		}
@@ -365,20 +265,24 @@ public:
 	// The box: what framing, selection and the view's clipping go by.
 	virtual void GetDimension(const cinema::BaseObject* op, cinema::Vector* mp, cinema::Vector* rad) const override
 	{
-		const StandIn& standIn = GetStandIn(op);
-		*mp = standIn.centre;
-		*rad = standIn.radius;
+		const StandInRef standIn = GetStandIn(op);
+		*mp = standIn ? standIn->sample->centre : cinema::Vector(0.0);
+		*rad = standIn ? standIn->sample->radius : cinema::Vector(0.0);
 	}
 
 	virtual cinema::DRAWRESULT Draw(cinema::BaseObject* op, cinema::DRAWPASS drawpass, cinema::BaseDraw* bd, cinema::BaseDrawHelp* bh) override
 	{
 		if (drawpass != cinema::DRAWPASS::OBJECT && drawpass != cinema::DRAWPASS::HIGHLIGHTS)
 			return SUPER::Draw(op, drawpass, bd, bh);
-		const StandIn& standIn = GetStandIn(op);
+		// Held for the whole call: another thread may publish the next one meanwhile.
+		const StandInRef standIn = GetStandIn(op);
+		if (!standIn)
+			return cinema::DRAWRESULT::SKIP;
+		const PlacedSample& sample = *standIn->sample;
 		const cinema::BaseContainer& data = op->GetDataInstanceRef();
 		const maxon::Int32 display = data.GetInt32(CYCLESSPLAT_DISPLAY, CYCLESSPLAT_DISPLAY_POINTS_AND_BOX);
 		// The box is drawn where it is asked for, where there are no points to draw, and as the highlight of a selected object.
-		const maxon::Bool points = display != CYCLESSPLAT_DISPLAY_BOX && standIn.points.IsPopulated();
+		const maxon::Bool points = display != CYCLESSPLAT_DISPLAY_BOX && sample.points.IsPopulated();
 		const maxon::Bool box = display != CYCLESSPLAT_DISPLAY_POINTS || !points || drawpass == cinema::DRAWPASS::HIGHLIGHTS;
 		if (drawpass == cinema::DRAWPASS::HIGHLIGHTS)
 		{
@@ -396,12 +300,12 @@ public:
 		if (points && drawpass == cinema::DRAWPASS::OBJECT)
 		{
 			bd->SetPointSize(maxon::ClampValue(data.GetFloat(CYCLESSPLAT_DISPLAY_POINT_SIZE, 2.0), 1.0, 16.0));
-			bd->DrawPointArray(maxon::Int32(standIn.points.GetCount()), standIn.points.GetFirst(), standIn.colors.GetFirst(), 3);
+			bd->DrawPointArray(maxon::Int32(sample.points.GetCount()), sample.points.GetFirst(), sample.colors.GetFirst(), 3);
 		}
 		if (box)
 		{
-			const cinema::Vector c = standIn.centre;
-			const cinema::Vector h = standIn.radius;
+			const cinema::Vector c = sample.centre;
+			const cinema::Vector h = sample.radius;
 			// The twelve edges: from each corner on the -X side along X, and the two squares at -X and +X.
 			for (maxon::Int side = 0; side < 2; ++side)
 			{
@@ -424,63 +328,200 @@ public:
 	}
 
 	// The Attribute Manager's line: what the file of the frame holds, or why nothing of it is shown here.
-	static maxon::String StatusText(const StandIn& standIn)
+	static maxon::String StatusText(const StandInRef& standIn)
 	{
-		if (!standIn.chosen)
+		if (!standIn)
+			return "The file is being read."_s;
+		const PlacedSample& sample = *standIn->sample;
+		if (!standIn->chosen)
 			return "No file chosen."_s;
-		if (standIn.file.outside)
+		if (standIn->file.outside)
 			return "No file at this frame."_s;
-		if (!standIn.found)
-			return standIn.file.sequence ? "The frame's file was not found."_s : "The file was not found."_s;
-		if (standIn.problem.IsPopulated() && standIn.count <= 0)
-			return standIn.problem + " It is drawn as a box."_s;
-		const maxon::String holds = FormatString("@ splats, harmonics of degree @", GroupedDigits(standIn.count), standIn.shDegree);
-		if (standIn.problem.IsPopulated())
-			return holds + ". "_s + standIn.problem + " It is drawn as a box."_s;
-		return holds + FormatString("; @ shown as points.", GroupedDigits(standIn.points.GetCount()));
+		if (!standIn->found)
+			return standIn->file.sequence ? "The frame's file was not found."_s : "The file was not found."_s;
+		if (sample.problem.IsPopulated() && sample.count <= 0)
+			return sample.problem + " It is drawn as a box."_s;
+		const maxon::String holds = FormatString("@ splats, harmonics of degree @", GroupedDigits(sample.count), sample.shDegree);
+		if (sample.problem.IsPopulated())
+			return holds + ". "_s + sample.problem + " It is drawn as a box."_s;
+		return holds + FormatString("; @ shown as points.", GroupedDigits(sample.points.GetCount()));
 	}
 
 	// The sequence's line: how many of its files are there, and which the document's frame shows.
-	static maxon::String SequenceText(const StandIn& standIn)
+	static maxon::String SequenceText(const StandInRef& standIn)
 	{
-		if (!standIn.sequence || !standIn.chosen)
+		if (!standIn || !standIn->sequence || !standIn->chosen)
 			return maxon::String();
-		const SplatFrameFile& file = standIn.file;
+		const SplatFrameFile& file = standIn->file;
 		if (file.unnumbered)
 			return "The file's name has no frame number: it is shown at every frame."_s;
-		maxon::String text = FormatString("@ of @ files found, @ to @", standIn.inRange, maxon::Int64(standIn.last) - standIn.first + 1, standIn.first, standIn.last);
-		if (standIn.listed > standIn.inRange)
-			text += FormatString(" (@ more outside the range)", standIn.listed - standIn.inRange);
+		maxon::String text = FormatString("@ of @ files found, @ to @", standIn->inRange, maxon::Int64(standIn->last) - standIn->first + 1, standIn->first, standIn->last);
+		if (standIn->listed > standIn->inRange)
+			text += FormatString(" (@ more outside the range)", standIn->listed - standIn->inRange);
 		if (file.outside)
 			return text + FormatString(". Frame @ is outside the range: nothing is shown.", file.frame);
-		if (!standIn.found)
+		if (!standIn->found)
 			return text + FormatString(". Frame @: @ was not found, nothing is shown.", file.frame, file.named.GetFileString());
 		if (file.held)
 			return text + FormatString(". Frame @: @ was not found, @ is held.", file.frame, file.named.GetFileString(), file.found.GetFileString());
 		return text + FormatString(". Frame @ shows @.", file.frame, file.found.GetFileString());
 	}
 
-	maxon::Int GetReadCount() const { return _reads; }
-
 private:
+	// Brings the published stand-in up to date. Called with _updateLock held. Three costs, each paid as seldom as it can be:
+	// - Nothing at all (a redraw): the object's data counter, its document and the frame are as at the last call, and
+	//   the last look at the disk is younger than SPLAT_CHECK_INTERVAL.
+	// - Another frame of a sequence, nothing else changed: the frame's file is looked for (its name is the named file's
+	//   with another number) and its sample is taken from those kept; only a file not shown before is read. Playing or
+	//   scrubbing through a sequence so reads each file once, and not again on the way back.
+	// - The object changed, or the interval is over: the folder is listed again for a sequence, the date of the frame's
+	//   file is looked at, and the file is read when its name, its date or the number of points asked for is another
+	//   than at its last read.
+	maxon::Result<void> Update(const cinema::BaseObject* op) const
+	{
+		iferr_scope;
+		const cinema::BaseDocument* const doc = op->GetDocument();
+		const maxon::UInt32 dirty = op->GetDirty(cinema::DIRTYFLAGS::DATA);
+		const maxon::Int32 now = cinema::GeGetTimer();
+		const maxon::Int32 frame = doc ? doc->GetTime().GetFrame(doc->GetFps()) : 0;
+		// `looked`: nothing but the frame can have changed since the disk was last looked at.
+		const maxon::Bool looked = _valid && dirty == _dirty && doc == _doc && maxon::UInt32(now - _checked) < maxon::UInt32(SPLAT_CHECK_INTERVAL);
+		if (looked && frame == _frame)
+			return maxon::OK;
+		_frame = frame;
+		if (!looked)
+		{
+			_dirty = dirty;
+			_doc = doc;
+			_checked = now;
+		}
+		const cinema::BaseContainer& data = op->GetDataInstanceRef();
+		const cinema::Filename named = data.GetFilename(CYCLESSPLAT_FILE);
+		const SplatSequence sequence = ReadSplatSequence(op);
+		const maxon::Int32 limit = maxon::ClampValue(data.GetInt32(CYCLESSPLAT_DISPLAY_COUNT, SPLAT_DEFAULT_DISPLAY_COUNT), maxon::Int32(100), maxon::Int32(1000000));
+		// The samples kept are those of this file name, this document folder and this number of points.
+		const maxon::String keptFor = FormatString("@|@|@", named.GetString(), doc ? doc->GetDocumentPath().GetString() : maxon::String(), limit);
+		maxon::Bool list = !looked;
+		if (!_valid || !(keptFor == _keptFor))
+		{
+			_kept.Reset();
+			_keptFor = keptFor;
+			list = true;
+		}
+		if (list)
+		{
+			_numbers.Flush();
+			if (sequence.on)
+			{
+				iferr (ListSplatSequence(named, doc, _numbers))
+					_numbers.Flush();
+			}
+		}
+
+		maxon::StrongRef<StandIn> next = NewObj(StandIn) iferr_return;
+		const maxon::Bool has = FindSplatFrameFile(named, sequence, doc, next->file, sequence.on ? &_numbers : nullptr);
+		next->chosen = named.IsPopulated();
+		next->found = has;
+		next->sequence = sequence.on;
+		next->first = maxon::Min(sequence.first, sequence.last);
+		next->last = maxon::Max(sequence.first, sequence.last);
+		next->listed = _numbers.GetCount();
+		for (const maxon::Int32 number : _numbers)
+			next->inRange += number >= next->first && number <= next->last ? 1 : 0;
+
+		// The frame's sample: one kept, or read now.
+		const SplatSample* sample = &_none;
+		maxon::String placed;
+		if (has)
+		{
+			const maxon::String path = next->file.found.GetString();
+			maxon::Int at = NOTOK;
+			for (maxon::Int i = 0; i < _kept.GetCount() && at == NOTOK; ++i)
+				at = _kept[i].path == path ? i : NOTOK;
+			// A kept file's date is looked at only with the object's other looks at the disk, never for a frame alone.
+			const maxon::String stamp = at != NOTOK && looked ? _kept[at].stamp : ProxyFileStamp(next->file.found);
+			if (at != NOTOK && !(_kept[at].stamp == stamp))
+			{
+				_kept.Erase(at) iferr_ignore("Erasing an element of the array cannot fail.");
+				at = NOTOK;
+			}
+			if (at == NOTOK)
+			{
+				KeptSample read;
+				read.path = path;
+				read.stamp = stamp;
+				iferr (ReadSplatSample(next->file.found, limit, read.sample))
+					read.sample.problem = "The file could not be read: out of memory."_s;
+				++_reads;
+				maxon::Bool appended = true;
+				iferr (_kept.Append(std::move(read)))
+					appended = false;
+				if (appended)
+					at = _kept.GetCount() - 1;
+				else
+					_kept.Reset();
+			}
+			if (at != NOTOK)
+			{
+				_kept[at].used = ++_clock;
+				// Over the limit: the longest unused goes, never the one shown.
+				maxon::Int points = 0;
+				for (const KeptSample& kept : _kept)
+					points += kept.sample.points.GetCount();
+				while (_kept.GetCount() > 1 && (points > SPLAT_KEPT_POINTS || _kept.GetCount() > SPLAT_KEPT_FILES))
+				{
+					maxon::Int oldest = at == 0 ? 1 : 0;
+					for (maxon::Int i = 0; i < _kept.GetCount(); ++i)
+						oldest = i != at && _kept[i].used < _kept[oldest].used ? i : oldest;
+					points -= _kept[oldest].sample.points.GetCount();
+					_kept.Erase(oldest) iferr_ignore("Erasing an element of the array cannot fail.");
+					at -= oldest < at ? 1 : 0;
+				}
+				sample = &_kept[at].sample;
+				placed = FormatString("@|@", path, stamp);
+			}
+		}
+		next->kept = _kept.GetCount();
+		next->reads = _reads;
+		// Put into the object's axes only when the sample, the conversion or the unit is another; else the points placed
+		// before serve the new stand-in too.
+		const maxon::Int32 conversion = data.GetInt32(CYCLESSPLAT_CONVERSION, CYCLESSPLAT_CONVERSION_NONE);
+		const maxon::Float64 unit = GetSplatUnit(doc);
+		placed = FormatString("@|@|@|@", placed, limit, conversion, unit);
+		if (!_sample || !(placed == _placed))
+		{
+			maxon::StrongRef<PlacedSample> made = NewObj(PlacedSample) iferr_return;
+			made->count = sample->count;
+			made->shDegree = sample->shDegree;
+			made->problem = sample->problem;
+			Place(*made, *sample, GetSplatTurn(conversion), unit);
+			_sample = std::move(made);
+			_placed = placed;
+		}
+		next->sample = _sample;
+		_valid = true;
+		maxon::ScopedLock guard(_publishLock);
+		_published = std::move(next);
+		return maxon::OK;
+	}
+
 	// Puts the sample into the object's axes and document units, with the box around it; without a sample, the default cube.
-	static void Place(StandIn& standIn, const SplatSample& sample, const cinema::Matrix& turn, maxon::Float64 unit)
+	static void Place(PlacedSample& out, const SplatSample& sample, const cinema::Matrix& turn, maxon::Float64 unit)
 	{
 		const maxon::Int count = sample.points.GetCount();
-		standIn.ownBox = false;
 		for (maxon::Int channel = 0; channel < 3; ++channel)
-			standIn.firstColor[channel] = count > 0 ? sample.colors[channel] : 0.0f;
-		standIn.centre = cinema::Vector(0.0, 0.5 * SPLAT_DEFAULT_BOX, 0.0) * unit;
-		standIn.radius = cinema::Vector(0.5 * SPLAT_DEFAULT_BOX) * unit;
-		iferr (standIn.points.Resize(count))
+			out.firstColor[channel] = count > 0 ? sample.colors[channel] : 0.0f;
+		out.centre = cinema::Vector(0.0, 0.5 * SPLAT_DEFAULT_BOX, 0.0) * unit;
+		out.radius = cinema::Vector(0.5 * SPLAT_DEFAULT_BOX) * unit;
+		iferr (out.points.Resize(count))
 		{
-			standIn.points.Reset();
+			out.points.Reset();
 			return;
 		}
-		iferr (standIn.colors.Resize(count * 3))
+		iferr (out.colors.Resize(count * 3))
 		{
-			standIn.points.Reset();
-			standIn.colors.Reset();
+			out.points.Reset();
+			out.colors.Reset();
 			return;
 		}
 		if (count == 0)
@@ -489,17 +530,17 @@ private:
 		{
 			const cinema::Vector32& p = sample.points[i];
 			const cinema::Vector local = GetSplatLocalPoint(turn, unit, cinema::Vector(p.x, p.y, p.z));
-			standIn.points[i] = cinema::Vector32(maxon::Float32(local.x), maxon::Float32(local.y), maxon::Float32(local.z));
+			out.points[i] = cinema::Vector32(maxon::Float32(local.x), maxon::Float32(local.y), maxon::Float32(local.z));
 			// The file's colours are display values; the viewport draws linear ones.
 			for (maxon::Int channel = 0; channel < 3; ++channel)
-				standIn.colors[i * 3 + channel] = maxon::Float32(SrgbToLinear(sample.colors[i * 3 + channel]));
+				out.colors[i * 3 + channel] = maxon::Float32(SrgbToLinear(sample.colors[i * 3 + channel]));
 		}
 		// The box's corners turn with the points: a half turn and a mirror keep it a box along the axes.
 		const cinema::Vector a = GetSplatLocalPoint(turn, unit, sample.boxMin);
 		const cinema::Vector b = GetSplatLocalPoint(turn, unit, sample.boxMax);
-		standIn.centre = (a + b) * 0.5;
-		standIn.radius = cinema::Vector(maxon::Abs(b.x - a.x), maxon::Abs(b.y - a.y), maxon::Abs(b.z - a.z)) * 0.5;
-		standIn.ownBox = true;
+		out.centre = (a + b) * 0.5;
+		out.radius = cinema::Vector(maxon::Abs(b.x - a.x), maxon::Abs(b.y - a.y), maxon::Abs(b.z - a.z)) * 0.5;
+		out.ownBox = true;
 	}
 
 	// "Make Relative" and "Make Absolute": as the Cycles Proxy's buttons, in one undo step.
@@ -518,7 +559,14 @@ private:
 				doc->StartUndo();
 				doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, op);
 			}
+			// Another file sets the sequence's range (MSG_DESCRIPTION_POSTSETPARAMETER above). This is the same file under
+			// another path: a range set by hand stays.
+			cinema::BaseContainer& data = op->GetDataInstanceRef();
+			const maxon::Int32 first = data.GetInt32(CYCLESSPLAT_SEQUENCE_FIRST, 0);
+			const maxon::Int32 last = data.GetInt32(CYCLESSPLAT_SEQUENCE_LAST, 0);
 			op->SetParameter(CreateDescID(cinema::DescLevel(CYCLESSPLAT_FILE)), changed, cinema::DESCFLAGS_SET::USERINTERACTION);
+			data.SetInt32(CYCLESSPLAT_SEQUENCE_FIRST, first);
+			data.SetInt32(CYCLESSPLAT_SEQUENCE_LAST, last);
 			if (doc)
 				doc->EndUndo();
 			cinema::EventAdd();
@@ -571,14 +619,17 @@ private:
 		op->SetDirty(cinema::DIRTYFLAGS::DATA);
 	}
 
-	mutable maxon::Spinlock _lock;
-	mutable StandIn _standIn;
+	mutable maxon::Spinlock _publishLock;           // guards _published (held only to copy the reference)
+	mutable StandInRef _published;                  // the last stand-in made in full
+	mutable maxon::Spinlock _updateLock;            // held while the stand-in is looked after (Update); only ever tried, never waited for
+	// Read and written with _updateLock held.
 	mutable maxon::Bool _valid = false;
 	mutable maxon::BaseArray<KeptSample> _kept;     // the samples of the files shown so far (one file; a sequence: one per frame's file)
 	mutable maxon::String _keptFor;                 // the file named, the document's folder and the number of points they were read for
 	mutable maxon::BaseArray<maxon::Int32> _numbers; // a sequence's files there are, as last listed
 	mutable SplatSample _none;                      // the sample of no file
-	mutable maxon::String _placed;                  // what _standIn's points were made of: the file, its date, the number of points, the conversion, the unit
+	mutable maxon::StrongRef<const PlacedSample> _sample; // the points of the last stand-in
+	mutable maxon::String _placed;                  // what _sample was made of: the file, its date, the number of points, the conversion, the unit
 	mutable maxon::Int64 _clock = 0;                // counts the samples shown, for KeptSample::used
 	mutable maxon::UInt32 _dirty = 0;               // the object's data counter at the last look
 	mutable const cinema::BaseDocument* _doc = nullptr;
@@ -592,40 +643,41 @@ maxon::String DescribeSplat(cinema::BaseObject* op)
 	JsonWriter json;
 	json.BeginObject();
 	SplatObject* const splat = op && op->GetType() == ID_SPLAT_OBJECT ? op->GetNodeData<SplatObject>() : nullptr;
-	if (splat)
+	const SplatObject::StandInRef standIn = splat ? splat->GetStandIn(op) : SplatObject::StandInRef();
+	if (standIn)
 	{
-		const SplatObject::StandIn& standIn = splat->GetStandIn(op);
+		const SplatObject::PlacedSample& sample = *standIn->sample;
 		json.String("status", SplatObject::StatusText(standIn));
-		json.Int("count", standIn.count);
-		json.Int("sh_degree", standIn.shDegree);
-		json.String("problem", standIn.problem);
-		json.Int("shown", standIn.points.GetCount());
-		json.Int("reads", splat->GetReadCount());
-		json.Int("kept", standIn.kept);
-		json.String("file", standIn.file.found.GetFileString());
+		json.Int("count", sample.count);
+		json.Int("sh_degree", sample.shDegree);
+		json.String("problem", sample.problem);
+		json.Int("shown", sample.points.GetCount());
+		json.Int("reads", standIn->reads);
+		json.Int("kept", standIn->kept);
+		json.String("file", standIn->file.found.GetFileString());
 		json.BeginObject("sequence");
-		json.Bool("on", standIn.sequence);
+		json.Bool("on", standIn->sequence);
 		json.String("status", SplatObject::SequenceText(standIn));
-		json.Int("listed", standIn.listed);
-		json.Int("in_range", standIn.inRange);
-		json.Int("frame", standIn.file.frame);
-		json.Int("wanted", standIn.file.wanted);
-		json.Int("number", standIn.file.number);
-		json.Bool("held", standIn.file.held);
-		json.Bool("missing", standIn.file.missing);
-		json.Bool("outside", standIn.file.outside);
+		json.Int("listed", standIn->listed);
+		json.Int("in_range", standIn->inRange);
+		json.Int("frame", standIn->file.frame);
+		json.Int("wanted", standIn->file.wanted);
+		json.Int("number", standIn->file.number);
+		json.Bool("held", standIn->file.held);
+		json.Bool("missing", standIn->file.missing);
+		json.Bool("outside", standIn->file.outside);
 		json.EndObject();
-		const maxon::Float64 middle[3] = { standIn.centre.x, standIn.centre.y, standIn.centre.z };
-		const maxon::Float64 half[3] = { standIn.radius.x, standIn.radius.y, standIn.radius.z };
+		const maxon::Float64 middle[3] = { sample.centre.x, sample.centre.y, sample.centre.z };
+		const maxon::Float64 half[3] = { sample.radius.x, sample.radius.y, sample.radius.z };
 		json.BeginObject("box");
-		json.Bool("own", standIn.ownBox);
+		json.Bool("own", sample.ownBox);
 		json.Floats("centre", middle, 3);
 		json.Floats("radius", half, 3);
 		json.EndObject();
-		if (standIn.points.IsPopulated())
+		if (sample.points.IsPopulated())
 		{
-			const cinema::Vector32& p = standIn.points[0];
-			const maxon::Float64 first[6] = { p.x, p.y, p.z, standIn.firstColor[0], standIn.firstColor[1], standIn.firstColor[2] };
+			const cinema::Vector32& p = sample.points[0];
+			const maxon::Float64 first[6] = { p.x, p.y, p.z, sample.firstColor[0], sample.firstColor[1], sample.firstColor[2] };
 			json.Floats("first", first, 6);
 		}
 	}

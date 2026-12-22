@@ -24,7 +24,7 @@ maxon::Vector GetCyclesPropertyVector(const CyclesProperty& property)
 {
 	maxon::Vector result;
 	maxon::Int index = 0;
-	iferr (maxon::String(property.text).Split(" "_s, true, [&result, &index](const maxon::String& part) -> maxon::Result<maxon::Bool>
+	maxon::String(property.text).Split(" "_s, true, [&result, &index](const maxon::String& part) -> maxon::Result<maxon::Bool>
 		{
 			iferr_scope;
 			if (index < 3)
@@ -33,9 +33,7 @@ maxon::Vector GetCyclesPropertyVector(const CyclesProperty& property)
 				++index;
 			}
 			return true;
-		}))
-	{
-	}
+		}) iferr_ignore("The text is the generated table's; a part that is no number leaves its default.");
 	return result;
 }
 
@@ -60,7 +58,7 @@ void GetCyclesCurveArea(const CyclesProperty& property, maxon::Vector2d& min, ma
 	// "min_x min_y max_x max_y", written by tools/make_nodes.py.
 	maxon::Float values[4] = { 0.0, 0.0, 1.0, 1.0 };
 	maxon::Int index = 0;
-	iferr (maxon::String(property.text).Split(" "_s, true, [&values, &index](const maxon::String& part) -> maxon::Result<maxon::Bool>
+	maxon::String(property.text).Split(" "_s, true, [&values, &index](const maxon::String& part) -> maxon::Result<maxon::Bool>
 		{
 			iferr_scope;
 			if (index < 4)
@@ -69,9 +67,7 @@ void GetCyclesCurveArea(const CyclesProperty& property, maxon::Vector2d& min, ma
 				++index;
 			}
 			return true;
-		}))
-	{
-	}
+		}) iferr_ignore("The text is the generated table's; a part that is no number leaves its default.");
 	min = maxon::Vector2d(values[0], values[1]);
 	max = maxon::Vector2d(values[2], values[3]);
 }
@@ -99,17 +95,12 @@ maxon::Result<maxon::SplineMapper> CreateCyclesCurve()
 	return spline;
 }
 
-maxon::Result<maxon::Bool> IsCyclesSocketShown(const maxon::GraphNode& node, const CyclesNode& definition, const CyclesSocket& socket)
+// Whether every clause of @p clauses ("port=value|value" joined by "&") holds for the settings behind @p inputs.
+static maxon::Result<maxon::Bool> HoldsAll(const maxon::GraphNode& inputs, const CyclesNode& definition, const maxon::String& clauses)
 {
 	iferr_scope;
-	if (!socket.show || !socket.show[0])
-		return true;
-	if (socket.show[0] == '!')
-		return false;
-
-	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
 	maxon::Bool shown = true;
-	maxon::String(socket.show).Split("&"_s, true, [&](const maxon::String& clause) -> maxon::Result<maxon::Bool>
+	clauses.Split("&"_s, true, [&](const maxon::String& clause) -> maxon::Result<maxon::Bool>
 		{
 			iferr_scope;
 			maxon::Int equals = 0;
@@ -155,6 +146,26 @@ maxon::Result<maxon::Bool> IsCyclesSocketShown(const maxon::GraphNode& node, con
 				return false;
 			}
 			return true;
+		}) iferr_return;
+	return shown;
+}
+
+maxon::Result<maxon::Bool> IsCyclesSocketShown(const maxon::GraphNode& node, const CyclesNode& definition, const CyclesSocket& socket)
+{
+	iferr_scope;
+	if (!socket.show || !socket.show[0])
+		return true;
+	if (socket.show[0] == '!')
+		return false;
+
+	// Alternatives are joined by "/": the socket shows when any of them holds.
+	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
+	maxon::Bool shown = false;
+	maxon::String(socket.show).Split("/"_s, true, [&](const maxon::String& alternative) -> maxon::Result<maxon::Bool>
+		{
+			iferr_scope;
+			shown = HoldsAll(inputs, definition, alternative) iferr_return;
+			return !shown;
 		}) iferr_return;
 	return shown;
 }

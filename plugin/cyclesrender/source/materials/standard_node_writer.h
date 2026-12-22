@@ -5,8 +5,7 @@
 // So the conversion is a look-alike, not an inverse: a Principled BSDF becomes a coat, a metal, a dielectric reflection and a
 // diffuse layer, a Mix Shader the second stack laid over the first by the factor. No forward translation exists to invert (a
 // Standard node material is read through Cinema 4D's material exchange, exchange_material.h): every rule was measured against the
-// Standard renderer (docs/reference/c4d-sdk.md, "Converting to a Standard node material"; the test `convert_to_standard_nodes` of
-// the local suite).
+// Standard renderer (docs/reference/c4d-sdk.md, "Converting to a Standard node material").
 
 #ifndef CYCLESRENDER_STANDARD_NODE_WRITER_H__
 #define CYCLESRENDER_STANDARD_NODE_WRITER_H__

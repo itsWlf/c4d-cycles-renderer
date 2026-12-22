@@ -81,8 +81,8 @@ auto cinema::PluginStart() -> cinema::Bool
 	if (!cyclesrender::RegisterCyclesWorldMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles World Material command (id @).", cyclesrender::ID_CYCLES_WORLD_MATERIAL);
 	if (!cyclesrender::RegisterConvertCommands())
-		ApplicationOutput("Cycles Render: could not register the convert commands (ids @, @ and @).", cyclesrender::ID_CONVERT_TO_CYCLES_MATERIAL,
-			cyclesrender::ID_CONVERT_TO_REDSHIFT_MATERIAL, cyclesrender::ID_CONVERT_TO_OCTANE_MATERIAL);
+		ApplicationOutput("Cycles Render: could not register the convert commands (ids @, @, @ and @).", cyclesrender::ID_CONVERT_TO_CYCLES_MATERIAL,
+			cyclesrender::ID_CONVERT_TO_REDSHIFT_MATERIAL, cyclesrender::ID_CONVERT_TO_OCTANE_MATERIAL, cyclesrender::ID_CONVERT_TO_STANDARD_NODE_MATERIAL);
 	if (!cyclesrender::RegisterNativeMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles Native Material (ids @ and @).", cyclesrender::ID_NATIVE_MATERIAL,
 			cyclesrender::ID_NATIVE_MATERIAL_EDITS);
@@ -115,11 +115,14 @@ auto cinema::PluginStart() -> cinema::Bool
 }
 
 // Ends everything that runs on its own: windows, threads and the Blender processes the plugin
-// started. The order matters: the window and the material editor use the workers freed after them.
+// started. Called at C4DPL_ENDACTIVITY, where the SDK asks for it (c4d_plugin.h: in PluginEnd() other plugins' resources
+// may be gone already), and again from PluginEnd(), for a Cinema 4D that ends without that message: every call finds
+// nothing left to do the second time.
+// The order matters: the window and the material editor use the workers freed after them.
 // For the IPR's scene hook, which may run on a thread that evaluates a document at this very moment:
 // with the window gone it finds no modal loop to follow (IsIprInModalLoop), so no new call enters the
 // controller; one that entered before is waited for by IprController::Free(), which deletes last.
-void cinema::PluginEnd()
+static void EndActivity()
 {
 	cyclesrender::FreeIprDialog();
 	cyclesrender::FreeConvertOptionsDialog();
@@ -130,6 +133,11 @@ void cinema::PluginEnd()
 	cyclesrender::IprController::Free();
 	// The final render's Blender kept for tests (g_cyclesRenderKeepBlender), if any.
 	cyclesrender::FreeKeptFinalBlender();
+}
+
+void cinema::PluginEnd()
+{
+	EndActivity();
 	// Last, once no Blender the plugin started runs any more.
 	cyclesrender::FreeBakedFiles();
 	cyclesrender::FreeVolumeFiles();
@@ -147,7 +155,7 @@ auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool
 		case C4DPL_BUILDMENU:
 		{
 			// The plugin's commands and objects are hidden from the list Cinema 4D makes by itself; they
-			// are listed in a submenu of the plugin's own, in the order the maintainer chose (plugin_menu.h).
+			// are listed in a submenu of the plugin's own (plugin_menu.h).
 			cyclesrender::AddPluginMenu();
 			// The menu "Cycles" of the main menu bar, as other renderers have one, and of every view's menu bar (0.4.0).
 			cyclesrender::AddMainMenu();
@@ -162,8 +170,10 @@ auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool
 		case C4DPL_ENDACTIVITY:
 		{
 			// The viewport IPR's bitmaps, before Cinema 4D's drawing ends: one drawn and still alive when Cinema 4D 2027 quit
-			// crashed it (0.4.0; ipr/viewport_picture.h).
+			// crashed it (ipr/viewport_picture.h).
 			cyclesrender::FreeViewportIpr();
+			// The files the plugin wrote stay until PluginEnd(): documents are still open here.
+			EndActivity();
 			return true;
 		}
 		case C4DPL_STARTACTIVITY:
@@ -173,6 +183,8 @@ auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool
 			cyclesrender::DetectBlenderOnFirstStart();
 			// Baked textures a crashed session left behind; the preferences folder is known now.
 			cyclesrender::RemoveBakedFilesOfEarlierSessions();
+			// And the .vdb files of volumes (scene/volume_export.h).
+			cyclesrender::RemoveVolumeFilesOfEarlierSessions();
 			return true;
 		}
 		case cyclesrender::ID_CYCLES_VIDEOPOST:

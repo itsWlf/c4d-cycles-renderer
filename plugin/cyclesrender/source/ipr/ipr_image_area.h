@@ -63,6 +63,8 @@ public:
 	/// Without a document: the sRGB curve. With @p report, whether Redshift's view is applied
 	/// (or why it cannot be) is written to the console once per change of it.
 	maxon::Result<void> Update(cinema::BaseDocument* doc, maxon::Bool report = false);
+	/// Whether the table is the one for @p doc's colour settings as they are now.
+	maxon::Bool IsCurrent(cinema::BaseDocument* doc) const;
 	/// One pixel's RGB values to display values 0..255. Update() first.
 	void Apply(const maxon::Float32* rgb, maxon::UChar* out) const;
 
@@ -119,6 +121,9 @@ public:
 	///                          frame and centred; 0 when the frame is the camera's picture.
 	void SetFrame(Frame& frame, cinema::BaseDocument* doc, maxon::Float64 cameraAspect = 0.0);
 	const Frame& GetFrame() const { return _frame; }
+	/// Converts the frame on screen again if @p doc's colour settings are no longer those it was converted
+	/// with: a changed view transform changes no pixel Blender sends, so no new frame comes for it.
+	void FollowColours(cinema::BaseDocument* doc);
 	/// The camera's picture inside the frame, in frame pixels: left, top, right, bottom (right and bottom exclusive).
 	void GetCameraRect(maxon::Int32& x0, maxon::Int32& y0, maxon::Int32& x1, maxon::Int32& y1) const;
 	/// While framed, a picture smaller than the area is enlarged to fill it. For "Fit Window",

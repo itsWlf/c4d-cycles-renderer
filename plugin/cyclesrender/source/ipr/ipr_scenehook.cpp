@@ -114,8 +114,8 @@ public:
 
 cinema::Bool RegisterIprSceneHook()
 {
-	// The priority given here is the one of drawing and input, which the hook does not take part in;
-	// when Execute() runs is set in AddToExecution().
+	// The priority given here is the one of drawing and input: the hook takes no input, and its drawing (Draw)
+	// depends on no other hook's. When Execute() runs is set in AddToExecution().
 	return cinema::RegisterSceneHookPlugin(ID_IPR_SCENE_HOOK, "Cycles Render IPR"_s, 0, IprSceneHook::Alloc, EXECUTIONPRIORITY_GENERATOR, 0);
 }
 

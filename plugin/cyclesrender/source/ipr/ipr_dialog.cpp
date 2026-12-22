@@ -628,7 +628,8 @@ void IprDialog::RefreshCameras(maxon::Bool force)
 		}
 	}
 
-	// Show what the controller uses; a chosen camera that was deleted falls back to the render view.
+	// Show what the controller uses. A chosen camera that is not there (deleted, or another document is active) shows as
+	// the render view, which the controller renders meanwhile; the choice stays, for an undo or the way back.
 	cinema::Int32 selected = CAMERA_RENDER_VIEW;
 	if (ipr.GetCameraMode() == IPRCAMERA::AUTO)
 	{
@@ -645,8 +646,6 @@ void IprDialog::RefreshCameras(maxon::Bool force)
 		}
 		if (index != NOTOK)
 			selected = CAMERA_FIRST_OBJECT + cinema::Int32(index);
-		else
-			ipr.SetCamera(IPRCAMERA::RENDER_VIEW);
 	}
 	SetInt32(ID_COMBO_CAMERA, selected);
 }
@@ -694,7 +693,12 @@ void IprDialog::RefreshControls(maxon::Bool force)
 	{
 		switch (state)
 		{
-			case IPRSTATE::STARTING: _image.SetMessage("Starting Blender..."_s); break;
+			case IPRSTATE::STARTING:
+			{
+				const maxon::String waiting = ipr.GetWaitingText();
+				_image.SetMessage(waiting.IsPopulated() ? waiting : "Starting Blender..."_s);
+				break;
+			}
 			case IPRSTATE::FAILED:
 				// No usable Blender: the click opens the page where one is chosen.
 				_image.SetMessage(ipr.GetMessage() + (ipr.IsBlenderMissing() ? "\nClick here to open the Preferences, or press Start to try again."_s
@@ -740,9 +744,11 @@ void IprDialog::RefreshStatus()
 	}
 
 	// (The manual mode: a change that was not sent is said where the device is named, until Reload. An export of a
-	// Blender file is said there while it runs and for a while after it ended.)
+	// Blender file is said there while it runs and for a while after it ended, and so is a Blender that has not
+	// answered for long.)
 	const maxon::String exported = ipr.GetExportText();
-	const maxon::String device = exported.IsPopulated() ? exported : ipr.IsRefreshWaiting() ? "Scene changed: Reload to update"_s : ipr.GetDeviceText();
+	const maxon::String waiting = ipr.GetWaitingText();
+	const maxon::String device = exported.IsPopulated() ? exported : waiting.IsPopulated() ? waiting : ipr.IsRefreshWaiting() ? "Scene changed: Reload to update"_s : ipr.GetDeviceText();
 	if (device != _shownDevice)
 	{
 		_shownDevice = device;
@@ -818,9 +824,14 @@ void IprDialog::Timer(const cinema::BaseContainer& msg)
 	// The area frames the picture anew by itself when the window or the frame changes size.
 	if (_image.GetZoom() != _shownZoom)
 		ShowZoom();
-	// The camera list follows the document; a few times a second is often enough.
+	// The camera list follows the document, and the picture on screen its view transform (a finished or paused render
+	// sends no new frame to convert); a few times a second is often enough.
 	if (++_ticks % 20 == 0)
+	{
 		RefreshCameras(false);
+		if (!IsIprInView())
+			_image.FollowColours(cinema::GetActiveDocument());
+	}
 }
 
 void IprDialog::FollowEvaluation(maxon::Bool evaluated)

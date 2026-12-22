@@ -15,11 +15,6 @@
 namespace cyclesrender
 {
 
-maxon::Bool IsOctaneScatter(const cinema::BaseObject* op)
-{
-	return op && op->GetType() == OCTANE_SCATTER_OBJECT;
-}
-
 // Two keys as one, as the walk mixes them (scene_exporter.cpp, MixKeys).
 static maxon::UInt64 MixKey(maxon::UInt64 a, maxon::UInt64 b)
 {
@@ -27,14 +22,56 @@ static maxon::UInt64 MixKey(maxon::UInt64 a, maxon::UInt64 b)
 	return hash ^ (hash >> 33);
 }
 
-// A place as a key, to a hundredth of a document unit (the copies of one Scatter lie farther apart than that; measured, the cache's
-// instances and the data agree to 1e-6).
-static maxon::UInt64 PlaceKey(const cinema::Vector& p)
+// The places of a Scatter's display instances lie in cells of a hundredth of a document unit, which is also how far a copy may lie
+// from its instance (measured, the two agree to 1e-6).
+static const maxon::Float64 PLACE_CELL = 0.01;
+
+// One render instance of the display "Object": where it stands and which child it shows.
+struct ShownInstance
 {
-	const maxon::Int64 x = maxon::Int64(maxon::Floor(p.x * 100.0 + 0.5));
-	const maxon::Int64 y = maxon::Int64(maxon::Floor(p.y * 100.0 + 0.5));
-	const maxon::Int64 z = maxon::Int64(maxon::Floor(p.z * 100.0 + 0.5));
-	return MixKey(MixKey(maxon::UInt64(x), maxon::UInt64(y)), maxon::UInt64(z));
+	cinema::Vector place;
+	maxon::Int child = 0;
+	maxon::Int next = NOTOK;        // the instance put into the same cell before it
+	maxon::Bool taken = false;      // a copy was matched to it
+};
+
+// The key of the cell @p x, @p y, @p z (whole numbers) from the one @p p lies in.
+static maxon::UInt64 CellKey(const cinema::Vector& p, maxon::Int64 x, maxon::Int64 y, maxon::Int64 z)
+{
+	const maxon::Int64 cx = maxon::Int64(maxon::Floor(p.x / PLACE_CELL)) + x;
+	const maxon::Int64 cy = maxon::Int64(maxon::Floor(p.y / PLACE_CELL)) + y;
+	const maxon::Int64 cz = maxon::Int64(maxon::Floor(p.z / PLACE_CELL)) + z;
+	return MixKey(MixKey(maxon::UInt64(cx), maxon::UInt64(cy)), maxon::UInt64(cz));
+}
+
+// The instance nearest to @p p within PLACE_CELL, or NOTOK: one no copy was matched to yet, else a taken one. The cells around are
+// looked into as well, since two places that agree may lie to either side of a cell's edge; and it is the nearest that counts, since
+// copies may lie closer together than a cell is wide (a centimetre in a document in metres).
+static maxon::Int NearestInstance(const maxon::HashMap<maxon::UInt64, maxon::Int>& cells, const maxon::BaseArray<ShownInstance>& instances, const cinema::Vector& p)
+{
+	maxon::Int nearest[2] = { NOTOK, NOTOK };                        // free ones, taken ones
+	maxon::Float64 distance[2] = { PLACE_CELL, PLACE_CELL };
+	for (maxon::Int64 x = -1; x <= 1; ++x)
+	{
+		for (maxon::Int64 y = -1; y <= 1; ++y)
+		{
+			for (maxon::Int64 z = -1; z <= 1; ++z)
+			{
+				const maxon::Int* const head = cells.FindValue(CellKey(p, x, y, z));
+				for (maxon::Int i = head ? *head : maxon::Int(NOTOK); i != NOTOK; i = instances[i].next)
+				{
+					const maxon::Int kind = instances[i].taken ? 1 : 0;
+					const maxon::Float64 away = (instances[i].place - p).GetLength();
+					if (away <= distance[kind])
+					{
+						distance[kind] = away;
+						nearest[kind] = i;
+					}
+				}
+			}
+		}
+	}
+	return nearest[0] != NOTOK ? nearest[0] : nearest[1];
 }
 
 maxon::Result<void> ReadOctaneScatterCopies(cinema::BaseObject* scatter, const maxon::BaseArray<cinema::BaseObject*>& children, OctaneScatterCopies& copies)
@@ -62,7 +99,8 @@ maxon::Result<void> ReadOctaneScatterCopies(cinema::BaseObject* scatter, const m
 		return maxon::OK;
 
 	// Which child each copy shows, from the instances of the display "Object" by their places (the Scatter's matrix times the copy's).
-	maxon::HashMap<maxon::UInt64, maxon::Int> shown;
+	maxon::BaseArray<ShownInstance> shown;
+	maxon::HashMap<maxon::UInt64, maxon::Int> cells;   // the instance put into a cell last
 	if (childCount > 1)
 	{
 		const cinema::BaseObject* const cache = scatter->GetCache();
@@ -77,7 +115,14 @@ maxon::Result<void> ReadOctaneScatterCopies(cinema::BaseObject* scatter, const m
 			{
 				if (children[k] == reference)
 				{
-					shown.Insert(PlaceKey((root * instance->GetMl()).off), k) iferr_return;
+					ShownInstance one;
+					one.place = (root * instance->GetMl()).off;
+					one.child = k;
+					const maxon::UInt64 cell = CellKey(one.place, 0, 0, 0);
+					if (const maxon::Int* const before = cells.FindValue(cell))
+						one.next = *before;
+					shown.Append(one) iferr_return;
+					cells.Insert(cell, shown.GetCount() - 1) iferr_return;
 					break;
 				}
 			}
@@ -94,10 +139,11 @@ maxon::Result<void> ReadOctaneScatterCopies(cinema::BaseObject* scatter, const m
 		maxon::Int child = 0;
 		if (childCount > 1)
 		{
-			const auto* const known = shown.Find(PlaceKey((scatterMg * matrixArray[i]).off));
-			if (known)
+			const maxon::Int known = NearestInstance(cells, shown, (scatterMg * matrixArray[i]).off);
+			if (known != NOTOK)
 			{
-				child = known->GetValue();
+				child = shown[known].child;
+				shown[known].taken = true;
 			}
 			else
 			{
@@ -115,8 +161,11 @@ maxon::Result<void> ReadOctaneScatterCopies(cinema::BaseObject* scatter, const m
 	if (unmatched > 0)
 	{
 		copies.notes.Append(shown.IsEmpty()
-			? FormatString("which of its @ children each copy shows is not in its MoGraph data, only in the instances of its display \"Object\" "
-				"(which it is not set to); the children take turns, where Octane picks one per copy itself.", childCount)
+			? FormatString(GetIntParameter(scatter, INSTANCER_DISP_TYPE, NOTOK) == INSTANCER_DISP_TYPE_OBJECT
+				? "which of its @ children each copy shows is not in its MoGraph data, only in the instances of its display \"Object\", which it has not built; the children take "
+					"turns, where Octane picks one per copy itself."_s
+				: "which of its @ children each copy shows is not in its MoGraph data, only in the instances of its display \"Object\" "
+					"(which it is not set to); the children take turns, where Octane picks one per copy itself."_s, childCount)
 			: FormatString("which child @ of its copies show is not in its display's instances; those copies take turns.", unmatched)) iferr_return;
 	}
 	return maxon::OK;
@@ -129,13 +178,19 @@ maxon::Result<void> SceneExporter::WalkOctaneScatter(cinema::BaseObject* op, con
 	// Its copies follow from other objects (the surface, the effectors) that a step of the IPR does not look at: only a whole export
 	// writes them right, as a Cycles Scatter's.
 	NoteFixed(inherited.ownerObject) iferr_return;
+	if (!op->GetDeformMode())
+		return maxon::OK;   // switched off by its green check: nothing of it renders, and nothing is said
 	if (inherited.instanceSet != NOTOK)
 	{
 		_notes.Append(FormatString("Scatter \"@\": an Octane Scatter inside a multi-instance is not exported.", name)) iferr_return;
 		return maxon::OK;
 	}
-	if (inherited.instanceDepth >= INSTANCE_DEPTH_MAXIMUM || !op->GetDeformMode())
+	if (inherited.instanceDepth >= INSTANCE_DEPTH_MAXIMUM)
+	{
+		_notes.Append(FormatString("Scatter \"@\": instances of instances are followed @ deep; this one lies deeper and is left out.", name,
+			maxon::Int(INSTANCE_DEPTH_MAXIMUM))) iferr_return;
 		return maxon::OK;
+	}
 	maxon::BaseArray<cinema::BaseObject*> children;
 	for (cinema::BaseObject* child = op->GetDown(); child; child = child->GetNext())
 	{

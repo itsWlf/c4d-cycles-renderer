@@ -20,8 +20,9 @@ static maxon::Float64 Now()
 }
 
 // A hash of the frame's size and every pixel value, in four lanes so that it runs at memory speed
-// (about 2 ms for 1920 x 1080 on the frame thread). Equal frames have equal hashes; a frame that
-// differs in any value has another hash, short of a collision of 64-bit hashes.
+// (about 2 ms for 1920 x 1080 on the frame thread). Equal frames have equal hashes. Different frames have
+// different ones in practice, not by proof: a multiplication carries a difference only to higher bits, so two
+// values of one lane that differ in nothing but their sign cancel out.
 static maxon::UInt64 HashFrame(const Frame& frame)
 {
 	const maxon::Int count = frame.pixels.GetCount() / 2;	// 64-bit words: two values each
@@ -163,6 +164,9 @@ void FrameWatcher::Main()
 		maxon::UInt64 frameId = 0;
 		{
 			maxon::ScopedLock guard(_lock);
+			// Watch() was called meanwhile: this is a frame of the Blender before.
+			if (_tokenChanged)
+				continue;
 			notify = !_fresh;
 			std::swap(_latest, _work);
 			frameId = _latest.frameId;	// (read here: once the lock is gone, Take() may swap _latest away)

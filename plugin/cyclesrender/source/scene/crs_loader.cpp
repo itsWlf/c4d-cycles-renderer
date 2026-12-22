@@ -24,7 +24,7 @@ static void PrintResult(const maxon::String& file, const CrsBuildResult& result)
 {
 	ApplicationOutput("Cycles Render: built from the Cycles Render Scene @: @.", file, result.Summary());
 	if (!result.leftOut.IsEmpty())
-		ApplicationOutput("Cycles Render: @ things of the file were left out or built otherwise:", result.leftOut.GetCount());
+		ApplicationOutput("Cycles Render: left out of the file or built otherwise (@):", result.leftOut.GetCount());
 	for (const maxon::String& sentence : result.leftOut)
 		ApplicationOutput("Cycles Render:   @", sentence);
 	if (!result.report.IsEmpty())
@@ -35,19 +35,28 @@ static void PrintResult(const maxon::String& file, const CrsBuildResult& result)
 
 // ---- The scene loader ----------------------------------------------------------------------------------------------------
 
-static void CollectNodes(cinema::BaseObject* op, maxon::BaseArray<cinema::BaseList2D*>& nodes)
+// The document's objects from @p op (its first) on, each with its tags. Without recursion: the file sets how deep they lie.
+static maxon::Result<void> CollectNodes(cinema::BaseObject* op, maxon::BaseArray<cinema::BaseList2D*>& nodes)
 {
-	for (; op; op = op->GetNext())
+	iferr_scope;
+	while (op)
 	{
-		iferr (nodes.Append(op))
-			return;
+		nodes.Append(op) iferr_return;
 		for (cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
 		{
-			iferr (nodes.Append(tag))
-				return;
+			nodes.Append(tag) iferr_return;
 		}
-		CollectNodes(op->GetDown(), nodes);
+		// Down, else to the next one, else to the next one of the nearest object above that has one.
+		cinema::BaseObject* next = op->GetDown();
+		while (op && !next)
+		{
+			next = op->GetNext();
+			if (!next)
+				op = op->GetUp();
+		}
+		op = next;
 	}
+	return maxon::OK;
 }
 
 namespace
@@ -84,7 +93,7 @@ public:
 		if (!Ready())
 			return maxon::OK;
 		maxon::BaseArray<cinema::BaseList2D*> nodes;
-		CollectNodes(_doc->GetFirstObject(), nodes);
+		CollectNodes(_doc->GetFirstObject(), nodes) iferr_return;
 		for (cinema::BaseMaterial* material = _doc->GetFirstMaterial(); material; material = material->GetNext())
 		{
 			nodes.Append(material) iferr_return;
@@ -140,6 +149,9 @@ cinema::FILEERROR CrsLoader::Load(cinema::BaseSceneLoader* node, const cinema::F
 {
 	if (!doc)
 		return cinema::FILEERROR::INVALID;
+	// Only a preview picture or the kind of file is asked for: a .crs has no preview, and Identify() has said what it is.
+	if ((filterflags & (cinema::SCENEFILTER::PREVIEWONLY | cinema::SCENEFILTER::IDENTIFY_ONLY)) != cinema::SCENEFILTER::NONE)
+		return cinema::FILEERROR::NONE;
 	const maxon::Bool status = (filterflags & cinema::SCENEFILTER::PROGRESSALLOWED) != cinema::SCENEFILTER::NONE && cinema::GeIsMainThread();
 	CrsFile file;
 	maxon::String message;
@@ -151,20 +163,29 @@ cinema::FILEERROR CrsLoader::Load(cinema::BaseSceneLoader* node, const cinema::F
 			*error = message;
 		return read == CRSFILEERROR::MISSING ? cinema::FILEERROR::OPEN : read == CRSFILEERROR::NEWER ? cinema::FILEERROR::WRONG_VALUE : cinema::FILEERROR::INVALID;
 	}
+	// File > Merge hands Load() a new document (measured in c4dpy), which gets the file's settings and which Cinema 4D then
+	// merges. Should it ever hand the user's own scene, that scene keeps its settings and its colours.
+	const maxon::Bool ownDocument = (filterflags & cinema::SCENEFILTER::MERGESCENE) == cinema::SCENEFILTER::NONE || (!doc->GetFirstObject() && !doc->GetFirstMaterial());
 	CrsBuildResult result;
 	ImportColorUndo colors(doc);
-	iferr (BuildCrsDocument(doc, file, result, &colors))
+	iferr (BuildCrsDocument(doc, file, result, ownDocument ? &colors : nullptr, ownDocument, bt))
 	{
-		message = FormatString("The Cycles Render Scene @ could not be built: @", name.GetString(), err);
+		if (bt && bt->TestBreak())
+			return cinema::FILEERROR::USERBREAK;
+		message = FormatString(result.unreadable ? "The Cycles Render Scene @ could not be read: @"_s : "The Cycles Render Scene @ could not be built: @"_s, name.GetString(),
+			err.GetMessage());
 		ApplicationOutput("Cycles Render: @", message);
 		if (error)
 			*error = message;
 		return cinema::FILEERROR::INVALID;
 	}
-	iferr (colors.Objects())
+	if (ownDocument)
 	{
-		ApplicationOutput("Cycles Render: the colours of @ may be off: Cinema 4D converts an opened file's colours from the Preferences' import colour space, and that could not be undone (@).",
-			name.GetFileString(), err);
+		iferr (colors.Objects())
+		{
+			ApplicationOutput("Cycles Render: the colours of @ may be off: Cinema 4D converts an opened file's colours from the Preferences' import colour space, and that could not be undone (@).",
+				name.GetFileString(), err.GetMessage());
+		}
 	}
 	PrintResult(name.GetFileString(), result);
 	if (status)
@@ -215,8 +236,9 @@ static ConvertOutcome Convert(const maxon::String& input, const maxon::String& o
 	doc->SetDocumentName(target.GetFile());
 	iferr (BuildCrsDocument(doc, file, outcome.result))
 	{
-		outcome.code = CRSEXIT::BUILD;
-		outcome.message = FormatString("The Cycles Render Scene @ could not be built: @", input, err);
+		outcome.code = outcome.result.unreadable ? CRSEXIT::UNREADABLE : CRSEXIT::BUILD;
+		outcome.message = FormatString(outcome.result.unreadable ? "The Cycles Render Scene @ could not be read: @"_s : "The Cycles Render Scene @ could not be built: @"_s, input,
+			err.GetMessage());
 	}
 	else if (!cinema::SaveDocument(doc, target, cinema::SAVEDOCUMENTFLAGS::DONTADDTORECENTLIST, FORMAT_C4DEXPORT))
 	{

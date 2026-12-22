@@ -3,6 +3,7 @@
 // (ipr_worker.h).
 
 #include "c4d.h"
+#include "maxon/timevalue.h"
 
 #include "../platform/shared_memory.h"
 #include "../session/json.h"
@@ -22,15 +23,21 @@ IprWorker::IprWorker()
 
 IprWorker::~IprWorker()
 {
-	// Ends the thread; a request in flight notices the break and returns.
+	const maxon::Bool busy = _pending.LoadRelaxed() != 0;
+	// Ends the thread. Whatever it waits for (Blender to start, a request to be sent, a reply) notices the break
+	// within a fraction of a second and is given up (ExchangeLimit, session/protocol.h).
 	End(true);
 
 	if (_client)
 	{
-		iferr (_client->Shutdown())
+		if (!busy && !_giveUp)
 		{
-			// Destroying the client below stops Blender in any case.
+			iferr (_client->Shutdown())
+			{
+				// Destroying the client below stops Blender in any case.
+			}
 		}
+		// (With a reply still owed there is nothing to ask: this alone ends Blender.)
 		DeleteObj(_client);
 	}
 	for (IprTask*& task : _queue)
@@ -45,6 +52,11 @@ void IprWorker::Post(IprTask* task)
 	maxon::ScopedLock guard(_lock);
 	iferr (_queue.Append(task))
 	{
+		if (task->answer != 0 && _awaited == task->answer)
+		{
+			_answerFailure = err.GetMessage();
+			_answered = true;
+		}
 		DeleteObj(task);
 		return;
 	}
@@ -63,11 +75,6 @@ void IprWorker::PostRequest(const JsonWriter& request)
 
 void IprWorker::PostRequest(const JsonWriter& request, maxon::Int32 answer)
 {
-	iferr (IprTask* const task = NewObj(IprTask))
-		return;
-	task->kind = IprTask::KIND::REQUEST;
-	task->request = request;
-	task->answer = answer;
 	{
 		maxon::ScopedLock guard(_lock);
 		_awaited = answer;
@@ -75,6 +82,17 @@ void IprWorker::PostRequest(const JsonWriter& request, maxon::Int32 answer)
 		_answer = maxon::DataDictionary();
 		_answerFailure = maxon::String();
 	}
+	iferr (IprTask* const task = NewObj(IprTask))
+	{
+		// Said as the answer: whoever waits for it would wait for ever.
+		maxon::ScopedLock guard(_lock);
+		_answerFailure = err.GetMessage();
+		_answered = true;
+		return;
+	}
+	task->kind = IprTask::KIND::REQUEST;
+	task->request = request;
+	task->answer = answer;
 	Post(task);
 }
 
@@ -146,6 +164,12 @@ maxon::Float64 IprWorker::GetLastSceneAnswerTime()
 	return _sceneAnswerTime;
 }
 
+maxon::Float64 IprWorker::GetWaitingSeconds()
+{
+	maxon::ScopedLock guard(_lock);
+	return _waitingSince > 0.0 ? maxon::Max(0.0, maxon::TimeValue::GetTime().GetSeconds() - _waitingSince) : 0.0;
+}
+
 void IprWorker::KillBlenderForTest()
 {
 	_killRequested.Set(1);
@@ -166,20 +190,37 @@ void IprWorker::Fail(const maxon::String& message)
 	DropSession();
 
 	maxon::ScopedLock guard(_lock);
-	_failed = true;
-	_failure = message;
 	// A request whose answer is awaited gets none: say why.
 	if (_awaited != 0 && !_answered)
 	{
 		_answerFailure = message;
 		_answered = true;
 	}
-	for (IprTask*& task : _queue)
+	// A start posted since (the IPR was stopped and started again while the request that failed was under way)
+	// opens a Blender of its own and sends everything anew: it stays, with what follows it.
+	maxon::Int discarded = _queue.GetCount();
+	for (maxon::Int i = _queue.GetCount() - 1; i >= 0; --i)
 	{
-		DeleteObj(task);
+		if (_queue[i]->kind == IprTask::KIND::OPEN)
+		{
+			discarded = i;
+			break;
+		}
+	}
+	if (discarded == _queue.GetCount())
+	{
+		_failed = true;
+		_failure = message;
+	}
+	for (maxon::Int i = 0; i < discarded; ++i)
+	{
+		DeleteObj(_queue[i]);
 		_pending.SwapDecrement();
 	}
-	_queue.Reset();
+	if (discarded > 0)
+	{
+		_queue.Erase(0, discarded) iferr_ignore("Erasing elements the array has cannot fail.");
+	}
 }
 
 maxon::Result<void> IprWorker::Run(IprTask& task)
@@ -193,7 +234,7 @@ maxon::Result<void> IprWorker::Run(IprTask& task)
 			if (_client)
 				return maxon::OK;
 			_client = NewObj(BridgeClient) iferr_return;
-			iferr (_client->Open(BRIDGEMODE::VIEWPORT))
+			iferr (_client->Open(BRIDGEMODE::VIEWPORT, Get()))
 			{
 				// Without this the failure would look like a Blender that had stopped (Main() reads a client
 				// that is not alive so), and the IPR would say "Blender has stopped unexpectedly." whatever
@@ -204,17 +245,6 @@ maxon::Result<void> IprWorker::Run(IprTask& task)
 			maxon::ScopedLock guard(_lock);
 			_token = _client->GetToken();
 			_processId = _client->GetProcessId();
-			return maxon::OK;
-		}
-		case IprTask::KIND::CLOSE:
-		{
-			if (!_client)
-				return maxon::OK;
-			iferr (_client->Shutdown())
-			{
-				// Dropping the session below stops Blender in any case.
-			}
-			DropSession();
 			return maxon::OK;
 		}
 		case IprTask::KIND::REQUEST:
@@ -301,6 +331,13 @@ void IprWorker::Main()
 			continue;
 		}
 
+		// The clock of GetWaitingSeconds(). (Without a session nothing is sent; OPEN has its own time limit.)
+		const maxon::Bool asks = _client && task->kind != IprTask::KIND::OPEN;
+		if (asks)
+		{
+			maxon::ScopedLock guard(_lock);
+			_waitingSince = maxon::TimeValue::GetTime().GetSeconds();
+		}
 		iferr (Run(*task))
 		{
 			if (!TestBreak())
@@ -308,6 +345,11 @@ void IprWorker::Main()
 				const maxon::Bool blenderGone = _client && !_client->IsAlive();
 				Fail(blenderGone ? "Blender has stopped unexpectedly."_s : err.GetMessage());
 			}
+		}
+		if (asks)
+		{
+			maxon::ScopedLock guard(_lock);
+			_waitingSince = 0.0;
 		}
 		TraceIpr("answered", task->kind == IprTask::KIND::SCENE ? 2.0 : task->kind == IprTask::KIND::REQUEST ? 1.0 : 0.0);
 		DeleteObj(task);

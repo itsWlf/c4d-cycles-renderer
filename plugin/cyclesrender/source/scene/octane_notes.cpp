@@ -355,7 +355,7 @@ maxon::Result<void> NoteOctaneScene(const cinema::BaseDocument* doc, const cinem
 	if (SettingInt(post, OCTANE_KERNEL_OVERRIDE, 0) != 0 && (kernel == OCTANE_KERNEL_INFO || kernel == OCTANE_KERNEL_PMC || kernel == OCTANE_KERNEL_PHOTON))
 	{
 		const maxon::String name = kernel == OCTANE_KERNEL_INFO ? "Info channel"_s : (kernel == OCTANE_KERNEL_PMC ? "PMC"_s : "Photon tracing"_s);
-		notes.Append(FormatString("Render settings: Octane's kernel \"@\" is not translated; Cycles Render renders with path tracing.", name)) iferr_return;
+		notes.Append(FormatString("Render settings: Octane's kernel \"@\" is not translated; the scene renders with the engine of Cycles Render's own settings.", name)) iferr_return;
 	}
 	if (SettingInt(post, OCTANE_CLAY, 0) != 0)
 	{

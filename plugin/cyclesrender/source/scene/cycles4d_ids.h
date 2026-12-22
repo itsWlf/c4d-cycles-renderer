@@ -18,8 +18,8 @@ namespace cyclesrender
 
 // --- The renderer -----------------------------------------------------------------------------------------------------------
 
-/// Cycles 4D's render engine and video post ("Cycles 4D", registered as a video post): a document whose render data's engine
-/// (RDATA_RENDERENGINE) is this is set up for Cycles 4D.
+/// Cycles 4D's render engine and video post ("Cycles 4D", registered as a video post): a document whose active render data
+/// holds this video post, switched on, is set up for Cycles 4D (IsSetUpForCycles4D, scene/cycles4d_lights.h).
 static const maxon::Int32 CYCLES4D_RENDERER = 1035287;
 
 // --- Materials (registered as materials) -------------------------------------------------------------------------------------
@@ -49,23 +49,16 @@ static const maxon::Int32 CYCLES4D_ATTRIBUTE_TAG = 1037567;         ///< cyAttri
 
 static const maxon::Int32 CYCLES4D_SOFTBOX_COLOR = 20070;           ///< soft box and spot light: Color (a colour, sRGB-encoded as Cycles 4D reads it)
 static const maxon::Int32 CYCLES4D_SOFTBOX_STRENGTH = 20080;        ///< soft box and spot light: Strength (the screen's radiance)
-static const maxon::Int32 CYCLES4D_SOFTBOX_MATERIAL = 20052;        ///< soft box and spot light: Material (a link; measured to change nothing)
 static const maxon::Int32 CYCLES4D_RING_COLOR = 21040;              ///< ring light: Color
 static const maxon::Int32 CYCLES4D_RING_STRENGTH = 21050;           ///< ring light: Strength
-static const maxon::Int32 CYCLES4D_RING_MATERIAL = 21032;           ///< ring light: Material
-static const maxon::Int32 CYCLES4D_SPOT_SIZE = 20000;               ///< spot light: Size (the disc's diameter)
-static const maxon::Int32 CYCLES4D_SPOT_OPEN = 20030;               ///< spot light: Open/Close (radians: the barn doors' angle)
 
 // --- The sky and environment (ocy4denv.h; the cySky's page is the same, read in c4dpy) ------------------------------------------
 
-static const maxon::Int32 CYCLES4D_SKY_HDR = 5018;                  ///< HDR (a link: a shader)
 static const maxon::Int32 CYCLES4D_SKY_VISIBLE_CAMERA = 5008;       ///< Ray Visibility: Camera
 static const maxon::Int32 CYCLES4D_SKY_VISIBLE_DIFFUSE = 5009;      ///< Ray Visibility: Diffuse
 static const maxon::Int32 CYCLES4D_SKY_VISIBLE_GLOSSY = 5010;       ///< Ray Visibility: Glossy
 static const maxon::Int32 CYCLES4D_SKY_VISIBLE_TRANSMISSION = 5011; ///< Ray Visibility: Transmission
 
-/// The group "Node Settings" of a Cycles 4D material's description (every node's inputs, built at run time; read in c4dpy).
-static const maxon::Int32 CYCLES4D_MATERIAL_NODE_SETTINGS = 5020;
 
 // --- The cyLight tag (its description built at run time; read in c4dpy) -------------------------------------------------------
 
@@ -105,6 +98,7 @@ static const maxon::Int32 CYCLES4D_OBJECTTAG_GLOSSY = 5003;         ///< Visibil
 static const maxon::Int32 CYCLES4D_OBJECTTAG_TRANSMISSION = 5004;   ///< Visibility: Transmission
 static const maxon::Int32 CYCLES4D_OBJECTTAG_VOLUME = 5005;         ///< Visibility: Volume Scatter
 static const maxon::Int32 CYCLES4D_OBJECTTAG_SHADOW = 5006;         ///< Visibility: Shadow
+static const maxon::Int32 CYCLES4D_OBJECTTAG_ID = 5008;             ///< Object ID
 static const maxon::Int32 CYCLES4D_OBJECTTAG_CATCHER = 5018;        ///< Shadow Catcher
 static const maxon::Int32 CYCLES4D_OBJECTTAG_SUBDIVISION = 5010;    ///< Subdivision Type (0 none)
 static const maxon::Int32 CYCLES4D_OBJECTTAG_MOTION_BLUR = 5012;    ///< Motion Blur

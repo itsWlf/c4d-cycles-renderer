@@ -13,6 +13,7 @@
 
 #include "c4d.h"
 #include "maxon/graph.h"
+#include "maxon/job.h"
 
 #include "../scene/scene_writer.h"
 
@@ -28,7 +29,8 @@ class MaterialPreview
 	MAXON_DISALLOW_COPY_AND_ASSIGN(MaterialPreview);
 
 public:
-	/// The writer does not make Blender drop what was sent before: each preview's material replaces the last under one id.
+	/// The writer does not make Blender drop everything first: each preview's material replaces the last under one id, and
+	/// images only an earlier preview used are removed (Render()).
 	MaterialPreview() : _writer(false) { }
 
 	/// Writes the material of @p graph (a graph of the Cycles node space) for Blender.
@@ -38,15 +40,18 @@ public:
 	/// Renders the ball. Call once, after Prepare().
 	/// @param[in] size     Side of the square picture in pixels.
 	/// @param[out] pixels  RGBA, top row first, linear values; size * size * 4 numbers.
+	/// @param[in] job      The job that wants the picture, or nullptr: when it is cancelled while other previews are
+	///                     rendered first, this one is not rendered (maxon::OperationCancelledError).
 	//----------------------------------------------------------------------------------------
-	maxon::Result<void> Render(maxon::Int size, maxon::BaseArray<maxon::Float32>& pixels);
+	maxon::Result<void> Render(maxon::Int size, maxon::BaseArray<maxon::Float32>& pixels, const maxon::JobRef* job = nullptr);
 
 private:
 	SceneWriter _writer;             ///< holds the material's items from Prepare() until Render() sends them
 	maxon::Bool _prepared = false;   ///< Prepare() succeeded and Render() has not sent yet
 };
 
-/// Ends the Blender that renders previews. Call when the plugin is unloaded.
+/// Ends the Blender that renders previews, also while a preview waits for it. Call when the plugin is unloaded: no
+/// preview is rendered afterwards.
 void FreeMaterialPreviews();
 
 } // namespace cyclesrender

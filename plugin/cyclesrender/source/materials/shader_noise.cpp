@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Noise shader in the spaces Texture, Object and World as a look-alike (ShaderTranslator::NoiseShader, shader_translate.h;
-// 0.4.0). Before, it was baked over the UV square in every space, which is not where Cinema 4D evaluates it. Blender has
-// none of Cinema 4D's noise algorithms: each type becomes one of Blender's textures (noise_lookalike.h, the recipe Redshift's
+// The Noise shader in the spaces Texture, Object and World as a look-alike (ShaderTranslator::NoiseShader, shader_translate.h):
+// a picture baked over the UV square would not lie where Cinema 4D evaluates the shader. Blender has none of Cinema 4D's
+// noise algorithms: each type becomes one of Blender's textures (noise_lookalike.h, the recipe Redshift's
 // Maxon Noise and Octane's Cinema 4D noise share) in the shader's space, with the type's mean, spread and feature size as the
 // Standard renderer renders them. The same kind of picture, not the same pixels. In the space UV (2D) the shader stays the
 // exact baked picture; in Camera, Screen and Raster space, and in a channel that needs a picture (bump), it is baked and named.

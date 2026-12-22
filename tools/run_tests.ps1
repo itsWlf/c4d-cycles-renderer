@@ -31,6 +31,8 @@ after the other (never two at once: they share the output folder, the GPU and th
                                      installer's usual place, or the path of a blender.exe)
   .\tools\run_tests.ps1 -C4D 2026    the baseline in another supported Cinema 4D (a version from the
                                      installer's usual place, or the folder of an installation)
+  .\tools\run_tests.ps1 -Generator "Visual Studio 17 2022" -Architecture x64   with -Toolset, handed to
+                                     tools\build_plugin.ps1 for the build
 
 -Blender decides the Blender of every test: the bridge tests start it, and the Cinema 4D tests get
 it as g_cyclesRenderBlender (the window tests too). The default is Blender 5.2, the long-term
@@ -117,11 +119,24 @@ param(
   # passed in one start on 2026-12-02 before Cinema 4D lost its licence), so without this switch each starts alone.
   [switch]$ShareWindowStart,
   # A Blender of its own for every final render job in c4dpy, as a user's Cinema 4D has (the old way; slower).
-  [switch]$FreshBlender
+  [switch]$FreshBlender,
+  # Handed to tools\build_plugin.ps1, whose defaults hold when they are not given.
+  [string]$Generator,
+  [string]$Toolset,
+  [string]$Architecture
 )
 
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $repo
+# First of all: without the tests, a missing Blender or Cinema 4D does not matter.
+if (-not (Test-Path "tests\c4d\run_c4d_test.ps1")) {
+  Write-Output "The tests folder is not here: the tests are kept locally and are not part of the repository (docs\development.md, 'Tests')."
+  exit 1
+}
+# "powershell -File" hands over "a,b" as one string.
+$Only = @($Only | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$buildWith = @{}
+foreach ($name in "Generator", "Toolset", "Architecture") { if ($PSBoundParameters.ContainsKey($name)) { $buildWith[$name] = $PSBoundParameters[$name] } }
 # "5.3" stands for the Blender of that version in the installer's usual place.
 if ($Blender -match '^\d+\.\d+$') { $Blender = "C:\Program Files\Blender Foundation\Blender $Blender\blender.exe" }
 if (-not (Test-Path $Blender)) { Write-Output "-Blender: there is no $Blender"; exit 1 }
@@ -136,10 +151,6 @@ if (@("2024", "2025", "2026", "2027") -notcontains $c4dYear) { Write-Output "-C4
 $c4dVersion = "Cinema 4D " + (Get-Item $c4dExe).VersionInfo.ProductVersion
 # Without Python inside Cinema 4D no test script can run (c4dpy ends at start, the harness never loads).
 $c4dPython = Test-Path (Join-Path $C4D "resource\modules\python\libs")
-if (-not (Test-Path "tests\c4d\run_c4d_test.ps1")) {
-  Write-Output "The tests folder is not here: the tests are kept locally and are not part of the repository (docs\development.md, 'Tests')."
-  exit 1
-}
 $out = Join-Path $env:TEMP "cyclesrender_c4d_tests"
 New-Item -ItemType Directory -Force $out | Out-Null
 $plugins = if ($c4dYear -eq "2027") { "build\plugin\bin\Release\plugins" } else { "build\plugin-$c4dYear\bin\Release\plugins" }
@@ -1070,6 +1081,17 @@ if ($DryRun) {
   exit 0
 }
 
+# The bridge tests are Python scripts. A command that does not exist leaves $LASTEXITCODE as it was, and a test that
+# never ran would count as passed; the "python" Windows brings only opens the Store, and ends with an error.
+if (@($bridgeTests | Where-Object { Wanted $_.Name }).Count) {
+  $pythonWorks = $false
+  if (Get-Command python -CommandType Application -ErrorAction SilentlyContinue) {
+    python -c "import sys" *> $null
+    $pythonWorks = $LASTEXITCODE -eq 0
+  }
+  if (-not $pythonWorks) { Write-Output "Python was not found: the bridge tests need a python on the PATH that runs. Nothing was run."; exit 1 }
+}
+
 # The user may have a Blender of their own open; only processes that appear during the run count.
 $blenderBefore = @(Get-Process blender -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 $blenderVersion = (& $Blender --version 2>$null | Select-Object -First 1)
@@ -1120,7 +1142,7 @@ function Add-Result($name, $passed, $seconds, $note = "", $phases = $null, $kind
 $buildSeconds = 0
 if (-not $SkipBuild) {
   $watch = [Diagnostics.Stopwatch]::StartNew()
-  & (Join-Path $PSScriptRoot "build_plugin.ps1") -Version $c4dYear *> (Join-Path $out "build.log")
+  & (Join-Path $PSScriptRoot "build_plugin.ps1") -Version $c4dYear @buildWith *> (Join-Path $out "build.log")
   # The exit code alone is not trusted: a build that fell back on old project files can end with 0.
   $built = ($LASTEXITCODE -eq 0) -and (Test-Path "$plugins\cyclesrender\cyclesrender.xdl64") -and
     -not (Select-String -Path (Join-Path $out "build.log") -Pattern "error C\d+|error :|LNK\d+|CMake Error" -Quiet)
@@ -1143,6 +1165,7 @@ function Invoke-BridgeTest($test, $extra = "") {
     $env:CYCLESRENDER_TEST_C4D_PREFS = $prefs
     $env:CYCLESRENDER_TEST_C4D_ARGUMENTS = $(if ($foreignModules.Count) { "g_moduleNegatives=" + ($foreignModules -join ";") } else { "" })
   }
+  $global:LASTEXITCODE = 1   # until the test has said otherwise
   python "tests\bridge\$($test.Name).py" $Blender *> (Join-Path $out "$($test.Name).txt")
   if ($test.C4D) { Remove-Item Env:\CYCLESRENDER_TEST_C4D, Env:\CYCLESRENDER_TEST_PLUGINS, Env:\CYCLESRENDER_TEST_C4D_PREFS, Env:\CYCLESRENDER_TEST_C4D_ARGUMENTS -ErrorAction SilentlyContinue }
   $runPhases.bridge_tests += $watch.Elapsed.TotalSeconds
@@ -1280,7 +1303,15 @@ foreach ($failure in @($results | Where-Object { $_.Result -eq "FAILED" -and $_.
 }
 if ($secondRuns.Count) { Write-Output ("passed on a second run (timing-dependent, field Retry): {0}" -f ($secondRuns -join ", ")) }
 
-$left = @(Get-Process blender -ErrorAction SilentlyContinue | Where-Object { $blenderBefore -notcontains $_.Id }).Count
+# Of those that appeared since, a Blender whose command line names neither the bridge, the repository nor the tests' output
+# folder is not the tests': the user's own, opened during the run. It is named and not counted. (One whose command line
+# cannot be read is counted.)
+$left = 0
+foreach ($process in @(Get-Process blender -ErrorAction SilentlyContinue | Where-Object { $blenderBefore -notcontains $_.Id })) {
+  $line = [string](Get-CimInstance Win32_Process -Filter "ProcessId = $($process.Id)" -ErrorAction SilentlyContinue).CommandLine
+  $ours = -not $line -or $line -like "*c4d_bridge*" -or $line.Replace("/", "\").ToLower().Contains("$repo".ToLower()) -or $line.Replace("/", "\").ToLower().Contains($out.ToLower())
+  if ($ours) { $left += 1 } else { Write-Output "a Blender opened during the run, not by the tests as far as its command line tells: process $($process.Id), $line" }
+}
 Write-Output "blender processes left running by the tests: $left"
 $failed = @($results | Where-Object { $_.Result -eq "FAILED" })
 $skipped = @($results | Where-Object { $_.Result -eq "skipped" })

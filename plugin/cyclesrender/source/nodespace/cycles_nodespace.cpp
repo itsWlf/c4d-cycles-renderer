@@ -119,7 +119,7 @@ public:
 		// ... and a comment under it that names the version it needs ("Needs Blender 5.3 or later"):
 		// true whichever Blender is chosen, so it may be set once. It is the node's own value, made
 		// here with the node and again when a scene is loaded, not a change of the document (no undo
-		// step, the document stays saved: the test `cycles_nodes` of the local suite); a comment the user
+		// step, the document stays saved: tested); a comment the user
 		// writes, or a comment the user empties, is stored with the scene and wins over it.
 		if (_node->since > OldestSupportedBlenderVersion())
 		{
@@ -176,19 +176,6 @@ public:
 			{
 				case 'e':
 				{
-					// "IDENTIFIER|Label;IDENTIFIER|Label": the options are Blender's identifiers.
-					maxon::BaseArray<maxon::Tuple<maxon::Id, maxon::Data>> options;
-					maxon::String(property.items).Split(";"_s, true, [&options](const maxon::String& item) -> maxon::Result<maxon::Bool>
-						{
-							iferr_scope;
-							maxon::Int bar = 0;
-							const maxon::String identifier = item.Find("|"_s, &bar) ? item.GetPart(0, bar) : item;
-							maxon::Tuple<maxon::Id, maxon::Data> option;
-							option.first.Init(identifier) iferr_return;
-							option.second.Set(option.first) iferr_return;
-							options.Append(std::move(option)) iferr_return;
-							return true;
-						}) iferr_return;
 					// The options are in the description of the node; the port itself holds an id.
 					port.SetType<maxon::Id>() iferr_return;
 					const maxon::Id chosen = MakeId(property.text) iferr_return;
@@ -433,8 +420,11 @@ public:
 		// A square picture of the longer side, then cut or repeated to the size asked for.
 		const maxon::Int side = maxon::ClampValue(maxon::Max(_size.x, _size.y), maxon::Int(32), maxon::Int(512));
 		maxon::BaseArray<maxon::Float32> pixels;
-		iferr (_preview->Render(side, pixels))
+		iferr (_preview->Render(side, pixels, &parentThread))
 		{
+			// (Cancelled while it waited for its turn: nobody wants the picture any more.)
+			if (parentThread.IsCancelled())
+				return maxon::OK;
 			// No picture (no Blender, no bridge, or Blender refused the material): a dark one, and
 			// the reason in the console, once for each reason.
 			ReportOnce(err.GetMessage());

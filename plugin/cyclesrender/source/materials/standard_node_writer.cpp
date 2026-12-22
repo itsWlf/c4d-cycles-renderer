@@ -16,6 +16,7 @@
 #include "maxon/url.h"
 
 #include "../nodespace/node_place.h"
+#include "../scene/coords.h"
 #include "../sdk_compat.h"
 #include "standard_node_writer.h"
 
@@ -100,6 +101,7 @@ struct Layer
 {
 	maxon::Int bsdf = NOTOK;
 	Term strength;
+	maxon::Bool covers = false;    ///< hides what lies below it at full strength (a diffuse or a metal layer); a dielectric only reflects
 };
 
 // A closure as the Material node's inputs: its layers (the top first), emission, alpha, normal and transparency.
@@ -121,6 +123,25 @@ struct Stack
 		alpha = Term::Number(1.0);
 		transparency = Term::Of(cinema::Vector(0.0));
 		roughness = Term::Number(0.0);
+	}
+	/// Takes over all of @p source (a stack is not copied by assignment, as its layers are not).
+	maxon::Result<void> CopyFrom(const Stack& source)
+	{
+		iferr_scope;
+		valid = source.valid;
+		layers.Reset();
+		for (const Layer& layer : source.layers)
+		{
+			layers.Append(layer) iferr_return;
+		}
+		emission = source.emission;
+		alpha = source.alpha;
+		normal = source.normal;
+		transparent = source.transparent;
+		transparency = source.transparency;
+		ior = source.ior;
+		roughness = source.roughness;
+		return maxon::OK;
 	}
 	maxon::Bool IsEmissionOnly() const { return valid && layers.IsEmpty() && !transparent && alpha.IsConstant() && alpha.value.x >= 1.0 && !normal.out.IsValid(); }
 };
@@ -163,6 +184,8 @@ private:
 	};
 
 	maxon::String Words(maxon::Int node) const { return _view.Words(node); }
+	/// A length of the Cycles graph (metres) in the document's units.
+	maxon::Float64 ToDocumentUnits(maxon::Float64 metres) const { return metres / Coords::FromDocument(_exporter.GetDocument()).GetScale(); }
 	maxon::Result<maxon::Int> Add(const maxon::Char* asset, maxon::Int cyclesNode, const maxon::String& comment = maxon::String());
 	maxon::Result<maxon::GraphNode> InPort(maxon::Int made, const maxon::String& port);
 	maxon::Result<Term> Out(maxon::Int made, const maxon::Char* port, STANDARD_KIND kind);
@@ -185,7 +208,7 @@ private:
 	maxon::Result<Term> ClampTerm(const Term& x, maxon::Float64 low, maxon::Float64 high, maxon::Int cyclesNode = NOTOK);
 	maxon::Result<Term> Blend(const maxon::Char* mode, const Term& background, const Term& foreground, const Term& factor, maxon::Int cyclesNode);
 	maxon::Result<Layer> MakeLayer(maxon::Int cyclesNode, const maxon::Char* type, const Term& color, const Term& roughness, const maxon::Char* fresnel,
-		maxon::Float64 ior, const Term& iorTerm, const Term& strength);
+		const Term& ior, const Term& strength);
 
 	maxon::Result<Stack> Principled(maxon::Int node, maxon::Int depth);
 	maxon::Result<Stack> Lobe(maxon::Int node, maxon::Int depth);
@@ -216,6 +239,9 @@ private:
 	maxon::BaseArray<ColumnWire> _wires;                 ///< the wires made, for placing the nodes in columns
 	maxon::Int _material = NOTOK;                        ///< the Material node, in _made
 	maxon::HashMap<maxon::String, Term> _values;         ///< what was made for an output of a Cycles node, so that it is made once
+	maxon::BaseArray<Stack> _stacks;                     ///< what was made for a shader's output, so that it is made once
+	maxon::HashMap<maxon::String, maxon::Int> _stackOf;  ///< a shader's output -> its stack in _stacks
+	maxon::HashMap<maxon::String, maxon::String> _reasons;   ///< why an output kept in _values or _stacks gave nothing
 	maxon::HashMap<maxon::Int, maxon::Int> _splitters;   ///< a Separate Color node -> the Split Color made for it
 	maxon::String _problem;                              ///< why the last Value or Shader gave nothing; empty: already said
 };
@@ -450,19 +476,28 @@ maxon::Result<Term> StandardWriter::Value(const NodeOutput& from, maxon::Int dep
 {
 	iferr_scope;
 	const maxon::String key = FormatString("@|", from.node) + from.socket;
-	if (const Term* const known = _values.FindValue(key))
-		return *known;
 	_problem = maxon::String();
+	if (const Term* const known = _values.FindValue(key))
+	{
+		if (!known->given)
+		{
+			if (const maxon::String* const why = _reasons.FindValue(key))
+				_problem = *why;
+		}
+		return *known;
+	}
 	if (depth > MAX_DEPTH)
 	{
 		_problem = "the nodes are nested too deeply (or in a loop)"_s;
 		return Term();
 	}
 	const Term term = MakeValue(from, depth) iferr_return;
-	if (!term.IsConstant())
+	// What gave nothing is kept too, with its reason: the nodes in front of it are not walked again for every input it feeds.
+	if (!term.given)
 	{
-		_values.Insert(key, term) iferr_return;
+		_reasons.Insert(key, _problem) iferr_return;
 	}
+	_values.Insert(key, term) iferr_return;
 	return term;
 }
 
@@ -564,7 +599,7 @@ maxon::Result<Term> StandardWriter::Blend(const maxon::Char* mode, const Term& b
 
 // A BSDF node: its type (orennayerbrdf, ggxbrdf, beckmannbrdf), colour, roughness and Fresnel; with the layer's strength.
 maxon::Result<Layer> StandardWriter::MakeLayer(maxon::Int cyclesNode, const maxon::Char* type, const Term& color, const Term& roughness, const maxon::Char* fresnel,
-	maxon::Float64 ior, const Term& iorTerm, const Term& strength)
+	const Term& ior, const Term& strength)
 {
 	iferr_scope;
 	Layer layer;
@@ -577,17 +612,18 @@ maxon::Result<Layer> StandardWriter::MakeLayer(maxon::Int cyclesNode, const maxo
 		SetId(layer.bsdf, "fresneltype"_s, maxon::String(fresnel), true) iferr_return;
 		if (maxon::String(fresnel) == "dielectric"_s)
 		{
-			if (iorTerm.IsConstant())
+			if (ior.IsConstant())
 			{
-				SetConstant(layer.bsdf, "dielectricior"_s, STANDARD_PORT::FLOAT, cinema::Vector(maxon::ClampValue(iorTerm.IsConstant() ? iorTerm.value.x : ior, 1.0, 5.0))) iferr_return;
+				SetConstant(layer.bsdf, "dielectricior"_s, STANDARD_PORT::FLOAT, cinema::Vector(maxon::ClampValue(ior.value.x, 1.0, 5.0))) iferr_return;
 			}
 			else
 			{
-				Connect(iorTerm, layer.bsdf, "dielectricior"_s) iferr_return;
+				Connect(ior, layer.bsdf, "dielectricior"_s) iferr_return;
 			}
 		}
 	}
 	layer.strength = strength;
+	layer.covers = !fresnel || maxon::String(fresnel) != "dielectric"_s;
 	return layer;
 }
 
@@ -605,7 +641,29 @@ maxon::Result<Stack> StandardWriter::Shader(const NodeOutput& from, maxon::Int d
 		_problem = "the shaders are nested too deeply (or in a loop)"_s;
 		return Stack();
 	}
-	return MakeShader(from, depth);
+	const maxon::String key = FormatString("@|", from.node) + from.socket;
+	if (const maxon::Int* const known = _stackOf.FindValue(key))
+	{
+		Stack shared;
+		shared.CopyFrom(_stacks[*known]) iferr_return;
+		if (!shared.valid)
+		{
+			if (const maxon::String* const why = _reasons.FindValue(key))
+				_problem = *why;
+		}
+		return shared;
+	}
+	Stack stack = MakeShader(from, depth) iferr_return;
+	if (!stack.valid)
+	{
+		_reasons.Insert(key, _problem) iferr_return;
+	}
+	Stack kept;
+	kept.CopyFrom(stack) iferr_return;
+	_stacks.Append(std::move(kept)) iferr_return;
+	const maxon::Int index = _stacks.GetCount() - 1;
+	_stackOf.Insert(key, index) iferr_return;
+	return stack;
 }
 
 maxon::Result<Stack> StandardWriter::MakeShader(const NodeOutput& from, maxon::Int depth)
@@ -665,12 +723,12 @@ maxon::Result<Stack> StandardWriter::Principled(maxon::Int node, maxon::Int dept
 		const Term coatRoughness = in("Coat Roughness", STANDARD_KIND::FLOAT) iferr_return;
 		const Term coatIor = in("Coat IOR", STANDARD_KIND::FLOAT) iferr_return;
 		const Term coatTint = in("Coat Tint", STANDARD_KIND::COLOR) iferr_return;
-		const Layer layer = MakeLayer(node, "ggxbrdf", coatTint, coatRoughness, "dielectric", 1.5, coatIor, coat) iferr_return;
+		const Layer layer = MakeLayer(node, "ggxbrdf", coatTint, coatRoughness, "dielectric", coatIor, coat) iferr_return;
 		stack.layers.Append(layer) iferr_return;
 	}
 	if (present(metallic))
 	{
-		const Layer layer = MakeLayer(node, "beckmannbrdf", base, roughness, "none", 1.5, ior, metallic) iferr_return;
+		const Layer layer = MakeLayer(node, "beckmannbrdf", base, roughness, "none", ior, metallic) iferr_return;
 		stack.layers.Append(layer) iferr_return;
 	}
 	const Term level = in("Specular IOR Level", STANDARD_KIND::FLOAT) iferr_return;
@@ -687,7 +745,7 @@ maxon::Result<Stack> StandardWriter::Principled(maxon::Int node, maxon::Int dept
 			strength = ClampTerm(doubled, 0.0, 1.0) iferr_return;
 		}
 		const Term tint = in("Specular Tint", STANDARD_KIND::COLOR) iferr_return;
-		const Layer layer = MakeLayer(node, "ggxbrdf", tint, roughness, "dielectric", 1.5, ior, strength) iferr_return;
+		const Layer layer = MakeLayer(node, "ggxbrdf", tint, roughness, "dielectric", ior, strength) iferr_return;
 		// Above a level of 0.5 Blender's reflection grows past the dielectric's: the layer's intensity (its strength stops at 1).
 		if (level.IsConstant() && level.value.x > 0.5)
 		{
@@ -704,7 +762,7 @@ maxon::Result<Stack> StandardWriter::Principled(maxon::Int node, maxon::Int dept
 	if (!diffuseStrength.IsConstant() || diffuseStrength.value.x > 0.0)
 	{
 		const Term diffuseRoughness = in("Diffuse Roughness", STANDARD_KIND::FLOAT) iferr_return;
-		const Layer layer = MakeLayer(node, "orennayerbrdf", base, diffuseRoughness, nullptr, 1.5, ior, diffuseStrength) iferr_return;
+		const Layer layer = MakeLayer(node, "orennayerbrdf", base, diffuseRoughness, nullptr, ior, diffuseStrength) iferr_return;
 		stack.layers.Append(layer) iferr_return;
 	}
 	if (present(transmission))
@@ -737,7 +795,7 @@ maxon::Result<Stack> StandardWriter::Principled(maxon::Int node, maxon::Int dept
 			}
 		}
 		stack.transparency = color;
-		stack.ior = ior.IsConstant() ? ior.value.x : 1.5;
+		stack.ior = ior.IsConstant() ? ior.value.x : _view.GetFloat(node, "IOR");
 		stack.roughness = roughness;
 		if (!ior.IsConstant())
 		{
@@ -811,14 +869,14 @@ maxon::Result<Stack> StandardWriter::Lobe(maxon::Int node, maxon::Int depth)
 	{
 		const Term color = in("Color", STANDARD_KIND::COLOR) iferr_return;
 		const Term roughness = in("Roughness", STANDARD_KIND::FLOAT) iferr_return;
-		const Layer layer = MakeLayer(node, "orennayerbrdf", color, roughness, nullptr, 1.5, Term::Number(1.5), Term::Number(1.0)) iferr_return;
+		const Layer layer = MakeLayer(node, "orennayerbrdf", color, roughness, nullptr, Term::Number(1.5), Term::Number(1.0)) iferr_return;
 		stack.layers.Append(layer) iferr_return;
 	}
 	else if (_view.Is(node, "ShaderNodeBsdfAnisotropic") || _view.Is(node, "ShaderNodeBsdfMetallic"))
 	{
 		const Term color = in(_view.Is(node, "ShaderNodeBsdfMetallic") ? "Base Color" : "Color", STANDARD_KIND::COLOR) iferr_return;
 		const Term roughness = in("Roughness", STANDARD_KIND::FLOAT) iferr_return;
-		const Layer layer = MakeLayer(node, "beckmannbrdf", color, roughness, "none", 1.5, Term::Number(1.5), Term::Number(1.0)) iferr_return;
+		const Layer layer = MakeLayer(node, "beckmannbrdf", color, roughness, "none", Term::Number(1.5), Term::Number(1.0)) iferr_return;
 		stack.layers.Append(layer) iferr_return;
 		_notes.Say(FormatString("@ is converted as a metal of its colour, a look-alike: a Beckmann layer without Fresnel.", Words(node))) iferr_return;
 	}
@@ -830,13 +888,17 @@ maxon::Result<Stack> StandardWriter::Lobe(maxon::Int node, maxon::Int depth)
 		if (_view.Is(node, "ShaderNodeBsdfGlass"))
 		{
 			// The Glass BSDF's colour tints its reflection too.
-			const Layer layer = MakeLayer(node, "ggxbrdf", color, roughness, "dielectric", 1.5, ior, Term::Number(1.0)) iferr_return;
+			const Layer layer = MakeLayer(node, "ggxbrdf", color, roughness, "dielectric", ior, Term::Number(1.0)) iferr_return;
 			stack.layers.Append(layer) iferr_return;
 		}
 		stack.transparent = true;
 		stack.transparency = color;   // Blender's Glass BSDF tints at each crossing, as the Standard renderer does
-		stack.ior = ior.IsConstant() ? ior.value.x : 1.5;
+		stack.ior = ior.IsConstant() ? ior.value.x : _view.GetFloat(node, "IOR");
 		stack.roughness = roughness;
+		if (!ior.IsConstant())
+		{
+			_notes.Say(FormatString("the IOR wired into @ is left out of the transparency (its value is used).", Words(node))) iferr_return;
+		}
 	}
 	else if (_view.Is(node, "ShaderNodeBsdfTransparent"))
 	{
@@ -869,6 +931,21 @@ maxon::Result<Stack> StandardWriter::Lobe(maxon::Int node, maxon::Int depth)
 			const Term factor = Coerce(strength, STANDARD_KIND::COLOR) iferr_return;
 			stack.emission = Arithmetic("mul", color, factor, STANDARD_KIND::COLOR) iferr_return;
 		}
+	}
+
+	// What the layers have no word for (inputs a shader does not have count as unused).
+	maxon::String left;
+	auto leftOut = [&left](const maxon::Char* what) { left += (left.IsPopulated() ? ", "_s : maxon::String()) + maxon::String(what); };
+	auto used = [&](const maxon::Char* input) { return _view.GetWire(node, input).IsValid() || maxon::Abs(_view.GetFloat(node, input)) > 1e-6; };
+	if (used("Anisotropy"))
+		leftOut("Anisotropy");
+	if (_view.GetWire(node, "Tangent").IsValid())
+		leftOut("Tangent");
+	if (used("Thin Film Thickness"))
+		leftOut("Thin Film");
+	if (left.IsPopulated())
+	{
+		_notes.Say(FormatString("the @ of @ @ no counterpart in a Standard node material; left out.", left, Words(node), left.Find(", "_s, nullptr) ? "have"_s : "has"_s)) iferr_return;
 	}
 	NormalOf(node, depth, stack) iferr_return;
 	return stack;
@@ -940,6 +1017,16 @@ maxon::Result<Stack> StandardWriter::MixShader(maxon::Int node, maxon::Int depth
 		Layer over = layer;
 		over.strength = Times(layer.strength, factor) iferr_return;
 		result.layers.Append(over) iferr_return;
+	}
+	// Where nothing of the second shader covers (an emission, a transparency, a glass: no layers, or reflections alone, which show what
+	// lies below them), the first's layers would keep their full strength: a black layer of the factor over them leaves them 1 - f.
+	maxon::Bool covers = false;
+	for (const Layer& layer : b.layers)
+		covers = covers || layer.covers;
+	if (!covers && !a.layers.IsEmpty() && (!factor.IsConstant() || factor.value.x > 0.0))
+	{
+		const Layer black = MakeLayer(NOTOK, "orennayerbrdf", Term::Of(cinema::Vector(0.0)), Term::Number(0.0), nullptr, Term::Number(1.5), factor) iferr_return;
+		result.layers.Append(black) iferr_return;
 	}
 	for (const Layer& layer : a.layers)
 	{
@@ -1078,6 +1165,10 @@ maxon::Result<Term> StandardWriter::Placement(maxon::Int node, const maxon::Stri
 	{
 		_notes.Say(FormatString("@: @, which a Standard node material's UV Transform cannot do; @ is looked up on the UV map.", Words(node), placement.problem, what)) iferr_return;
 	}
+	if (placement.uvMap.IsPopulated())
+	{
+		_notes.Say(FormatString("@ is looked up on the UV map \"@\"; the Standard node material uses the object's first.", Words(node), placement.uvMap)) iferr_return;
+	}
 	const maxon::Bool identity = !placement.known || placement.IsIdentity();
 	if (identity && extension == "REPEAT"_s && scale == 1.0)
 		return Term();
@@ -1105,9 +1196,11 @@ maxon::Result<Term> StandardWriter::Placement(maxon::Int node, const maxon::Stri
 			const maxon::Float64 angle = maxon::ATan2(m[1][0], m[0][0]);
 			const maxon::Float64 sx = maxon::Sqrt(m[0][0] * m[0][0] + m[1][0] * m[1][0]);
 			const maxon::Float64 sy = maxon::Sqrt(m[0][1] * m[0][1] + m[1][1] * m[1][1]);
-			if (maxon::Abs(sx - 1.0) > 1e-6 || maxon::Abs(sy - 1.0) > 1e-6 || maxon::Abs(placement.t[0]) > 1e-9 || maxon::Abs(placement.t[1]) > 1e-9)
+			// A plain turn has the columns (c, s) and (-s, c); a mirrored or skewed one has another second column.
+			const maxon::Float64 residual = maxon::Abs(m[0][1] + sy * maxon::Sin(angle)) + maxon::Abs(m[1][1] - sy * maxon::Cos(angle));
+			if (residual > 1e-6 || maxon::Abs(sx - 1.0) > 1e-6 || maxon::Abs(sy - 1.0) > 1e-6 || maxon::Abs(placement.t[0]) > 1e-9 || maxon::Abs(placement.t[1]) > 1e-9)
 			{
-				_notes.Say(FormatString("@ is turned and also scaled or moved, which the conversion does not combine; @ is not turned.", Words(node), what)) iferr_return;
+				_notes.Say(FormatString("@ is turned and also scaled, moved or mirrored, which the conversion does not combine; @ is not turned.", Words(node), what)) iferr_return;
 				repetitions = cinema::Vector(sx * scale, sy * scale, 0.0);
 			}
 			else
@@ -1115,10 +1208,6 @@ maxon::Result<Term> StandardWriter::Placement(maxon::Int node, const maxon::Stri
 				rotation = -angle;
 			}
 		}
-	}
-	if (placement.uvMap.IsPopulated())
-	{
-		_notes.Say(FormatString("@ is looked up on the UV map \"@\"; the Standard node material uses the object's first.", Words(node), placement.uvMap)) iferr_return;
 	}
 	const maxon::Int made = Add(STD_PLACEMENT, NOTOK) iferr_return;
 	SetConstant(made, "localrepetitions"_s, STANDARD_PORT::VECTOR2D, repetitions) iferr_return;
@@ -1428,6 +1517,15 @@ maxon::Result<Term> StandardWriter::MathNode(const NodeOutput& from, maxon::Int 
 	iferr_scope;
 	const maxon::Int node = from.node;
 	const maxon::String op = _view.GetOption(node, "operation");
+	// Refused before its inputs are converted, whose nodes would stand in the material unconnected.
+	maxon::Bool known = false;
+	for (const maxon::Char* operation : { "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MULTIPLY_ADD", "POWER", "MINIMUM", "MAXIMUM" })
+		known = known || op == maxon::String(operation);
+	if (!known)
+	{
+		_problem = FormatString("@ (@) has no counterpart in the Standard node space here", Words(node), op);
+		return Term();
+	}
 	const Term a = Input(node, "Value", depth, STANDARD_KIND::FLOAT) iferr_return;
 	const Term b = Input(node, "Value_001", depth, STANDARD_KIND::FLOAT) iferr_return;
 	Term result;
@@ -1449,8 +1547,9 @@ maxon::Result<Term> StandardWriter::MathNode(const NodeOutput& from, maxon::Int 
 		Feed(made, "in2"_s, STANDARD_PORT::FLOAT, b) iferr_return;
 		result = Out(made, "out", STANDARD_KIND::FLOAT) iferr_return;
 	}
-	else if (op == "MINIMUM"_s || op == "MAXIMUM"_s)
+	else
 	{
+		// Minimum and Maximum.
 		const maxon::Int made = Add(STD_CLAMP, node) iferr_return;
 		Feed(made, "in1"_s, STANDARD_PORT::FLOAT, a) iferr_return;
 		if (op == "MINIMUM"_s)
@@ -1464,11 +1563,6 @@ maxon::Result<Term> StandardWriter::MathNode(const NodeOutput& from, maxon::Int 
 			SetConstant(made, "in3"_s, STANDARD_PORT::FLOAT, cinema::Vector(1e30)) iferr_return;
 		}
 		result = Out(made, "out", STANDARD_KIND::FLOAT) iferr_return;
-	}
-	else
-	{
-		_problem = FormatString("@ (@) has no counterpart in the Standard node space here", Words(node), op);
-		return Term();
 	}
 	if (_view.GetSwitch(node, "use_clamp"))
 	{
@@ -1611,19 +1705,36 @@ maxon::Result<Term> StandardWriter::ColorNode(const NodeOutput& from, maxon::Int
 				_view.GetOption(node, "interpolation_type"));
 			return Term();
 		}
-		const maxon::Int made = Add(STD_MAPRANGE, node) iferr_return;
 		const maxon::Char* const ports[5][2] = { { "Value", "in1" }, { "From Min", "in2" }, { "From Max", "in3" }, { "To Min", "in4" }, { "To Max", "in5" } };
-		for (const auto& port : ports)
+		Term parts[5];
+		for (maxon::Int i = 0; i < 5; ++i)
 		{
-			const Term part = Input(node, port[0], depth, STANDARD_KIND::FLOAT) iferr_return;
-			Feed(made, maxon::String(port[1]), STANDARD_PORT::FLOAT, part) iferr_return;
+			parts[i] = Input(node, ports[i][0], depth, STANDARD_KIND::FLOAT) iferr_return;
+		}
+		// Clamp holds the result between To Min and To Max. Where one of them is wired, the value is held between From Min and From Max
+		// instead, which is the same of a linear range.
+		const maxon::Bool clamp = _view.GetSwitch(node, "clamp");
+		const maxon::Bool toConstant = parts[3].IsConstant() && parts[4].IsConstant();
+		if (clamp && !toConstant)
+		{
+			if (parts[1].IsConstant() && parts[2].IsConstant())
+			{
+				parts[0] = ClampTerm(parts[0], maxon::Min(parts[1].value.x, parts[2].value.x), maxon::Max(parts[1].value.x, parts[2].value.x)) iferr_return;
+			}
+			else
+			{
+				_notes.Say(FormatString("the Clamp of @ is left out, as both its From and its To range are wired.", Words(node))) iferr_return;
+			}
+		}
+		const maxon::Int made = Add(STD_MAPRANGE, node) iferr_return;
+		for (maxon::Int i = 0; i < 5; ++i)
+		{
+			Feed(made, maxon::String(ports[i][1]), STANDARD_PORT::FLOAT, parts[i]) iferr_return;
 		}
 		Term result = Out(made, "out", STANDARD_KIND::FLOAT) iferr_return;
-		if (_view.GetSwitch(node, "clamp"))
+		if (clamp && toConstant)
 		{
-			const maxon::Float64 low = _view.GetFloat(node, "To Min");
-			const maxon::Float64 high = _view.GetFloat(node, "To Max");
-			result = ClampTerm(result, maxon::Min(low, high), maxon::Max(low, high)) iferr_return;
+			result = ClampTerm(result, maxon::Min(parts[3].value.x, parts[4].value.x), maxon::Max(parts[3].value.x, parts[4].value.x)) iferr_return;
 		}
 		return result;
 	}
@@ -1694,12 +1805,13 @@ maxon::Result<Term> StandardWriter::BumpNode(const NodeOutput& from, maxon::Int 
 		{
 			_notes.Say(FormatString("the normal wired into @ is left out (the Bump node bumps the surface's own).", Words(node))) iferr_return;
 		}
-		const maxon::Float64 strength = maxon::ClampValue(10.0 * _view.GetFloat(node, "Distance") * _view.GetFloat(node, "Strength") * (_view.GetSwitch(node, "invert") ? -1.0 : 1.0),
-			-1.0, 1.0);
+		const maxon::Float64 wanted = 10.0 * _view.GetFloat(node, "Distance") * _view.GetFloat(node, "Strength") * (_view.GetSwitch(node, "invert") ? -1.0 : 1.0);
+		const maxon::Float64 strength = maxon::ClampValue(wanted, -1.0, 1.0);
 		const maxon::Int made = Add(STD_BUMP, node, "Look-alike of Blender's Bump: strength 10 x Distance"_s) iferr_return;
 		Connect(height, made, "color"_s) iferr_return;
 		SetConstant(made, "strength"_s, STANDARD_PORT::FLOAT, cinema::Vector(strength)) iferr_return;
-		_notes.Say(FormatString("@ became a Bump node, a look-alike: its strength has no unit (10 x the Distance in metres).", Words(node))) iferr_return;
+		_notes.Say(FormatString("@ became a Bump node, a look-alike: its strength has no unit (10 x the Distance in metres x the Strength@).", Words(node),
+			wanted != strength ? "; more than its limit of 1 here, so 1 is used"_s : maxon::String())) iferr_return;
 		return Out(made, "result", STANDARD_KIND::VECTOR);
 	}
 	handled = false;
@@ -1768,8 +1880,8 @@ maxon::Result<Term> StandardWriter::Checker(const NodeOutput& from, maxon::Int d
 }
 
 // The Displacement node into the Material's displacement: the Displacement node of the type Intensity (Centered) for a midlevel
-// of 0.5, Intensity for 0, its height Blender's Scale in centimetres on the Material. Untested in effect: the Standard renderer in
-// c4dpy displaced nothing in the test, not even a classic material's Displacement channel.
+// of 0.5, Intensity for 0, its height Blender's Scale in the document's units on the Material. Untested in effect: the Standard
+// renderer in c4dpy displaced nothing for every setting tried, not even a classic material's Displacement channel.
 maxon::Result<void> StandardWriter::Displacement(const NodeOutput& from)
 {
 	iferr_scope;
@@ -1780,9 +1892,16 @@ maxon::Result<void> StandardWriter::Displacement(const NodeOutput& from)
 	}
 	const maxon::Int node = from.node;
 	const Term height = Input(node, "Height", 0, STANDARD_KIND::COLOR) iferr_return;
-	if (height.IsConstant())
-		return maxon::OK;
 	const maxon::Float64 midlevel = _view.GetFloat(node, "Midlevel");
+	const maxon::Float64 scale = _view.GetFloat(node, "Scale");
+	if (height.IsConstant())
+	{
+		if ((height.value.x - midlevel) * scale != 0.0 && !IsBumpOnlyDisplacement(_view))
+		{
+			_notes.Say(FormatString("the height of @ is the same everywhere; only a texture is converted to a displacement, so the surface is not moved.", Words(node))) iferr_return;
+		}
+		return maxon::OK;
+	}
 	if (midlevel != 0.5 && midlevel != 0.0)
 	{
 		_notes.Say(FormatString("@ has a midlevel of @; the Displacement node centres at 0.5 or 0 (0.5 is taken).", Words(node), midlevel)) iferr_return;
@@ -1792,11 +1911,16 @@ maxon::Result<void> StandardWriter::Displacement(const NodeOutput& from)
 	SetId(made, "dtype"_s, midlevel == 0.0 ? "intensity"_s : "intensitycentered"_s, true) iferr_return;
 	const Term out = Out(made, "result", STANDARD_KIND::VECTOR) iferr_return;
 	Connect(out, _material, "displacement"_s) iferr_return;
-	SetConstant(_material, "displacementheight"_s, STANDARD_PORT::FLOAT, cinema::Vector(_view.GetFloat(node, "Scale") * 100.0)) iferr_return;
+	SetConstant(_material, "displacementheight"_s, STANDARD_PORT::FLOAT, cinema::Vector(ToDocumentUnits(scale))) iferr_return;
+	if (_view.GetWire(node, "Midlevel").IsValid() || _view.GetWire(node, "Scale").IsValid())
+	{
+		_notes.Say(FormatString("the Midlevel and Scale wired into @ are left out; their values are used.", Words(node))) iferr_return;
+	}
 	if (_view.GetWire(node, "Normal").IsValid() || _view.GetOption(node, "space") != "OBJECT"_s)
 	{
 		_notes.Say(FormatString("@: only a height in object space is converted.", Words(node))) iferr_return;
 	}
+	SayDisplacementMethod(_view, "Standard node"_s, _notes) iferr_return;
 	return maxon::OK;
 }
 

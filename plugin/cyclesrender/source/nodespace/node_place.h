@@ -19,12 +19,10 @@
 namespace cyclesrender
 {
 
-/// The one switch: false leaves every place to the Node Editor (SetNodePlace writes nothing).
-static const maxon::Bool NODE_PLACES_WRITTEN = true;
-
 /// The width of a node as the editor stores it (its own nodes', measured: 128).
 static const maxon::Float NODE_PLACE_WIDTH = 128.0;
-/// Columns of the editor's own arrangement are this far apart (measured: 158).
+/// Columns of the editor's own arrangement are this far apart (measured: 158). PlaceNodesInColumns() leaves twice that gap
+/// between its columns (188), so that the wires between them can be told apart.
 static const maxon::Float NODE_PLACE_COLUMN = 158.0;
 
 /// The height of a node's title in the editor's units, and of each port it shows (estimates for placing; the editor
@@ -33,7 +31,7 @@ static const maxon::Float NODE_PLACE_HEADER = 48.0;
 static const maxon::Float NODE_PLACE_PORT = 22.0;
 
 /// Sets where the Node Editor draws @p node, in the editor's units (x to the right, y down), inside a transaction of its
-/// graph. False when nothing was written: switched off (NODE_PLACES_WRITTEN), or the attribute could not be set.
+/// graph. False when nothing was written: the node is invalid, or the attribute could not be set.
 maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y);
 
 /// A node to place with PlaceNodesInColumns(): the node made (invalid: not placed), and how high the editor draws it.

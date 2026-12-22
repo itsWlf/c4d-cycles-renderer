@@ -9,7 +9,8 @@
 //   Width  = Resolution X x % / 100,  Height = Resolution Y x % / 100,  Pixel Aspect = Aspect X / Aspect Y.
 // Its own values are stored in the renderer's settings. When the two disagree (Cinema 4D's page
 // was changed since, or the renderer was added to a document of another size) the tab shows what
-// Cinema 4D's values give, so it always shows what renders.
+// Cinema 4D's values give, so it always shows what renders: with its percentage where a whole resolution at that percentage
+// gives Cinema 4D's size, else at 100 % (at 200 % no resolution gives a width of 1001).
 
 #ifndef CYCLESRENDER_OUTPUT_SETTINGS_H__
 #define CYCLESRENDER_OUTPUT_SETTINGS_H__
@@ -32,8 +33,8 @@ maxon::Bool IsOutputParameter(maxon::Int32 id);
 /// @param[in] videoPost  The renderer's video post; its render data is found through its document.
 maxon::Bool GetOutputParameter(const cinema::BaseList2D* videoPost, maxon::Int32 id, cinema::GeData& value);
 
-/// Stores a value typed into the Output tab and writes Width, Height and Pixel Aspect of the
-/// render data that holds @p videoPost. False when @p id is no parameter of the tab.
+/// Stores a value typed into the Output tab and writes what it changes of Width, Height and Pixel Aspect
+/// to the render data that holds @p videoPost. False when @p id is no parameter of the tab.
 maxon::Bool SetOutputParameter(cinema::BaseList2D* videoPost, maxon::Int32 id, const cinema::GeData& value);
 
 /// The render data that holds @p videoPost, or nullptr (a video post outside a document).

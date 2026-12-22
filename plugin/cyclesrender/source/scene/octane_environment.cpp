@@ -201,8 +201,8 @@ static void NameEnvironmentLimits(MaterialExporter& materials, const cinema::Bas
 
 // Octane's Daylight tag's sky (0.4.0): Blender's Sky Texture (Multiple Scattering, whatever Octane's model), without its sun disc
 // (the sun is the light's own item, scene/octane_light.h), the sun where the light shines from, times a colour fitted to the light
-// Octane's sky (its "Octane daylight model" at power 1) throws on a horizontal plane with the sun 30 degrees high (the test
-// octane_environment, "daylight": Octane's sky alone gives (0.046, 0.136, 0.298) on a plane of 0.5, Blender's at strength 1 (1.09,
+// Octane's sky (its "Octane daylight model" at power 1) throws on a horizontal plane with the sun 30 degrees high (measured:
+// Octane's sky alone gives (0.046, 0.136, 0.298) on a plane of 0.5, Blender's at strength 1 (1.09,
 // 1.87, 3.25)). Seen by the camera Blender's sky is then 0.8 of Octane's at the zenith and up to 1.6 times it at the horizon. A
 // look-alike, named with what is left out.
 static const cinema::Vector DAYLIGHT_SKY_TINT = cinema::Vector(0.0422, 0.0730, 0.0917);
@@ -248,7 +248,7 @@ static maxon::Result<NodeOutput> AddOctaneDaylightSky(MaterialExporter& material
 	note(GetVectorParameter(tag, DAYLIGHT_GROUND_COLOR, cinema::Vector(0.0)) != cinema::Vector(0.0), "its ground colour");
 	note(GetShaderParameter(tag, DAYLIGHT_MEDIUM, materials.GetDocument()) != nullptr, "its medium");
 	materials.Warn(FormatString("Light \"@\": Octane's Daylight is rendered as Blender's Sky Texture and a sun light, fitted to Octane's sky with the sun 30 degrees "
-		"high; a look-alike (docs/reference/c4d-sdk.md, \"Octane\").", light->GetName()));
+		"high (a look-alike).", light->GetName()));
 	if (left.IsPopulated())
 		materials.Warn(FormatString("Light \"@\": not translated of its Octane Daylight tag: @.", light->GetName(), left));
 	return NodeOutput { background, "Background"_s };

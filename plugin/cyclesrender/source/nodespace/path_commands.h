@@ -27,8 +27,10 @@ namespace cyclesrender
 #define CYCLES_COMMAND_PATH_ABSOLUTE "com.wolfnimations.cyclesrender.command.path.absolute"
 
 //----------------------------------------------------------------------------------------
-/// What either button does to one Url, without a graph: @p url made relative to @p folder (or
-/// absolute again, joined to it). Exposed for the IPR test hook.
+/// What either button does to one Url, without a graph: @p url made relative to @p folder, or absolute: the
+/// file the exporter finds under the relative name (next to the document, in its "tex" folder, in the search
+/// paths), else the name joined to @p folder, which the console then says. Main thread. Exposed for the IPR
+/// test hook.
 /// @param[in] folder    The document's folder; empty for a document that was never saved.
 /// @param[out] problem  Why nothing changed, in words for the user, or empty.
 /// @return              The new Url, or @p url itself when nothing changed.
@@ -44,6 +46,12 @@ maxon::Result<maxon::Url> ChangePathKind(const maxon::Url& url, const maxon::Url
 /// @return              The new file name, or @p file itself when nothing changed.
 //----------------------------------------------------------------------------------------
 maxon::Result<cinema::Filename> ChangeFilenameKind(const cinema::Filename& file, const cinema::BaseDocument* doc, maxon::Bool relative, maxon::String& problem);
+
+//----------------------------------------------------------------------------------------
+/// Whether the file parameter @p file holds a Url with a scheme ("asset:///...", a file of the Asset Browser), not a file
+/// name: there is no file to take along with a saved project, and no folder to leave out of its name.
+//----------------------------------------------------------------------------------------
+maxon::Bool HasUrlScheme(const cinema::Filename& file);
 
 //----------------------------------------------------------------------------------------
 /// Runs a button's command as pressing it does: through maxon::CommandClasses, with @p graph

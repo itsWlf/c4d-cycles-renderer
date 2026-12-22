@@ -71,7 +71,7 @@ inline cinema::BaseShader* GetShaderParameter(const cinema::BaseList2D* node, ma
 	const cinema::GeData data = GetParameterData(node, id);
 	// The link is handed out const because the document is; the exporters only read the shader,
 	// but the SDK's shader calls they need are not const.
-	cinema::BaseList2D* const link = const_cast<cinema::BaseList2D*>(data.GetLink(doc));
+	cinema::BaseList2D* const link = data.GetType() == cinema::DA_ALIASLINK ? const_cast<cinema::BaseList2D*>(data.GetLink(doc)) : nullptr;
 	return link && link->IsInstanceOf(Xbase) ? static_cast<cinema::BaseShader*>(link) : nullptr;
 }
 

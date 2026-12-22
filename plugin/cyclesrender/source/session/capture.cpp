@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Development aid: the capture file of everything exchanged with the bridge (capture.h).
+// Development aid: the capture file of the requests and replies exchanged with the bridge (capture.h).
 
 #include "c4d.h"
 #include "maxon/configuration.h"
@@ -8,7 +8,8 @@
 
 #include "capture.h"
 
-// Record every request and reply header in a text file, one per line:
+// Record the headers of requests and replies in a text file, one per line (not of hello, ping and shutdown, which
+// are no JsonWriter requests):
 //   g_cyclesRenderCapture=<file>
 MAXON_CONFIGURATION_STRING(g_cyclesRenderCapture, "", maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
 	"Cycles Render: file that receives every message header exchanged with Blender. Empty: off.");

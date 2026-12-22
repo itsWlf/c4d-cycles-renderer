@@ -83,6 +83,11 @@ public:
 		{
 			writer.Warn(FormatString("Trail \"@\": its colours per point are not translated; the trail renders in its material.", name));
 		}
+		if (!_switchedOff && _mode == XP_TRAIL_THICKNESS_MODE_SET && _variation > 0.0)
+		{
+			writer.Warn(FormatString("Trail \"@\": the Variation of its Thickness gives each trail a random width of its own, not X-Particles'; in an animation the "
+				"widths can change places when particles are born or die.", name));
+		}
 		// Redshift's Object tag on the trail: its curve thickness and its scale along the curve count as Redshift counts them.
 		if (const cinema::BaseTag* const tag = trail->GetTag(REDSHIFT_OBJECT_TAG))
 		{
@@ -100,7 +105,8 @@ public:
 		}
 	}
 
-	// The whole width at @p along (0 at the trail's oldest point, 1 at the particle, by length) of the curve @p curve.
+	// The whole width at @p along (0 at the trail's oldest point, 1 at the particle, by length) of the curve @p curve (its place
+	// among the cache's segments: the cache names no particle, so a variation cannot stay with one).
 	maxon::Float64 At(maxon::Float64 along, maxon::Int curve) const
 	{
 		maxon::Float64 own = THICKNESS_UNSET;
@@ -384,11 +390,17 @@ maxon::String Quoted(const maxon::BaseArray<maxon::String>& names)
 maxon::Result<void> XParticlesNotes::Note(const cinema::BaseObject* op, const cinema::BaseDocument* doc)
 {
 	iferr_scope;
-	// Switched off (its green check): it makes nothing and moves nothing, so nothing of it is missing (a mesher switched off
-	// in one of the maintainer's scenes was named).
-	if (!op->GetDeformMode())
-		return maxon::OK;
 	const maxon::Int32 type = op->GetType();
+	// Switched off (its green check): it makes nothing and moves nothing, so nothing of it is missing. An emitter keeps being
+	// asked for its particles, though: what X-Particles leaves it holding then was not looked at.
+	if (!op->GetDeformMode())
+	{
+		if (type == XP_EMITTER && !_emittersOff.Contains(op))
+		{
+			_emittersOff.Append(op) iferr_return;
+		}
+		return maxon::OK;
+	}
 	// The parameter that links the emitter whose particles the object makes geometry of.
 	const maxon::Int32 link = type == XP_GENERATOR ? XP_GENERATOR_EMITTER_LINK : type == XP_SPRITE ? XP_SPRITE_EMITTER_LINK
 		: type == XP_TRAIL ? XP_TRAIL_EMITTER_LINK : type == XP_PLANAR_MESHER ? XP_PLANAR_MESHER_EMITTER_LINK : NOTOK;
@@ -462,6 +474,21 @@ maxon::Result<void> XParticlesNotes::Append(maxon::BaseArray<maxon::String>& not
 	{
 		return maxon::String(names.GetCount() == 1 ? single : plural);
 	};
+	// Emitters switched off by their green check that render what they hold all the same (a bare one that something links does not).
+	maxon::BaseArray<maxon::String> offButRendered;
+	for (const cinema::BaseObject* const emitter : _emittersOff)
+	{
+		if (EmitterParticlesRender(emitter) && !(GetEmitterSpheres(emitter) == EMITTER_SPHERES::BARE && _linked.Contains(emitter)))
+		{
+			AddName(offButRendered, emitter->GetName()) iferr_return;
+		}
+	}
+	if (offButRendered.IsPopulated())
+	{
+		notes.Append(FormatString("X-Particles: the @ @ @ switched off (the green check); particles @ still @ are rendered (switch @ render dot off to hide them).",
+			one(offButRendered, "emitter", "emitters"), Quoted(offButRendered), one(offButRendered, "is", "are"), one(offButRendered, "it", "they"),
+			one(offButRendered, "holds", "hold"), one(offButRendered, "its", "their"))) iferr_return;
+	}
 	if (offByCycles.IsPopulated())
 	{
 		notes.Append(FormatString("X-Particles: the particles of the @ @ are not rendered: \"Render Particles as Spheres\" is off on @ Cycles Object "

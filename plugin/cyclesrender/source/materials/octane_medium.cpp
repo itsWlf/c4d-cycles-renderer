@@ -27,10 +27,17 @@ static const maxon::Float64 SURFACE_EMISSION_PER_METRE = 7.0;
 maxon::Result<OctaneValue> OctaneShaders::VolumeRamp(cinema::BaseShader* ramp, const NodeOutput& value)
 {
 	iferr_scope;
+	if (!ramp || ramp->GetType() != OCTANE_VOLUME_GRADIENT)
+	{
+		if (ramp)
+			NotTranslated(FormatString("the \"@\" linked as a ramp of its medium is not translated (only a Volume Gradient linked directly is); the medium has no "
+				"ramp there.", ramp->GetTypeName()));
+		return OctaneValue();
+	}
 	const cinema::GeData data = GetParameterData(ramp, VOLGRAD_GRADIENT);
 	const cinema::Gradient* const gradient = static_cast<const cinema::Gradient*>(data.GetCustomDataTypeI(CUSTOMDATATYPE_GRADIENT));
 	if (!gradient || gradient->GetKnotCount() < 1)
-		return OctaneValue::Of(1.0);
+		return OctaneValue();
 	// Its place: the value over the maximum (measured on a .vdb box whose grids are 1: a black-to-white ramp of maximum 2 halves the
 	// emission and the scattering, of maximum 4 quarters them), held at the ends.
 	const maxon::Float64 maximum = maxon::Max(GetFloatParameter(ramp, VOLGRAD_MAX, 10.0), 1e-6);
@@ -109,11 +116,14 @@ maxon::Result<NodeOutput> OctaneShaders::Medium(cinema::BaseShader* medium, cons
 	if (cinema::BaseShader* const ramp = GetShaderParameter(medium, VOLMED_ABSORPTION_RAMP, doc))
 	{
 		OctaneValue ramped = VolumeRamp(ramp, inputs.absorption) iferr_return;
-		if (invert)
+		if (ramped.valid && invert)
 		{
 			ramped = VectorMath("SUBTRACT", OctaneValue::Of(1.0), ramped) iferr_return;
 		}
-		absorption = VectorMath("MULTIPLY", absorption, ramped) iferr_return;
+		if (ramped.valid)
+		{
+			absorption = VectorMath("MULTIPLY", absorption, ramped) iferr_return;
+		}
 	}
 
 	// Scattering: density x colour, extinguishing as the absorption does (measured: 0.5 alone leaves 0.607 through 1 m, with an
@@ -122,7 +132,10 @@ maxon::Result<NodeOutput> OctaneShaders::Medium(cinema::BaseShader* medium, cons
 	if (cinema::BaseShader* const ramp = GetShaderParameter(medium, VOLMED_SCATTERING_RAMP, doc))
 	{
 		const OctaneValue ramped = VolumeRamp(ramp, inputs.scattering) iferr_return;
-		scattering = VectorMath("MULTIPLY", scattering, ramped) iferr_return;
+		if (ramped.valid)
+		{
+			scattering = VectorMath("MULTIPLY", scattering, ramped) iferr_return;
+		}
 	}
 
 	// Emission: a Texture Emission's power x colour (or its texture) x 6.83 per metre, times the density; its ramp at the value over the
@@ -149,7 +162,10 @@ maxon::Result<NodeOutput> OctaneShaders::Medium(cinema::BaseShader* medium, cons
 			if (cinema::BaseShader* const ramp = GetShaderParameter(medium, VOLMED_EMISSION_RAMP, doc))
 			{
 				const OctaneValue ramped = VolumeRamp(ramp, inputs.emission) iferr_return;
-				emission = VectorMath("MULTIPLY", emission, ramped) iferr_return;
+				if (ramped.valid)
+				{
+					emission = VectorMath("MULTIPLY", emission, ramped) iferr_return;
+				}
 			}
 		}
 		else if (emitter->GetType() == OCTANE_BLACKBODY_EMISSION)
@@ -262,6 +278,12 @@ maxon::Result<OctaneSurfaceMedium> OctaneShaders::SurfaceMedium(cinema::BaseShad
 	walk.channel = "the medium";
 	walk.depth = 1;
 
+	if (type == OCTANE_RANDOM_WALK_MEDIUM && !subsurface)
+	{
+		// Nothing below the surface to scatter in: the caller says that it is left out, and what renders instead.
+		result.subsurface = true;
+		return result;
+	}
 	if (type == OCTANE_RANDOM_WALK_MEDIUM)
 	{
 		// Random Walk (measured on a glass ball of 80 cm and a slab of 10 cm against Octane at its default kernel): its density is the
@@ -378,6 +400,8 @@ maxon::Result<OctaneSurfaceMedium> OctaneShaders::SurfaceMedium(cinema::BaseShad
 			result.color = Color(color);
 			if (GetShaderParameter(medium, SCATTERING_EMISSION, doc))
 				NotTranslated("the emission of its dense Scattering medium is not translated."_s);
+			if (GetFloatParameter(medium, SCATTERING_SINGLE_SCATTER, 1.0) != 1.0)
+				NotTranslated("the medium's \"Single scatter amount\" is not translated."_s);
 			NotTranslated("its Scattering medium (dense, or under a diffuse transmission) is translated as the surface's subsurface scattering, a look-alike."_s);
 			return result;
 		}
@@ -419,7 +443,7 @@ maxon::Result<OctaneSurfaceMedium> OctaneShaders::SurfaceMedium(cinema::BaseShad
 		result.volume = Medium(medium, inputs) iferr_return;
 		return result;
 	}
-	NotTranslated(FormatString("its medium \"@\" (@) is not translated; Absorption, Scattering and Random Walk are.", medium->GetName(), medium->GetTypeName()));
+	NotTranslated(FormatString("its medium \"@\" (@) is not translated; Absorption, Scattering, Random Walk and the Volume Medium are.", medium->GetName(), medium->GetTypeName()));
 	return result;
 }
 

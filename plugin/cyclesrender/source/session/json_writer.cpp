@@ -29,7 +29,7 @@ maxon::String JsonQuoted(const maxon::String& value)
 		else if (c < 0x20)
 			result += " "_s;
 		else
-			result.AppendChar(c) iferr_ignore("Out of memory is reported when the frame is sent.");
+			result.AppendChar(c) iferr_ignore("Without memory for one character the request that holds the text fails at its next allocation.");
 	}
 	result += "\""_s;
 	return result;
@@ -40,7 +40,13 @@ void JsonWriter::Separator(const maxon::Char* key)
 	if (_needComma)
 		_text += ","_s;
 	if (key)
-		_text += "\""_s + maxon::String(key) + "\":"_s;
+	{
+		// Most keys are names from the code; one can be a node's socket or property read from a file, which holds anything.
+		maxon::Bool plain = true;
+		for (const maxon::Char* c = key; *c && plain; ++c)
+			plain = *c != '"' && *c != '\\' && maxon::UChar(*c) >= 0x20;
+		_text += (plain ? "\""_s + maxon::String(key) + "\""_s : JsonQuoted(maxon::String(key))) + ":"_s;
+	}
 	_needComma = true;
 }
 

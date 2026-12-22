@@ -83,7 +83,8 @@ struct RedshiftTranslation
 /// controls' exposure. Tone mapping, white point, saturation and vignetting are a Redshift camera's own; bloom, streak,
 /// flare, LUT and colour controls come from the RS Post-Effects video post, or from the Redshift camera where its group
 /// says "Override" (none where it says "Off"); a Cinema 4D camera takes the video post's. What is not translated (the
-/// LUT, the colour controls' contrast and curves, tints, Blacks, a streak's tail) is named in @p chain's notes.
+/// LUT, the lens distortion, the camera's background, the colour controls' contrast and curves, tints, Blacks, a streak's
+/// tail and softness, a flare's softness, chromatic, size and halo) is named in @p chain's notes.
 /// An effect @p which leaves out is neither translated nor named.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ReadRedshiftEffects(const cinema::BaseObject* camera, ImagerChain& chain, const RedshiftTranslation& which);

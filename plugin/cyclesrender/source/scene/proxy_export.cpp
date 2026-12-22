@@ -32,6 +32,10 @@ maxon::Bool IsProxySwitchedOn(const cinema::BaseObject* proxy)
 	return proxy && proxy->GetDeformMode();
 }
 
+// How long a Blender may take to say what a file holds, in seconds: it opens the whole .blend for that, and Cinema 4D's main
+// thread waits. Enough for files of gigabytes; one that takes longer is reported as an error instead of a Cinema 4D that hangs.
+static const maxon::Float64 CONTENT_PATIENCE = 180.0;
+
 // --- the file on disk --------------------------------------------------------------------------------
 
 // The file the object names, as found on disk. False when none is chosen (@p named empty) or it is not found.
@@ -214,7 +218,7 @@ maxon::Result<maxon::String> StoreProxyContent(BridgeClient& client, cinema::Bas
 	request.BeginObject();
 	request.String("op", "blend_info"_s);
 	request.String("path", path);
-	const BridgeMessage answer = client.Request(request) iferr_return;
+	const BridgeMessage answer = client.Request(request, BlobViews(), nullptr, false, CONTENT_PATIENCE) iferr_return;
 	const maxon::DataDictionary& reply = answer.header;
 
 	cinema::BaseContainer list;

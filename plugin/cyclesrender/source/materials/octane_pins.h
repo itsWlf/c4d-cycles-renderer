@@ -70,13 +70,13 @@ public:
 	maxon::Bool Vector4(maxon::Int32 pin, maxon::Float64 numbers[4]) const
 	{
 		const cinema::GeData* const data = _values ? _values->GetDataPointer(pin) : nullptr;
-		if (!data || data->GetType() != OCTANE_VECTOR4D)
+		if (!data || data->GetType() != cinema::DTYPE_VECTOR4D)
 			return false;
 		for (maxon::Int32 i = 0; i < 4; ++i)
 		{
 			cinema::GeData component;
-			const cinema::DescID id = CreateDescID(cinema::DescLevel(OCTANE_NODE_PIN_VALUES, cinema::DTYPE_SUBCONTAINER, 0), cinema::DescLevel(pin, OCTANE_VECTOR4D, 0),
-				cinema::DescLevel(OCTANE_VECTOR4D_X + i, cinema::DTYPE_REAL, 0));
+			const cinema::DescID id = CreateDescID(cinema::DescLevel(OCTANE_NODE_PIN_VALUES, cinema::DTYPE_SUBCONTAINER, 0), cinema::DescLevel(pin, cinema::DTYPE_VECTOR4D, 0),
+				cinema::DescLevel(cinema::VECTOR4D_X + i, cinema::DTYPE_REAL, 0));
 			if (!_node->GetParameter(id, component, cinema::DESCFLAGS_GET::NONE) || component.GetType() != cinema::DA_REAL)
 				return false;
 			numbers[i] = component.GetFloat();
@@ -104,7 +104,7 @@ public:
 	maxon::Int32 Integer(maxon::Int32 pin, maxon::Int32 fallback) const { return maxon::Int32(Number(pin, maxon::Float64(fallback))); }
 	maxon::Bool Switch(maxon::Int32 pin, maxon::Bool fallback) const { return Number(pin, fallback ? 1.0 : 0.0) != 0.0; }
 
-	/// A colour (a Vector, or a Vector4d's first three numbers), or a number as its grey.
+	/// A colour (a Vector, or a Vector4d's first three numbers), or a number as its grey; @p fallback where the pin holds none of these.
 	cinema::Vector VectorValue(maxon::Int32 pin, const cinema::Vector& fallback) const
 	{
 		const cinema::GeData* const data = _values ? _values->GetDataPointer(pin) : nullptr;
@@ -113,7 +113,9 @@ public:
 		maxon::Float64 numbers[4];
 		if (Vector4(pin, numbers))
 			return cinema::Vector(numbers[0], numbers[1], numbers[2]);
-		return cinema::Vector(Number(pin, (fallback.x + fallback.y + fallback.z) / 3.0));
+		if (!data || (data->GetType() != cinema::DA_REAL && data->GetType() != cinema::DA_LONG))
+			return fallback;
+		return cinema::Vector(Number(pin, 0.0));
 	}
 
 	/// A string pin (a menu's word: "R", "zeltner", "periodic", "object"; a file), or @p fallback. A file may be a Filename.
@@ -258,6 +260,30 @@ inline maxon::Result<PinInput> Weighted(OctaneShaders& shaders, const PinInput& 
 	result.value = color.value * weight.Mean();
 	result.texture = NodeOutput { multiply, "Result_Color"_s };
 	return result;
+}
+
+/// What the base colour keeps where a diffuse model that keeps @p kept of the light darkens the part that is no metal, @p metalness a
+/// texture: 1 - (1 - kept) (1 - metalness), in nodes.
+inline maxon::Result<NodeOutput> KeptWithMetal(OctaneShaders& shaders, const NodeOutput& metalness, maxon::Float64 kept)
+{
+	iferr_scope;
+	const NodeOutput scaled = shaders.Math("MULTIPLY", metalness, 1.0 - kept) iferr_return;
+	return shaders.Math("ADD", scaled, kept);
+}
+
+/// A colour (the output @p color, or the constant @p value where that is invalid) times the output @p factor.
+inline maxon::Result<NodeOutput> TimesOutput(NodeGraph& graph, const NodeOutput& color, const cinema::Vector& value, const NodeOutput& factor)
+{
+	iferr_scope;
+	const maxon::Int multiply = graph.Add("ShaderNodeVectorMath") iferr_return;
+	graph.SetProperty(multiply, "operation", "MULTIPLY"_s);
+	graph.SetInput(multiply, "Vector", value);
+	if (color.IsValid())
+	{
+		graph.Link(color, multiply, "Vector") iferr_return;
+	}
+	graph.Link(factor, multiply, "Vector_001") iferr_return;
+	return NodeOutput { multiply, "Vector"_s };
 }
 
 /// (1 - f) @p a + f @p b, Blender's Mix Shader; f a constant or a texture's grey. An invalid @p a or @p b is nothing (no light

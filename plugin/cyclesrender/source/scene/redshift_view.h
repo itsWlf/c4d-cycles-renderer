@@ -40,7 +40,8 @@ struct RedshiftViewChoice
 };
 
 /// The choice for @p doc and the Render Settings of Cycles Render @p settings (the video post's container, or
-/// GetDocumentRenderSettings for the IPR). Cheap: reads the document's settings and looks for a Redshift light.
+/// GetDocumentRenderSettings for the IPR). Reads the document's settings, walks its objects for a Redshift light and tests
+/// for the configuration file on disk: ask it once per picture at most.
 RedshiftViewChoice GetRedshiftView(const cinema::BaseDocument* doc, const cinema::BaseContainer& settings);
 
 /// Whether the switch can act in @p doc at all (Basic with Linear Workflow, set up for Redshift): the Render Settings

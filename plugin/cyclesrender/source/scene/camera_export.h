@@ -37,7 +37,7 @@ struct CustomLens
 };
 
 /// Where depth of field comes from. A camera with a Cycles Camera tag is governed by the tag's
-/// checkbox "Depth of Field", as Blender's camera is by its own (the maintainer, 2026-11-12); since 0.3.0
+/// checkbox "Depth of Field", as Blender's camera is by its own; since 0.3.0
 /// Redshift's own depth of field of the camera (its Bokeh, or the RS Camera tag's) counts too, and since 0.4.0
 /// the Octane Camera tag's thin lens, unless the Cycles Camera tag's box is checked (scene/redshift_camera.h,
 /// ReadRedshiftDepthOfField; scene/octane_camera.h, ReadOctaneDepthOfField).
@@ -54,7 +54,7 @@ enum class CAMERANOTE
 	NONE = 0,
 	SPHERICAL_CROPPED = 1 << 1,		///< a spherical camera's range without "Fit Frame": rendered over the full range
 	SPHERICAL_MAPPING = 1 << 2,		///< a spherical camera's cubic or dome mapping: rendered as lat-long
-	SPHERICAL_PARALLEL = 1 << 3,	///< a spherical camera with a parallel projection: rendered as lat-long
+	SPHERICAL_PARALLEL = 1 << 3,	///< a spherical camera with a parallel projection: rendered as a parallel view
 	// Redshift's depth of field (0.3.0; scene/redshift_camera.h):
 	BOKEH_IMAGE = 1 << 4,					///< Redshift's diaphragm "Image" (or the RS Camera tag's bokeh image): rendered round
 	BOKEH_ABERRATION = 1 << 5,		///< Redshift's spherical aberration: a uniform bokeh as wide in the mean
@@ -64,7 +64,8 @@ enum class CAMERANOTE
 	// Octane's thin lens (0.4.0; scene/octane_camera.h):
 	OCTANE_ROUNDNESS = 1 << 9,		///< a bokeh roundedness between 0 and 1: rendered as the polygon (below 0.5) or round
 	OCTANE_EDGE = 1 << 10,				///< an aperture edge other than 1: the bokeh is even
-	OCTANE_SIDES = 1 << 11				///< more bokeh sides than Blender's 16 blades (or fewer than 3) with a roundedness below 0.5: round
+	OCTANE_SIDES = 1 << 11,				///< more bokeh sides than Blender's 16 blades (or fewer than 3) with a roundedness below 0.5: round
+	PROJECTION = 1 << 12					///< a Redshift camera's Fisheye, Cylindrical or Stereo Spherical projection: rendered as a perspective view
 } MAXON_ENUM_FLAGS(CAMERANOTE);
 
 /// Blender's panorama settings (Lens panel), angles in radians. Defaults are Blender's.

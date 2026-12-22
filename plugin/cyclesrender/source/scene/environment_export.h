@@ -96,9 +96,12 @@ DomeContributions GetDomeContributions(const cinema::BaseObject* dome);
 ///
 /// @param[in] domes    Every Redshift dome light of the scene that renders (kind DOME), the highest first.
 /// @param[out] images  If given: the ids of the `image` items the world reads, joined by ";".
+/// @param[in] lightMultiplier  The "Light Multiplier" render setting: it counts for the sun light of a Redshift Sun & Sky,
+///                     a light as every other, not for the world itself.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart& camera, const WorldPart& lighting, const WorldPart& fog,
-	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images = nullptr);
+	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images = nullptr,
+	maxon::Float64 lightMultiplier = 1.0);
 
 /// One setting of the Cycles Environment object that is a setting of one of Blender's nodes: its
 /// parameter id (res/description/ocyclesenvironment.h) and the node and setting in the node table.

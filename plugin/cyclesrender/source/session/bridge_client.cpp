@@ -15,8 +15,8 @@ namespace cyclesrender
 {
 
 // The plugin and the bridge are installed separately, so one can be updated without the
-// other. That is harmless while both speak the same protocol version (the bridge refuses the
-// hello otherwise), but worth a line in the console: a feature of the newer part may be missing.
+// other. That is harmless while both speak the same protocol version (BlenderProcess::Start refuses
+// the bridge otherwise), but worth a line in the console: a feature of the newer part may be missing.
 static void NoteBridgeVersion(const maxon::DataDictionary& hello)
 {
 	// Clients are opened on render and worker threads. Should two of them get here at the same
@@ -35,6 +35,13 @@ static void NoteBridgeVersion(const maxon::DataDictionary& hello)
 // caller is Cinema 4D's quit.
 static const maxon::Float64 SHUTDOWN_REPLY_SECONDS = 5.0;
 
+// How long Blender may take to end after it said it will: it frees the scene and the graphics card's memory first.
+static const maxon::Float64 EXIT_SECONDS = 20.0;
+
+// How long the hello may take. The bridge listens before Blender's own loop runs, and a windowed Blender makes its window
+// and asks for the render devices before it answers.
+static const maxon::Float64 HELLO_SECONDS = 30.0;
+
 BridgeClient::~BridgeClient()
 {
 	platform::SocketClose(_socket);
@@ -45,11 +52,26 @@ BridgeClient::~BridgeClient()
 	ForgetBakedFileClient(this);
 }
 
-maxon::Result<void> BridgeClient::Open(BRIDGEMODE mode)
+maxon::Result<void> BridgeClient::Open(BRIDGEMODE mode, cinema::BaseThread* cancel)
 {
 	iferr_scope;
 
-	_process.Start(mode) iferr_return;
+	iferr (Connect(mode, cancel))
+	{
+		// Cancelled, too slow or refused: that Blender serves nobody.
+		platform::SocketClose(_socket);
+		_socket = platform::NO_SOCKET;
+		_process.Kill();
+		return err;
+	}
+	return maxon::OK;
+}
+
+maxon::Result<void> BridgeClient::Connect(BRIDGEMODE mode, cinema::BaseThread* cancel)
+{
+	iferr_scope;
+
+	_process.Start(mode, cancel) iferr_return;
 
 	_socket = platform::SocketConnectLocal(static_cast<unsigned short>(_process.GetPort()));
 	if (_socket == platform::NO_SOCKET)
@@ -60,7 +82,10 @@ maxon::Result<void> BridgeClient::Open(BRIDGEMODE mode)
 	hello.Set("token"_s, _process.GetToken()) iferr_return;
 	hello.Set("protocol"_s, maxon::Int64(PROTOCOL_VERSION)) iferr_return;
 	hello.Set("client"_s, "cyclesrender"_s) iferr_return;
-	BridgeMessage reply = Request(std::move(hello)) iferr_return;
+	const maxon::Int64 id = _nextId++;
+	hello.Set("id"_s, id) iferr_return;
+	const maxon::String text = WriteJson(hello) iferr_return;
+	BridgeMessage reply = Exchange(id, text, BlobViews(), ExchangeLimit(cancel, HELLO_SECONDS), false) iferr_return;
 	_hello = reply.header;
 	NoteBridgeVersion(_hello);
 
@@ -71,7 +96,7 @@ maxon::Result<void> BridgeClient::Open(BRIDGEMODE mode)
 	for (maxon::Int i = 0; i < _blenderVersionText.GetLength() && index < 3; ++i)
 	{
 		const maxon::Utf32Char c = _blenderVersionText[i];
-		if (c >= '0' && c <= '9')
+		if (c >= '0' && c <= '9' && numbers[index] < 10000)	// (more digits are no version, and would overflow)
 			numbers[index] = numbers[index] * 10 + maxon::Int32(c - '0');
 		else if (c == '.')
 			++index;
@@ -79,7 +104,7 @@ maxon::Result<void> BridgeClient::Open(BRIDGEMODE mode)
 			break;
 	}
 	_blenderVersion = BlenderVersionCode(numbers[0], numbers[1]);
-	NoteBlenderVersion(GetBlenderPathOrDetect(), numbers[0], numbers[1], numbers[2], _blenderVersionText);
+	NoteBlenderVersion(_process.GetExecutable(), numbers[0], numbers[1], numbers[2], _blenderVersionText);
 	return maxon::OK;
 }
 
@@ -87,21 +112,16 @@ maxon::Result<BridgeMessage> BridgeClient::Request(maxon::DataDictionary header,
 {
 	iferr_scope;
 
-	if (_socket == platform::NO_SOCKET)
-		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Not connected to Blender."_s);
-
 	const maxon::Int64 id = _nextId++;
 	header.Set("id"_s, id) iferr_return;
-	WriteFrame(_socket, header, blobs) iferr_return;
-	return AwaitReply(id, nullptr);
+	const maxon::String text = WriteJson(header) iferr_return;
+	return Exchange(id, text, blobs, ExchangeLimit(), false);
 }
 
-maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const BlobViews& blobs, cinema::BaseThread* cancel, maxon::Bool errorReplies)
+maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const BlobViews& blobs, cinema::BaseThread* cancel, maxon::Bool errorReplies,
+	maxon::Float64 patience)
 {
 	iferr_scope;
-
-	if (_socket == platform::NO_SOCKET)
-		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Not connected to Blender."_s);
 
 	const maxon::Int64 id = _nextId++;
 	header.Int("id", id);
@@ -113,8 +133,7 @@ maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const Blo
 			lengths += (lengths.IsEmpty() ? ""_s : ","_s) + maxon::String::IntToString(blob.GetCount());
 		Capture("request", header.GetText() + " blobs=["_s + lengths + "]"_s);
 	}
-	WriteFrameText(_socket, header.GetText(), blobs) iferr_return;
-	BridgeMessage reply = AwaitReply(id, cancel, errorReplies) iferr_return;
+	BridgeMessage reply = Exchange(id, header.GetText(), blobs, ExchangeLimit(cancel, patience), errorReplies) iferr_return;
 	if (IsCapturing())
 	{
 		const maxon::Result<maxon::String> text = WriteJson(reply.header);
@@ -123,31 +142,27 @@ maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const Blo
 	return std::move(reply);
 }
 
-maxon::Result<BridgeMessage> BridgeClient::AwaitReply(maxon::Int64 id, cinema::BaseThread* cancel, maxon::Bool errorReplies, maxon::Float64 patience)
+maxon::Result<BridgeMessage> BridgeClient::Exchange(maxon::Int64 id, const maxon::String& header, const BlobViews& blobs, const ExchangeLimit& limit,
+	maxon::Bool errorReplies)
 {
 	iferr_scope;
 
-	const maxon::TimeValue deadline = maxon::TimeValue::GetTime() + maxon::Seconds(patience);
+	if (_socket == platform::NO_SOCKET)
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Not connected to Blender."_s);
+	// After an exchange that ended early Blender may still be at work on that request, and its reply, or the rest of a
+	// frame, lies ahead of anything it would answer now.
+	if (_abandoned)
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Blender's last reply was not waited for: the connection cannot be used any more."_s);
+
+	// Every way out before the whole reply is here leaves it set.
+	_abandoned = true;
+	WriteFrameText(_socket, header, blobs, limit) iferr_return;
 	while (true)
 	{
-		if (cancel || patience > 0.0)
-		{
-			// Wake up regularly so a cancelled render does not wait for Blender to finish, and a wait with a limit ends.
-			while (!platform::SocketWaitReadable(_socket, 100))
-			{
-				if (cancel && cancel->TestBreak())
-				{
-					_abandoned = true;
-					return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
-				}
-				if (patience > 0.0 && maxon::TimeValue::GetTime() > deadline)
-					return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Blender did not answer in time."_s);
-			}
-		}
-
-		BridgeMessage message = ReadFrame(_socket) iferr_return;
+		BridgeMessage message = ReadFrame(_socket, limit) iferr_return;
 		if (GetJsonString(message.header, "op"_s) != "reply"_s || GetJsonInt(message.header, "id"_s, -1) != id)
 			continue; // An event, or a reply to something else: not handled yet.
+		_abandoned = false;
 
 		if (!GetJsonBool(message.header, "ok"_s, false) && !errorReplies)
 		{
@@ -169,19 +184,12 @@ maxon::Result<void> BridgeClient::AskToQuit()
 {
 	iferr_scope;
 
-	if (_socket == platform::NO_SOCKET)
-		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Not connected to Blender."_s);
-	// After a cancelled wait Blender may still be at work on that request, and its reply lies ahead of anything it
-	// would answer now.
-	if (_abandoned)
-		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "The wait for Blender's last reply was cancelled."_s);
-
 	maxon::DataDictionary request;
 	request.Set("op"_s, "shutdown"_s) iferr_return;
 	const maxon::Int64 id = _nextId++;
 	request.Set("id"_s, id) iferr_return;
-	WriteFrame(_socket, request, BlobViews()) iferr_return;
-	AwaitReply(id, nullptr, false, SHUTDOWN_REPLY_SECONDS) iferr_return;
+	const maxon::String text = WriteJson(request) iferr_return;
+	Exchange(id, text, BlobViews(), ExchangeLimit(nullptr, SHUTDOWN_REPLY_SECONDS), false) iferr_return;
 	return maxon::OK;
 }
 
@@ -200,7 +208,7 @@ maxon::Result<maxon::Int> BridgeClient::Shutdown()
 
 	platform::SocketClose(_socket);
 	_socket = platform::NO_SOCKET;
-	return _process.WaitForExit(20.0);
+	return _process.WaitForExit(EXIT_SECONDS);
 }
 
 } // namespace cyclesrender

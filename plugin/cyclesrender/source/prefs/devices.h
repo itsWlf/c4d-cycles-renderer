@@ -73,7 +73,8 @@ maxon::Result<maxon::BaseArray<CyclesDevice>> DevicesOfType(const DeviceSettings
 /// as Blender does). Blocks: call it from the Preferences page's button. Nothing of the user's
 /// own Blender set-up is read or written: Blender runs with --factory-startup
 /// (session/blender_process.cpp), which neither loads nor saves its preferences.
-/// @return  The new list's description for the page.
+/// The start and the hello are bounded (BridgeClient::Open), and nothing else is asked.
+/// @return  The new list's description for the page. An error when Blender lists no device: the list stays as it was.
 //----------------------------------------------------------------------------------------
 maxon::Result<maxon::String> FindDevices();
 
@@ -87,7 +88,7 @@ maxon::String DescribeDeviceSettings();
 
 /// Writes the fields `device_type` and `devices` of a `settings` request (protocol/protocol.md),
 /// from the stored settings: nothing for AUTOMATIC without a list (the bridge then picks as it
-/// always did).
+/// always did). With no device ticked `devices` is empty, and the bridge renders on the CPU.
 void WriteDeviceSettings(JsonWriter& request);
 
 } // namespace cyclesrender

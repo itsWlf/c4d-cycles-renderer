@@ -17,7 +17,7 @@ enum class IPRADD
 {
 	CYCLES_MATERIAL,				///< a material of Cycles nodes, as the command "Cycles Material" makes it
 	CYCLES_WORLD_MATERIAL,	///< a material of Cycles nodes set up as a world, as the command "Cycles World Material" makes it
-	CAMERA_WITH_TAG,				///< a camera where the active view looks from, with a Cycles Camera tag, made the render view's camera
+	CAMERA_WITH_TAG,				///< a camera where the render view looks from (the active view without one), with a Cycles Camera tag, made the render view's camera
 	CAMERA_TAG,							///< a Cycles Camera tag on every selected camera that has none
 	OBJECT_TAG,							///< a Cycles Object tag on every selected object that has none
 	CYCLES_LIGHT,						///< a Cycles Light where Cinema 4D's own Create menu puts one (its command: at the workplane)

@@ -123,11 +123,13 @@ public:
 
 	/// Appends the lines to @p notes: the emitters whose own particles a tag switches off (a Cycles Object tag's "Render
 	/// Particles as Spheres" off; a Redshift Object tag in "Disabled" where nothing links the emitter), the meshers, fluids,
-	/// ExplosiaFX, cloth tags and X-Particles materials. A bare emitter is not named: it renders, or what links it does.
+	/// ExplosiaFX, cloth tags and X-Particles materials, and emitters switched off by their green check whose particles render
+	/// all the same. A bare emitter is not named: it renders, or what links it does.
 	maxon::Result<void> Append(maxon::BaseArray<maxon::String>& notes) const;
 
 private:
 	maxon::BaseArray<const cinema::BaseObject*> _emitters;     ///< emitters that are seen
+	maxon::BaseArray<const cinema::BaseObject*> _emittersOff;  ///< emitters that are seen but switched off (the green check)
 	maxon::BaseArray<const cinema::BaseObject*> _linked;       ///< emitters that a generator, sprites, a trail or the planar mesher that is seen links
 	maxon::BaseArray<maxon::String> _meshers;
 	maxon::BaseArray<maxon::String> _fluids;

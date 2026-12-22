@@ -15,7 +15,7 @@
 namespace cyclesrender
 {
 
-// Shaders nested deeper than this are taken for a loop (a RefShader pointing back) and not followed.
+// Shaders nested deeper than this are not followed (a loop, a RefShader pointing back, is found before: OctaneShaders::Visit).
 static const maxon::Int MAX_DEPTH = 32;
 
 maxon::Bool OctaneShaders::IsOctaneShader(maxon::Int32 type)
@@ -43,6 +43,40 @@ void OctaneShaders::NotTranslated(const maxon::String& text)
 	iferr (_said.Append(text))
 		return;
 	_exporter.Warn(FormatString("@: @", _label, text));
+}
+
+void OctaneShaders::NameSpent()
+{
+	NotTranslated(FormatString("its shaders and materials are linked into each other so often that reading each at every place takes more than @ steps; the "
+		"rest is left out.", OCTANE_VISITS_MAXIMUM));
+}
+
+OctaneShaders::Visit::Visit(const OctaneShaders& shaders, const cinema::BaseList2D* node) : _work(*shaders._work)
+{
+	for (maxon::Int i = 0; i < _work.chainCount; ++i)
+	{
+		if (_work.chain[i] == node)
+			_loop = true;
+	}
+	if (_loop)
+		return;
+	if (_work.visits >= OCTANE_VISITS_MAXIMUM)
+	{
+		_spent = true;
+		return;
+	}
+	++_work.visits;
+	if (_work.chainCount < OctaneWork::CHAIN_MAXIMUM)
+	{
+		_work.chain[_work.chainCount++] = node;
+		_listed = true;
+	}
+}
+
+OctaneShaders::Visit::~Visit()
+{
+	if (_listed)
+		--_work.chainCount;
 }
 
 //----------------------------------------------------------------------------------------
@@ -78,14 +112,18 @@ maxon::Result<NodeOutput> OctaneShaders::Gray(const NodeOutput& color)
 }
 
 maxon::Result<NodeOutput> OctaneShaders::MixColor(maxon::Float64 factor, const NodeOutput& a, const cinema::Vector& aValue, const NodeOutput& b,
-	const cinema::Vector& bValue)
+	const cinema::Vector& bValue, const NodeOutput& factorOut)
 {
 	iferr_scope;
 	const maxon::Int mix = _graph.Add("ShaderNodeMix") iferr_return;
 	_graph.SetProperty(mix, "data_type", "RGBA"_s);
 	_graph.SetProperty(mix, "blend_type", "MIX"_s);
-	_graph.SetProperty(mix, "clamp_factor", false);
+	_graph.SetProperty(mix, "clamp_factor", factorOut.IsValid());
 	_graph.SetInput(mix, "Factor_Float", factor);
+	if (factorOut.IsValid())
+	{
+		_graph.Link(factorOut, mix, "Factor_Float") iferr_return;
+	}
 	_graph.SetInput(mix, "A_Color", aValue);
 	_graph.SetInput(mix, "B_Color", bValue);
 	if (a.IsValid())
@@ -179,7 +217,18 @@ maxon::Result<OctaneValue> OctaneShaders::Evaluate(cinema::BaseShader* shader, c
 		return OctaneValue();
 	if (walk.depth > MAX_DEPTH)
 	{
-		NotTranslated(FormatString("the shaders linked into @ are nested too deeply (a loop?); the channel's own value is used.", maxon::String(walk.channel)));
+		NotTranslated(FormatString("the shaders linked into @ are nested too deeply; the deepest are left out.", maxon::String(walk.channel)));
+		return OctaneValue();
+	}
+	const Visit visit(*this, shader);
+	if (visit.IsLoop())
+	{
+		NotTranslated(FormatString("the shaders linked into @ form a loop at \"@\"; the link that closes the loop is left out.", maxon::String(walk.channel), shader->GetName()));
+		return OctaneValue();
+	}
+	if (visit.IsSpent())
+	{
+		NameSpent();
 		return OctaneValue();
 	}
 	const maxon::Int32 type = shader->GetType();
@@ -336,7 +385,7 @@ static maxon::Float64 Fold(const maxon::Char* operation, maxon::Float64 a, maxon
 	else if (op == "MAXIMUM"_s)
 		result = maxon::Max(a, b);
 	else if (op == "POWER"_s)
-		result = a >= 0.0 ? maxon::Pow(a, b) : 0.0;
+		result = (a >= 0.0 || b == maxon::Floor(b)) ? maxon::Pow(a, b) : 0.0;   // 0 only for a negative number to a broken power
 	else if (op == "LESS_THAN"_s)
 		result = a < b ? 1.0 : 0.0;
 	else if (op == "GREATER_THAN"_s)
@@ -570,7 +619,9 @@ maxon::Result<OctaneValue> OctaneShaders::Convert(const OctaneValue& a, maxon::I
 				return OctaneValue::Of(HsxToRgb(a.value, hsl));
 			const maxon::Int combine = _graph.Add("ShaderNodeCombineColor") iferr_return;
 			_graph.SetProperty(combine, "mode", hsl ? "HSL"_s : "HSV"_s);
-			const OctaneValue h = Component(a, 0) iferr_return;
+			// The hue wrapped, as HsxToRgb does: Blender's node takes a hue past 1 for the last sixth of the turn.
+			const OctaneValue turns = Component(a, 0) iferr_return;
+			const OctaneValue h = ScalarMath("FRACT", turns) iferr_return;
 			const OctaneValue s = Component(a, 1) iferr_return;
 			const OctaneValue v = Component(a, 2) iferr_return;
 			_graph.Link(h.out, combine, "Red") iferr_return;
@@ -622,11 +673,7 @@ maxon::Result<OctaneValue> OctaneShaders::MixTexture(cinema::BaseShader* shader,
 	const OctaneValue second = Pin(shader, cosine ? COSMIX_TEXTURE2 : MIX_TEXTURE2, walk, cinema::Vector(1.0)) iferr_return;
 	if (cosine)
 	{
-		OctaneValue gray = amount;
-		if (!amount.IsConstant())
-		{
-			gray = Dot(amount, Luminance()) iferr_return;
-		}
+		const OctaneValue gray = Dot(amount, Luminance()) iferr_return;
 		const OctaneValue turned = ScalarMath("MULTIPLY", gray, OctaneValue::Of(maxon::PI)) iferr_return;
 		const OctaneValue cos = ScalarMath("COSINE", turned) iferr_return;
 		amount = ScalarMath("MULTIPLY_ADD", cos, OctaneValue::Of(-0.5), OctaneValue::Of(0.5)) iferr_return;
@@ -829,7 +876,7 @@ maxon::Result<OctaneValue> OctaneShaders::InstanceHighlight(cinema::BaseShader* 
 	const OctaneValue id = InstanceId() iferr_return;
 	// The node's ID is a number with a fraction in its description; a whole number written by a script is kept as one (measured).
 	const cinema::GeData wanted = GetParameterData(shader, HIGHLIGHT_ID);
-	const maxon::Float64 highlighted = wanted.GetType() == cinema::DA_LONG ? maxon::Float64(wanted.GetInt32()) : wanted.GetFloat();
+	const maxon::Float64 highlighted = wanted.GetType() == cinema::DA_LONG ? maxon::Float64(wanted.GetInt32()) : GetFloatParameter(shader, HIGHLIGHT_ID, 0.0);
 	const OctaneValue same = ScalarMath("COMPARE", id, OctaneValue::Of(highlighted), OctaneValue::Of(1e-3)) iferr_return;
 	const maxon::Bool swap = GetBoolParameter(shader, HIGHLIGHT_SWAP, false);
 	return Lerp(same, swap ? highlight : regular, swap ? regular : highlight);
@@ -839,10 +886,20 @@ maxon::Result<OctaneValue> OctaneShaders::CinemaShader(cinema::BaseShader* shade
 {
 	iferr_scope;
 	// Octane bakes a Cinema 4D shader itself ("C4D Shader resolution"); the plugin takes it as a classic material's channel
-	// does: nodes where exact, a baked texture otherwise, on the texture tag's placement.
+	// does: nodes where exact, a baked texture otherwise, on the texture tag's placement, or where the walk looks textures up (the sky's
+	// direction, a volume's place, a side of a Triplanar).
 	ShaderTranslator translator(_exporter, _graph, _name);
 	const TextureMapping& mapping = _exporter.GetCurrentMapping();
-	if (!mapping.IsPlain())
+	if (walk.uvwCount > 0 && shader->GetType() != Xcolor)
+	{
+		NotTranslated(FormatString("the UVW Transform above the Cinema 4D shader \"@\" in @ is not translated; the shader is not moved.", shader->GetName(),
+			maxon::String(walk.channel)));
+	}
+	if (walk.lookup.IsValid())
+	{
+		translator.SetCoordinates(walk.lookup);
+	}
+	else if (!mapping.IsPlain())
 	{
 		const ProjectedUv projected = _exporter.GetCurrentProjection(_graph, _name) iferr_return;
 		if (projected.box)

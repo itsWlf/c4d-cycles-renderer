@@ -25,7 +25,7 @@ namespace cyclesrender
 {
 
 // --- the scheme --------------------------------------------------------------------------------
-// Everything a maintainer may want to change about how navigating feels is here.
+// Everything that decides how navigating feels is here.
 
 // Orbit: radians per screen pixel at Cinema 4D's orbit speed 100 % (an estimate, 0.4 degrees: to be
 // compared with a view by hand; Cinema 4D's own rate could not be measured, posted input does not
@@ -238,8 +238,9 @@ maxon::String IprNavigation::Begin(cinema::BaseDocument* doc, cinema::BaseObject
 	const maxon::Int32 lens = tag ? tag->GetDataInstanceRef().GetInt32(CYCLESCAMERA_LENS_TYPE, CYCLESCAMERA_LENS_TYPE_CAMERA) : CYCLESCAMERA_LENS_TYPE_CAMERA;
 	const maxon::Int32 projection = GetIntParameter(camera, CAMERA_PROJECTION, Pperspective);
 	// Cinema 4D's fixed views look along their own axes whatever the camera's rotation (unless the
-	// tag's lens replaces the projection).
-	const maxon::Bool fixed = lens == CYCLESCAMERA_LENS_TYPE_CAMERA && projection != Pperspective && projection != Pparallel;
+	// tag's lens replaces the projection). Only those: a projection another renderer adds (Redshift's Spherical, Fisheye,
+	// Cylindrical and Stereo Spherical) turns with its camera.
+	const maxon::Bool fixed = lens == CYCLESCAMERA_LENS_TYPE_CAMERA && projection >= Pleft && projection <= Pdimetric;
 	if (mode == IPRNAV::ORBIT && fixed)
 		return FormatString("Camera \"@\" shows a fixed projection (Top, Front, Isometric, ...): it can be panned and zoomed, not orbited.", name);
 
@@ -351,7 +352,9 @@ maxon::String IprNavigation::Begin(cinema::BaseDocument* doc, cinema::BaseObject
 	else if (toCursor)
 	{
 		const maxon::Float64 along = Dot(direction, _forward);
-		_dollyTarget = _picked ? hit : origin + direction * (Dot(_poiStart - position, _forward) / maxon::Max(along, 1e-6));
+		// (Never behind the camera, where a locked point of interest can end up: dollying in would back away.)
+		const maxon::Float64 poiDepth = maxon::Max(Dot(_poiStart - position, _forward), MIN_PAN_DEPTH);
+		_dollyTarget = _picked ? hit : origin + direction * (poiDepth / maxon::Max(along, 1e-6));
 	}
 	else
 	{

@@ -67,7 +67,7 @@ public:
 			return false;
 		if (isCloneInit)
 			return true;
-		// A Sky Texture (the maintainer, 2026-11-23: "A new environment should start as a Sky Texture."), strength
+		// A Sky Texture, which lights a scene without a file to choose, strength
 		// 1, seen by the camera and lighting the scene; the Color type's colour that of Blender's own new world;
 		// the nodes' settings with Blender's defaults as the node table has them; the World Fog off, with a
 		// twentieth of the Cycles Fog's density (ENVIRONMENT_DEFAULT_FOG_DENSITY) and Blender's other defaults. A scene saved before the default
@@ -193,6 +193,22 @@ public:
 			{
 				ChangeHdriPath(static_cast<cinema::BaseObject*>(node), id == CYCLESENV_HDRI_MAKE_RELATIVE);
 				return true;
+			}
+		}
+		// The HDRI is an asset of the scene while it renders: "Save Project with Assets" and Team Render take it along,
+		// and after the save only its name is kept, which is then found next to the document or in its "tex" folder. A file
+		// of the Asset Browser is Cinema 4D's own and keeps its address.
+		if (node && (type == MSG_GETALLASSETS || type == MSG_MULTI_CLEARSUGGESTEDFOLDER))
+		{
+			cinema::BaseObject* const op = static_cast<cinema::BaseObject*>(node);
+			cinema::BaseContainer& values = op->GetDataInstanceRef();
+			const cinema::Filename file = values.GetFilename(CYCLESENV_HDRI_FILE);
+			if (values.GetInt32(CYCLESENV_TYPE, CYCLESENV_TYPE_SKY) == CYCLESENV_TYPE_HDRI && file.IsPopulated() && !HasUrlScheme(file))
+			{
+				if (type == MSG_MULTI_CLEARSUGGESTEDFOLDER)
+					values.SetFilename(CYCLESENV_HDRI_FILE, file.GetFile());
+				else if (data)
+					static_cast<cinema::AssetData*>(data)->Add(file, op, CYCLESENV_HDRI_FILE);
 			}
 		}
 		return SUPER::Message(node, type, data);

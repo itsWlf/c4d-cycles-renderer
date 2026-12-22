@@ -49,9 +49,9 @@ maxon::Bool IsCycles4DLightScreen(const cinema::BaseObject* mesh);
 /// Color at strengths 0.002 to 0.9; the card under a soft box and a ring light is linear in both; a Light Material linked in its
 /// "Material" and its Texture change nothing). The spot light's disc too, though Cycles 4D renders no light from it (measured, in
 /// c4dpy and in the application): Cycles Render lets it shine, a decision (docs/reference/c4d-sdk.md, "Cycles 4D").
-/// @p light is not nullptr (IsCycles4DLightObject).
+/// @p light is not nullptr (IsCycles4DLightObject). @p multiplier is the Render Settings' Light Multiplier.
 //----------------------------------------------------------------------------------------
-cinema::Vector Cycles4DLightRadiance(const cinema::BaseObject* light, const DocumentColors& colors);
+cinema::Vector Cycles4DLightRadiance(const cinema::BaseObject* light, const DocumentColors& colors, maxon::Float64 multiplier = 1.0);
 
 //----------------------------------------------------------------------------------------
 /// One of Cinema 4D's own lights (@p light, an Olight) in a scene set up for Cycles 4D, as Cycles 4D renders it (measured on a
@@ -62,7 +62,7 @@ cinema::Vector Cycles4DLightRadiance(const cinema::BaseObject* light, const Docu
 /// colour as Cycles4DColor reads it. A cyLight tag on it replaces the type (its Light Type, a point light in a new tag), takes its
 /// "Intensity Strength Multiplier" in place of the 100 and its Color in place of the light's, sizes a point or
 /// spot by its Size (a radius in document units) and sets its shadow and ray visibility. @p multiplier is the Render Settings'
-/// Light Multiplier. False when it emits nothing (its "No Light Radiation", a brightness of 0, ambient illumination).
+/// Light Multiplier. False when it emits nothing (its "No Light Radiation", a brightness of 0 or below, ambient illumination).
 /// @p out gets the type, energy, colour, falloff, sizes and visibility (its place and name are the caller's); @p writer, where
 /// what is skipped is named, may be nullptr.
 //----------------------------------------------------------------------------------------
@@ -74,7 +74,8 @@ maxon::Bool TranslateCycles4DSceneLight(const cinema::BaseObject* light, const C
 /// Background shader's output in @p graph. Measured in Cycles 4D: a sky without a Background Material is black (the light it
 /// gives a card: 0), as a scene without one; a Background Material's world is its node graph, which no public interface reads
 /// (measured), so the world is a uniform colour: the material's average colour as Cinema 4D reports it (MaterialExporter's stand-in for
-/// every material it cannot read), read as a Cycles 4D colour, named in the console once per sky.
+/// every material it cannot read), read as a Cycles 4D colour, named in the console once per sky. Any other material counts as
+/// none (named), and the sky's ray visibility for diffuse, glossy and transmission rays is not translated (named).
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> AddCycles4DWorld(MaterialExporter& materials, NodeGraph& graph, const cinema::BaseObject* sky, cinema::BaseMaterial* material);
 

@@ -224,7 +224,7 @@ maxon::Result<RedshiftNodes::SceneValue> RedshiftNodes::ReadUserData(const maxon
 	return result;
 }
 
-maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, const maxon::String& name, const maxon::Char* what, maxon::Bool& handled)
+maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, const maxon::String& name, const maxon::Char* what, maxon::Int depth, maxon::Bool& handled)
 {
 	iferr_scope;
 	const maxon::GraphNode& rs = source.node;
@@ -239,7 +239,7 @@ maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, co
 	{
 		const SceneValue read = ReadUserData(rs, what) iferr_return;
 		// The node's own default (a colour's is rendered times its alpha by the Redshift of 2027, measured).
-		Term fallback = Input(rs, "default", false, what, 0) iferr_return;
+		Term fallback = Input(rs, "default", false, what, depth) iferr_return;
 		if (color && REDSHIFT_STRAIGHT_COLORS && fallback.IsConstant())
 			fallback.value = fallback.value * fallback.alpha;
 		if (!read.found)
@@ -290,7 +290,7 @@ maxon::Result<NodeOutput> RedshiftNodes::SceneDataNodes(const Source& source, co
 	return NodeOutput();
 }
 
-maxon::Result<RedshiftNodes::Term> RedshiftNodes::AlphaOf(const Source& source, const maxon::Char* what, maxon::Bool& known)
+maxon::Result<RedshiftNodes::Term> RedshiftNodes::AlphaOf(const Source& source, const maxon::Char* what, maxon::Int depth, maxon::Bool& known)
 {
 	iferr_scope;
 	known = true;
@@ -298,7 +298,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::AlphaOf(const Source& source, 
 	if (name == "rsuserdatacolor"_s)
 	{
 		const SceneValue read = ReadUserData(source.node, what) iferr_return;
-		const Term fallback = Input(source.node, "default", false, what, 0) iferr_return;
+		const Term fallback = Input(source.node, "default", false, what, depth) iferr_return;
 		if (read.found)
 			return Present(read.has, read.alpha, Term::Number(fallback.alpha), true);
 		return Term::Number(fallback.alpha);

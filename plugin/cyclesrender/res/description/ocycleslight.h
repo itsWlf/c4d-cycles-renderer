@@ -20,7 +20,7 @@ enum
 	CYCLESLIGHT_GROUP_EEVEE_SHADOW = 2005,       // inside the Eevee tab
 	CYCLESLIGHT_GROUP_EEVEE_INFLUENCE = 2006,
 	CYCLESLIGHT_GROUP_EEVEE_DISTANCE = 2007,
-	CYCLESLIGHT_GROUP_LINKING = 2008,            // the object only: which objects it lights
+	CYCLESLIGHT_GROUP_LINKING = 2008,            // which objects it lights
 
 	// Light (Blender's Light panel)
 	CYCLESLIGHT_TYPE = 1000,
@@ -76,7 +76,7 @@ enum
 	CYCLESLIGHT_EEVEE_SHADOW_RESOLUTION = 1309,  // the smallest shadow map texel; document units
 	CYCLESLIGHT_EEVEE_SHADOW_ABSOLUTE = 1310,    // not for a sun
 
-	// Light linking (the object only; the tag's light has Cinema 4D's own lists)
+	// Light linking (the tag has the same settings behind a switch: without it the light's own lists count)
 	CYCLESLIGHT_LINKING_MODE = 1400,
 		CYCLESLIGHT_LINKING_MODE_EXCLUDE = 0,
 		CYCLESLIGHT_LINKING_MODE_INCLUDE = 1,

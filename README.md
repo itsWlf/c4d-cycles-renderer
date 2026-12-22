@@ -45,7 +45,7 @@ A render engine plugin for Cinema 4D 2024, 2025, 2026 and 2027 that renders the 
 ## Requirements
 
 - Windows 10 or 11, 64-bit. (macOS is not supported yet; the platform code is isolated for a port.)
-- Cinema 4D 2024, 2025, 2026 or 2027, kept at the latest update of its year (the plugin is built with 2024.5, 2025.3, 2026.3 and 2027.0). One package serves all four.
+- Cinema 4D 2024, 2025, 2026 or 2027, kept at the latest update of its year (the plugin is built with 2024.5, 2025.3, 2026.3 and 2027.0). One package serves all four. Cinema 4D 2025 is the least tested of them: it was seen loading the plugin and rendering, but the test suite never ran in it.
 - Blender 5.0, 5.1, 5.2 or 5.3, installed normally (of several, the plugin takes 5.3 first). It is free: <https://www.blender.org/download/>. A shader node that only a newer Blender has is marked in the Node Editor and left out of the render, with a line in the console.
 - A graphics card that Cycles supports is recommended; rendering on the CPU works.
 
@@ -62,10 +62,11 @@ On its first start the plugin looks for a supported Blender in its usual place a
 
 On the same page, **Default Engine** (Cycles or Eevee) is the engine Cycles Render starts with when you choose it as the renderer of render settings that did not have it, and the engine the IPR renders a scene with that has no Cycles Render settings yet. Scenes keep the engine they were saved with, and so does a new scene made from your own template scene.
 
-The page's **IPR** group has five switches, all on by default, and one number; they take effect in a running IPR at once:
+The page's **IPR** group has five switches, all on by default but the third, and one number; they take effect in a running IPR at once:
 
 - **Live Updates During Drags and Playback**: the IPR follows a change while you make it: an object or camera dragged with a tool, a light's value dragged in the Attribute Manager, and each frame while the timeline plays. Off, Blender gets the change once it is finished (the mouse released, playback stopped), which keeps Cinema 4D's interface free while you drag in a heavy scene. Navigating in the IPR's own picture still follows the drag.
 - **Optimized Live Updates** (greyed out while the switch above is off): while you drag, only what changes is sent to Blender, and the whole scene is exported once when you let go. A camera you move or navigate is sent alone; so are an object you move, turn or scale with a tool or in the Coordinates tab (with the objects below it), a light's values, and the values you drag in the Attribute Manager of a camera (field of view, focal length, sensor, film offset, focus, clipping, the Cycles Camera tag's), of a primitive or generator (a Cube's size and segments, an Extrude's or Sweep's values and those of the splines below them, a Subdivision Surface's level, a Cloner's count) and of a deformer (a Bend's strength and angle, Twist, Bulge, Taper, an FFD): the meshes of the objects concerned are sent alone, with what shows them (a Cloner, instances). A heavy mesh follows at the pace its export allows (steps in between are left out). A material, a tag's value, the sky, volumes, hair and particles arrive when you let go. Off, the whole scene is exported at every step of a tool's drag, as in the first 0.2.0 test release, and of a drag in the Attribute Manager only lights follow. Playback exports each frame whole either way.
+- **Refresh Whole Scene Only on Reload** (off by default): for big scenes. A change that needs the whole scene exported again waits until you press the IPR window's Reload; what can be sent alone still follows at once.
 - **CPU Threads Left Free** (by default a quarter of the computer's logical processors, at least 2: 8 of 32, 2 of 8): how many of the computer's logical processors a Cycles render on the CPU in the IPR leaves to Cinema 4D, so that its interface and viewport keep cores of their own. The IPR on the CPU is that much slower; 0 lets it use them all. Final renders are not affected (the Render Settings' threads decide there). Changing it restarts a running render once.
 - **Skip Unchanged Meshes**: a mesh that did not change is not exported again after an edit. Off is the slower way of earlier versions, for hunting a fault.
 - **Navigate in the IPR Window**: Cinema 4D's navigation keys in the IPR's picture move the camera (see above). Off, every drag pans the picture.
@@ -108,7 +109,15 @@ The plugin (C++) knows Cinema 4D and translates everything into Blender's terms.
 
 ## Building from source
 
-You need Visual Studio with the C++ workload, CMake 3.30 or newer, the Cinema 4D C++ SDK of each version you build for (2024 to 2027; building for 2024 also needs the 2025 SDK), and Blender 5.0 to 5.3 (all four to regenerate the Cycles nodes).
+You need
+
+- Visual Studio 2026 or 2022 with the C++ workload,
+- CMake on `PATH`: 4.2 or newer for Visual Studio 2026, 3.30 or newer for Visual Studio 2022,
+- Python 3 on `PATH` (the SDK's build runs scripts with it),
+- the Cinema 4D C++ SDK of each version you build for (2024 to 2027),
+- one Blender, 5.0 to 5.3 (all four only to generate the tables of nodes and effects again).
+
+With Visual Studio 2026, for Cinema 4D 2027:
 
 ```powershell
 .\tools\build_plugin.ps1 -Sdk <folder of the unpacked Cinema 4D 2027 SDK>   # -Version 2024|2025|2026|all for the others
@@ -117,7 +126,20 @@ You need Visual Studio with the C++ workload, CMake 3.30 or newer, the Cinema 4D
     "g_cyclesRenderBridge=<repo>\bridge\c4d_bridge\main.py"
 ```
 
-The second command starts Cinema 4D with the freshly built plugin and the bridge straight from the repository, with nothing installed. [docs/development.md](docs/development.md) covers the set-up, the tests, the development settings and how to add a feature. Contributors, human or AI, should start with [AGENTS.md](AGENTS.md).
+The second command starts Cinema 4D with the freshly built plugin and the bridge straight from the repository, with nothing installed.
+
+With Visual Studio 2022, for Cinema 4D 2024: unpack the `sdk.zip` of the Cinema 4D 2024 installation folder to `references\Cinema 4D 2024_sdk`, and Maxon's public C++ SDK 2025.3.0 (developers.maxon.net, Downloads) to `references\Cinema 4D 2025_sdk`. The 2024 SDK has no CMake files of its own, so those of the 2025 SDK are used; Cinema 4D 2025 itself is not needed. Then:
+
+```powershell
+.\tools\build_plugin.ps1 -Version 2024 -Generator "Visual Studio 17 2022" -Architecture x64
+& "C:\Program Files\Maxon Cinema 4D 2024\Cinema 4D.exe" `
+    "g_additionalModulePath=<repo>\build\plugin-2024\bin\Release\plugins" `
+    "g_cyclesRenderBridge=<repo>\bridge\c4d_bridge\main.py"
+```
+
+The first build also compiles the SDK's frameworks and takes several minutes (about twelve on the machine this was tried on); later ones take less than a minute.
+
+[docs/development.md](docs/development.md) covers the set-up, the tests, the development settings and how to add a feature. To propose a change, start with [CONTRIBUTING.md](CONTRIBUTING.md); AI agents start with [AGENTS.md](AGENTS.md).
 
 ## Licence
 

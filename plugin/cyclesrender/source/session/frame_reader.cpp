@@ -29,6 +29,7 @@ static const maxon::Int OFFSET_END_TIME = 80;
 static const maxon::Int OFFSET_TEXT = 128;
 static const maxon::Int TEXT_SIZE = 128;
 
+// The largest side of a frame the bridge publishes (protocol/protocol.md, "Frame block"): anything larger is not a size.
 static const maxon::Int32 MAX_FRAME_SIDE = 16384;
 
 template <typename T> static T ReadValue(const platform::SharedMemory& memory, maxon::Int offset)
@@ -111,8 +112,11 @@ maxon::Result<maxon::Bool> FrameReader::Read(Frame& frame)
 	const maxon::UInt32 generation = ReadValue<maxon::UInt32>(_state, OFFSET_GENERATION);
 	const maxon::Int32 width = maxon::Int32(ReadValue<maxon::UInt32>(_state, OFFSET_WIDTH));
 	const maxon::Int32 height = maxon::Int32(ReadValue<maxon::UInt32>(_state, OFFSET_HEIGHT));
-	const maxon::UInt32 latest = ReadValue<maxon::UInt32>(_state, OFFSET_LATEST);
+	// The id before the index: the writer stores them the other way round, so the index belongs to this frame or a newer
+	// one. Read in the writer's order, the picture before could be taken under the new id, and the frame of that id,
+	// perhaps the last of the render, would then never be fetched.
 	const maxon::UInt64 frameId = ReadValue<maxon::UInt64>(_state, OFFSET_FRAME_ID);
+	const maxon::UInt32 latest = ReadValue<maxon::UInt32>(_state, OFFSET_LATEST);
 
 	if ((headerBefore & 1) || generation == 0 || frameId == 0 || frameId == frame.frameId || latest > 1)
 		return false;

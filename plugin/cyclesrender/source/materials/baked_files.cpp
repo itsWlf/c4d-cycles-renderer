@@ -2,9 +2,9 @@
 // The bookkeeping of baked files (baked_files.h).
 //
 // In this file, in order: names of folders and files and the checks that recognise them; the
-// store (one entry per image item, and what is known of each document); the functions the
-// exporter, the scene writer and the Blender client call; the sweep that deletes; start-up
-// and end of the session; the message hook that watches the document list.
+// store (one entry per image item, and what is known of each document); the sweep that deletes;
+// the functions the exporter, the scene writer and the Blender client call; the document list;
+// start-up and end of the session; the message hook that watches the document list.
 
 #include "c4d.h"
 #include "ddoc.h"
@@ -55,17 +55,25 @@ template <typename TEST> static maxon::Int CountWhile(const maxon::String& text,
 //----------------------------------------------------------------------------------------
 // A name this module gives to a texture: "image_baked_" or "image_pixels_", 1 to 16 hex
 // digits, with @p numbered "-" and 1 to 10 decimal digits (the names in session folders;
-// version 0.1.0 wrote them without), then ".exr". Exactly that, so that no other file is
-// ever taken for one of ours.
+// version 0.1.0 wrote them without), then ".exr". With @p numbered also the copy of an asset,
+// "image_copy_", with the asset's own suffix (1 to 8 letters and digits) or none. Exactly
+// that, so that no other file is ever taken for one of ours.
 //----------------------------------------------------------------------------------------
 static maxon::Bool IsTextureFileName(const maxon::String& name, maxon::Bool numbered)
 {
+	static const maxon::Char* const PREFIXES[] = { "image_baked_", "image_pixels_", "image_copy_" };
 	maxon::Int position = 0;
-	if (name.StartsWith("image_baked_"_s))
-		position = 12;
-	else if (name.StartsWith("image_pixels_"_s))
-		position = 13;
-	else
+	maxon::Bool copy = false;
+	for (const maxon::Char* const text : PREFIXES)
+	{
+		const maxon::String prefix(text);
+		if (name.StartsWith(prefix))
+		{
+			position = prefix.GetLength();
+			copy = prefix == "image_copy_"_s;
+		}
+	}
+	if (position == 0 || (copy && !numbered))
 		return false;
 	const maxon::Int hex = CountWhile(name, position, IsHexDigit);
 	if (hex < 1 || hex > 16)
@@ -79,6 +87,16 @@ static maxon::Bool IsTextureFileName(const maxon::String& name, maxon::Bool numb
 		if (digits < 1 || digits > 10)
 			return false;
 		position += 1 + digits;
+	}
+	if (copy)
+	{
+		if (position == name.GetLength())
+			return true;
+		if (name[position] != '.')
+			return false;
+		const maxon::Int suffix = CountWhile(name, position + 1, [](maxon::Utf32Char c)
+			{ return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); });
+		return suffix >= 1 && suffix <= 8 && name.GetLength() == position + 1 + suffix;
 	}
 	return name.GetLength() == position + 4 && name.EndsWith(".exr"_s);
 }
@@ -167,8 +185,10 @@ struct BakedStore
 	maxon::Int deleted = 0;                              ///< files deleted so far
 };
 
-// Guards g_store. Deleting a file is done while holding it, so that a file is never written
-// and deleted at the same time; that takes a fraction of a millisecond.
+// Guards g_store. Held for moments: while Cinema 4D runs, files are deleted after it is released (CollectDoomed,
+// DeleteDoomed), or a render thread would spin while the main thread deletes the files of a long animation. A file
+// whose entry is gone is out of everyone's reach, and no name is used twice (nextNumber), so nothing can be written
+// to a file that is being deleted.
 static maxon::Spinlock g_lock;
 static BakedStore* g_store = nullptr;
 static maxon::Bool g_ended = false;   // FreeBakedFiles() ran: no store is made any more
@@ -252,46 +272,66 @@ static maxon::Bool OwnersClosed(const BakedStore& store, const BakedFile& entry)
 }
 
 //----------------------------------------------------------------------------------------
-// Deletes every file that may go (baked_files.h); with @p retry it also tries again the
-// files whose deletion failed before (a program had them open). g_lock is held.
+// Takes every file that may go (baked_files.h) out of the store and lists it in @p doomed, for
+// DeleteDoomed() once g_lock is released; with @p retry also the files whose deletion failed
+// before (a program had them open). g_lock is held.
 //----------------------------------------------------------------------------------------
-static void Sweep(BakedStore& store, maxon::Bool retry)
+static void CollectDoomed(BakedStore& store, maxon::Bool retry, maxon::BaseArray<cinema::Filename>& doomed)
 {
-	maxon::BaseArray<maxon::String> doomed;
+	maxon::BaseArray<maxon::String> ids;
 	for (const auto& entry : store.files)
 	{
 		const BakedFile& file = entry.GetValue();
 		if (file.pins == 0 && file.clients.IsEmpty() && OwnersClosed(store, file))
 		{
-			doomed.Append(entry.GetKey()) iferr_ignore("The file is deleted at the next sweep.");
+			ids.Append(entry.GetKey()) iferr_ignore("The file is deleted at the next sweep.");
 		}
 	}
-	for (const maxon::String& id : doomed)
+	for (const maxon::String& id : ids)
 	{
 		const auto* const entry = store.files.Find(id);
 		if (!entry)
 			continue;
-		const cinema::Filename file = entry->GetValue().file;
+		iferr (doomed.Append(entry->GetValue().file))
+			return;   // out of memory: it stays in the store, and goes at the next sweep
 		store.files.Erase(id) iferr_ignore("Erasing an entry that exists does not fail.");
-		if (DeleteFile(file))
-		{
-			++store.deleted;
-		}
-		else
-		{
-			store.undeleted.Append(file) iferr_ignore("Left to the clean-up at the next start.");
-		}
 	}
 	if (retry)
 	{
 		for (maxon::Int i = store.undeleted.GetCount() - 1; i >= 0; --i)
 		{
-			if (DeleteFile(store.undeleted[i]))
-			{
-				++store.deleted;
-				store.undeleted.Erase(i) iferr_ignore("Erasing an element that exists does not fail.");
-			}
+			iferr (doomed.Append(store.undeleted[i]))
+				return;
+			store.undeleted.Erase(i) iferr_ignore("Erasing an element that exists does not fail.");
 		}
+	}
+}
+
+// Deletes the files CollectDoomed() listed, and remembers those that could not be. g_lock is not held.
+static void DeleteDoomed(const maxon::BaseArray<cinema::Filename>& doomed)
+{
+	if (doomed.IsEmpty())
+		return;
+	maxon::Int deleted = 0;
+	maxon::BaseArray<cinema::Filename> failed;
+	for (const cinema::Filename& file : doomed)
+	{
+		if (DeleteFile(file))
+		{
+			++deleted;
+		}
+		else
+		{
+			failed.Append(file) iferr_ignore("Left to the clean-up at the next start.");
+		}
+	}
+	maxon::ScopedLock lock(g_lock);
+	if (!g_store)
+		return;
+	g_store->deleted += deleted;
+	for (const cinema::Filename& file : failed)
+	{
+		g_store->undeleted.Append(file) iferr_ignore("Left to the clean-up at the next start.");
 	}
 }
 
@@ -374,7 +414,10 @@ maxon::Result<maxon::String> AddBakedFile(const maxon::String& id, const cinema:
 	if (found && cinema::GeFExist(found->GetValue().file))
 	{
 		// Another render thread baked the same shader meanwhile: one file is enough.
-		DeleteFile(file);
+		if (!DeleteFile(file))
+		{
+			store->undeleted.Append(file) iferr_ignore("Left to the clean-up at the next start.");
+		}
 		BakedFile& entry = found->GetValue();
 		++entry.pins;
 		AddOwner(*store, entry, key, listed);
@@ -402,18 +445,22 @@ void ReleaseBakedFiles(const maxon::BaseArray<maxon::String>& ids)
 {
 	if (ids.IsEmpty())
 		return;
-	maxon::ScopedLock lock(g_lock);
-	if (!g_store)
-		return;
-	for (const maxon::String& id : ids)
+	maxon::BaseArray<cinema::Filename> doomed;
 	{
-		if (auto* const entry = g_store->files.Find(id))
+		maxon::ScopedLock lock(g_lock);
+		if (!g_store)
+			return;
+		for (const maxon::String& id : ids)
 		{
-			if (entry->GetValue().pins > 0)
-				--entry->GetValue().pins;
+			if (auto* const entry = g_store->files.Find(id))
+			{
+				if (entry->GetValue().pins > 0)
+					--entry->GetValue().pins;
+			}
 		}
+		CollectDoomed(*g_store, false, doomed);
 	}
-	Sweep(*g_store, false);
+	DeleteDoomed(doomed);
 }
 
 // @p client no longer holds @p entry. g_lock is held.
@@ -429,40 +476,48 @@ static void RemoveClient(BakedFile& entry, const BridgeClient* client)
 void NoteBakedFilesSent(const BridgeClient* client, const maxon::BaseArray<maxon::String>& ids, const maxon::BaseArray<maxon::String>& removed,
 	maxon::Bool clear)
 {
-	maxon::ScopedLock lock(g_lock);
-	if (!g_store)
-		return;
-	if (clear)
+	maxon::BaseArray<cinema::Filename> doomed;
 	{
-		for (auto& entry : g_store->files)
-			RemoveClient(entry.GetValue(), client);
-	}
-	for (const maxon::String& id : removed)
-	{
-		if (auto* const entry = g_store->files.Find(id))
-			RemoveClient(entry->GetValue(), client);
-	}
-	for (const maxon::String& id : ids)
-	{
-		auto* const entry = g_store->files.Find(id);
-		if (entry && !entry->GetValue().clients.Contains(client))
+		maxon::ScopedLock lock(g_lock);
+		if (!g_store)
+			return;
+		if (clear)
 		{
-			// Without the entry a file could go while this Blender still reads it: then it reports
-			// a missing texture. Memory for one pointer is not expected to run out.
-			entry->GetValue().clients.Append(client) iferr_ignore("See above.");
+			for (auto& entry : g_store->files)
+				RemoveClient(entry.GetValue(), client);
 		}
+		for (const maxon::String& id : removed)
+		{
+			if (auto* const entry = g_store->files.Find(id))
+				RemoveClient(entry->GetValue(), client);
+		}
+		for (const maxon::String& id : ids)
+		{
+			auto* const entry = g_store->files.Find(id);
+			if (entry && !entry->GetValue().clients.Contains(client))
+			{
+				// Without the entry a file could go while this Blender still reads it: then it reports
+				// a missing texture. Memory for one pointer is not expected to run out.
+				entry->GetValue().clients.Append(client) iferr_ignore("See above.");
+			}
+		}
+		CollectDoomed(*g_store, false, doomed);
 	}
-	Sweep(*g_store, false);
+	DeleteDoomed(doomed);
 }
 
 void ForgetBakedFileClient(const BridgeClient* client)
 {
-	maxon::ScopedLock lock(g_lock);
-	if (!g_store)
-		return;
-	for (auto& entry : g_store->files)
-		RemoveClient(entry.GetValue(), client);
-	Sweep(*g_store, false);
+	maxon::BaseArray<cinema::Filename> doomed;
+	{
+		maxon::ScopedLock lock(g_lock);
+		if (!g_store)
+			return;
+		for (auto& entry : g_store->files)
+			RemoveClient(entry.GetValue(), client);
+		CollectDoomed(*g_store, false, doomed);
+	}
+	DeleteDoomed(doomed);
 }
 
 // --- the document list ----------------------------------------------------------------------
@@ -484,26 +539,30 @@ static void CheckDocuments(maxon::Bool onTimer)
 		listed.Append(GetDocumentKey(doc)) iferr_ignore("A document left out is taken for closed only if it was seen before; it is seen again next time.");
 	}
 
-	maxon::ScopedLock lock(g_lock);
-	if (!g_store)
-		return;
-	if (onTimer)
-		++g_store->checksOnTimer;
-	else
-		++g_store->checksOnChange;
-	for (auto& owner : g_store->owners)
+	maxon::BaseArray<cinema::Filename> doomed;
 	{
-		if (listed.Contains(owner.GetKey()))
+		maxon::ScopedLock lock(g_lock);
+		if (!g_store)
+			return;
+		if (onTimer)
+			++g_store->checksOnTimer;
+		else
+			++g_store->checksOnChange;
+		for (auto& owner : g_store->owners)
 		{
-			owner.GetValue() = OWNERSTATE::LISTED;
+			if (listed.Contains(owner.GetKey()))
+			{
+				owner.GetValue() = OWNERSTATE::LISTED;
+			}
+			else if (owner.GetValue() == OWNERSTATE::LISTED)
+			{
+				owner.GetValue() = OWNERSTATE::CLOSED;
+				++(onTimer ? g_store->closedOnTimer : g_store->closedOnChange);
+			}
 		}
-		else if (owner.GetValue() == OWNERSTATE::LISTED)
-		{
-			owner.GetValue() = OWNERSTATE::CLOSED;
-			++(onTimer ? g_store->closedOnTimer : g_store->closedOnChange);
-		}
+		CollectDoomed(*g_store, onTimer, doomed);
 	}
-	Sweep(*g_store, onTimer);
+	DeleteDoomed(doomed);
 }
 
 void CheckOpenDocuments()
@@ -538,18 +597,25 @@ static maxon::Result<void> RemoveSessionFolder(const cinema::Filename& folder)
 	void* const lock = platform::HoldFileLock(path.GetFirst(), false);
 	if (!lock)
 		return maxon::OK;   // that session is still running
-	const maxon::BaseArray<maxon::String> files = ListFolder(folder, false) iferr_return;
 	maxon::Bool others = false;
-	for (const maxon::String& name : files)
 	{
-		if (IsTextureFileName(name, true))
-			DeleteFile(folder + cinema::Filename(name));
-		else if (name != maxon::String(LOCK_FILE))
-			others = true;
+		finally
+		{
+			platform::ReleaseFileLock(lock);
+		};
+		const maxon::BaseArray<maxon::String> files = ListFolder(folder, false) iferr_return;
+		for (const maxon::String& name : files)
+		{
+			if (IsTextureFileName(name, true))
+				others = !DeleteFile(folder + cinema::Filename(name)) || others;
+			else if (name != maxon::String(LOCK_FILE))
+				others = true;
+		}
 	}
-	platform::ReleaseFileLock(lock);
+	// A file that is not ours, or one of ours that a program has open: the folder and its lock file stay, and the next
+	// start tries again (without the lock file it would leave the folder alone).
 	if (others)
-		return maxon::OK;   // not ours: the folder and its lock stay
+		return maxon::OK;
 	DeleteFile(lockFile);
 	const maxon::BaseArray<maxon::String> left = ListFolder(folder, false) iferr_return;
 	const maxon::BaseArray<maxon::String> folders = ListFolder(folder, true) iferr_return;
@@ -607,19 +673,23 @@ void FreeBakedFiles()
 	if (!store)
 		return;
 	// Every Blender has ended by now: nothing holds the files any more.
+	maxon::Bool empty = true;
 	for (const auto& entry : store->files)
-		DeleteFile(entry.GetValue().file);
+		empty = DeleteFile(entry.GetValue().file) && empty;
 	for (const cinema::Filename& file : store->undeleted)
-		DeleteFile(file);
+		empty = DeleteFile(file) && empty;
 	if (store->lock)
 	{
 		platform::ReleaseFileLock(store->lock);
-		const cinema::Filename lockFile = store->folder + cinema::Filename(maxon::String(LOCK_FILE));
-		DeleteFile(lockFile);
-		// Only when nothing is left: a file that could not be deleted keeps the folder, and the
-		// next start, finding no lock, leaves it alone. GE_FKILL_DIRECTORY without
-		// GE_FKILL_RECURSIVE removes an empty folder only.
-		cinema::GeFKill(store->folder, GE_FKILL_DIRECTORY);
+		// A file that could not be deleted (a program has it open) keeps the folder and the lock file in it, by which the
+		// next start knows the folder for one to empty. GE_FKILL_DIRECTORY without GE_FKILL_RECURSIVE removes an
+		// empty folder only.
+		if (empty)
+		{
+			const cinema::Filename lockFile = store->folder + cinema::Filename(maxon::String(LOCK_FILE));
+			DeleteFile(lockFile);
+			cinema::GeFKill(store->folder, GE_FKILL_DIRECTORY);
+		}
 	}
 	DeleteObj(g_store);
 }
@@ -682,7 +752,7 @@ maxon::String DescribeBakedFiles()
 // Watches the document list on Cinema 4D's main thread: on every change (a document closed
 // sends one), and once a second for whatever no change announced. The one message plugin the
 // renderer's id allows (ids.h) also follows the render view's camera through undo and redo of the
-// IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments. Since 0.4.0 it also drives the
+// IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments. It also drives the
 // IPR while it shows in one of Cinema 4D's views (ipr/viewport_ipr.h): its timer then runs every 15 ms (Cinema 4D asks
 // GetTimer() again after each message), and the once-a-second look at the documents keeps its own clock.
 class BakedFilesWatch : public cinema::MessageData

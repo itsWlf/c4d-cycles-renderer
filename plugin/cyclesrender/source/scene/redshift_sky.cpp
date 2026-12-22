@@ -110,6 +110,35 @@ static SkyRow Interpolate(const SkyRow* rows, maxon::Int count, maxon::Float64 e
 	return rows[count - 1];
 }
 
+// The Sun & Sky a Redshift light names as its own (REDSHIFT_LIGHT_PARENT), or nullptr.
+const cinema::BaseObject* OwningSky(const cinema::BaseObject* light, const cinema::BaseDocument* doc)
+{
+	const cinema::GeData data = GetParameterData(light, REDSHIFT_LIGHT_PARENT);
+	const cinema::BaseList2D* const owner = data.GetType() == cinema::DA_ALIASLINK ? data.GetLink(doc) : nullptr;
+	return owner && owner->GetType() == Orssky ? static_cast<const cinema::BaseObject*>(owner) : nullptr;
+}
+
+// Whether the sky renders, by the scene walk's rule for it (SceneExporter::Walk): its green check on; its render dot, or the
+// nearest set one above it, not off; no hidden layer on it or above it.
+maxon::Bool IsSkyRendered(const cinema::BaseObject* sky, const cinema::BaseDocument* doc)
+{
+	if (!sky->GetDeformMode())
+		return false;
+	maxon::Bool dotOn = false;
+	for (const cinema::BaseObject* op = sky; op; op = op->GetUp())
+	{
+		const cinema::LayerData* const layer = op->GetLayerData(doc);
+		if (layer && !layer->render)
+			return false;
+		const maxon::Int32 mode = op->GetRenderMode();
+		if (mode == MODE_OFF && !dotOn)
+			return false;
+		if (mode == MODE_ON)
+			dotOn = true;
+	}
+	return true;
+}
+
 } // namespace
 
 cinema::Vector RedshiftSkyColor(const DocumentColors& colors, const cinema::Vector& rgb)
@@ -128,7 +157,7 @@ RedshiftSkyFit GetRedshiftSkyFit(maxon::Int32 redshiftModel, maxon::Float64 elev
 		if (candidate.redshift == redshiftModel)
 			model = &candidate;
 	}
-	const SkyRow row = Interpolate(model->rows, 7, elevationDegrees);
+	const SkyRow row = Interpolate(model->rows, SIZEOF(model->rows) / SIZEOF(model->rows[0]), elevationDegrees);
 	RedshiftSkyFit fit;
 	fit.blenderModel = model->blender;
 	fit.skyFactor = row.factor;
@@ -153,20 +182,16 @@ const cinema::BaseObject* GetRedshiftSkySun(const cinema::BaseObject* sky, const
 	if (!linked || linked->GetType() != Orslight)
 		return nullptr;
 	const cinema::BaseObject* const sun = static_cast<const cinema::BaseObject*>(linked);
-	return sun->GetDeformMode() ? sun : nullptr;
+	// Joined as Redshift's "Create Physical Sun" leaves them: the sky links a Physical Sun, and that names the sky.
+	return sun->GetDeformMode() && GetIntParameter(sun, REDSHIFT_LIGHT_TYPE, 0) == REDSHIFT_LIGHT_TYPE_PHYSICALSUN && OwningSky(sun, doc) == sky ? sun : nullptr;
 }
 
 maxon::Bool IsSunOfRedshiftSky(const cinema::BaseObject* light, const cinema::BaseDocument* doc)
 {
-	if (!light || !doc || light->GetType() != Orslight || GetIntParameter(light, REDSHIFT_LIGHT_TYPE, 0) != REDSHIFT_LIGHT_TYPE_PHYSICALSUN)
+	if (!light || !doc || light->GetType() != Orslight)
 		return false;
-	// The sun names its sky (REDSHIFT_LIGHT_PARENT), as Redshift's "Create Physical Sun" leaves it; the sky links the sun.
-	const cinema::GeData data = GetParameterData(light, REDSHIFT_LIGHT_PARENT);
-	const cinema::BaseList2D* const owner = data.GetType() == cinema::DA_ALIASLINK ? data.GetLink(doc) : nullptr;
-	if (!owner || owner->GetType() != Orssky)
-		return false;
-	const cinema::BaseObject* const sky = static_cast<const cinema::BaseObject*>(owner);
-	return sky->GetDeformMode() && sky->GetRenderMode() != MODE_OFF && GetRedshiftSkySun(sky, doc) == light;
+	const cinema::BaseObject* const sky = OwningSky(light, doc);
+	return sky && GetRedshiftSkySun(sky, doc) == light && IsSkyRendered(sky, doc);
 }
 
 cinema::Vector GetRedshiftSkySunDirection(const cinema::BaseObject* sky, const cinema::Matrix& skyMg, const cinema::BaseDocument* doc, maxon::Bool& linked)

@@ -18,6 +18,7 @@
 #include "blender_install.h"
 #include "blender_process.h"
 #include "json.h"
+#include "protocol.h"
 
 // During development the bridge is used straight from the repository:
 //   g_cyclesRenderBridge=<repo>/bridge/c4d_bridge/main.py
@@ -27,7 +28,15 @@ MAXON_CONFIGURATION_STRING(g_cyclesRenderBridge, "", maxon::CONFIGURATION_CATEGO
 namespace cyclesrender
 {
 
+// How long Blender may take until the bridge listens. A start takes a second or two; the rest is for a machine that is
+// busy or reads Blender from a slow disk for the first time.
 static const maxon::Float64 HANDSHAKE_TIMEOUT_SECONDS = 60.0;
+
+// How long Kill() waits for the process to be gone. Its log file cannot be deleted while it still holds it.
+static const maxon::Float64 KILL_SECONDS = 2.0;
+
+// How much of Blender's output an error message quotes: the last few lines, where a Python error has its reason.
+static const maxon::Int LOG_TAIL_BYTES = 1500;
 
 // The script Blender is started with: the one named by the development setting, else the
 // bridge the user installed in Blender (FindBridgeScript).
@@ -85,7 +94,7 @@ static maxon::String ReadLogTail(const maxon::Url& logFile)
 	iferr (maxon::FileUtilities::ReadFileToMemory(maxon::Url(logFile), bytes))
 		return maxon::String();
 	const maxon::Int count = bytes.GetCount();
-	const maxon::Int start = count > 1500 ? count - 1500 : 0;
+	const maxon::Int start = count > LOG_TAIL_BYTES ? count - LOG_TAIL_BYTES : 0;
 	return count > 0 ? maxon::String(&bytes[start], count - start) : maxon::String();
 }
 
@@ -102,7 +111,7 @@ BlenderProcess::~BlenderProcess()
 	}
 }
 
-maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode)
+maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode, cinema::BaseThread* cancel)
 {
 	iferr_scope;
 
@@ -111,8 +120,8 @@ maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode)
 	const maxon::String problem = GetBlenderProblem();
 	if (problem.IsPopulated())
 		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, problem);
-	const cinema::Filename blender = GetBlenderPathOrDetect();
-	const maxon::Url executable = cinema::MaxonConvert(blender, cinema::MAXONCONVERTMODE::NONE);
+	_blender = GetBlenderPathOrDetect();
+	const maxon::Url executable = cinema::MaxonConvert(_blender, cinema::MAXONCONVERTMODE::NONE);
 
 	const maxon::String script = BridgeScriptPath(executable) iferr_return;
 
@@ -177,12 +186,19 @@ maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode)
 	while (_handshakeFile.IoDetect() != maxon::IODETECT::FILE)
 	{
 		// A bridge that refuses writes the file and exits at once: the file is looked for once more
-		// before the exit counts (measured with Blender 4.2, 2026-11-17: the refusal was lost so).
-		if (!_process.IsRunning() && _handshakeFile.IoDetect() != maxon::IODETECT::FILE)
+		// before the exit counts (measured with Blender 4.2: the refusal was lost so). Asked once a round: with
+		// a second question an exit in between would lose the exit code and the output.
+		const maxon::Bool running = _process.IsRunning();
+		if (!running && _handshakeFile.IoDetect() != maxon::IODETECT::FILE)
 			return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, FormatString("Blender exited with code @ before the bridge started. Its output ended with: @",
 				_process.GetExitCode(), ReadLogTail(_process.GetLogFile())));
-		if (!_process.IsRunning())
+		if (!running)
 			break;
+		if (cancel && cancel->TestBreak())
+		{
+			Kill();
+			return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
+		}
 		if (maxon::TimeValue::GetTime() > deadline)
 		{
 			Kill();
@@ -213,10 +229,18 @@ maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode)
 		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, FormatString("@ Cycles Render needs Blender @: choose one in @.", refusal,
 			SupportedBlenderVersionsText(), BlenderPreferencesPlace()));
 
-	_port = maxon::Int32(GetJsonInt(handshake, "port"_s, 0));
-	_pid = maxon::Int(GetJsonInt(handshake, "pid"_s, 0));
-	if (_port <= 0)
+	// Said here, by name: a bridge drops the connection at the first frame of another version, and all the user would
+	// learn is that the connection was lost.
+	const maxon::Int64 protocol = GetJsonInt(handshake, "protocol"_s, NOTOK);
+	if (protocol != maxon::Int64(PROTOCOL_VERSION))
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, FormatString("The Cycles Render bridge installed in Blender speaks version @ of the bridge "
+			"protocol, this plugin version @. Install the plugin and the bridge of the same release.", protocol, PROTOCOL_VERSION));
+
+	const maxon::Int64 port = GetJsonInt(handshake, "port"_s, 0);
+	if (port <= 0 || port > 65535)
 		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "The bridge did not report a port."_s);
+	_port = maxon::Int32(port);
+	_pid = maxon::Int(GetJsonInt(handshake, "pid"_s, 0));
 	return maxon::OK;
 }
 
@@ -243,8 +267,13 @@ maxon::Result<maxon::Int> BlenderProcess::WaitForExit(maxon::Float64 seconds)
 
 void BlenderProcess::Kill()
 {
-	if (IsRunning())
-		_process.KillProcess() iferr_ignore("The process may have ended in the meantime.");
+	if (!IsRunning())
+		return;
+	_process.KillProcess() iferr_ignore("The process may have ended in the meantime.");
+	iferr (maxon::SystemProcessInterface::WaitForProcess(_process, maxon::Seconds(KILL_SECONDS)))
+	{
+		// Nothing more can be done about it; a temporary file may stay behind.
+	}
 }
 
 } // namespace cyclesrender

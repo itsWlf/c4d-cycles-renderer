@@ -23,34 +23,50 @@ struct FramePrefix
 };
 #pragma pack(pop)
 
-static const maxon::UInt32 MAX_HEADER_BYTES = 16 * 1024 * 1024;
+// A scene travels in one request, by estimate 500 bytes of header for each separate object (900 with motion blur): enough
+// for a few hundred thousand of them. The 16 MiB of the versions up to 0.4.0 were reached by some tens of thousands.
+static const maxon::UInt32 MAX_HEADER_BYTES = 256 * 1024 * 1024;
 // A scene of a few thousand meshes has five blobs per mesh (protocol/protocol.md, "Frames"); the
 // 4096 of protocol version 0 as released in 0.1.0 were reached by 820 meshes.
 static const maxon::UInt32 MAX_BLOBS = 1048576;
 
-static maxon::Result<void> Send(platform::SocketHandle socket, const void* data, maxon::Int size)
+ExchangeLimit::ExchangeLimit(cinema::BaseThread* thread, maxon::Float64 patience) : cancel(thread), limited(patience > 0.0)
 {
-	if (size > 0 && !platform::SocketSend(socket, data, size))
-		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "The connection to Blender was lost while sending."_s);
+	deadline = maxon::TimeValue::GetTime() + maxon::Seconds(patience);
+}
+
+// The question the socket asks while it waits (platform::SocketGoOn). @p context is the ExchangeLimit.
+static bool GoesOn(const void* context)
+{
+	const ExchangeLimit* const limit = static_cast<const ExchangeLimit*>(context);
+	return !limit->IsCancelled() && !limit->IsOver();
+}
+
+// Why a transfer ended early: the limit, or else what @p lost says of the connection.
+static maxon::Result<void> Ended(const ExchangeLimit& limit, const maxon::String& lost)
+{
+	if (limit.IsCancelled())
+		return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
+	if (limit.IsOver())
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Blender did not answer in time."_s);
+	return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, lost);
+}
+
+static maxon::Result<void> Send(platform::SocketHandle socket, const void* data, maxon::Int size, const ExchangeLimit& limit)
+{
+	if (size > 0 && !platform::SocketSend(socket, data, size, GoesOn, &limit))
+		return Ended(limit, "The connection to Blender was lost while sending."_s);
 	return maxon::OK;
 }
 
-static maxon::Result<void> Receive(platform::SocketHandle socket, void* data, maxon::Int size)
+static maxon::Result<void> Receive(platform::SocketHandle socket, void* data, maxon::Int size, const ExchangeLimit& limit)
 {
-	if (size > 0 && !platform::SocketReceive(socket, data, size))
-		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "The connection to Blender was lost while receiving."_s);
+	if (size > 0 && !platform::SocketReceive(socket, data, size, GoesOn, &limit))
+		return Ended(limit, "The connection to Blender was lost while receiving."_s);
 	return maxon::OK;
 }
 
-maxon::Result<void> WriteFrame(platform::SocketHandle socket, const maxon::DataDictionary& header, const BlobViews& blobs)
-{
-	iferr_scope;
-
-	const maxon::String text = WriteJson(header) iferr_return;
-	return WriteFrameText(socket, text, blobs);
-}
-
-maxon::Result<void> WriteFrameText(platform::SocketHandle socket, const maxon::String& headerJson, const BlobViews& blobs)
+maxon::Result<void> WriteFrameText(platform::SocketHandle socket, const maxon::String& headerJson, const BlobViews& blobs, const ExchangeLimit& limit)
 {
 	iferr_scope;
 
@@ -81,22 +97,22 @@ maxon::Result<void> WriteFrameText(platform::SocketHandle socket, const maxon::S
 		lengths.Append(maxon::UInt64(blob.GetCount())) iferr_return;
 	}
 
-	Send(socket, &prefix, SIZEOF(prefix)) iferr_return;
-	Send(socket, lengths.GetFirst(), lengths.GetCount() * SIZEOF(maxon::UInt64)) iferr_return;
-	Send(socket, headerBytes.GetFirst(), headerBytes.GetCount()) iferr_return;
+	Send(socket, &prefix, SIZEOF(prefix), limit) iferr_return;
+	Send(socket, lengths.GetFirst(), lengths.GetCount() * SIZEOF(maxon::UInt64), limit) iferr_return;
+	Send(socket, headerBytes.GetFirst(), headerBytes.GetCount(), limit) iferr_return;
 	for (const maxon::Block<const maxon::Char>& blob : blobs)
 	{
-		Send(socket, blob.GetFirst(), blob.GetCount()) iferr_return;
+		Send(socket, blob.GetFirst(), blob.GetCount(), limit) iferr_return;
 	}
 	return maxon::OK;
 }
 
-maxon::Result<BridgeMessage> ReadFrame(platform::SocketHandle socket)
+maxon::Result<BridgeMessage> ReadFrame(platform::SocketHandle socket, const ExchangeLimit& limit)
 {
 	iferr_scope;
 
 	FramePrefix prefix;
-	Receive(socket, &prefix, SIZEOF(prefix)) iferr_return;
+	Receive(socket, &prefix, SIZEOF(prefix), limit) iferr_return;
 	if (prefix.magic[0] != 'C' || prefix.magic[1] != '4' || prefix.magic[2] != 'D' || prefix.magic[3] != 'B')
 		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Blender sent data that is not a bridge frame."_s);
 	if (prefix.version != PROTOCOL_VERSION)
@@ -106,11 +122,11 @@ maxon::Result<BridgeMessage> ReadFrame(platform::SocketHandle socket)
 
 	maxon::BaseArray<maxon::UInt64> lengths;
 	lengths.Resize(prefix.blobCount) iferr_return;
-	Receive(socket, lengths.GetFirst(), lengths.GetCount() * SIZEOF(maxon::UInt64)) iferr_return;
+	Receive(socket, lengths.GetFirst(), lengths.GetCount() * SIZEOF(maxon::UInt64), limit) iferr_return;
 
 	maxon::BaseArray<maxon::Char> headerBytes;
 	headerBytes.Resize(prefix.headerLength) iferr_return;
-	Receive(socket, headerBytes.GetFirst(), headerBytes.GetCount()) iferr_return;
+	Receive(socket, headerBytes.GetFirst(), headerBytes.GetCount(), limit) iferr_return;
 
 	BridgeMessage message;
 	message.header = ParseJson(maxon::String(headerBytes.GetFirst(), headerBytes.GetCount())) iferr_return;
@@ -118,7 +134,7 @@ maxon::Result<BridgeMessage> ReadFrame(platform::SocketHandle socket)
 	{
 		Blob blob;
 		blob.Resize(maxon::Int(length)) iferr_return;
-		Receive(socket, blob.GetFirst(), blob.GetCount()) iferr_return;
+		Receive(socket, blob.GetFirst(), blob.GetCount(), limit) iferr_return;
 		message.blobs.Append(std::move(blob)) iferr_return;
 	}
 	return std::move(message);

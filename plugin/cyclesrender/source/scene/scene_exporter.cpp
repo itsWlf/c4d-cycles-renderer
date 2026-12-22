@@ -75,8 +75,8 @@ extern maxon::Bool g_cyclesRenderLogCalls;
 namespace cyclesrender
 {
 
-// Instances may refer to instances; this stops a chain that refers back to itself.
-static const maxon::Int MAX_INSTANCE_DEPTH = SceneExporter::INSTANCE_DEPTH_MAXIMUM;
+// The switches per object in the list of a Cinema 4D light (LIGHT_EXCLUSION_LIST: four, all on for a new entry, olight.res).
+static const maxon::Int32 LIGHT_LIST_SWITCHES = 15;
 
 // A clone is matched to MoGraph's data by its position when the cache does not list the
 // clones one by one; positions closer than this (document units) are the same.
@@ -106,6 +106,33 @@ static maxon::UInt64 ObjectKey(const cinema::BaseObject* op)
 	if (!data || size <= 0)
 		return op->GetGUID();
 	return HashBytes(static_cast<const maxon::Char*>(data), size, 0x70617274);
+}
+
+// What of @p visibility the item of a leaf says, as one number: equal for two leaves that are seen the same way.
+static maxon::UInt64 VisibilityKey(const ObjectVisibility& visibility)
+{
+	const maxon::Bool switches[] = { visibility.camera, visibility.shadow, visibility.diffuse, visibility.glossy, visibility.transmission,
+		visibility.volumeScatter, visibility.holdout, visibility.shadowCatcher };
+	maxon::UInt64 key = maxon::UInt64(maxon::UInt32(visibility.passIndex));
+	for (const maxon::Bool value : switches)
+		key = key * 2 + (value ? 1 : 0);
+	return key;
+}
+
+// What a light or shadow list of a Cycles Object tag says (its mode @p modeId, its lights @p listId), as one number; 0 without a
+// tag. By content and not by the tag's address: every clone of a generator carries a tag of its own.
+static maxon::UInt64 LinkingKey(const cinema::BaseDocument* doc, const cinema::BaseTag* tag, maxon::Int32 modeId, maxon::Int32 listId)
+{
+	if (!tag)
+		return 0;
+	maxon::UInt64 key = MixKeys(1, maxon::UInt64(GetIntParameter(tag, modeId, CYCLESOBJECT_LINKING_MODE_EXCLUDE)));
+	const cinema::GeData data = GetParameterData(tag, listId);
+	if (const cinema::InExcludeData* const lights = data.GetCustomDataType<cinema::InExcludeData>())
+	{
+		for (maxon::Int32 i = 0; i < lights->GetObjectCount(); ++i)
+			key = MixKeys(key, maxon::UInt64(reinterpret_cast<maxon::UInt>(lights->ObjectFromIndex(doc, i))));
+	}
+	return key;
 }
 
 static maxon::String KeyId(const maxon::Char* prefix, maxon::UInt64 key)
@@ -290,6 +317,10 @@ maxon::Result<void> SceneExporter::Collect()
 		{
 			_leaves.Erase(index) iferr_return;
 		}
+		else if (leaf.kind == LEAF::XPARTICLES)
+		{
+			NoteVisibility("Emitter"_s, leaf.object, leaf.visibility) iferr_return;
+		}
 	}
 	// What of X-Particles is not translated, once per kind (0.4.0).
 	_xparticles.Append(_notes) iferr_return;
@@ -326,6 +357,8 @@ maxon::Result<void> SceneExporter::GetMotionSample(MotionSample& sample) const
 {
 	iferr_scope;
 
+	// The points are kept once per polygon object: a thousand render instances of one show the same ones.
+	maxon::HashMap<const cinema::BaseObject*, maxon::UInt64> stored;
 	for (const Leaf& leaf : _leaves)
 	{
 		// A fog's box only moves: its matrix is all it needs.
@@ -337,6 +370,12 @@ maxon::Result<void> SceneExporter::GetMotionSample(MotionSample& sample) const
 		if (leaf.kind != LEAF::MESH)
 			continue;
 		sample.matrices.Insert(leaf.key, leaf.mg) iferr_return;
+		const cinema::BaseObject* const shown = leaf.object;
+		if (const auto* const known = stored.Find(shown))
+		{
+			sample.pointsKeys.Insert(leaf.key, known->GetValue()) iferr_return;
+			continue;
+		}
 		const cinema::PolygonObject* const mesh = static_cast<const cinema::PolygonObject*>(leaf.object);
 		const cinema::Vector* const points = mesh->GetPointR();
 		const maxon::Int32 count = mesh->GetPointCount();
@@ -347,6 +386,8 @@ maxon::Result<void> SceneExporter::GetMotionSample(MotionSample& sample) const
 		for (maxon::Int32 i = 0; i < count; ++i)
 			copy[i] = cinema::Vector32(points[i]);
 		sample.points.Insert(leaf.key, std::move(copy)) iferr_return;
+		sample.pointsKeys.Insert(leaf.key, leaf.key) iferr_return;
+		stored.Insert(shown, leaf.key) iferr_return;
 	}
 	if (_camera)
 	{
@@ -487,7 +528,20 @@ maxon::Result<void> SceneExporter::AddVolumeLeaf(cinema::BaseObject* op, const c
 	leaf.lineKey = inherited.lineKey;
 	leaf.volumeSet = op->GetType() == Ovolume ? inherited.volumeSet : nullptr;
 	leaf.stack = inherited.stack;
+	leaf.linkTag = inherited.linkTag;
+	leaf.shadowLinkTag = inherited.shadowLinkTag;
 	_leaves.Append(std::move(leaf)) iferr_return;
+	// (By the name of the object of the document: a grid in a cache has a name of its own.)
+	return NoteVisibility("Volume"_s, inherited.ownerObject ? inherited.ownerObject : op, inherited.visibility);
+}
+
+maxon::Result<void> SceneExporter::NoteVisibility(const maxon::String& kind, const cinema::BaseObject* op, const Visibility& visibility)
+{
+	iferr_scope;
+	if (visibility.IsDefault())
+		return maxon::OK;
+	_notes.Append(FormatString("@ \"@\": what sees it (the \"Seen by\" switches, \"Cast Shadows\" and the Object Buffer of a Compositing tag, the Visibility tab of "
+		"a Cycles Object tag) is not translated for this kind of object; the camera and every ray see it, and it casts shadows.", kind, op->GetName())) iferr_return;
 	return maxon::OK;
 }
 
@@ -568,8 +622,15 @@ maxon::Bool SceneExporter::GetDisplayColor(const cinema::BaseObject* op, const c
 	// an object without a material renders in its display colour in the modes Automatic and Always, in its
 	// layer's colour in the mode Layer (its own colour without a layer), and in the grey of the default material with the
 	// display colour off; a generator's colour colours what it makes. The mesh first, then up through its cache and the
-	// generator that made it, to the object of the document.
-	maxon::Int guard = 0;
+	// generator that made it, to the object of the document and no further: what is above that does not colour it, also
+	// where an Instance object shows it (@p owner is the Instance object then, which is not above the mesh).
+	const auto isGenerated = [](const cinema::BaseObject* object) -> maxon::Bool
+	{
+		while (const cinema::BaseObject* const up = object->GetUp())
+			object = up;
+		return object->GetCacheParent() != nullptr;
+	};
+	maxon::Int guard = 0;   // (no tree is that deep; it only ends a loop that a damaged one would make endless)
 	for (const cinema::BaseObject* at = op; at && guard++ < 4096; )
 	{
 		const maxon::Int32 mode = GetIntParameter(at, ID_BASEOBJECT_USECOLOR, ID_BASEOBJECT_USECOLOR_OFF);
@@ -579,7 +640,7 @@ maxon::Bool SceneExporter::GetDisplayColor(const cinema::BaseObject* op, const c
 			color = layer ? layer->color : GetVectorParameter(at, ID_BASEOBJECT_COLOR, cinema::Vector(1.0));
 			return true;
 		}
-		if (at == owner)
+		if (at == owner || !isGenerated(at))
 			break;
 		const cinema::BaseObject* const up = at->GetUp();
 		at = up ? up : at->GetCacheParent();
@@ -609,6 +670,8 @@ maxon::Result<void> SceneExporter::AddXParticlesLeaf(cinema::BaseObject* op, con
 	leaf.lineTag = inherited.lineTag;
 	leaf.lineKey = inherited.lineKey;
 	leaf.visibility = inherited.visibility;
+	leaf.linkTag = inherited.linkTag;
+	leaf.shadowLinkTag = inherited.shadowLinkTag;
 	_leaves.Append(std::move(leaf)) iferr_return;
 	return maxon::OK;
 }
@@ -724,17 +787,52 @@ static void SetRotation(cinema::Matrix& m, const maxon::Quaternion<maxon::Float3
 	m.sqmat.v3 = cinema::Vector(2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y));
 }
 
+// The Cycles Object tag of @p op itself that instances objects on it (its Instances tab is on), or nullptr.
+static const cinema::BaseTag* FindInstancesTag(const cinema::BaseObject* op)
+{
+	for (const cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
+	{
+		if (tag->GetType() == ID_OBJECT_TAG && GetBoolParameter(tag, CYCLESOBJECT_INSTANCES_ENABLE, false))
+			return tag;
+	}
+	return nullptr;
+}
+
+maxon::Result<maxon::Bool> SceneExporter::IsEndless(const cinema::BaseObject* op, const cinema::BaseObject* root, const Inherited& inherited)
+{
+	iferr_scope;
+	maxon::Bool endless = false;
+	for (const ReferenceLink* link = inherited.references; link && !endless; link = link->outer)
+		endless = link->object == root;
+	// Upwards from the object, and from the top of a generator's cache to the generator.
+	const cinema::BaseObject* above = op;
+	while (above && !endless)
+	{
+		endless = above == root;
+		const cinema::BaseObject* const up = above->GetUp();
+		above = up ? up : above->GetCacheParent();
+	}
+	if (endless)
+	{
+		_notes.Append(FormatString("Object \"@\": it shows \"@\", which in turn shows \"@\"; what would repeat without end is left out.", op->GetName(), root->GetName(),
+			op->GetName())) iferr_return;
+		return true;
+	}
+	if (inherited.instanceDepth >= INSTANCE_DEPTH_MAXIMUM)
+	{
+		_notes.Append(FormatString("Object \"@\": instances of instances are followed @ deep; what this one shows (\"@\") lies deeper and is left out.", op->GetName(),
+			maxon::Int(INSTANCE_DEPTH_MAXIMUM), root->GetName())) iferr_return;
+		return true;
+	}
+	return false;
+}
+
 maxon::Result<maxon::Bool> SceneExporter::WalkTagInstances(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited,
 	const maxon::String& path, maxon::UInt64 key)
 {
 	iferr_scope;
 
-	const cinema::BaseTag* tag = nullptr;
-	for (const cinema::BaseTag* candidate = op->GetFirstTag(); candidate && !tag; candidate = candidate->GetNext())
-	{
-		if (candidate->GetType() == ID_OBJECT_TAG && candidate->GetDataInstanceRef().GetBool(CYCLESOBJECT_INSTANCES_ENABLE))
-			tag = candidate;
-	}
+	const cinema::BaseTag* const tag = FindInstancesTag(op);
 	if (!tag)
 		return false;
 
@@ -756,8 +854,6 @@ maxon::Result<maxon::Bool> SceneExporter::WalkTagInstances(cinema::BaseObject* o
 		_notes.Append(FormatString("Object \"@\": its Cycles Object tag instances objects, but lists none; it renders as without the tag.", op->GetName())) iferr_return;
 		return false;
 	}
-	if (inherited.instanceDepth >= MAX_INSTANCE_DEPTH)
-		return true;
 
 	// Where the copies go: one matrix per particle or per matrix, in the object's own axes.
 	const maxon::Float64 scale = GetFloatParameter(tag, CYCLESOBJECT_INSTANCES_SCALE, 1.0);
@@ -809,6 +905,9 @@ maxon::Result<maxon::Bool> SceneExporter::WalkTagInstances(cinema::BaseObject* o
 	// The listed objects take turns, as the children of a Cloner do: copy i shows object i modulo their number.
 	for (maxon::Int k = 0; k < objects.GetCount(); ++k)
 	{
+		const maxon::Bool endless = IsEndless(op, objects[k], inherited) iferr_return;
+		if (endless)
+			continue;
 		maxon::BaseArray<cinema::Matrix>* matrices = NewObj(maxon::BaseArray<cinema::Matrix>) iferr_return;
 		iferr (_ownedMatrices.Append(matrices))
 		{
@@ -843,8 +942,12 @@ maxon::Result<maxon::Bool> SceneExporter::WalkTagInstances(cinema::BaseObject* o
 		forObject.clones = nullptr;
 		forObject.forceVisible = true;   // listed objects are usually hidden themselves
 		++forObject.instanceDepth;
+		ReferenceLink link;
+		link.object = objects[k];
+		link.outer = inherited.references;
+		forObject.references = &link;
 		// The object is walked once, with its axis at each copy's place.
-		Walk(objects[k], cinema::Matrix(), forObject, path, true, MixKeys(MixKeys(key, objects[k]->GetGUID()), maxon::UInt64(k + 1)), true) iferr_return;
+		Walk(objects[k], cinema::Matrix(), forObject, path, true, MixKeys(MixKeys(key, ObjectKey(objects[k])), maxon::UInt64(k + 1)), true) iferr_return;
 	}
 	return true;
 }
@@ -890,8 +993,12 @@ maxon::Result<void> SceneExporter::WalkScatter(cinema::BaseObject* op, const cin
 	{
 		_notes.Append(FormatString("Scatter \"@\": \"@\" below it is a light or a camera; it is not scattered.", name, skipped)) iferr_return;
 	}
-	if (inherited.instanceDepth >= MAX_INSTANCE_DEPTH)
+	if (inherited.instanceDepth >= INSTANCE_DEPTH_MAXIMUM)
+	{
+		_notes.Append(FormatString("Scatter \"@\": instances of instances are followed @ deep; this one lies deeper and is left out.", name,
+			maxon::Int(INSTANCE_DEPTH_MAXIMUM))) iferr_return;
 		return maxon::OK;
+	}
 
 	// Each source walked once, its axis at each copy that shows it; the copies' MoGraph colours as a multi-instance's.
 	const ScatterCopies& copies = current ? *current : result->copies;
@@ -983,8 +1090,9 @@ static void InheritCycles4DObjectTag(const cinema::BaseObject* op, ObjectVisibil
 }
 
 // What a Compositing tag on @p op hands to it and everything below it, until another one (Walk): its visibility switches
-// and the first enabled Object Buffer as the pass index; the rest is named.
-maxon::Result<void> SceneExporter::InheritCompositingTag(const cinema::BaseObject* op, Inherited& inherited)
+// and the first enabled Object Buffer as the pass index; what else it says of the picture is named (its antialiasing and GI
+// settings are the Standard renderer's own sampling, and are not).
+maxon::Result<void> SceneExporter::InheritCompositingTag(const cinema::BaseObject* op, maxon::Bool note, Inherited& inherited)
 {
 	iferr_scope;
 	if (const cinema::BaseTag* const compositing = op->GetTag(Tcompositing))
@@ -997,9 +1105,30 @@ maxon::Result<void> SceneExporter::InheritCompositingTag(const cinema::BaseObjec
 		visibility.glossy = rays && GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYREFLECTION, true);
 		visibility.transmission = rays && GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYREFRACTION, true) &&
 			GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYTRANSPARENCY, true);
-		if (!GetBoolParameter(compositing, COMPOSITINGTAG_RECEIVESHADOW, true))
+		if (note && !GetBoolParameter(compositing, COMPOSITINGTAG_RECEIVESHADOW, true))
 		{
 			_notes.Append(FormatString("Object \"@\": \"Receive Shadows\" off has no counterpart in Cycles and is ignored.", op->GetName())) iferr_return;
+		}
+		maxon::String others;
+		const auto add = [&others](const maxon::String& name)
+		{
+			others += (others.IsEmpty() ? maxon::String() : ", "_s) + name;
+		};
+		if (GetBoolParameter(compositing, COMPOSITINGTAG_MATTEOBJECT, false))
+			add("\"Matte Object\""_s);
+		if (GetBoolParameter(compositing, COMPOSITINGTAG_BACKGROUND, false))
+			add("\"Compositing Background\""_s);
+		if (!GetBoolParameter(compositing, COMPOSITINGTAG_SELFSHADOW, true))
+			add("\"Self Shadowing\" off"_s);
+		if (!GetBoolParameter(compositing, COMPOSITINGTAG_SEENBYAO, true))
+			add("\"Seen by AO\" off"_s);
+		const cinema::GeData exclusionData = GetParameterData(compositing, COMPOSITINGTAG_EXCLUSION_LIST);
+		const cinema::InExcludeData* const exclusion = exclusionData.GetCustomDataType<cinema::InExcludeData>();
+		if (exclusion && exclusion->GetObjectCount() > 0)
+			add("the objects of its Exclusion tab"_s);
+		if (note && others.IsPopulated())
+		{
+			_notes.Append(FormatString("Object \"@\": settings of its Compositing tag are not translated and are ignored: @.", op->GetName(), others)) iferr_return;
 		}
 		// The Object Buffers: Blender has one pass index per object, shown by the Object Index pass.
 		// The first enabled buffer's id becomes it; further ones are named (one mask per buffer, as
@@ -1019,7 +1148,7 @@ maxon::Result<void> SceneExporter::InheritCompositingTag(const cinema::BaseObjec
 			if (enabled++ == 0)
 				inherited.visibility.passIndex = maxon::Max(maxon::Int32(0), GetIntParameter(compositing, BUFFER_ID[i], 0));
 		}
-		if (enabled > 1)
+		if (note && enabled > 1)
 		{
 			_notes.Append(FormatString("Object \"@\": only the first of its @ Object Buffers becomes Blender's pass index (Object Index pass, @).",
 				op->GetName(), enabled, inherited.visibility.passIndex)) iferr_return;
@@ -1075,12 +1204,19 @@ maxon::Result<void> SceneExporter::WalkRenderInstance(cinema::BaseObject* op, co
 	// Render instances and multi-instances have no geometry of their own.
 	const cinema::InstanceObject* const instance = static_cast<const cinema::InstanceObject*>(op);
 	cinema::BaseObject* const reference = const_cast<cinema::BaseObject*>(instance->GetReferenceObject(_doc));
-	if (renders && reference && inherited.instanceDepth < MAX_INSTANCE_DEPTH)
+	if (!renders || !reference)
+		return maxon::OK;
+	const maxon::Bool endless = IsEndless(op, reference, inherited) iferr_return;
+	if (!endless)
 	{
 		Inherited forReference = inherited;
 		forReference.layerVisible = layerVisible;
 		forReference.followable = false;
 		++forReference.instanceDepth;
+		ReferenceLink link;
+		link.object = reference;
+		link.outer = inherited.references;
+		forReference.references = &link;
 		// Redshift varies its random nodes by the object a render instance shows, not by the
 		// instance (measured: every render instance of one object, and every clone of a Cloner
 		// in render-instance or multi-instance mode, gets one value): the key path is the
@@ -1102,7 +1238,7 @@ maxon::Result<void> SceneExporter::WalkRenderInstance(cinema::BaseObject* op, co
 		}
 		if (!instance->IsMultiInstance())
 		{
-			Walk(reference, mg, forReference, path, true, MixKeys(key, reference->GetGUID()), true) iferr_return;
+			Walk(reference, mg, forReference, path, true, MixKeys(key, ObjectKey(reference)), true) iferr_return;
 		}
 		else if (inherited.instanceSet != NOTOK)
 		{
@@ -1121,7 +1257,7 @@ maxon::Result<void> SceneExporter::WalkRenderInstance(cinema::BaseObject* op, co
 			forReference.instanceSet = _instanceSets.GetCount() - 1;
 			forReference.hasColor = false;
 			forReference.element = ElementRef();   // which clone a copy is, is not known for a multi-instance
-			Walk(reference, cinema::Matrix(), forReference, path, true, MixKeys(key, reference->GetGUID()), true) iferr_return;
+			Walk(reference, cinema::Matrix(), forReference, path, true, MixKeys(key, ObjectKey(reference)), true) iferr_return;
 		}
 	}
 	return maxon::OK;
@@ -1183,7 +1319,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	inherited.stack = ExtendStack(inherited.stack, op) iferr_return;
 
 	// A Compositing tag counts for its object and everything below, until another one.
-	InheritCompositingTag(op, inherited) iferr_return;
+	InheritCompositingTag(op, inherited.visible && !passing, inherited) iferr_return;
 
 	// An Octane Object tag (0.4.0) after the Compositing tag; a Cycles Object tag overrides, tab by tab, for its object and below.
 	InheritOctaneObjectTag(op, inherited.visibility, inherited.octaneTag);
@@ -1191,7 +1327,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		InheritCycles4DObjectTag(op, inherited.visibility);   // Cycles 4D's cyObject tag (0.4.0), the same way
 	InheritObjectTags(op, key, inCache, inherited);
 	// A Cycles Light tag works only on one of Cinema 4D's lights (lights/light_tag.h).
-	if (FindLightTag(op) && !IsTaggableLight(op))
+	if (inherited.visible && layerVisible && !passing && FindLightTag(op) && !IsTaggableLight(op))
 	{
 		_notes.Append(FormatString(op->GetType() == ID_LIGHT_OBJECT ? "Object \"@\": a Cycles Light tag on a Cycles Light does nothing; the light has these settings itself."_s
 			: "Object \"@\": a Cycles Light tag works on Cinema 4D's and Redshift's lights only; here it does nothing."_s, op->GetName())) iferr_return;
@@ -1208,7 +1344,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		NoteUntranslated(op, inherited, renders) iferr_return;
 	}
 	// What an Instance object shows, in any of its modes, also follows the objects below the one it
-	// refers to (GetReferenceRoots).
+	// refers to (GetReferences).
 	if (_settings.noteFollowed && type == Oinstance && !passing)
 	{
 		NoteReference(inherited.ownerObject, static_cast<const cinema::InstanceObject*>(op)->GetReferenceObject(_doc)) iferr_return;
@@ -1224,6 +1360,11 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 	if (!passing && (type == Ofpgroup || type == Omgmatrix) && (type == Omgmatrix ? (inherited.visible && layerVisible) : renders) && inherited.instanceSet == NOTOK)
 	{
 		instanced = WalkTagInstances(op, mg, inherited, path, key) iferr_return;
+	}
+	// (A particle group is named below, whether it has the tag or not.)
+	if (!passing && type == Omgmatrix && inherited.visible && layerVisible && inherited.instanceSet != NOTOK && FindInstancesTag(op))
+	{
+		_notes.Append(FormatString("Matrix \"@\": the objects its Cycles Object tag instances are not exported inside a multi-instance.", op->GetName())) iferr_return;
 	}
 
 	if (passing)
@@ -1338,7 +1479,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			_leaves.Append(std::move(leaf)) iferr_return;
 		}
 		// What the fog does not take from its own tags.
-		for (const cinema::BaseTag* tag = op->GetFirstTag(); tag && renders && !passing; tag = tag->GetNext())
+		for (const cinema::BaseTag* tag = op->GetFirstTag(); tag && renders; tag = tag->GetNext())
 		{
 			if (tag->IsInstanceOf(Ttexture))
 			{
@@ -1346,7 +1487,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 				break;
 			}
 		}
-		for (const cinema::BaseTag* tag = op->GetFirstTag(); tag && renders && !passing; tag = tag->GetNext())
+		for (const cinema::BaseTag* tag = op->GetFirstTag(); tag && renders; tag = tag->GetNext())
 		{
 			if (tag->GetType() == ID_OBJECT_TAG && GetBoolParameter(tag, CYCLESOBJECT_VOLUME_ENABLE, false))
 			{
@@ -1382,7 +1523,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.visibility = inherited.visibility;
 			_leaves.Append(std::move(leaf)) iferr_return;
 			// What the proxy does not take from its own tags.
-			for (const cinema::BaseTag* tag = op->GetFirstTag(); tag && !passing; tag = tag->GetNext())
+			for (const cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
 			{
 				if (tag->IsInstanceOf(Ttexture))
 				{
@@ -1432,6 +1573,10 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		{
 			AddVolumeLeaf(op, mg, inherited, path, key) iferr_return;
 		}
+		else if (shown)
+		{
+			_notes.Append(FormatString("Volume \"@\": a volume inside a multi-instance is not exported.", op->GetName())) iferr_return;
+		}
 	}
 	else if (type == Ohair || type == Ofpgroup)
 	{
@@ -1452,7 +1597,15 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.ownerObject = inherited.ownerObject;
 			leaf.lineTag = inherited.lineTag;
 			leaf.lineKey = inherited.lineKey;
+			leaf.linkTag = inherited.linkTag;
+			leaf.shadowLinkTag = inherited.shadowLinkTag;
 			_leaves.Append(std::move(leaf)) iferr_return;
+			NoteVisibility(type == Ohair ? "Hair"_s : "Particle group"_s, op, inherited.visibility) iferr_return;
+		}
+		else if (shown)
+		{
+			_notes.Append(FormatString(type == Ohair ? "Hair \"@\": hair inside a multi-instance is not exported."_s
+				: "Particle group \"@\": particles inside a multi-instance are not exported."_s, op->GetName())) iferr_return;
 		}
 	}
 	else if (type == XP_TRAIL)
@@ -1476,7 +1629,10 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 			leaf.lineTag = inherited.lineTag;
 			leaf.lineKey = inherited.lineKey;
 			leaf.visibility = inherited.visibility;
+			leaf.linkTag = inherited.linkTag;
+			leaf.shadowLinkTag = inherited.shadowLinkTag;
 			_leaves.Append(std::move(leaf)) iferr_return;
+			NoteVisibility("Trail"_s, op, inherited.visibility) iferr_return;
 		}
 		else if (shown)
 		{
@@ -1570,7 +1726,7 @@ maxon::Result<void> SceneExporter::Walk(cinema::BaseObject* op, const cinema::Ma
 		for (const cinema::BaseObject* child = op->GetDown(); child; child = child->GetNext())
 			++childCount;
 	}
-	maxon::UInt64 childIndex = 16;
+	maxon::UInt64 childIndex = 16;   // (above the 1 and 2 that stand for the two kinds of cache; item ids depend on it)
 	maxon::Int position = 0;
 	for (cinema::BaseObject* child = op->GetDown(); child; child = child->GetNext(), ++position)
 	{
@@ -1758,7 +1914,8 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 	// it is only done where copies are likely.
 	const auto* const ownerCount = state.ownerCounts.Find(leaf.owner);
 	const maxon::Bool compareContent = leaf.generated && (leaf.hasColor || leaf.instanceSet != NOTOK || (ownerCount && ownerCount->GetValue() >= BATCH_MINIMUM));
-	maxon::UInt64 meshKey = compareContent ? HashMeshSource(mesh) : MixKeys(maxon::UInt64(reinterpret_cast<maxon::UInt>(leaf.object)), 0x6F626A);
+	// (The seed spells "obj", so that an address never meets a hash of content.)
+	maxon::UInt64 meshKey = compareContent ? HashMeshContent(mesh, MESHHASH::BYTES) : MixKeys(maxon::UInt64(reinterpret_cast<maxon::UInt>(leaf.object)), 0x6F626A);
 	if (meshMaterials.polygonSlots)
 		meshKey = HashBytes(reinterpret_cast<const maxon::Char*>(meshMaterials.polygonSlots), maxon::Int(polygonCount) * SIZEOF(maxon::Int32), meshKey);
 	if (meshMaterials.renderUv)
@@ -1788,13 +1945,13 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 		MeshMotion meshMotion;
 		if (_motionOpen && _motionClose)
 		{
-			const auto* const open = _motionOpen->points.Find(leaf.key);
-			const auto* const close = _motionClose->points.Find(leaf.key);
-			if (open && close && open->GetValue().GetCount() == close->GetValue().GetCount())
+			const maxon::BaseArray<cinema::Vector32>* const open = _motionOpen->FindPoints(leaf.key);
+			const maxon::BaseArray<cinema::Vector32>* const close = _motionClose->FindPoints(leaf.key);
+			if (open && close && open->GetCount() == close->GetCount())
 			{
-				meshMotion.open = open->GetValue().GetFirst();
-				meshMotion.close = close->GetValue().GetFirst();
-				meshMotion.count = maxon::Int32(open->GetValue().GetCount());
+				meshMotion.open = open->GetFirst();
+				meshMotion.close = close->GetFirst();
+				meshMotion.count = maxon::Int32(open->GetCount());
 			}
 		}
 		// The IPR: a mesh made from what Blender's copy was made from is left as Blender holds it.
@@ -1849,7 +2006,7 @@ maxon::Result<void> SceneExporter::Resolve(const Leaf& leaf, WriteState& state, 
 		if (leaf.cycles4dLight)
 		{
 			// The screen of a Cycles 4D light object: its radiance, whatever it wears (0.4.0: scene/cycles4d_lights.h).
-			materialId = state.materials.GetEmissionMaterialId(Cycles4DLightRadiance(leaf.cycles4dLight, _colors)) iferr_return;
+			materialId = state.materials.GetEmissionMaterialId(Cycles4DLightRadiance(leaf.cycles4dLight, _colors, _settings.lightMultiplier)) iferr_return;
 		}
 		else if (displayed)
 		{
@@ -2011,7 +2168,13 @@ maxon::Result<maxon::String> SceneExporter::LeafProperties(SceneWriter& writer, 
 		// The area an Octane emission spreads its power over: the object's (in an instancer, of what the copies show).
 		if (name == maxon::String(OBJECT_SURFACE_AREA))
 		{
-			add(name, NumberText(SurfaceArea(leaf.object, _coords.GetScale())));
+			const maxon::Float64 area = SurfaceArea(leaf.object, _coords.GetScale());
+			if (area <= 0.0)
+			{
+				_notes.Append(FormatString("Object \"@\": it has no polygons with an area, so an Octane emission without \"Surface brightness\" emits nothing from it.",
+					leaf.object ? leaf.object->GetName() : maxon::String())) iferr_return;
+			}
+			add(name, NumberText(area));
 			continue;
 		}
 		// What a Redshift material's displacement asks of the object (0.4.0): the factor its Redshift Object tag gives
@@ -2137,10 +2300,9 @@ static maxon::Bool IsIdentityEnough(const cinema::BaseObject* op)
 }
 
 // What a generator or deformer made is hashed through Cinema 4D's own hashes of its arrays
-// (MESHHASH::DATA_HASH): they changed with every change of the content measured (the kinds of change of
-// the test ipr_reuse, of the local suite, and 55 more, 2024 and 2027), cost nothing per polygon, and do not ask for the
-// data, which in Cinema 4D 2027 costs a generated mesh's tag its data and the view a redraw of the
-// mesh. An object of the document that is hashed "when in doubt" is hashed byte by byte as before:
+// (MESHHASH::DATA_HASH): they changed with every change of the content measured (more than 55 kinds of
+// change, 2024 and 2027), cost nothing per polygon, and do not ask for the data, which in Cinema 4D 2027
+// costs a generated mesh's tag its data and the view a redraw of the mesh. An object of the document that is hashed "when in doubt" is hashed byte by byte as before:
 // whatever writes its points while it is evaluated might do so without Cinema 4D's hash noticing.
 maxon::UInt64 SceneExporter::MeshSignature(const Leaf& leaf, const maxon::String& meshId, const MeshMaterials& materials, maxon::Bool count)
 {
@@ -2187,6 +2349,28 @@ static maxon::Bool TagKeepsLight(const cinema::BaseDocument* doc, const cinema::
 	}
 	const maxon::Bool include = GetIntParameter(tag, modeId, CYCLESOBJECT_LINKING_MODE_EXCLUDE) == CYCLESOBJECT_LINKING_MODE_INCLUDE;
 	return include != names;
+}
+
+// A Cinema 4D light's list has four switches per object (light, shadow and what is below it are among them; which is which was
+// not measured): where an entry's are not all on, as they are made, the console says that they do not count. Not for a light whose
+// list is not read (GetLightLinking: a Cycles Light tag's list replaces it, or Octane's render settings leave it out).
+static void NoteListSwitches(SceneWriter& writer, const cinema::BaseDocument* doc, const cinema::BaseObject* light)
+{
+	if (light->GetType() != Olight || (IsOctaneLight(light) && !OctaneFollowsLightLists(doc)))
+		return;
+	const cinema::BaseTag* const tag = FindLightTag(light);
+	if (tag && GetBoolParameter(tag, CYCLESLIGHTTAG_LINKING_ENABLE, false))
+		return;
+	const cinema::GeData data = GetParameterData(light, LIGHT_EXCLUSION_LIST);
+	const cinema::InExcludeData* const list = data.GetCustomDataType<cinema::InExcludeData>();
+	for (maxon::Int32 i = 0; list && i < list->GetObjectCount(); ++i)
+	{
+		if (!list->ObjectFromIndex(doc, i) || (list->GetFlags(i) & LIGHT_LIST_SWITCHES) == LIGHT_LIST_SWITCHES)
+			continue;
+		writer.Warn(FormatString("Light \"@\": the switches per object in the list of its Project tab are not translated; every object listed counts for the light, "
+			"for its shadow and with everything below it.", light->GetName()));
+		return;
+	}
 }
 
 // The light's own list (@p include, @p listed) less what the tags keep away (@p kept): a light reaches
@@ -2240,8 +2424,9 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 	iferr_scope;
 
 	// The light's own list (the Cycles Light keeps it under ids of its own, with the modes the other way round). Of
-	// Cinema 4D's lights and the Cycles Light a listed object counts for the light and its shadows alike, as Cinema
-	// 4D's own lists do, and for everything below it; an include list without an object lights everything. A Redshift
+	// Cinema 4D's lights and the Cycles Light a listed object counts for the light and its shadows alike, and for
+	// everything below it (a Cinema 4D light's switches per object are named, NoteListSwitches); an include list
+	// without an object lights everything. A Redshift
 	// light's list (0.3.0) has three switches per object, measured with Redshift 2027.0.0
 	// (docs/reference/c4d-sdk.md, "Light linking and shadow linking"): whether the light lights it, whether it casts
 	// the light's shadow, and whether the objects below it count too; an include list lights, and lets cast shadows,
@@ -2281,13 +2466,11 @@ maxon::Result<maxon::Bool> SceneExporter::GetLightLinking(const Leaf& light, con
 	}
 	// (Without its own list the light lights everything but what the masks keep from it.)
 	maxon::Bool includes = false;
-	if (!ownList)
-		includes = false;
-	else if (own)
+	if (ownList && own)
 		includes = GetIntParameter(listOwner, CYCLESLIGHT_LINKING_MODE, CYCLESLIGHT_LINKING_MODE_EXCLUDE) == CYCLESLIGHT_LINKING_MODE_INCLUDE;
-	else if (redshift)
+	else if (ownList && redshift)
 		includes = GetIntParameter(light.object, REDSHIFT_LIGHT_EXCLUSION_MODE, REDSHIFT_LIGHT_EXCLUSION_MODE_EXCLUDE) == REDSHIFT_LIGHT_EXCLUSION_MODE_INCLUDE;
-	else
+	else if (ownList)
 		includes = GetIntParameter(light.object, LIGHT_EXCLUSION_MODE, LIGHT_EXCLUSION_MODE_EXCLUDE) == LIGHT_EXCLUSION_MODE_INCLUDE;
 	const maxon::Bool include = includes && (redshift || !listed.IsEmpty());
 	// A listed object stands for itself, and with the switch for the objects below it (always outside Redshift) for those.
@@ -2387,7 +2570,7 @@ static ObjectVisibility WithMaterialSettings(const ObjectVisibility& visibility,
 	return result;
 }
 
-template <typename VISIBILITY> static void WriteVisibility(JsonWriter& json, const VISIBILITY& visibility)
+static void WriteVisibility(JsonWriter& json, const ObjectVisibility& visibility)
 {
 	if (visibility.IsDefault())
 		return;
@@ -2663,8 +2846,8 @@ maxon::Result<maxon::String> SceneExporter::WriteSplats(SceneWriter& writer, Wri
 		return maxon::String();
 	}
 	// The material: one of Cycles nodes replaces the tint and "lit" (the protocol's `materials`); any other has no way to
-	// read a splat's colour and would paint every splat alike, so it is named and left. Octane ignores a material tag here
-	// [untested] and its object takes none.
+	// read a splat's colour and would paint every splat alike, so it is named and left. Octane's object takes none (that Octane
+	// ignores a material tag on it is assumed, not measured).
 	if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
 	{
 		if (!IsOctaneSplat(leaf.object) && IsCyclesNodeMaterial(material))
@@ -2929,7 +3112,7 @@ maxon::Result<void> SceneExporter::WriteInstancer(SceneWriter& writer, const max
 
 // An X-Particles trail (0.4.0): its material, else its display colour, else the default material, as a mesh without one;
 // the curves of its cache's line object (ExportTrail).
-maxon::Result<void> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+maxon::Result<maxon::String> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf)
 {
 	iferr_scope;
 	maxon::String materialId;
@@ -2946,15 +3129,16 @@ maxon::Result<void> SceneExporter::WriteTrail(SceneWriter& writer, WriteState& s
 	{
 		materialId = state.materials.GetMaterialId(static_cast<cinema::BaseMaterial*>(nullptr)) iferr_return;
 	}
-	const maxon::Bool written = ExportTrail(writer, _coords, _doc, leaf.object, leaf.mg, KeyId("trail_", leaf.key), materialId) iferr_return;
+	const maxon::String id = KeyId("trail_", leaf.key);
+	const maxon::Bool written = ExportTrail(writer, _coords, _doc, leaf.object, leaf.mg, id, materialId) iferr_return;
 	if (written)
 		writer.NameItem(leaf.object->GetName());   // the curves item is the last one written
 	NoteFixed(leaf.ownerObject) iferr_return;
-	return maxon::OK;
+	return written ? id : maxon::String();
 }
 
 // An X-Particles emitter (0.4.0): its particles through Python, with what its material reads, as a point cloud.
-maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+maxon::Result<maxon::String> SceneExporter::WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
 {
 	iferr_scope;
 	maxon::String materialId;
@@ -2989,8 +3173,12 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 	}
 	NoteCycles4DInstance(writer, leaf.object, _settings.cycles4dTags);
 
-	ParticleTable* const table = NewObj(ParticleTable) iferr_return;
-	_tables.Append(table) iferr_return;
+	ParticleTable* table = NewObj(ParticleTable) iferr_return;
+	iferr (_tables.Append(table))
+	{
+		DeleteObj(table);
+		return err;
+	}
 	maxon::Float64 seconds = 0.0;
 	const XPREAD read = ReadXParticles(leaf.object, wanted, *table, &seconds) iferr_return;
 	_stats.xparticlesSeconds += seconds;
@@ -3007,7 +3195,7 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 			: read == XPREAD::NOT_EMITTER ? "X-Particles' Python module does not take it as an emitter"_s
 			: "reading them through X-Particles' Python module failed"_s));
 		NoteFixed(leaf.ownerObject) iferr_return;
-		return maxon::OK;
+		return maxon::String();
 	}
 	if (variation > 0.0 && table->columns[maxon::Int(ELEMENT::PARTICLE_RADIUS)] != NOTOK)
 	{
@@ -3017,19 +3205,19 @@ maxon::Result<void> SceneExporter::WriteXParticles(SceneWriter& writer, WriteSta
 	_elements.AddTable(leaf.object, table) iferr_return;
 	NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
 	const maxon::Float64 scale = GetEmitterParticleScale(leaf.object);
-	const maxon::Bool written = ExportParticleTable(writer, _coords, leaf.object, *table, scale, KeyId("xparticles_", leaf.key), materialId, reads,
-		_elements) iferr_return;
+	const maxon::String id = KeyId("xparticles_", leaf.key);
+	const maxon::Bool written = ExportParticleTable(writer, _coords, leaf.object, *table, scale, id, materialId, reads, _elements) iferr_return;
 	if (written)
 	{
 		writer.NameItem(name);   // the point cloud item is the last one written
 		_stats.xparticles += table->count;
 	}
 	NoteFixed(leaf.ownerObject) iferr_return;
-	return maxon::OK;
+	return written ? id : maxon::String();
 }
 
 // A particle group of Cinema 4D's: its particles as a point cloud, with what its material reads.
-maxon::Result<void> SceneExporter::WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
+maxon::Result<maxon::String> SceneExporter::WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf)
 {
 	iferr_scope;
 	// The Cycles Object tag on the group (0.4.0): its switch and its multiplier, as on an X-Particles emitter. Without a
@@ -3040,7 +3228,7 @@ maxon::Result<void> SceneExporter::WriteParticles(SceneWriter& writer, WriteStat
 		writer.Warn(FormatString("Particle group \"@\": its particles are not rendered: \"Render Particles as Spheres\" is off on its Cycles Object tag.",
 			leaf.object->GetName()));
 		NoteFixed(leaf.ownerObject) iferr_return;
-		return maxon::OK;
+		return maxon::String();
 	}
 	maxon::String materialId;
 	if (cinema::BaseMaterial* const material = GetStackMaterial(leaf.stack))
@@ -3050,12 +3238,12 @@ maxon::Result<void> SceneExporter::WriteParticles(SceneWriter& writer, WriteStat
 	// What the material reads per particle goes with the points; a name particles do not have is said.
 	const maxon::BaseArray<maxon::String>* const reads = materialId.IsPopulated() ? state.materials.GetReads(materialId) : nullptr;
 	NoteParticleReads(writer, reads, state.materials, leaf.object) iferr_return;
-	const maxon::Bool written = ExportParticles(writer, _coords, leaf.object, leaf.mg, ParticleSizeMultiplier(tag), KeyId("particles_", leaf.key), materialId,
-		reads, _elements) iferr_return;
+	const maxon::String id = KeyId("particles_", leaf.key);
+	const maxon::Bool written = ExportParticles(writer, _coords, leaf.object, leaf.mg, ParticleSizeMultiplier(tag), id, materialId, reads, _elements) iferr_return;
 	if (written)
 		writer.NameItem(leaf.object->GetName());   // the point cloud item is the last one written
 	NoteFixed(leaf.ownerObject) iferr_return;
-	return maxon::OK;
+	return written ? id : maxon::String();
 }
 
 maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
@@ -3078,7 +3266,11 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		state.materials.SetKnownIds(_settings.materials);
 		_refused = !_worlds.IsEmpty();
 		for (const Leaf& leaf : _leaves)
-			_refused = _refused || (leaf.kind != LEAF::MESH && leaf.kind != LEAF::FOG && leaf.kind != LEAF::PROXY && leaf.kind != LEAF::SPLATS && !(leaf.kind == LEAF::LIGHT && leaf.key == leaf.object->GetGUID()));
+		{
+			const maxon::Bool alone = leaf.kind == LEAF::MESH || leaf.kind == LEAF::FOG || leaf.kind == LEAF::PROXY || leaf.kind == LEAF::SPLATS ||
+				(leaf.kind == LEAF::LIGHT && leaf.key == leaf.object->GetGUID());
+			_refused = _refused || !alone;
+		}
 		if (_refused)
 			return maxon::OK;
 	}
@@ -3102,6 +3294,18 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	};
 	maxon::BaseArray<Group> groups;
 	maxon::HashMap<maxon::UInt64, maxon::Int> groupIndex;
+	// Whether the materials (what they read: @p reads) ask two leaves for the same values of the object: an instancer is sent with
+	// one set of them, its first leaf's (LeafProperties).
+	const auto sameValues = [](const Leaf& a, const Leaf& b, const maxon::BaseArray<maxon::String>& reads) -> maxon::Bool
+	{
+		if (reads.Contains(maxon::String(OBJECT_SURFACE_AREA)) && a.object != b.object)
+			return false;
+		if (reads.Contains(maxon::String(OBJECT_RS_DISPLACEMENT)) && a.rsDisplacement != b.rsDisplacement)
+			return false;
+		if (reads.Contains(maxon::String(OBJECT_RS_DISPLACEMENT_MAX)) && a.rsDisplacementMax != b.rsDisplacementMax)
+			return false;
+		return !reads.Contains(maxon::String(OBJECT_OCTANE_INSTANCE_ID)) || GetOctaneInstanceId(a.octaneTag) == GetOctaneInstanceId(b.octaneTag);
+	};
 	const auto addToGroup = [&](maxon::Int index, Resolved&& resolved) -> maxon::Result<void>
 	{
 		iferr_scope;
@@ -3110,6 +3314,19 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		maxon::UInt64 groupKey = MixKeys(leaf.owner, maxon::UInt64(resolved.meshId.GetHashCode()));
 		for (const maxon::String& materialId : resolved.materialIds)
 			groupKey = MixKeys(groupKey, maxon::UInt64(materialId.GetHashCode()));
+		// One instancer is seen one way and is in or out of a light's list as a whole: copies that differ in that are groups of
+		// their own (two equal children of a Cloner, one with "Seen by Camera" off), as those are whose materials read another
+		// displacement or Octane instance ID of them.
+		groupKey = MixKeys(groupKey, VisibilityKey(leaf.visibility));
+		groupKey = MixKeys(groupKey, LinkingKey(_doc, leaf.linkTag, CYCLESOBJECT_LINKING_MODE, CYCLESOBJECT_LINKING_LIGHTS));
+		groupKey = MixKeys(groupKey, LinkingKey(_doc, leaf.shadowLinkTag, CYCLESOBJECT_SHADOW_LINKING_MODE, CYCLESOBJECT_SHADOW_LINKING_LIGHTS));
+		if (resolved.reads.Contains(maxon::String(OBJECT_RS_DISPLACEMENT)) || resolved.reads.Contains(maxon::String(OBJECT_RS_DISPLACEMENT_MAX)))
+		{
+			const maxon::Float64 numbers[2] = { leaf.rsDisplacement, leaf.rsDisplacementMax };
+			groupKey = HashBytes(reinterpret_cast<const maxon::Char*>(numbers), SIZEOF(numbers), groupKey);
+		}
+		if (resolved.reads.Contains(maxon::String(OBJECT_OCTANE_INSTANCE_ID)))
+			groupKey = MixKeys(groupKey, maxon::UInt64(GetOctaneInstanceId(leaf.octaneTag)));
 		maxon::Int groupPosition = NOTOK;
 		if (const auto* const known = groupIndex.Find(groupKey))
 		{
@@ -3160,6 +3377,10 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	// The grids of one object of the document are one volume.
 	maxon::BaseArray<VolumeSource> volumes;
 	maxon::BaseArray<maxon::UInt64> volumeOwners;
+	maxon::BaseArray<maxon::Int> leafVolumes;      // which of them each leaf is part of
+	leafVolumes.Resize(_leaves.GetCount()) iferr_return;
+	for (maxon::Int& value : leafVolumes)
+		value = NOTOK;
 
 	for (maxon::Int index = 0; index < _leaves.GetCount(); ++index)
 	{
@@ -3181,28 +3402,36 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				}
 			}
 			maxon::Bool kept = false;
-			const maxon::Bool written = ExportHair(writer, _coords, _doc, leaf.object, KeyId("hair_", leaf.key), materialId, _settings.reuse,
+			const maxon::String hairId = KeyId("hair_", leaf.key);
+			const maxon::Bool written = ExportHair(writer, _coords, _doc, leaf.object, hairId, materialId, _settings.reuse,
 				_settings.reuse != nullptr || _settings.noteSources, &kept) iferr_return;
 			_stats.hairsKept += kept ? 1 : 0;
 			_stats.hairsGenerated += written && !kept ? 1 : 0;
 			if (written)
+			{
 				writer.NameItem(leaf.object->GetName());   // the curves item is the last one written, also when kept
+				itemIds[index] = hairId;
+			}
+			else
+			{
+				writer.Warn(FormatString("Hair \"@\": Cinema 4D generated no hairs for it; it renders nothing.", leaf.object->GetName()));
+			}
 			NoteFixed(leaf.ownerObject) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::PARTICLES)
 		{
-			WriteParticles(writer, state, leaf) iferr_return;
+			itemIds[index] = WriteParticles(writer, state, leaf) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::TRAIL)
 		{
-			WriteTrail(writer, state, leaf) iferr_return;
+			itemIds[index] = WriteTrail(writer, state, leaf) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::XPARTICLES)
 		{
-			WriteXParticles(writer, state, leaf) iferr_return;
+			itemIds[index] = WriteXParticles(writer, state, leaf) iferr_return;
 			continue;
 		}
 		if (leaf.kind == LEAF::FOG)
@@ -3220,6 +3449,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				if (written)
 				{
 					writer.NameItem(leaf.object->GetName());   // the volume item is the last one written (fog_export.cpp)
+					itemIds[index] = volumeId;
 					NoteOwned(leaf.ownerObject, volumeId) iferr_return;
 					NoteOwned(leaf.ownerObject, volumeId + ".material"_s) iferr_return;
 				}
@@ -3255,12 +3485,8 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		}
 		if (leaf.kind == LEAF::OCTANE_VOLUME)
 		{
-			// Octane's volume object (0.4.0): written by a whole export only, as other volumes; a box it writes is shown here.
-			if (_partial)
-			{
-				_refused = true;
-				return maxon::OK;
-			}
+			// Octane's volume object (0.4.0): written by a whole export only (a partial one was refused above), as other volumes; a
+			// box it writes is shown here.
 			const OctaneVolumeWritten written = ExportOctaneVolume(writer, state.materials, _coords, _doc, leaf.object, leaf.mg, KeyId("octanevolume_", leaf.key)) iferr_return;
 			NoteFixed(leaf.ownerObject) iferr_return;
 			if (written.meshId.IsPopulated())
@@ -3270,6 +3496,10 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				resolved.materialIds.Append(written.materialId) iferr_return;
 				WriteObject(writer, leaf, resolved) iferr_return;
 				itemIds[index] = KeyId("object_", leaf.key);
+			}
+			else if (written.written)
+			{
+				itemIds[index] = KeyId("octanevolume_", leaf.key);
 			}
 			continue;
 		}
@@ -3294,6 +3524,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 				volumeOwners.Append(leaf.owner) iferr_return;
 				position = volumes.GetCount() - 1;
 			}
+			leafVolumes[index] = position;
 			if (leaf.object->GetType() == Ovolume)
 			{
 				volumes[position].grids.Append(static_cast<const cinema::VolumeObject*>(leaf.object)) iferr_return;
@@ -3348,18 +3579,18 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	for (SetGroup& group : setGroups)
 	{
 		// Together when every mesh is shown the same way and none of the materials reads a number per
-		// object (those numbers are the copies' own in Blender, one set per instancer); and not for more
-		// meshes than INSTANCER_PARTS_MAXIMUM, each of which is a node in Blender. Else as before: one
-		// instancer per mesh and set of materials.
+		// object that differs among the meshes (those numbers are the copies' own in Blender, one set per
+		// instancer); and not for more meshes than INSTANCER_PARTS_MAXIMUM, each of which is a node in
+		// Blender. Else as before: one instancer per mesh and set of materials.
 		const Leaf& first = _leaves[group.leaves[0]];
 		maxon::Bool together = group.leaves.GetCount() >= 2 && group.leaves.GetCount() <= INSTANCER_PARTS_MAXIMUM;
 		for (maxon::Int i = 0; i < group.leaves.GetCount() && together; ++i)
 		{
-			const Visibility& a = _leaves[group.leaves[i]].visibility;
-			const Visibility& b = first.visibility;
-			together = !group.resolved[i].objectKeys && a.camera == b.camera && a.shadow == b.shadow && a.diffuse == b.diffuse && a.glossy == b.glossy &&
-				a.transmission == b.transmission && a.volumeScatter == b.volumeScatter && a.holdout == b.holdout && a.shadowCatcher == b.shadowCatcher &&
-				a.passIndex == b.passIndex;
+			// (What its material asks of the object counts too: a shadow catcher is one for all parts, WithMaterialSettings.)
+			const Leaf& leaf = _leaves[group.leaves[i]];
+			const Resolved& part = group.resolved[i];
+			together = !part.objectKeys && sameValues(leaf, first, part.reads) &&
+				VisibilityKey(WithMaterialSettings(leaf.visibility, part.reads)) == VisibilityKey(WithMaterialSettings(first.visibility, group.resolved[0].reads));
 		}
 		if (!together)
 		{
@@ -3489,12 +3720,22 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	if (_partial)
 		return maxon::OK;
 
+	// The volumes before the lights, whose lists name them as well.
+	maxon::BaseArray<maxon::String> volumeIds;
+	WriteVolumes(writer, state, volumes, volumeOwners, volumeIds) iferr_return;
+	for (maxon::Int index = 0; index < _leaves.GetCount(); ++index)
+	{
+		if (leafVolumes[index] != NOTOK)
+			itemIds[index] = volumeIds[leafVolumes[index]];
+	}
+
 	_writtenLights.Reset();
 	for (const Leaf& leaf : _leaves)
 	{
 		if (leaf.kind != LEAF::LIGHT)
 			continue;
 		LightLinking linking;
+		NoteListSwitches(writer, _doc, leaf.object);
 		const maxon::Bool linked = GetLightLinking(leaf, itemIds, linking) iferr_return;
 		_lightLinking = _lightLinking || linked;
 		const maxon::String id = KeyId("light_", leaf.key);
@@ -3519,7 +3760,6 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 	}
 
 	WriteLines(writer, itemIds) iferr_return;
-	WriteVolumes(writer, state, volumes, volumeOwners) iferr_return;
 
 	if (_camera && _settings.writeCamera)
 	{
@@ -3534,7 +3774,9 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 			cameraMotion[0] = _motionOpen->camera;
 			cameraMotion[1] = _motionClose->camera;
 		}
-		ExportCamera(writer, _coords, camera, _settings.depthOfField, _settings.eevee && _settings.blenderVersion < EEVEE_PANORAMA_VERSION, CameraFraming::Full(_settings.width, _settings.height, _settings.pixelAspect),
+		// (A Blender whose version is not known is taken for one that can, as everywhere: ExportSettings::blenderVersion.)
+		const maxon::Bool noPanorama = _settings.eevee && _settings.blenderVersion != 0 && _settings.blenderVersion < EEVEE_PANORAMA_VERSION;
+		ExportCamera(writer, _coords, camera, _settings.depthOfField, noPanorama, CameraFraming::Full(_settings.width, _settings.height, _settings.pixelAspect),
 			moves ? cameraMotion : nullptr, _settings.eevee) iferr_return;
 		// The camera's effects (the Imager tab of its Cycles Camera tag). Without any there is no item,
 		// and Blender's compositor stays off.
@@ -3573,7 +3815,10 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 	{
 		const Leaf& leaf = _leaves[index];
 		const maxon::String itemId = index < itemIds.GetCount() ? itemIds[index] : maxon::String();
-		if (itemId.IsPopulated() && (leaf.kind == LEAF::FOG || leaf.kind == LEAF::OCTANE_VOLUME || leaf.kind == LEAF::SPLATS || !leaf.visibility.camera) && !ignore.Contains(itemId))
+		// (Hair, particles, trails and volumes are no part of Line Art, whatever sees them.)
+		const maxon::Bool surface = leaf.kind == LEAF::MESH || leaf.kind == LEAF::PROXY;
+		const maxon::Bool left = leaf.kind == LEAF::FOG || leaf.kind == LEAF::OCTANE_VOLUME || leaf.kind == LEAF::SPLATS || (surface && !leaf.visibility.camera);
+		if (itemId.IsPopulated() && left && !ignore.Contains(itemId))
 		{
 			ignore.Append(itemId) iferr_return;
 		}
@@ -3598,7 +3843,7 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		lines->volumes = lines->volumes || leaf.kind == LEAF::VOLUME || leaf.kind == LEAF::OCTANE_VOLUME;
 		lines->splats = lines->splats || leaf.kind == LEAF::SPLATS;
 		lines->fog = lines->fog || leaf.kind == LEAF::FOG;
-		if (itemId.IsPopulated() && (leaf.kind == LEAF::MESH || leaf.kind == LEAF::PROXY) && leaf.visibility.camera && !lines->objects.Contains(itemId))
+		if (itemId.IsPopulated() && surface && leaf.visibility.camera && !lines->objects.Contains(itemId))
 		{
 			lines->objects.Append(itemId) iferr_return;
 		}
@@ -3609,12 +3854,20 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		const cinema::BaseObject* const owner = lines.tag->GetObject();
 		const maxon::String name = owner ? owner->GetName() : maxon::String();
 		const LineArtValues values = LineArtValues::Read(lines.tag, _doc);
-		if (lines.hair || lines.particles || lines.trails || lines.volumes || lines.fog || lines.splats)
+		maxon::String without;
+		const auto add = [&without](maxon::Bool there, const maxon::Char* what)
 		{
-			const maxon::String what = lines.hair ? "Hair"_s : lines.particles ? "Particles"_s : lines.trails ? "X-Particles trails"_s : lines.volumes ? "Volumes"_s
-				: lines.fog ? "Cycles Fog objects"_s : "Gaussian splats"_s;
-			writer.Warn(FormatString("Line Art of \"@\": @ below the tag draw no lines; only surfaces do.", name, what));
-		}
+			if (there)
+				without += (without.IsEmpty() ? maxon::String() : ", "_s) + maxon::String(what);
+		};
+		add(lines.hair, "hair");
+		add(lines.particles, "particles");
+		add(lines.trails, "X-Particles trails");
+		add(lines.volumes, "volumes");
+		add(lines.fog, "Cycles Fog objects");
+		add(lines.splats, "Gaussian splats");
+		if (without.IsPopulated())
+			writer.Warn(FormatString("Line Art of \"@\": what is below the tag and has no surface draws no lines (@).", name, without));
 		if (lines.objects.IsEmpty())
 		{
 			writer.Warn(FormatString("Line Art of \"@\": nothing below the tag has a surface the camera sees; no lines are drawn.", name));
@@ -3634,9 +3887,10 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 
 // The `volume` items: one per object of the document that shows volume grids or names a Redshift Volume object's file.
 maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
-	const maxon::BaseArray<maxon::UInt64>& owners)
+	const maxon::BaseArray<maxon::UInt64>& owners, maxon::BaseArray<maxon::String>& ids)
 {
 	iferr_scope;
+	ids.Reset();
 	for (maxon::Int i = 0; i < volumes.GetCount(); ++i)
 	{
 		// A Redshift volume material (0.3.0) or a material of Cycles nodes (its Volume input, 0.3.0) on the owner
@@ -3653,7 +3907,9 @@ maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState&
 			writer.Warn(FormatString("Volume \"@\": its material \"@\" is not used; the Volume tab of its Cycles Object tag, which is switched on, shades it.",
 				volumes[i].owner ? volumes[i].owner->GetName() : maxon::String(), material->GetName()));
 		}
-		ExportVolume(writer, _coords, _doc, KeyId("volume_", owners[i]), volumes[i], materialId) iferr_return;
+		const maxon::String id = KeyId("volume_", owners[i]);
+		const maxon::Bool written = ExportVolume(writer, _coords, _doc, id, volumes[i], materialId) iferr_return;
+		ids.Append(written ? id : maxon::String()) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -3662,7 +3918,7 @@ maxon::Result<void> SceneExporter::WriteVolumes(SceneWriter& writer, WriteState&
 maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& state)
 {
 	iferr_scope;
-	// The world, per role (the maintainer's rules of 2026-11-23 and 24: "The top environment wins", per role):
+	// The world, per role (the top environment wins, per role):
 	// what the camera sees, what lights the scene and the world's fog each come from the highest Sky object,
 	// Redshift dome light or Cycles Environment in the Object Manager that renders and asks for that role.
 	// Without one for the camera and none for the light, the plain world of the render settings.
@@ -3775,7 +4031,8 @@ maxon::Result<void> SceneExporter::WriteWorld(SceneWriter& writer, WriteState& s
 		worldColor = cinema::Vector(0.0);
 		worldStrength = 0.0;
 	}
-	ExportWorldItem(state.materials, parts[0], parts[1], parts[2], maxon::Block<const WorldPart>(domes.GetFirst(), domes.GetCount()), worldColor, worldStrength, &_writtenWorld.images) iferr_return;
+	ExportWorldItem(state.materials, parts[0], parts[1], parts[2], maxon::Block<const WorldPart>(domes.GetFirst(), domes.GetCount()), worldColor, worldStrength, &_writtenWorld.images,
+		_settings.lightMultiplier) iferr_return;
 	_writtenWorld.alone = alone;
 	return maxon::OK;
 }
@@ -3790,8 +4047,7 @@ maxon::Result<void> SceneExporter::FinishWrite(SceneWriter& writer, WriteState& 
 	for (const NamedObject& named : state.materials.GetNamedObjects())
 	{
 		WriteEmptyAlone(writer, _coords, named.id, named.object);
-		if (named.object)
-			writer.NameItem(named.object->GetName());   // for a Blender file saved from the scene (save_blend)
+		writer.NameItem(named.object->GetName());   // for a Blender file saved from the scene (save_blend)
 		_namedObjects.Append(named) iferr_return;
 	}
 	if (_settings.noteFollowed)
@@ -4015,6 +4271,9 @@ maxon::Bool SceneExporter::FindNearestHit(const cinema::Vector& origin, const ci
 	maxon::Bool found = false;
 	const auto test = [&](const cinema::PolygonObject* mesh, const cinema::Matrix& mg)
 	{
+		// A copy scaled to nothing has no inverse (the SDK then gives the identity: the mesh would be hit unscaled at the origin).
+		if (Dot(Cross(mg.sqmat.v1, mg.sqmat.v2), mg.sqmat.v3) == 0.0)
+			return;
 		// The ray in the mesh's own axes; its parameter stays the distance along the world ray.
 		const cinema::Matrix inverse = ~mg;
 		if (HitMesh(mesh, inverse * origin, inverse.sqmat * direction, best))

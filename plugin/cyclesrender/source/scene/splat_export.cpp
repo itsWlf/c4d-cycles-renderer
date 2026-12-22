@@ -11,11 +11,6 @@
 namespace cyclesrender
 {
 
-maxon::Bool IsSplatSwitchedOn(const cinema::BaseObject* splat)
-{
-	return splat && splat->GetDeformMode();
-}
-
 cinema::Matrix GetSplatTurn(maxon::Int32 conversion)
 {
 	cinema::Matrix turn;
@@ -35,15 +30,6 @@ cinema::Matrix GetSplatTurn(maxon::Int32 conversion)
 maxon::Float64 GetSplatUnit(const cinema::BaseDocument* doc)
 {
 	return 1.0 / maxon::Max(Coords::FromDocument(doc).GetScale(), 1e-12);
-}
-
-maxon::Bool FindSplatFile(const cinema::BaseObject* splat, const cinema::BaseDocument* doc, cinema::Filename& named, cinema::Filename& found)
-{
-	named = splat->GetDataInstanceRef().GetFilename(CYCLESSPLAT_FILE);
-	if (!named.IsPopulated())
-		return false;
-	const cinema::Filename folder = doc ? doc->GetDocumentPath() : cinema::Filename();
-	return cinema::GenerateTexturePath(folder, named, cinema::Filename(), &found) && found.IsPopulated();
 }
 
 // --- a numbered file sequence ------------------------------------------------------------------------------

@@ -140,6 +140,7 @@ public:
 			if (id == CYCLESPROXY_READ_FILE)
 			{
 				// Asks a Blender in the background (about 2 s on the main thread: a button press).
+				cinema::StatusSetText(FormatString("Cycles Render: Blender reads the file of \"@\"...", op->GetName()));
 				maxon::String text;
 				iferr (const maxon::String read = ReadProxyFile(op, op->GetDocument()))
 					text = FormatString("Cycles Render: the file of \"@\" was not read: @", op->GetName(), err.GetMessage());

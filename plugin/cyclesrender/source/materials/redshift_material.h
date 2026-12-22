@@ -16,7 +16,7 @@ class MaterialExporter;
 //----------------------------------------------------------------------------------------
 /// Builds Blender shaders from the Redshift material node that feeds the material's output,
 /// option by option (the tables are in docs/reference/c4d-sdk.md, "Redshift Standard
-/// Material" and "Redshift nodes"): the Standard Material and the OpenPBR Material as
+/// Material"): the Standard Material and the OpenPBR Material as
 /// Principled BSDFs, Incandescent as an Emission shader, a Sprite as a cut-out of the material
 /// wired into it, and a Store Color/Scalar/Integer To AOV node as the material wired into its
 /// beauty input; the old Material, the Material Blender (0.3.0), and since 0.4.0 a Material
@@ -29,14 +29,13 @@ class MaterialExporter;
 /// node plugged into an input is not translated: the user is told, and the input's own value is used.
 ///
 /// @param[out] surface  The surface output of the nodes added to @p graph.
-/// @return              False, with nothing added, when the material's surface is none of these
-///                      nodes; the caller then falls back to the neutral description. Said in the
-///                      console (0.4.0): the node at the Output, an Output with no surface, a
-///                      light's graph kept as a material.
-//----------------------------------------------------------------------------------------
 /// @param[out] displacement  Where given: the output for the Material Output's Displacement, when a Displacement node is wired
-///                           into the Redshift Output's Displacement (0.4.0: RedshiftNodes::Displacement); set also when
+///                           into the Redshift Output's Displacement (RedshiftNodes::Displacement); set also when
 ///                           the function returns false.
+/// @return              False when the material's surface is none of these nodes; the caller then falls back
+///                      to the neutral description. Said in the console: the node at the Output, an Output
+///                      with no surface, a light's graph kept as a material.
+//----------------------------------------------------------------------------------------
 maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, NodeOutput& surface,
 	NodeOutput* displacement = nullptr);
 

@@ -86,8 +86,6 @@ public:
 	const CyclesMaterialSettings& GetSettings() const { return _translated->settings; }
 	/// The material's name.
 	const maxon::String& GetName() const { return _translated->name; }
-	/// What the material asks of the scene (Attribute nodes and the like).
-	const maxon::BaseArray<maxon::String>& GetReads() const { return _translated->reads; }
 	/// How many inputs @p from is wired into.
 	maxon::Int CountConsumers(const NodeOutput& from) const;
 
@@ -138,8 +136,6 @@ struct UvPlacement
 	maxon::String problem;
 	/// A UV map named by a UV Map node (the target looks the image up on the object's UV map and says so), or empty.
 	maxon::String uvMap;
-	/// The nodes the chain is made of, which a writer does not write as nodes of their own.
-	maxon::BaseArray<maxon::Int> nodes;
 
 	/// True for the plain UV map (no placement).
 	maxon::Bool IsIdentity() const;

@@ -9,6 +9,9 @@
 // folder, with a small picture of a ball wearing the material; a timer here takes both into
 // the material (native_material.cpp, "Editing"). So the scene file carries the material, and
 // closing the editor loses nothing.
+//
+// The release does not offer it (docs/roadmap.md, "Open bugs"): what is edited in Blender does not always arrive. The
+// type stays registered for the scenes that hold one; making and editing one takes g_cyclesRenderNativeMaterial=true.
 
 #ifndef CYCLESRENDER_NATIVE_MATERIAL_H__
 #define CYCLESRENDER_NATIVE_MATERIAL_H__
@@ -55,6 +58,9 @@ public:
 	virtual cinema::Bool CopyTo(cinema::NodeData* dest, const cinema::GeListNode* snode, cinema::GeListNode* dnode, cinema::COPYFLAGS flags,
 		cinema::AliasTrans* trn) const override;
 	virtual cinema::Bool Message(cinema::GeListNode* node, cinema::Int32 type, void* data) override;
+	/// The button is greyed while the material is switched off (native_material.cpp, IsNativeMaterialAvailable).
+	virtual cinema::Bool GetDEnabling(const cinema::GeListNode* node, const cinema::DescID& id, const cinema::GeData& t_data, cinema::DESCFLAGS_ENABLE flags,
+		const cinema::BaseContainer* itemdesc) const override;
 	virtual cinema::Bool GetDParameter(const cinema::GeListNode* node, const cinema::DescID& id, cinema::GeData& t_data, cinema::DESCFLAGS_GET& flags) const override;
 	virtual cinema::Bool SetDParameter(cinema::GeListNode* node, const cinema::DescID& id, const cinema::GeData& t_data, cinema::DESCFLAGS_SET& flags) override;
 
@@ -88,8 +94,6 @@ maxon::Result<void> OpenNativeMaterialEditor(cinema::BaseMaterial* material);
 void NativeMaterialEditTick();
 /// Forgets the materials being edited and ends the editor's Blender. Called at shutdown.
 void FreeNativeMaterialEditing();
-/// For tests: "free" does the above, "kill" ends the editor's Blender as a crash would.
-void NativeMaterialEditorTestCommand(const maxon::String& command);
 
 } // namespace cyclesrender
 

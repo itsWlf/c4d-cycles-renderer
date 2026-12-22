@@ -2,7 +2,8 @@
 // Ids of Redshift's own types and parameters that the exporter reads and that the SDK's headers do not
 // list, or not in every supported SDK, or under a name that says less: one home for them. They are
 // Redshift's, not this plugin's: never change one. Each says where it was found. The Redshift ids every
-// SDK lists are used from its headers (orslight.h, drsfile.h).
+// SDK lists are used from its headers (orslight.h, orscamera.h, drsposteffects.h, drsfile.h, ge_prepass.h);
+// where a name here stands for one of those, it takes its number from there. Only what the plugin reads is here.
 
 #ifndef CYCLESRENDER_REDSHIFT_IDS_H__
 #define CYCLESRENDER_REDSHIFT_IDS_H__
@@ -20,7 +21,7 @@ static const maxon::Int32 REDSHIFT_FILE_TYPE = 1036765;
 
 /// Redshift's renderer: its video post in a document's render data, which holds Redshift's own render
 /// settings (the SDK's VPrsrenderer, c4d_videopostdata.h).
-static const maxon::Int32 REDSHIFT_RENDERER = 1036219;
+static const maxon::Int32 REDSHIFT_RENDERER = VPrsrenderer;
 /// Its render setting "Image Units Scale", from Redshift 2026 on, 100 by default (Redshift's
 /// res/description/vprsrenderer.h, in no SDK).
 static const maxon::Int32 REDSHIFT_RENDERER_IMAGE_UNITS_SCALE = 1803;
@@ -57,14 +58,13 @@ static const maxon::Int32 REDSHIFT_RENDERER_EXPORT_SCALE = 25002;
 
 /// Redshift's Object tag (the SDK's Trsobject, ge_prepass.h), its Object ID and the switch that makes
 /// the Object ID count (Redshift's res/description/trsobject.h, the same in 2024 to 2027; in no SDK).
-static const maxon::Int32 REDSHIFT_OBJECT_TAG = 1036222;
+static const maxon::Int32 REDSHIFT_OBJECT_TAG = Trsobject;
 static const maxon::Int32 REDSHIFT_OBJECT_OBJECTID_ID = 1000;
 static const maxon::Int32 REDSHIFT_OBJECT_OBJECTID_OVERRIDE = 1999;
 /// The tag's displacement Mode (REDSHIFT_OBJECT_GEOMETRY_DISPLACEMENT_MODE: Off 0, Render Settings 1, On 2;
 /// Redshift's res/description/trsobject.h, 2027).
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE = 5014;
 static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_OFF = 0;
-static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_MODE_ON = 2;
 /// The tag's other geometry settings that count for a displacement (0.4.0; the same file): the switch that makes the
 /// tag's Geometry tab count at all (REDSHIFT_OBJECT_GEOMETRY_OVERRIDE), Tessellation (..._SUBDIVISIONENABLED), the
 /// Displacement Scale (..._DISPLACEMENTSCALE), the Maximum Displacement in document units (..._MAXDISPLACEMENT) and its
@@ -84,10 +84,7 @@ static const maxon::Int32 REDSHIFT_OBJECT_DISPLACEMENT_ENABLED_OLD = 5007;
 /// from c4dpy 2027 with Redshift 2027.0 (the module's REDSHIFT_OBJECT_CURVE_* constants).
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE = 9000;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_NONE = 0;
-static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_HAIR = 1;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_BOX = 32;
-static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CYLINDER = 33;
-static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CAPSULE = 34;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_CONE = 35;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_MODE_MESH_STRIP = 36;
 static const maxon::Int32 REDSHIFT_OBJECT_CURVE_THICKNESS = 9001;
@@ -99,10 +96,8 @@ static const maxon::Int32 REDSHIFT_OBJECT_CURVE_SCALE = 9002;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE = 3000;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_NONE = 0;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_POINTS = 1;
-static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_SPHERE_INSTANCES = 2;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_QUADS = 3;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_CUSTOM = 4;
-static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_MODE_SPHERES = 5;
 static const maxon::Int32 REDSHIFT_OBJECT_PARTICLE_SCALE = 3001;
 
 /// The three switches of each object in a Redshift light's list (REDSHIFT_LIGHT_EXCLUSION_LIST, read with
@@ -124,23 +119,21 @@ static const maxon::Int32 REDSHIFT_CAMERA_CONTRIBUTION = 10042;
 /// (read from the dome light's description in Cinema 4D 2027).
 static const maxon::Int32 REDSHIFT_LIGHT_DOME_MAP_SOURCE = 12027;
 static const maxon::Int32 REDSHIFT_LIGHT_DOME_MAP_SOURCE_SHADER = 1;
-/// Redshift's Sun & Sky object (Orssky, ge_prepass.h): its parameters, read from its description in Cinema 4D 2027
+/// A Redshift dome light's switch "Background", which the Redshift of Cinema 4D 2024 shows (REDSHIFT_LIGHT_DOME_BACKGROUND_ENABLE
+/// in the 2024 SDK's orslight.h, ..._LEGACY from 2025 on, where the light's page no longer has it).
+static const maxon::Int32 REDSHIFT_DOME_BACKGROUND_SWITCH = 12004;
+/// Redshift's Sun & Sky object (Orssky, ge_prepass.h): the parameters the plugin reads, from its description in Cinema 4D 2027
 /// (Redshift's res/description/orssky.h, in no SDK). The sun is a Physical Sun
 /// light linked in REDSHIFT_SKY_SUN; without one the sky's own direction counts.
 static const maxon::Int32 REDSHIFT_SKY_MULTIPLIER = 10001;          ///< "Intensity Multiplier", 1
 static const maxon::Int32 REDSHIFT_SKY_NONPHYSICAL = 10002;         ///< "Non-Physical Intensity", off
 static const maxon::Int32 REDSHIFT_SKY_TURBIDITY = 10003;           ///< 2
-static const maxon::Int32 REDSHIFT_SKY_OZONE = 10004;               ///< 0.35
 static const maxon::Int32 REDSHIFT_SKY_HORIZON_HEIGHT = 10005;      ///< 0
 static const maxon::Int32 REDSHIFT_SKY_HORIZON_BLUR = 10006;        ///< 0.1
 static const maxon::Int32 REDSHIFT_SKY_GROUND_COLOR = 10007;        ///< (0.4845)
 static const maxon::Int32 REDSHIFT_SKY_REDBLUE_SHIFT = 10009;       ///< 0
 static const maxon::Int32 REDSHIFT_SKY_SATURATION = 10010;          ///< 1
-static const maxon::Int32 REDSHIFT_SKY_DIRECTION = 10011;           ///< the sun's direction ("Directional Vector"), (0, 1, 0)
 static const maxon::Int32 REDSHIFT_SKY_SUN = 10012;                 ///< the linked sun light
-static const maxon::Int32 REDSHIFT_SKY_DISK_INTENSITY = 10013;      ///< 1
-static const maxon::Int32 REDSHIFT_SKY_DISK_SCALE = 10014;          ///< 1
-static const maxon::Int32 REDSHIFT_SKY_GLOW_INTENSITY = 10015;      ///< 1
 static const maxon::Int32 REDSHIFT_SKY_BACKGROUND = 10017;          ///< "Ray Type Enable" Background, on
 static const maxon::Int32 REDSHIFT_SKY_REFLECTION = 10018;          ///< "Ray Type Enable" Reflection, on
 static const maxon::Int32 REDSHIFT_SKY_REFLECTION_INTENSITY = 10019;
@@ -150,10 +143,8 @@ static const maxon::Int32 REDSHIFT_SKY_GI = 10022;
 static const maxon::Int32 REDSHIFT_SKY_GI_INTENSITY = 10023;
 static const maxon::Int32 REDSHIFT_SKY_MODEL = 10024;               ///< Hosek-Wilkie 0, Preetham 1, PRG Clear Sky 2 (the default)
 static const maxon::Int32 REDSHIFT_SKY_TINT = 10025;                ///< the sun's tint, (1)
-static const maxon::Int32 REDSHIFT_SKY_POSITION_MODE = 40008;       ///< Directional Vector 0, Viewport Widget 1, Time and Location 2, Altitude and Azimuth 3
 static const maxon::Int32 REDSHIFT_SKY_ALTITUDE = 50015;            ///< radians
 static const maxon::Int32 REDSHIFT_SKY_AZIMUTH = 50016;             ///< radians
-static const maxon::Int32 REDSHIFT_SKY_NORMALIZATION = 50017;       ///< None 0, Lighting 1, Disk+Lighting 2 (the default)
 static const maxon::Int32 REDSHIFT_SKY_ENABLE_MOON = 50001;         ///< on in a new sky
 static const maxon::Int32 REDSHIFT_SKY_ENABLE_STARS = 50004;        ///< on in a new sky
 static const maxon::Int32 REDSHIFT_SKY_FORCE_ALPHA_ZERO = 10016;

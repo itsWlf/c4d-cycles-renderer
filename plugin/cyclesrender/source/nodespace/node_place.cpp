@@ -42,7 +42,7 @@ static maxon::Result<void> WritePlace(const maxon::GraphNode& node, maxon::Float
 
 maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y)
 {
-	if (!NODE_PLACES_WRITTEN || !node.IsValid())
+	if (!node.IsValid())
 		return false;
 	iferr (WritePlace(node, x, y))
 		return false;

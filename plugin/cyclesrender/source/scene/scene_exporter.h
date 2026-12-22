@@ -176,9 +176,18 @@ struct WrittenLight
 struct MotionSample
 {
 	maxon::HashMap<maxon::UInt64, cinema::Matrix> matrices;                     ///< global matrix of every mesh, by the key of its leaf
-	maxon::HashMap<maxon::UInt64, maxon::BaseArray<cinema::Vector32>> points;   ///< its points, in its own axes
+	maxon::HashMap<maxon::UInt64, maxon::BaseArray<cinema::Vector32>> points;   ///< the points of every polygon object, in its own axes, by the key of the first leaf that shows it
+	maxon::HashMap<maxon::UInt64, maxon::UInt64> pointsKeys;                    ///< for every leaf, the key its polygon object's points are under
 	maxon::Bool hasCamera = false;
 	cinema::Matrix camera;
+
+	/// The points of the polygon object the leaf @p key shows (render instances of one object share them), or nullptr.
+	const maxon::BaseArray<cinema::Vector32>* FindPoints(maxon::UInt64 key) const
+	{
+		const auto* const shared = pointsKeys.Find(key);
+		const auto* const found = shared ? points.Find(shared->GetValue()) : nullptr;
+		return found ? &found->GetValue() : nullptr;
+	}
 };
 
 //----------------------------------------------------------------------------------------
@@ -233,7 +242,7 @@ public:
 	SceneExporter(cinema::BaseDocument* doc, const ExportSettings& settings);
 	~SceneExporter();
 
-	/// Walks the document and remembers what renders. Call once, before the other two.
+	/// Walks the document and remembers what renders. Call once (or CollectOwners() instead), before anything below.
 	maxon::Result<void> Collect();
 
 	//----------------------------------------------------------------------------------------
@@ -415,10 +424,11 @@ public:
 	//----------------------------------------------------------------------------------------
 	maxon::Bool FocusAutomatically(CameraValues& camera) const;
 
-	/// For tests and measurements of the IPR's reuse of unchanged meshes: a JSON array with one
-	/// object per mesh leaf: "path", "generated", "deformed", "object" (address), "identity"
-	/// (HashMeshIdentity), "content" (HashMeshContent), and of the object of the document it belongs
-	/// to "owner" (address) and "owner_dirty" (data, matrix, cache and children dirty counts).
+	/// For tests and measurements of the IPR's reuse of unchanged meshes: a JSON object whose "leaves" is an
+	/// array with one object per mesh leaf: "path", "generated", "deformed", "key", "object" (address),
+	/// "identity" (HashMeshIdentity), "content", "data_hash" and "data_hash_after" (HashMeshContent of either
+	/// kind, the last after the data were read), and of the object of the document it belongs to "owner"
+	/// (address) and "owner_dirty" (data, matrix, cache and children dirty counts).
 	maxon::Result<maxon::String> GetSourceListing() const;
 
 private:
@@ -526,6 +536,14 @@ private:
 		ElementRef element;                  ///< the MoGraph clone the leaf is (a Cloner's), for what a material reads per clone
 	};
 
+	/// An object that is being shown somewhere else than at its own place (by a render instance or a Cycles Object tag), and the
+	/// one it is shown in the course of: what tells objects that show each other (IsEndless).
+	struct ReferenceLink
+	{
+		const cinema::BaseObject* object = nullptr;
+		const ReferenceLink* outer = nullptr;
+	};
+
 	/// What an object hands down to its children and to the objects it generates.
 	struct Inherited
 	{
@@ -533,7 +551,8 @@ private:
 		maxon::Bool layerVisible = true;     ///< false inside the cache of an object on a hidden layer
 		maxon::Bool inOnly = false;          ///< at or below one of ExportSettings::only (or what such an object shows)
 		maxon::Int stack = NOTOK;
-		maxon::Int instanceDepth = 0;        ///< guards against instances that refer to each other
+		maxon::Int instanceDepth = 0;        ///< how many instances of instances deep the walk is (INSTANCE_DEPTH_MAXIMUM)
+		const ReferenceLink* references = nullptr;   ///< the objects being shown elsewhere right now, the innermost first
 		maxon::UInt64 owner = 0;
 		maxon::Bool hasColor = false;
 		cinema::Vector color;
@@ -611,8 +630,16 @@ private:
 	/// What the Cycles Object tags of @p op (walked under @p key; @p inCache: inside a generator's cache) hand down: the
 	/// visibility, the light and shadow lists, Line Art.
 	void InheritObjectTags(const cinema::BaseObject* op, maxon::UInt64 key, maxon::Bool inCache, Inherited& inherited) const;
-	/// What a Compositing tag on @p op hands to it and everything below it: visibility and the pass index (Walk).
-	maxon::Result<void> InheritCompositingTag(const cinema::BaseObject* op, Inherited& inherited);
+	/// What a Compositing tag on @p op hands to it and everything below it: visibility and the pass index (Walk). With @p note
+	/// (@p op is not hidden) its settings that have no counterpart are noted.
+	maxon::Result<void> InheritCompositingTag(const cinema::BaseObject* op, maxon::Bool note, Inherited& inherited);
+	/// Whether what @p op is to show, @p root, may not be walked at its place: it holds @p op itself, or is being shown already
+	/// around it (objects that show each other: the walk would not end, and with two of them would double at every level), or the
+	/// walk is INSTANCE_DEPTH_MAXIMUM instances deep. Noted then.
+	maxon::Result<maxon::Bool> IsEndless(const cinema::BaseObject* op, const cinema::BaseObject* root, const Inherited& inherited);
+	/// Notes that the ray visibility @p op inherited (@p visibility) is not translated, when it is not the default: for hair,
+	/// particles, trails and volumes, whose items have none (protocol/protocol.md). @p kind: what the console calls it ("Hair").
+	maxon::Result<void> NoteVisibility(const maxon::String& kind, const cinema::BaseObject* op, const Visibility& visibility);
 	/// Instances the objects listed in a Cycles Object tag on the particles of a particle group
 	/// or the matrices of a Matrix object. Returns false when @p op has no such tag.
 	maxon::Result<maxon::Bool> WalkTagInstances(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, const maxon::String& path, maxon::UInt64 key);
@@ -655,7 +682,7 @@ private:
 	/// Notes (as warnings) what @p op, an object that is seen (its render dot and layer; a generator carries the "used by
 	/// a generator" mark itself, so what it makes is what @p renders), holds that Cinema 4D's or Redshift's renderers would
 	/// render and the export does not translate (0.3.0): a Redshift light's material (a light graph) and a dome
-	/// light's list, the displacement of a Redshift Object tag, Redshift's Volume object, the fog of Cinema 4D's
+	/// light's list, the tessellation of a Redshift Object tag, a Redshift Volume object without a file, the fog of Cinema 4D's
 	/// Environment object (in Eevee), a material on a volume that renders (@p inherited: its texture tags); and what of
 	/// X-Particles is not translated (0.4.0: _xparticles, named once per kind at the end of Collect()).
 	maxon::Result<void> NoteUntranslated(const cinema::BaseObject* op, const Inherited& inherited, maxon::Bool renders);
@@ -669,15 +696,18 @@ private:
 
 	class WriteState;
 	/// Writes the leaf of an X-Particles trail (LEAF::TRAIL, 0.4.0): its material and its `curves` item (ExportTrail).
-	maxon::Result<void> WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf);
+	/// @return  The item's id, or an empty string when nothing was written.
+	maxon::Result<maxon::String> WriteTrail(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// Writes the leaf of an X-Particles emitter (LEAF::XPARTICLES, 0.4.0): its particles read through Python (ReadXParticles,
 	/// xparticles_reader.h) with what its material reads, as a `pointcloud` item (ExportParticleTable) sized by the tag that
 	/// decides (GetEmitterParticleScale); where they cannot be read, a line in the console. The table stays in _tables for _elements.
-	maxon::Result<void> WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
+	/// @return  The item's id, or an empty string when nothing was written.
+	maxon::Result<maxon::String> WriteXParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// Writes the leaf of a particle group (LEAF::PARTICLES): its material and its `pointcloud` item (ExportParticles), each
 	/// particle's radius times the Size Multiplier of the Cycles Object tag on the group (0.4.0); with that tag's "Render
 	/// Particles as Spheres" off nothing, and a line in the console.
-	maxon::Result<void> WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
+	/// @return  The item's id, or an empty string when nothing was written.
+	maxon::Result<maxon::String> WriteParticles(SceneWriter& writer, WriteState& state, const Leaf& leaf);
 	/// What a whole Write() does last, once every material and the world are written: the `empty` items of the
 	/// objects their nodes name (GetNamedObjects), and with ExportSettings::noteFollowed the material ids.
 	maxon::Result<void> FinishWrite(SceneWriter& writer, WriteState& state);
@@ -687,8 +717,9 @@ private:
 	/// Writes the `volume` items of a whole Write(), one per object of the document, @p owners their keys: each in the Redshift
 	/// volume material or the material of Cycles nodes it wears (MaterialExporter::GetVolumeMaterialId) unless a Cycles Object
 	/// tag's Volume tab is switched on (then the material is named as unused), else in its own material (ExportVolume).
+	/// @param[out] ids  The item of each volume, or an empty string where nothing was written.
 	maxon::Result<void> WriteVolumes(SceneWriter& writer, WriteState& state, const maxon::BaseArray<VolumeSource>& volumes,
-		const maxon::BaseArray<maxon::UInt64>& owners);
+		const maxon::BaseArray<maxon::UInt64>& owners, maxon::BaseArray<maxon::String>& ids);
 	/// Writes the `lines` items of a whole Write() (0.3.0): per Line Art tab that counts, the items its leaves became
 	/// (@p itemIds, per leaf), and with every one the items Line Art leaves out (a Cycles Fog's box, what the camera does not
 	/// see). What draws no lines (hair, particles, volumes, fog) is named in the console.
@@ -734,8 +765,9 @@ private:
 	/// @param[in] colors    MoGraph colour of every copy as MoGraph stores it, or nullptr.
 	/// @param[in] keys      The object keys of every copy (x the name key, y the Object ID), or nullptr.
 	/// @param[in] parts     With it, every copy shows all of these meshes, each at its place in the copy, and
-	///                      @p resolved is not used: one item for an object made of several meshes, so that
-	///                      Blender has one instance per copy and not one per copy and mesh.
+	///                      of @p resolved only what its materials ask of the object is used (a shadow catcher):
+	///                      one item for an object made of several meshes, so that Blender has one instance per
+	///                      copy and not one per copy and mesh.
 	/// @param[in] copies    What a material reads of each copy besides (the protocol's `attributes`), and of all of them (`properties`).
 	maxon::Result<void> WriteInstancer(SceneWriter& writer, const maxon::String& id, const Resolved& resolved,
 		const maxon::BaseArray<cinema::Matrix>& matrices, const maxon::BaseArray<cinema::Vector>* colors, const maxon::BaseArray<maxon::Vector2d>* keys,
@@ -818,7 +850,7 @@ private:
 public:
 	/// Copies of one mesh inside one generator are sent as one instancer from this number on.
 	static const maxon::Int BATCH_MINIMUM = 16;
-	/// Instances refer to instances at most this deep (a chain that refers back to itself stops here).
+	/// Instances refer to instances at most this deep; what lies deeper is left out with a note (IsEndless).
 	static const maxon::Int INSTANCE_DEPTH_MAXIMUM = 32;
 	/// The copies of an instance set show up to this many meshes as one instancer (its `parts`); an object of
 	/// more meshes is sent as one instancer per mesh, as before 0.3.0. Each part is a few nodes in Blender.

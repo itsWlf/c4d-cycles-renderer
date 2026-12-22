@@ -128,12 +128,13 @@ maxon::Result<void> Cycles4DNotes::Note(const cinema::BaseObject* op)
 		{
 			case CYCLES4D_OBJECT_TAG:
 				AddName(_objectTags, op->GetName()) iferr_return;
-				if (GetIntParameter(tag, CYCLES4D_OBJECTTAG_SUBDIVISION, 0) != 0 || GetBoolParameter(tag, CYCLES4D_OBJECTTAG_MOTION_BLUR, false))
+				if (GetIntParameter(tag, CYCLES4D_OBJECTTAG_SUBDIVISION, 0) != 0 || GetBoolParameter(tag, CYCLES4D_OBJECTTAG_MOTION_BLUR, false) ||
+					GetIntParameter(tag, CYCLES4D_OBJECTTAG_ID, 0) != 0)
 				{
 					AddName(_objectTagsExtra, op->GetName()) iferr_return;
 				}
 				break;
-			case CYCLES4D_LIGHT_TAG: AddName(_lightTags, op->GetName()) iferr_return; break;
+			case CYCLES4D_LIGHT_TAG: AddName(op->GetType() == Olight ? _lightTags : _lightTagsUnused, op->GetName()) iferr_return; break;
 			case CYCLES4D_CURVE_TAG: AddName(_curveTags, op->GetName()) iferr_return; break;
 			case CYCLES4D_ATTRIBUTE_TAG: AddName(_attributeTags, op->GetName()) iferr_return; break;
 			default: break;
@@ -155,7 +156,7 @@ maxon::Result<void> Cycles4DNotes::Append(const cinema::BaseDocument* doc, const
 	const maxon::Bool scene = IsSetUpForCycles4D(doc);
 	// The light objects: a box (ring, spot) of splines and Loft objects in its cache, whose screen Cycles 4D makes glow. Translated
 	// with "Lights and World": the screen emits (cycles4d_lights.h); the spot light, which Cycles 4D itself renders no light from,
-	// emits too (the maintainer's choice), and is said. Off: the cache renders as a surface in the default grey and lights nothing.
+	// emits too (on purpose: docs/reference/c4d-sdk.md, "Cycles 4D"), and is said. Off: the cache renders as a surface in the default grey and lights nothing.
 	const auto untranslated = [&notes](const maxon::BaseArray<maxon::String>& names, const maxon::Char* single, const maxon::Char* plural) -> maxon::Result<void>
 	{
 		iferr_scope;
@@ -199,12 +200,12 @@ maxon::Result<void> Cycles4DNotes::Append(const cinema::BaseDocument* doc, const
 	if (!tags && _objectTags.IsPopulated())
 	{
 		notes.Append(FormatString("Cycles 4D: the object @ (cyObject) on @ @ not translated (\"Camera and Object Tags\" is off): @ visibility, shadow catcher, "
-			"subdivision and motion blur do nothing here.", One(_objectTags, "tag", "tags"), Quoted(_objectTags), One(_objectTags, "is", "are"),
+			"subdivision, motion blur, object id and smooth shading do nothing here.", One(_objectTags, "tag", "tags"), Quoted(_objectTags), One(_objectTags, "is", "are"),
 			One(_objectTags, "its", "their"))) iferr_return;
 	}
 	else if (tags && _objectTagsExtra.IsPopulated())
 	{
-		notes.Append(FormatString("Cycles 4D: the object @ (cyObject) on @: @ subdivision and motion blur are not translated (@ visibility and shadow catcher are).",
+		notes.Append(FormatString("Cycles 4D: the object @ (cyObject) on @: @ subdivision, motion blur, object id and smooth shading are not translated (@ visibility and shadow catcher are).",
 			One(_objectTagsExtra, "tag", "tags"), Quoted(_objectTagsExtra), One(_objectTagsExtra, "its", "their"), One(_objectTagsExtra, "its", "their"))) iferr_return;
 	}
 	if (_lightTags.IsPopulated() && (!lights || !scene))
@@ -212,6 +213,11 @@ maxon::Result<void> Cycles4DNotes::Append(const cinema::BaseDocument* doc, const
 		notes.Append(FormatString("Cycles 4D: the light @ (cyLight) on @ @ not translated (only in a scene set up for Cycles 4D, with \"Lights and World\" on): @ "
 			"as Cinema 4D's own @ (Cycles 4D renders @ otherwise).", One(_lightTags, "tag", "tags"), Quoted(_lightTags), One(_lightTags, "is", "are"),
 			One(_lightTags, "the light renders", "the lights render"), One(_lightTags, "light", "lights"), One(_lightTags, "it", "them"))) iferr_return;
+	}
+	if (_lightTagsUnused.IsPopulated())
+	{
+		notes.Append(FormatString("Cycles 4D: the light @ (cyLight) on @ @ nothing here: only one on Cinema 4D's own lights is translated.",
+			One(_lightTagsUnused, "tag", "tags"), Quoted(_lightTagsUnused), One(_lightTagsUnused, "does", "do"))) iferr_return;
 	}
 	if (_curveTags.IsPopulated())
 	{

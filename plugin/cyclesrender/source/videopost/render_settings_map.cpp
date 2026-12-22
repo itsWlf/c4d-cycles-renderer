@@ -247,7 +247,7 @@ void InitRenderSettings(cinema::BaseContainer& data)
 {
 	data.SetInt32(CYCLES_ENGINE, CYCLES_ENGINE_CYCLES);
 	// Not Blender's default (the CPU): new render settings render on the GPU when Blender has one, else
-	// on the CPU, which the bridge then names (the maintainer's decision). A scene saved with
+	// on the CPU, which the bridge then names. A scene saved with
 	// CPU or GPU keeps that: the device was stored from the first version on.
 	data.SetInt32(CYCLES_DEVICE, CYCLES_DEVICE_AUTOMATIC);
 	data.SetInt32(CYCLES_LAYOUT, CYCLES_LAYOUT_SIMPLE);
@@ -267,8 +267,9 @@ void InitRenderSettings(cinema::BaseContainer& data)
 		data.SetInt32(choice.id, choice.fallback);
 }
 
-// Blender's name for the colour space the document renders in, or an empty string (plus a
-// warning) when Blender has no working space to match.
+// Blender's name for the colour space the document renders in. Where Blender has no working space to match: a
+// warning, and the space the exporter converts colours to in that case (DocumentColors). It is said to Blender, and not
+// left out: a Blender that runs on (the IPR's) would keep the space of the document before.
 static maxon::String BlenderWorkingSpace(const cinema::BaseDocument* doc, maxon::BaseArray<maxon::String>& warnings)
 {
 	// "Basic" colour management calculates in linear sRGB, or without Linear Workflow on the
@@ -291,7 +292,7 @@ static maxon::String BlenderWorkingSpace(const cinema::BaseDocument* doc, maxon:
 		return "Linear Rec.2020"_s;
 	warnings.Append(FormatString("The document renders in the colour space \"@\", which Blender cannot use as its working space. "
 		"Colours and textures may look different.", name)) iferr_ignore("A lost warning is not worth failing the render.");
-	return maxon::String();
+	return "Linear Rec.709"_s;
 }
 
 void HideSettingsOfOtherEngine(const cinema::BaseContainer& data, cinema::Description* description)
@@ -337,6 +338,10 @@ maxon::Bool IsSettingEnabled(const cinema::BaseContainer& data, maxon::Int32 id)
 		}
 		if (value != entry.value)
 			return false;
+		// Ticked, but disabled itself: what depends on it does nothing either (Eevee's denoise switches while Raytracing is
+		// off). The table names a setting only below the one it depends on, so this ends.
+		if (entry.value != 0 && !IsSettingEnabled(data, entry.other))
+			return false;
 	}
 	return true;
 }
@@ -357,20 +362,27 @@ cinema::BaseContainer GetDocumentRenderSettings(cinema::BaseDocument* doc)
 	return defaults;
 }
 
+// Whether the Blender property @p path can act on a render with @p engine: each engine reads its own settings
+// ("cycles.", "eevee.") and the scene's.
+static maxon::Bool ActsIn(const maxon::Char* path, maxon::Int32 engine)
+{
+	const maxon::String text(path);
+	return !text.StartsWith(engine == CYCLES_ENGINE_EEVEE ? "cycles."_s : "eevee."_s);
+}
+
 // A setting the Blender in use does not have (since a later version) is not sent. That changes
-// nothing while the setting has its default, which is what the older Blender does; otherwise the
-// user is told.
-static maxon::Bool LeaveOut(maxon::Int32 since, maxon::Int32 blenderVersion, maxon::Bool atDefault, const maxon::Char* label,
+// nothing while the setting has its default, which is what the older Blender does, or while the other
+// engine renders; otherwise the user is told.
+static maxon::Bool LeaveOut(maxon::Int32 since, maxon::Int32 blenderVersion, maxon::Bool atDefault, maxon::Int32 engine, const maxon::Char* label,
 	const maxon::Char* path, maxon::BaseArray<maxon::String>& warnings)
 {
 	if (blenderVersion == 0 || since <= blenderVersion)
 		return false;
-	if (!atDefault)
+	if (!atDefault && ActsIn(path, engine))
 	{
-		iferr (warnings.Append(FormatString("Render Settings: \"@\" (Blender's @) needs Blender @ or newer; Blender @ renders without it.",
-			maxon::String(label), maxon::String(path), BlenderVersionName(since), BlenderVersionName(blenderVersion))))
-		{
-		}
+		warnings.Append(FormatString("Render Settings: \"@\" (Blender's @) needs Blender @ or newer; Blender @ renders without it.",
+			maxon::String(label), maxon::String(path), BlenderVersionName(since), BlenderVersionName(blenderVersion)))
+			iferr_ignore("A lost warning is not worth failing the render.");
 	}
 	return true;
 }
@@ -397,13 +409,13 @@ maxon::Int32 WriteRenderSettings(JsonWriter& request, const cinema::BaseContaine
 		// a GPU render that is none: said, so that the choice is not silently dropped.
 		iferr (const DeviceSettings devices = GetDeviceSettings())
 		{
+			// Nothing to say of a choice that cannot be read: the CPU renders in any case.
 		}
 		else if (devices.type != DEVICETYPE::AUTOMATIC && devices.type != DEVICETYPE::NONE)
 		{
-			iferr (warnings.Append(FormatString("Cycles renders on the CPU: the Render Settings' Device is \"CPU Compute\". The device type @ of the "
-				"Preferences applies to \"GPU Compute\" and \"Automatic\".", BackendLabel(DeviceTypeName(devices.type)))))
-			{
-			}
+			warnings.Append(FormatString("Cycles renders on the CPU: the Render Settings' Device is \"CPU Compute\". The device type @ of the "
+				"Preferences applies to \"GPU Compute\" and \"Automatic\".", BackendLabel(DeviceTypeName(devices.type))))
+				iferr_ignore("A lost warning is not worth failing the render.");
 		}
 	}
 	const maxon::String workingSpace = doc ? BlenderWorkingSpace(doc, warnings) : maxon::String();
@@ -414,7 +426,7 @@ maxon::Int32 WriteRenderSettings(JsonWriter& request, const cinema::BaseContaine
 	for (const Setting& setting : SETTINGS)
 	{
 		const maxon::Float64 value = GetValue(data, setting);
-		if (setting.path && LeaveOut(setting.since, blenderVersion, value == setting.fallback, setting.label, setting.path, warnings))
+		if (setting.path && LeaveOut(setting.since, blenderVersion, value == setting.fallback, engine, setting.label, setting.path, warnings))
 			continue;
 		const maxon::Char* const paths[2] = { setting.path, setting.path2 };
 		for (const maxon::Char* path : paths)
@@ -435,7 +447,7 @@ maxon::Int32 WriteRenderSettings(JsonWriter& request, const cinema::BaseContaine
 	for (const ChoiceSetting& choice : CHOICES)
 	{
 		if (choice.path && LeaveOut(choice.since, blenderVersion, maxon::CString(GetChoice(data, choice)) == maxon::CString(choice.options[choice.fallback]),
-			choice.label, choice.path, warnings))
+			engine, choice.label, choice.path, warnings))
 			continue;
 		const maxon::Char* const paths[2] = { choice.path, choice.path2 };
 		for (const maxon::Char* path : paths)
@@ -537,7 +549,8 @@ SETTINGBYPATH SetRenderSettingByPath(cinema::BaseContainer& data, const maxon::S
 			return SETTINGBYPATH::REFUSED;
 		switch (setting.type)
 		{
-			case SETTINGTYPE::INT: data.SetInt32(setting.id, maxon::Int32(number)); break;
+			// (A file can hold any number; one beyond 32 bits has no defined conversion.)
+			case SETTINGTYPE::INT: data.SetInt32(setting.id, maxon::Int32(maxon::ClampValue(number, -2147483648.0, 2147483647.0))); break;
 			case SETTINGTYPE::BOOL: data.SetBool(setting.id, number != 0.0); break;
 			default: data.SetFloat(setting.id, number); break;
 		}
@@ -545,7 +558,9 @@ SETTINGBYPATH SetRenderSettingByPath(cinema::BaseContainer& data, const maxon::S
 	}
 	for (const ChoiceSetting& choice : CHOICES)
 	{
-		if (!IsPath(choice.path, path) && !IsPath(choice.path2, path))
+		// The page's Position has Blender's own options and no path in the table: it steers the export (GetExportSettings).
+		const maxon::Bool isPosition = choice.id == CYCLES_MOTION_POSITION && path == "render.motion_blur_position"_s;
+		if (!isPosition && !IsPath(choice.path, path) && !IsPath(choice.path2, path))
 			continue;
 		if (!isText)
 			return SETTINGBYPATH::REFUSED;

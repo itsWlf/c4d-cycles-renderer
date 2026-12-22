@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Maxon Noise node as a look-alike (redshift_nodes.h, MaxonNoise; 0.3.0). Redshift's Maxon Noise is Cinema 4D's
-// family of noises, whose algorithms Blender does not have: each type the parity scenes use becomes Blender's Noise Texture
+// family of noises, whose algorithms Blender does not have: the types in NOISE_LOOKS become Blender's Noise Texture
 // (fBM) or Voronoi Texture (the recipe Octane's Cinema 4D noise shares, noise_lookalike.h) with the type's mean, spread and
 // feature size as Redshift renders them (measured on planes;
 // docs/reference/c4d-sdk.md, "Look-alikes"), the same kind of picture, not the same pixels. The node's own settings that
@@ -84,6 +84,7 @@ maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const 
 	maxon::Float64 frequency = 0.0;
 	if (sourceKind == 0.0)
 	{
+		NameUvChannel(rs, what, " Maxon Noise", "coord_attribute") iferr_return;
 		position = MaterialUv() iferr_return;
 		frequency = NOISE_FREQUENCY_UV;
 	}
@@ -96,8 +97,10 @@ maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const 
 	}
 	if (rotation != cinema::Vector(0.0))
 		Warn(FormatString("the rotation of a Maxon Noise node plugged into @ is not translated.", maxon::String(what)));
-	const cinema::Vector scale(frequency * look->finer / (overall * maxon::Max(1e-6, axes.x)), frequency * look->finer / (overall * maxon::Max(1e-6, axes.y)),
-		frequency * look->finer / (overall * maxon::Max(1e-6, axes.z)));
+	// (A negative scale of an axis mirrors the pattern along it; one near 0 is held away from it.)
+	auto held = [](maxon::Float64 axis) -> maxon::Float64 { return axis < 0.0 ? maxon::Min(-1e-6, axis) : maxon::Max(1e-6, axis); };
+	const cinema::Vector scale(frequency * look->finer / (overall * held(axes.x)), frequency * look->finer / (overall * held(axes.y)),
+		frequency * look->finer / (overall * held(axes.z)));
 	// The seed moves the pattern (another seed, another pattern, as in Redshift; not Redshift's).
 	const maxon::Float64 seed = Value(rs, "seed", 123.0) iferr_return;
 	const cinema::Vector seeded(maxon::FMod(seed * 7.13, 97.0), maxon::FMod(seed * 3.71, 89.0), maxon::FMod(seed * 5.37, 83.0));
@@ -118,7 +121,8 @@ maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const 
 	Term value = Term::Of(pattern);
 
 	// The output settings (measured on "Noise"): the clips stretch low..high to 0..1, the brightness adds, the contrast
-	// spreads around 0.5 by 1 / (1 - contrast) (a negative contrast narrows by 1 + contrast [assumed]); each held to 0..1.
+	// spreads around 0.5 by 1 / (1 - contrast) (a negative contrast narrows by 1 + contrast [assumed]). Measured one setting at a
+	// time, each held to 0..1; with several set the result is held once, at the end, and was not compared.
 	const maxon::Float64 low = Setting(rs, "low_clip", 0.0, what, " Maxon Noise") iferr_return;
 	const maxon::Float64 high = Setting(rs, "high_clip", 1.0, what, " Maxon Noise") iferr_return;
 	const maxon::Float64 brightness = Setting(rs, "brightness", 0.0, what, " Maxon Noise") iferr_return;
@@ -141,6 +145,10 @@ maxon::Result<NodeOutput> RedshiftNodes::MaxonNoise(const Source& source, const 
 	const maxon::Float64 speed = Value(rs, "animation_speed", 0.0) iferr_return;
 	if (cycles != 0.0 || absolute != 0.0 || speed != 0.0)
 		Warn(FormatString("the cycles, the absolute values and the animation of a Maxon Noise node plugged into @ are not translated.", maxon::String(what)));
+
+	const maxon::Float64 exponent = Setting(rs, "exponent", 2.0, what, " Maxon Noise") iferr_return;
+	if (exponent != 2.0)
+		Warn(FormatString("the exponent of a Maxon Noise node plugged into @ is not translated.", maxon::String(what)));
 
 	// The two colours, mixed by the value.
 	const Term first = Input(rs, "color1", true, what, depth) iferr_return;

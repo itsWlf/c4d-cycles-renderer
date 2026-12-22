@@ -125,6 +125,19 @@ static void NameOpenPbr(OctaneShaders& shaders, const Pins& pins)
 	pins.NameLink(PBR_TANGENT, "its tangent is not translated."_s);
 	pins.NameLink(PBR_COAT_TANGENT, "the coat's tangent is not translated."_s);
 	pins.NameLink(PBR_COAT_BUMP, "the coat's own bump is not translated."_s);
+	// Read as values only: what is linked is named even where the value beside it is off.
+	pins.NameLink(PBR_SPECULAR_HAZE, "a texture in the specular haze is not translated."_s);
+	pins.NameLink(PBR_RETRO_REFLECTIVITY, "a texture in the specular retro-reflectivity is not translated."_s);
+	pins.NameLink(PBR_TRANSMISSION_DEPTH, "a texture in the transmission depth is not translated."_s);
+	pins.NameLink(PBR_SCATTER, "a texture in the transmission's scatter is not translated."_s);
+	pins.NameLink(PBR_DISPERSION_SCALE, "a texture in the dispersion is not translated."_s);
+	pins.NameLink(PBR_COAT_IOR, "a texture in the coat's IOR is not translated; its value is used."_s);
+	pins.NameLink(PBR_SUBSURFACE_RADIUS, "a texture in the subsurface radius is not translated; its value is used."_s);
+	pins.NameLink(PBR_SUBSURFACE_SCALE, "a texture in the subsurface radius scale is not translated; its value is used."_s);
+	pins.NameLink(PBR_SUBSURFACE_ANISOTROPY, "a texture in the subsurface anisotropy is not translated; its value is used."_s);
+	pins.NameLink(PBR_FILM_WEIGHT, "a texture in the thin film's weight is not translated; its value is used."_s);
+	pins.NameLink(PBR_FILM_THICKNESS, "a texture in the thin film's thickness is not translated; its value is used."_s);
+	pins.NameLink(PBR_FILM_IOR, "a texture in the thin film's IOR is not translated; its value is used."_s);
 	pins.NameLink(PBR_SPECULAR_IOR, "a texture in the specular IOR is not translated; its value is used."_s);
 	pins.NameLink(PBR_SPECULAR_ANISOTROPY, "a texture in the specular anisotropy is not translated; its value is used."_s);
 }
@@ -175,15 +188,22 @@ maxon::Result<NodeOutput> BuildOctaneOpenPbr(OctaneShaders& shaders, cinema::Bas
 		shaders.NotTranslated("a texture in the diffuse roughness of the \"Oren-Nayar\" model is not translated; its value darkens the base colour."_s);
 	if (darkening < 1.0)
 	{
-		const maxon::Float64 kept = metalness.IsTextured() ? darkening : 1.0 - (1.0 - darkening) * (1.0 - maxon::Clamp01(metalness.Mean()));
-		base = Tinted(shaders, base, cinema::Vector(kept)) iferr_return;
+		if (metalness.IsTextured())
+		{
+			const NodeOutput kept = KeptWithMetal(shaders, metalness.texture, darkening) iferr_return;
+			base.texture = TimesOutput(graph, base.texture, base.value, kept) iferr_return;
+		}
+		else
+		{
+			base = Tinted(shaders, base, cinema::Vector(1.0 - (1.0 - darkening) * (1.0 - maxon::Clamp01(metalness.Mean())))) iferr_return;
+		}
 	}
 	if (subsurface.IsTextured() || subsurface.Mean() > 0.0)
 	{
 		const maxon::Float64 amount = maxon::Clamp01(subsurface.Mean());
-		const NodeOutput mixed = shaders.MixColor(amount, base.texture, base.value, subsurfaceColor.texture, subsurfaceColor.value) iferr_return;
+		const NodeOutput mixed = shaders.MixColor(amount, base.texture, base.value, subsurfaceColor.texture, subsurfaceColor.value, subsurface.texture) iferr_return;
 		base.value = base.value + (subsurfaceColor.value - base.value) * amount;
-		base.texture = (base.IsTextured() || subsurfaceColor.IsTextured()) ? mixed : NodeOutput();
+		base.texture = (base.IsTextured() || subsurfaceColor.IsTextured() || subsurface.IsTextured()) ? mixed : NodeOutput();
 	}
 
 	// The thin film in micrometres, only with its weight (Blender's thickness is in nanometres).
@@ -216,11 +236,12 @@ maxon::Result<NodeOutput> BuildOctaneOpenPbr(OctaneShaders& shaders, cinema::Bas
 				maxon::Pow(maxon::Max(0.0, stored.z), 1.8)));
 			if (tint.IsTextured())
 			{
+				const NodeOutput rec709 = shaders.ToRec709(transmissionColor.texture) iferr_return;
 				const maxon::Int power = graph.Add("ShaderNodeVectorMath") iferr_return;
 				graph.SetProperty(power, "operation", "POWER"_s);
-				graph.Link(transmissionColor.texture, power, "Vector") iferr_return;
+				graph.Link(rec709, power, "Vector") iferr_return;
 				graph.SetInput(power, "Vector_001", cinema::Vector(1.8));
-				tint.texture = NodeOutput { power, "Vector"_s };
+				tint.texture = shaders.ToRenderSpace(NodeOutput { power, "Vector"_s }) iferr_return;
 			}
 			SetColor(graph, bsdf, "Base Color", tint) iferr_return;
 			graph.SetInput(bsdf, "Transmission Weight", 1.0);
@@ -327,6 +348,8 @@ static void NamePhysicalOptics(OctaneShaders& shaders, const Pins& pins)
 		shaders.NotTranslated("its dielectric priority is not translated."_s);
 	if (!pins.Switch(PO_SMOOTH, true))
 		shaders.NotTranslated("\"Smooth\" off (flat shading) is not translated; the mesh's own shading is used."_s);
+	pins.NameLink(PO_FILM_THICKNESS, "a texture in the thin film's thickness is not translated; its value is used."_s);
+	pins.NameLink(PO_FILM_IOR, "a texture in the thin film's IOR is not translated; its value is used."_s);
 	pins.NameLink(PO_IOR, "a texture in its IOR is not translated; its value is used."_s);
 	pins.NameLink(PO_TRANSMISSION, "a texture in its transmission is not translated; its value is used."_s);
 }
@@ -355,12 +378,45 @@ maxon::Result<NodeOutput> BuildOctanePhysicalOptics(OctaneShaders& shaders, cine
 
 	// The transmission t a colour per crossing (a look-alike: measured on balls of albedo 0.7, t = 0.25, 0.5 and 1 render 0.727, 0.781
 	// and 0.986 face on, about 0.04 + 0.96 x 0.7 (1 - t^2) + t^2): Blender's Refraction BSDF of colour t (t^2 through two crossings) is
-	// added, the albedo darkened by 1 - t^2. The metal's part transmits nothing.
+	// added, the albedo darkened by 1 - t^2, in Octane's Rec.709. The metal's part transmits nothing, so with a metallic m both count by
+	// 1 - m: the albedo is darkened by 1 - t^2 (1 - m), the refraction's colour t (1 - m).
 	const cinema::Vector passing(transmission.x * transmission.x, transmission.y * transmission.y, transmission.z * transmission.z);
 	const maxon::Bool transmits = passing != cinema::Vector(0.0);
+	const maxon::Float64 notMetal = 1.0 - maxon::Clamp01(metallic.Mean());
+	NodeOutput metal;   // a textured metallic's grey
+	if (transmits && metallic.IsTextured())
+	{
+		metal = shaders.Gray(metallic.texture) iferr_return;
+	}
 	if (transmits)
 	{
-		albedo = Tinted(shaders, albedo, cinema::Vector(1.0) - cinema::Vector(maxon::Clamp01(passing.x), maxon::Clamp01(passing.y), maxon::Clamp01(passing.z))) iferr_return;
+		const cinema::Vector lost(maxon::Clamp01(passing.x), maxon::Clamp01(passing.y), maxon::Clamp01(passing.z));
+		const cinema::Vector kept = cinema::Vector(1.0) - lost * notMetal;
+		const cinema::Vector stored = pins.VectorValue(PO_ALBEDO, cinema::Vector(0.7));
+		albedo.value = shaders.Color(cinema::Vector(stored.x * kept.x, stored.y * kept.y, stored.z * kept.z));
+		if (albedo.IsTextured() || metal.IsValid())
+		{
+			const maxon::Int multiply = graph.Add("ShaderNodeVectorMath") iferr_return;
+			graph.SetProperty(multiply, "operation", "MULTIPLY"_s);
+			graph.SetInput(multiply, "Vector", stored);
+			graph.SetInput(multiply, "Vector_001", kept);
+			if (albedo.IsTextured())
+			{
+				const NodeOutput rec709 = shaders.ToRec709(albedo.texture) iferr_return;
+				graph.Link(rec709, multiply, "Vector") iferr_return;
+			}
+			if (metal.IsValid())
+			{
+				// 1 - t^2 (1 - m) = m t^2 + (1 - t^2).
+				const maxon::Int factor = graph.Add("ShaderNodeVectorMath") iferr_return;
+				graph.SetProperty(factor, "operation", "MULTIPLY_ADD"_s);
+				graph.Link(metal, factor, "Vector") iferr_return;
+				graph.SetInput(factor, "Vector_001", lost);
+				graph.SetInput(factor, "Vector_002", cinema::Vector(1.0) - lost);
+				graph.Link(NodeOutput { factor, "Vector"_s }, multiply, "Vector_001") iferr_return;
+			}
+			albedo.texture = shaders.ToRenderSpace(NodeOutput { multiply, "Vector"_s }) iferr_return;
+		}
 	}
 
 	const maxon::Int bsdf = graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
@@ -385,8 +441,18 @@ maxon::Result<NodeOutput> BuildOctanePhysicalOptics(OctaneShaders& shaders, cine
 	{
 		const maxon::Int refraction = graph.Add("ShaderNodeBsdfRefraction") iferr_return;
 		graph.SetProperty(refraction, "distribution", "GGX"_s);
-		const maxon::Float64 notMetal = metallic.IsTextured() ? 1.0 : 1.0 - maxon::Clamp01(metallic.Mean());
-		graph.SetInput(refraction, "Color", shaders.Color(transmission) * notMetal);
+		const cinema::Vector passed = shaders.Color(transmission);
+		graph.SetInput(refraction, "Color", passed * notMetal);
+		if (metal.IsValid())
+		{
+			// t (1 - m) = m (-t) + t.
+			const maxon::Int share = graph.Add("ShaderNodeVectorMath") iferr_return;
+			graph.SetProperty(share, "operation", "MULTIPLY_ADD"_s);
+			graph.Link(metal, share, "Vector") iferr_return;
+			graph.SetInput(share, "Vector_001", passed * -1.0);
+			graph.SetInput(share, "Vector_002", passed);
+			graph.Link(NodeOutput { share, "Vector"_s }, refraction, "Color") iferr_return;
+		}
 		SetNumber(shaders, refraction, "Roughness", roughness) iferr_return;
 		graph.SetInput(refraction, "IOR", ior);
 		if (normal.IsValid())

@@ -62,7 +62,7 @@ static const maxon::Int32 XP_TRAIL_COLOUR_MODE_MONO = 0;              ///< XTR_T
 // --- Cycles 4D, INSYDIUM's own renderer (part of Fused) ------------------------------------------------------------------
 
 /// Cycles 4D's Instance tag (cyInstance, as c4dpy lists the registered tag): on an emitter, Cycles 4D renders its particles,
-/// as spheres or as the objects of its list (0.4.0, the maintainer's scenes: INSYDIUM's example scenes are set up so, for
+/// as spheres or as the objects of its list (0.4.0; INSYDIUM's example scenes are set up so, for
 /// Cycles 4D, with no Redshift Object tag). No res/description file lists its parameters: the ids are its description as
 /// c4dpy 2027 reads it.
 static const maxon::Int32 XP_CYCLES4D_INSTANCE_TAG = 1036452;

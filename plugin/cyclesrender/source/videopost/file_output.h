@@ -38,8 +38,8 @@ void WriteBlenderFileSettings(JsonWriter& request, const cinema::BaseContainer& 
 /// from the document's folder, and, when the job renders more than one frame and the path has no
 /// $frame, the frame number placed as the Output page's Name setting places it (Name0000.TIF and
 /// the six others: four or three digits, with or without a dot). The extension is always ".exr".
-/// @param[out] problem  Why there is no file (no path, a relative path in a document never
-///                      saved), in words for the console; empty when a path is returned.
+/// @param[out] problem  Why there is no file (no path, a path that names only a folder, a relative path in a
+///                      document never saved), in words for the console; empty when a path is returned.
 //----------------------------------------------------------------------------------------
 maxon::String GetBlenderFilePath(const cinema::BaseContainer& settings, const cinema::VideoPostStruct* vps, maxon::String& problem);
 

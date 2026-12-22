@@ -149,7 +149,7 @@ public:
 	// - point and spot: the radius on the +X side of its circle;
 	// - spot: the cone's size on the +X side of its rim; with "Show Cone", the blend on the +Y side of the inner
 	//   circle (on the rim while the blend is 0).
-	// The sun has none: its angle is not drawn.
+	// The sun has none: the cone of its angle (DrawSunAngle) is drawn, and set in the Attribute Manager only.
 	virtual cinema::Int32 GetHandleCount(const cinema::BaseObject* op) const override
 	{
 		return LightHandles(op->GetDataInstanceRef(), nullptr);

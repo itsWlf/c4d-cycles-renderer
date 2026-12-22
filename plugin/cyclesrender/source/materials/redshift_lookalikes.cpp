@@ -3,7 +3,7 @@
 // Color Switch, Brick and Flakes. Redshift's own random numbers and noises cannot be reproduced,
 // so these render the same kind of picture, not the same pixels: the same ranges, colours,
 // proportions and things that vary, measured on Redshift's renders (docs/reference/c4d-sdk.md,
-// "Redshift nodes", "Look-alikes"). Each says in the console that it is a look-alike.
+// "Redshift Standard Material", "Look-alikes"). Each says in the console that it is a look-alike.
 
 #include "c4d.h"
 #include "maxon/graph_basics.h"
@@ -42,7 +42,7 @@ static Rows3 Inverse(const Rows3& m)
 	return inverse;
 }
 
-// True when a string port holds a text (the "UV Channel" of Brick and Flakes).
+// True when a string port holds a text (a node's "UV Channel").
 static maxon::Bool NamesText(const maxon::GraphNode& port)
 {
 	if (!port.IsValid())
@@ -52,6 +52,15 @@ static maxon::Bool NamesText(const maxon::GraphNode& port)
 		return text && !text->IsEmpty();
 	}
 	return false;
+}
+
+maxon::Result<void> RedshiftNodes::NameUvChannel(const maxon::GraphNode& rsNode, const maxon::Char* what, const maxon::Char* label, const maxon::Char* port) const
+{
+	iferr_scope;
+	const maxon::GraphNode channel = Port(rsNode, port) iferr_return;
+	if (NamesText(channel))
+		Warn(FormatString("the UV channel named by a@ node plugged into @ is not read; the object's UV map is used.", maxon::String(label), maxon::String(what)));
+	return maxon::OK;
 }
 
 // Linear Rec.709 from the render space. Redshift's colour jitter works on the HSV of the colour in
@@ -96,8 +105,7 @@ static maxon::Bool ToRec709(const cinema::BaseDocument* doc, Rows3& m)
 // (key, seed, kind), the key sent per object by the plugin (SceneExporter::Leaf::nameKey): other
 // numbers than Redshift's, the same structure.
 //----------------------------------------------------------------------------------------
-maxon::Result<RedshiftNodes::Term> RedshiftNodes::RandomPerObject(const maxon::GraphNode& rsNode, maxon::Float64 seed, const maxon::Char* what,
-	const maxon::Char* label)
+maxon::Result<RedshiftNodes::Term> RedshiftNodes::RandomPerObject(const maxon::GraphNode& rsNode, maxon::Float64 seed, const maxon::Char* what, maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::Float64 modeValue = Value(rsNode, "ininputid", 2.0) iferr_return;
@@ -106,7 +114,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::RandomPerObject(const maxon::G
 	if (mode == 4)
 	{
 		// The number set on the node, or what is wired into it (a user data node: redshift_scene_data.cpp).
-		const Term userData = Input(rsNode, "inuserdata", false, what, 0) iferr_return;
+		const Term userData = Input(rsNode, "inuserdata", false, what, depth) iferr_return;
 		if (userData.IsConstant())
 		{
 			key = Term::Of(cinema::Vector(userData.value.x, 0.0, 1.0));
@@ -133,7 +141,8 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::RandomPerObject(const maxon::G
 	return Term::Of(NodeOutput { noise, "Value"_s });
 }
 
-maxon::Result<RedshiftNodes::Term> RedshiftNodes::JitterColor(const maxon::GraphNode& rsNode, const Term& color, const maxon::Char* what, const maxon::Char* label)
+maxon::Result<RedshiftNodes::Term> RedshiftNodes::JitterColor(const maxon::GraphNode& rsNode, const Term& color, const maxon::Char* what, const maxon::Char* label,
+	maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::Float64 hueMin = Setting(rsNode, "inhuevarmin", 0.0, what, label) iferr_return;
@@ -176,7 +185,7 @@ maxon::Result<RedshiftNodes::Term> RedshiftNodes::JitterColor(const maxon::Graph
 		const Term base = Term::Of(NodeOutput { split, maxon::String(channel) });
 		if (low == 0.0 && high == 0.0)
 			return base;
-		const Term r = RandomPerObject(rsNode, seed, what, label) iferr_return;
+		const Term r = RandomPerObject(rsNode, seed, what, depth) iferr_return;
 		const Term amount = Math("MULTIPLY_ADD", r, Term::Number((high - low) * unit), Term::Number(low * unit)) iferr_return;
 		const Term sum = Math("ADD", base, amount) iferr_return;
 		if (hue)
@@ -220,7 +229,7 @@ maxon::Result<NodeOutput> RedshiftNodes::LookAlikes(const Source& source, const 
 			const maxon::Float64 low = Setting(rs, "infloatmin", 0.0, what, " Jitter") iferr_return;
 			const maxon::Float64 high = Setting(rs, "infloatmax", 0.0, what, " Jitter") iferr_return;
 			const maxon::Float64 seed = Setting(rs, "infloatseed", 123.0, what, " Jitter") iferr_return;
-			const Term r = RandomPerObject(rs, seed, what, " Jitter") iferr_return;
+			const Term r = RandomPerObject(rs, seed, what, depth) iferr_return;
 			const Term value = Math("MULTIPLY_ADD", r, Term::Number(high - low), Term::Number(low)) iferr_return;
 			return Output(value, true);
 		}
@@ -230,14 +239,14 @@ maxon::Result<NodeOutput> RedshiftNodes::LookAlikes(const Source& source, const 
 			const maxon::Float64 low = Setting(rs, "inintegermin", 0.0, what, " Jitter") iferr_return;
 			const maxon::Float64 high = Setting(rs, "inintegermax", 0.0, what, " Jitter") iferr_return;
 			const maxon::Float64 seed = Setting(rs, "inintegerseed", 123.0, what, " Jitter") iferr_return;
-			const Term r = RandomPerObject(rs, seed, what, " Jitter") iferr_return;
+			const Term r = RandomPerObject(rs, seed, what, depth) iferr_return;
 			const Term spread = Math("MULTIPLY", r, Term::Number(maxon::Max(0.0, high - low + 1.0))) iferr_return;
 			const Term whole = Math("FLOOR", spread) iferr_return;
 			const Term value = Math("ADD", whole, Term::Number(low)) iferr_return;
 			return Output(value, true);
 		}
 		const Term color = Input(rs, "incolor", colorData, what, depth) iferr_return;
-		const Term jittered = JitterColor(rs, color, what, " Jitter") iferr_return;
+		const Term jittered = JitterColor(rs, color, what, " Jitter", depth) iferr_return;
 		return Output(jittered, false);
 	}
 
@@ -258,6 +267,9 @@ maxon::Result<NodeOutput> RedshiftNodes::LookAlikes(const Source& source, const 
 			const maxon::GraphNode colorPort = entry.FindChild(maxon::Id(RS_NODE "randomizedcolorswitch.struct.shaders.shader_input")) iferr_return;
 			const maxon::GraphNode weightPort = entry.FindChild(maxon::Id(RS_NODE "randomizedcolorswitch.struct.shaders.shader_weight")) iferr_return;
 			const maxon::Float64 weight = PortNumber(weightPort, 1.0);
+			const maxon::Bool weightWired = IsWired(weightPort) iferr_return;
+			if (weightWired)
+				Warn(FormatString("a weight of the Random Color Switch node plugged into @ is wired; only its value is translated.", maxon::String(what)));
 			if (weight <= 0.0 || !colorPort.IsValid())
 				continue;   // never chosen (measured with a weight of 0)
 			chosen.Append(Entry { colorPort, weight }) iferr_return;
@@ -272,7 +284,7 @@ maxon::Result<NodeOutput> RedshiftNodes::LookAlikes(const Source& source, const 
 		Term r = Term::Number(0.0);
 		if (chosen.GetCount() > 1)
 		{
-			r = RandomPerObject(rs, seed, what, " Random Color Switch") iferr_return;
+			r = RandomPerObject(rs, seed, what, depth) iferr_return;
 		}
 		Term result = PortTerm(chosen[0].color, colorData, what, depth) iferr_return;
 		maxon::Float64 below = chosen[0].weight;
@@ -286,13 +298,13 @@ maxon::Result<NodeOutput> RedshiftNodes::LookAlikes(const Source& source, const 
 		const maxon::Float64 jitter = Value(rs, "incoljitterenabled", 0.0) iferr_return;
 		if (jitter != 0.0)
 		{
-			result = JitterColor(rs, result, what, " Random Color Switch") iferr_return;
+			result = JitterColor(rs, result, what, " Random Color Switch", depth) iferr_return;
 		}
 		return Output(result, false);
 	}
 
 	if (name == "brick"_s)
-		return Brick(source, colorData, what, depth);
+		return Brick(source, what);
 	if (name == "flakes"_s)
 		return Flakes(source, what);
 	if (name == "maxonnoise"_s)
@@ -327,7 +339,7 @@ static const maxon::Float64 BRICK_NOISE_SIZE = 4.0;
 static const maxon::Float64 BRICK_GAP_OFFSET = 0.025;
 static const maxon::Float64 BRICK_GROOVE = 0.8;
 
-maxon::Result<NodeOutput> RedshiftNodes::Brick(const Source& source, maxon::Bool colorData, const maxon::Char* what, maxon::Int depth)
+maxon::Result<NodeOutput> RedshiftNodes::Brick(const Source& source, const maxon::Char* what)
 {
 	iferr_scope;
 	const maxon::GraphNode& rs = source.node;
@@ -355,9 +367,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Brick(const Source& source, maxon::Bool
 		const maxon::Bool wired = IsWired(context) iferr_return;
 		if (wired)
 			Warn(FormatString("the UV context wired into a Brick node plugged into @ is not translated; the object's UV map is used.", maxon::String(what)));
-		const maxon::GraphNode channel = Port(rs, "tspace_id") iferr_return;
-		if (NamesText(channel))
-			Warn(FormatString("the UV channel named by a Brick node plugged into @ is not read; the object's UV map is used.", maxon::String(what)));
+		NameUvChannel(rs, what, label) iferr_return;
 	}
 
 	const maxon::Float64 scale = Setting(rs, "brickscaleinput", 0.25, what, label) iferr_return;
@@ -565,8 +575,6 @@ maxon::Result<NodeOutput> RedshiftNodes::Brick(const Source& source, maxon::Bool
 	{
 		color = MixColor("MIX", brickShare, Term::Of(gapColor), color) iferr_return;
 	}
-	(void)colorData;
-	(void)depth;
 	return Output(color, false);
 }
 
@@ -578,7 +586,7 @@ maxon::Result<NodeOutput> RedshiftNodes::Brick(const Source& source, maxon::Bool
 // random vector (at "Randomize" 0.5 the tilt's sine has median 0.40, at 1 0.66); a random id per
 // flake (0 elsewhere). outNormal is the tilted normal minus the surface's, in world space
 // (measured: z = 1 - sqrt(1 - x^2 - y^2) on a plane facing the camera). The "Dots" pattern: round
-// dots, 0.38 per Scale squared, of radius 2.2 size^1.63 Scale, overlapping ("Size Variance" changed
+// dots, 0.38 per Scale squared, of radius 2.05 size^1.63 Scale, overlapping ("Size Variance" changed
 // nothing, measured); here four layers of Voronoi dots, so that dots can overlap as Redshift's do.
 // Redshift's fade with distance follows the pixel's footprint (measured: it moves with the
 // picture's resolution), which a material in Blender cannot read: it is left out.
@@ -620,9 +628,10 @@ maxon::Result<RedshiftNodes::FlakeCells> RedshiftNodes::FlakeCellsOf(const maxon
 		const maxon::Bool wired = IsWired(context) iferr_return;
 		if (wired)
 			Warn(FormatString("the UV context wired into a Flakes node plugged into @ is not translated; the object's UV map is used.", maxon::String(what)));
-		const maxon::GraphNode channel = Port(rs, "tspace_id") iferr_return;
-		if (space == 2 && NamesText(channel))
-			Warn(FormatString("the UV channel named by a Flakes node plugged into @ is not read; the object's UV map is used.", maxon::String(what)));
+		if (space == 2)
+		{
+			NameUvChannel(rs, what, label) iferr_return;
+		}
 	}
 	if (pattern == 1)
 		Warn(FormatString("the dots of a Flakes node plugged into @ end at the borders of Blender's cells where Redshift's would reach further.", maxon::String(what)));
@@ -643,7 +652,7 @@ maxon::Result<RedshiftNodes::FlakeCells> RedshiftNodes::FlakeCellsOf(const maxon
 	at = VMath("ADD", at, Term::Of(cinema::Vector(0.618, 0.414, 0.732) * (seed * 7.0))) iferr_return;
 
 	// One layer of cells: the Voronoi of the coordinates over @p spacing, moved by @p offset; with a
-	// radius, only a dot of that radius around each cell's point.
+	// radius of 0 or more, only a dot of that radius around each cell's point (0: nothing); below 0 the whole cells.
 	struct Layer { Term alpha; Term id; Term random; };
 	auto layer = [&](maxon::Float64 spacing, const cinema::Vector& offset, maxon::Float64 radius) -> maxon::Result<Layer>
 	{
@@ -664,7 +673,7 @@ maxon::Result<RedshiftNodes::FlakeCells> RedshiftNodes::FlakeCellsOf(const maxon
 		Layer result;
 		const Term choice = Component(cellColor, 0) iferr_return;
 		result.alpha = Math("LESS_THAN", choice, Term::Number(density)) iferr_return;
-		if (radius > 0.0)
+		if (radius >= 0.0)
 		{
 			const Term distance = Math("MULTIPLY", Term::Of(NodeOutput { voronoi, "Distance"_s }), Term::Number(spacing)) iferr_return;
 			const Term inside = Math("LESS_THAN", distance, Term::Number(radius)) iferr_return;
@@ -705,7 +714,7 @@ maxon::Result<RedshiftNodes::FlakeCells> RedshiftNodes::FlakeCellsOf(const maxon
 	}
 	else
 	{
-		const Layer one = layer(1.0, cinema::Vector(0.0), 0.0) iferr_return;
+		const Layer one = layer(1.0, cinema::Vector(0.0), -1.0) iferr_return;
 		cells.alpha = one.alpha;
 		cells.id = one.id;
 		cells.random = one.random;

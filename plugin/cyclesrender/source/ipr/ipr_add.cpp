@@ -204,6 +204,19 @@ static maxon::Bool IsViewOf(cinema::BaseDocument* doc, const cinema::BaseDraw* v
 	return false;
 }
 
+// Whether @p camera is what a newer switch of the same view than the one at @p index added.
+static maxon::Bool IsAddedLater(maxon::Int index, const cinema::BaseObject* camera)
+{
+	const CameraSwitch& entry = g_switches[index];
+	for (maxon::Int i = index + 1; camera && i < g_switches.GetCount(); ++i)
+	{
+		const CameraSwitch& later = g_switches[i];
+		if (later.doc == entry.doc && later.view == entry.view && later.added->GetLink(entry.doc, Obase) == camera)
+			return true;
+	}
+	return false;
+}
+
 maxon::Int FollowAddedCameras()
 {
 	maxon::Int changed = 0;
@@ -223,9 +236,10 @@ maxon::Int FollowAddedCameras()
 			{
 				if (added)
 				{
-					// Still added: as long as the view looks through it there is nothing to do; when the
-					// user chose another camera the switch is theirs now.
-					keep = current == added;
+					// Still added: as long as the view looks through it, or through a camera added after it
+					// (whose undo brings the view back to this one), there is nothing to do; when the user chose
+					// another camera the switch is theirs now.
+					keep = current == added || IsAddedLater(i, current);
 				}
 				else if (!current)
 				{
@@ -278,7 +292,7 @@ void FreeAddedCameraSwitches()
 	g_switches.Reset();
 }
 
-// A camera where the active view looks from, with the view's focal length, and a Cycles Camera tag.
+// A camera where the render view looks from, with the view's focal length, and a Cycles Camera tag.
 // It becomes the camera of the render view: the IPR (on "Render View") then shows it, and the
 // tag's settings, at once, from where the view was. The view is not part of the undo step (see
 // above): FollowAddedCameras() follows the step's undo and redo.

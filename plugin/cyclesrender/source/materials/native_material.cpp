@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Cycles Native Material (native_material.h).
 //
+// Switched off for users: without the development setting g_cyclesRenderNativeMaterial no such material can be made or
+// opened in Blender; those in saved scenes load and render.
+//
 // In this file, in order: the material type (its data, saving, loading and copying, the
 // button, and how Cinema 4D's own renderers show it, which is by Blender's preview picture);
 // "Editing" (the Blender kept for the Shader Editor, and the timer that takes in what was
@@ -27,6 +30,13 @@ MAXON_CONFIGURATION_BOOL(g_cyclesRenderNativeMaterial, false, maxon::CONFIGURATI
 
 namespace cyclesrender
 {
+
+// Whether this session offers the material: its command, its place in the menus and its button. A scene that holds one
+// loads and renders either way.
+static maxon::Bool IsNativeMaterialAvailable()
+{
+	return g_cyclesRenderNativeMaterial;
+}
 
 // Not in the description: for scripts and tests.
 static const maxon::Int32 CYCLESNATIVE_IMPORT = 2001;       ///< set: path of a .blend whose bytes become the material's
@@ -267,7 +277,13 @@ cinema::Bool NativeMaterial::Message(cinema::GeListNode* node, cinema::Int32 typ
 	if (type == MSG_DESCRIPTION_COMMAND && data)
 	{
 		const cinema::DescriptionCommand* const command = static_cast<const cinema::DescriptionCommand*>(data);
-		if (command->_descId[0].id == CYCLESNATIVE_OPEN)
+		if (command->_descId[0].id == CYCLESNATIVE_OPEN && !IsNativeMaterialAvailable())
+		{
+			// The button is greyed (GetDEnabling); a script can still press it.
+			ApplicationOutput("Cycles Render: material \"@\": editing a Cycles Native Material in Blender's Shader Editor is switched off in this release, because "
+				"edits do not always arrive in Cinema 4D. The material renders as it was saved.", static_cast<cinema::BaseMaterial*>(node)->GetName());
+		}
+		else if (command->_descId[0].id == CYCLESNATIVE_OPEN)
 		{
 			iferr (OpenNativeMaterialEditor(static_cast<cinema::BaseMaterial*>(node)))
 			{
@@ -277,6 +293,14 @@ cinema::Bool NativeMaterial::Message(cinema::GeListNode* node, cinema::Int32 typ
 		}
 	}
 	return SUPER::Message(node, type, data);
+}
+
+cinema::Bool NativeMaterial::GetDEnabling(const cinema::GeListNode* node, const cinema::DescID& id, const cinema::GeData& t_data, cinema::DESCFLAGS_ENABLE flags,
+	const cinema::BaseContainer* itemdesc) const
+{
+	if (id.GetDepth() > 0 && id[0].id == CYCLESNATIVE_OPEN && !IsNativeMaterialAvailable())
+		return false;
+	return SUPER::GetDEnabling(node, id, t_data, flags, itemdesc);
 }
 
 //----------------------------------------------------------------------------------------
@@ -545,9 +569,7 @@ void NativeMaterialEditTick()
 			request.BeginObject();
 			request.String("op", "close_material_editor"_s);
 			request.String("material", session.itemId);
-			iferr (PostToEditor(request))
-			{
-			}
+			PostToEditor(request) iferr_ignore("The window then stays open in Blender; its edits have no material to go to.");
 		}
 		// Blender gone (quit, crashed, restarted from the IPR window): what it wrote last has
 		// just been taken in; give it a moment in case it is only starting.
@@ -556,9 +578,7 @@ void NativeMaterialEditTick()
 			keep = false;
 		if (!keep)
 		{
-			iferr (g_sessions.Erase(i))
-			{
-			}
+			g_sessions.Erase(i) iferr_ignore("Erasing an element that exists does not fail.");
 			changed = true;
 		}
 	}
@@ -657,14 +677,6 @@ void FreeNativeMaterialEditing()
 	DeleteObj(g_editor);   // ends the thread and the editor's Blender
 }
 
-void NativeMaterialEditorTestCommand(const maxon::String& command)
-{
-	if (command == "kill"_s && g_editor)
-		g_editor->KillBlenderForTest();
-	else if (command == "free"_s)
-		FreeNativeMaterialEditing();
-}
-
 // "Cycles Native Material" in the Extensions menu and the Commander: makes one in the active
 // document and selects it, so the Attribute Manager shows its button. Commands have ids of
 // their own kind, so the material's id serves (as the renderer's does for the IPR command).
@@ -693,10 +705,10 @@ public:
 cinema::Bool RegisterNativeMaterial()
 {
 	// Switched off for users (docs/roadmap.md, "Open bugs": what is edited in Blender does not
-	// always arrive). Without the setting there is no command, and the material type is hidden
-	// from the menus; it stays registered, so that a scene holding such a material still loads
-	// and renders.
-	const maxon::Bool enabled = g_cyclesRenderNativeMaterial;
+	// always arrive). Without the setting there is no command, the material type is hidden from
+	// the menus and its button is greyed; the type stays registered, so that a scene holding such
+	// a material still loads and renders.
+	const maxon::Bool enabled = IsNativeMaterialAvailable();
 	if (enabled)
 	{
 		iferr (NativeMaterialCommand* const command = NewObj(NativeMaterialCommand))
@@ -711,13 +723,14 @@ cinema::Bool RegisterNativeMaterial()
 			ApplicationOutput("Cycles Render: the command that makes a Cycles Native Material could not be registered.");
 	}
 
+	// The type before the timer: a scene must load even where the timer cannot be registered.
+	LoadPlaceholderPreview();
+	if (!cinema::RegisterMaterialPlugin(ID_NATIVE_MATERIAL, cinema::GeLoadString(IDS_NATIVE_MATERIAL_NAME), enabled ? 0 : PLUGINFLAG_HIDE,
+		NativeMaterial::Alloc, "Mcyclesnative"_s, 0))
+		return false;
 	iferr (NativeEditMessage* const message = NewObj(NativeEditMessage))
 		return false;
-	if (!cinema::RegisterMessagePlugin(ID_NATIVE_MATERIAL_EDITS, maxon::String(), 0, message))
-		return false;
-	LoadPlaceholderPreview();
-	return cinema::RegisterMaterialPlugin(ID_NATIVE_MATERIAL, cinema::GeLoadString(IDS_NATIVE_MATERIAL_NAME), enabled ? 0 : PLUGINFLAG_HIDE,
-		NativeMaterial::Alloc, "Mcyclesnative"_s, 0);
+	return cinema::RegisterMessagePlugin(ID_NATIVE_MATERIAL_EDITS, maxon::String(), 0, message);
 }
 
 } // namespace cyclesrender

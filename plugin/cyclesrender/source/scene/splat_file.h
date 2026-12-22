@@ -46,7 +46,7 @@ struct SplatSample
 /// Reads the header of @p file and at most @p limit of its splats, evenly spread over the file. A .ply and a
 /// .splat are read where the sample lies (a seek and a read per splat: 0.1 to 0.2 s for 20 000 up to all of a
 /// million splats of a 248 MB .ply, measured: docs/reference/c4d-sdk.md, "Gaussian splats"); an .spz is a gzip stream and is
-/// unpacked whole (up to SPLAT_SPZ_LIMIT bytes of file). Splats of an opacity below 1/255 are left out of the
+/// unpacked up to the end of its colours (up to SPLAT_SPZ_LIMIT bytes of file, and 512 MB unpacked). Splats of an opacity below 1/255 are left out of the
 /// sample (they show nothing), a place that is no number too.
 /// Written from the formats' descriptions: the .ply of the 3D Gaussian Splatting reference code (binary, either
 /// byte order; `x y z`, `f_dc_0..2`, `opacity` among any other scalar properties of the element `vertex`), the

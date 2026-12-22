@@ -187,12 +187,18 @@ maxon::Result<cinema::BaseMaterial*> ConvertToCyclesMaterial(cinema::BaseDocumen
 	// (the Cel and Lumas shaders, Octane's Dirt and Curvature and a few more differ by engine).
 	if (converted && options.compareEngines)
 	{
-		const maxon::String chosen = TranslatedText(doc, material, options, options.eevee) iferr_return;
-		const maxon::String other = TranslatedText(doc, material, options, !options.eevee) iferr_return;
-		if (chosen != other)
+		// Only for the line below: when one of the two fails, the conversion that is made stands, and they are not compared.
+		maxon::Result<maxon::String> chosen = TranslatedText(doc, material, options, options.eevee);
+		maxon::Result<maxon::String> other = TranslatedText(doc, material, options, !options.eevee);
+		const maxon::String engine = options.eevee ? "Eevee"_s : "Cycles"_s;
+		const maxon::String otherEngine = options.eevee ? "Cycles"_s : "Eevee"_s;
+		if (chosen == maxon::FAILED || other == maxon::FAILED)
 		{
-			const maxon::String engine = options.eevee ? "Eevee"_s : "Cycles"_s;
-			const maxon::String otherEngine = options.eevee ? "Cycles"_s : "Eevee"_s;
+			report.lines.Append(FormatString("Material \"@\": converted for @, the engine of the Render Settings; whether its translation for @ differs could not be checked.",
+				material->GetName(), engine, otherEngine)) iferr_return;
+		}
+		else if (chosen.GetValue() != other.GetValue())
+		{
 			report.lines.Append(FormatString("Material \"@\": converted for @, the engine of the Render Settings; its translation for @ differs, so rendered with @ the "
 				"converted material does not look as the original does there.", material->GetName(), engine, otherEngine, otherEngine)) iferr_return;
 		}

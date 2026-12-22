@@ -118,8 +118,11 @@ struct ParticleTable
 //----------------------------------------------------------------------------------------
 class ElementReader
 {
+	MAXON_DISALLOW_COPY_AND_ASSIGN(ElementReader);
+
 public:
 	explicit ElementReader(const Coords& coords) : _coords(coords) { }
+	~ElementReader();
 
 	/// The numbers of @p which for @p element into @p out (ELEMENT_ATTRIBUTES[which].size of them).
 	/// Zeros, and false, when the element's source does not have this kind of data (a clone asked
@@ -161,6 +164,7 @@ private:
 
 	Coords _coords;
 	maxon::BaseArray<Source> _sources;
+	maxon::BaseArray<cinema::MoData*> _ownedModata;   ///< MoData a generator made for the asking (GetMoDataMessage::user_owned), freed with the reader
 	maxon::Int _last = NOTOK;        ///< the source asked for last: elements of one source follow each other
 };
 

@@ -13,9 +13,6 @@
 namespace cyclesrender
 {
 
-/// Whether @p op is OctaneRender's Scatter object (OCTANE_SCATTER_OBJECT, scene/octane_ids.h).
-maxon::Bool IsOctaneScatter(const cinema::BaseObject* op);
-
 /// The copies of an Octane Scatter, by the child each shows (the same order as the children given to ReadOctaneScatterCopies).
 struct OctaneScatterCopies
 {
@@ -35,7 +32,8 @@ struct OctaneScatterCopies
 /// - the child it shows, of @p children (the Scatter's children, in order): the data does not say (MODATA_CLONE is 0 for every
 ///   copy with two and three children); Octane's own choice is only in the cache the Scatter builds for its display "Object", one
 ///   render instance per copy whose place is the Scatter's matrix times the copy's, and it agrees with the render (measured). The
-///   copies are matched to those instances by place; without that cache the children take turns (named in @p copies' notes);
+///   copies are matched to those instances by place, each to the nearest; without that cache the children take turns (named in
+///   @p copies' notes);
 /// - its MoGraph colour as stored (the Scatter's own grey of 0.5, or an effector's), and its index, for what a material reads.
 ///
 /// A Scatter switched off holds no data. A distribution its menu does not offer (Poisson, Particle, UV) is read as any other.

@@ -52,6 +52,12 @@ ELEMENT FindElementAttribute(const maxon::String& name)
 	return ELEMENT::COUNT;
 }
 
+ElementReader::~ElementReader()
+{
+	for (cinema::MoData*& modata : _ownedModata)
+		cinema::MoData::Free(modata);
+}
+
 const ElementReader::Source* ElementReader::Find(const cinema::BaseObject* object)
 {
 	if (!object)
@@ -90,6 +96,13 @@ const ElementReader::Source* ElementReader::Find(const cinema::BaseObject* objec
 		cinema::GetMoDataMessage message;
 		if (tag && tag->Message(MSG_GET_MODATA, &message) && message.modata)
 		{
+			if (message.user_owned)
+			{
+				// Made for this message, which frees it when it goes: the reader keeps it instead, as long as it reads from it.
+				iferr (_ownedModata.Append(message.modata))
+					return nullptr;
+				message.user_owned = false;
+			}
 			source.modata = message.modata;
 			source.count = source.modata->GetCount();
 			source.weights = source.modata->GetRealArray(cinema::MODATA_WEIGHT, 0.0);

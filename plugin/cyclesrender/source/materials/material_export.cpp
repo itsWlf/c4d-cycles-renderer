@@ -49,8 +49,13 @@ static maxon::Bool IsLinearFile(const cinema::Filename& file)
 }
 
 // File types whose alpha channel Cinema 4D's "Image Alpha" option reads.
-static maxon::Bool CanHoldAlpha(const cinema::Filename& file)
+static maxon::Bool CanHoldAlpha(const cinema::Filename& name)
 {
+	// The name of an Asset Browser image is a URL ("asset:///file_...~.png?name=...&db=..."), whose suffix is not its end.
+	cinema::Filename file = name;
+	maxon::Int urlMark = 0;
+	if (name.GetString().Find("://"_s, &urlMark))
+		file = cinema::Filename("asset."_s + maxon::Url(name.GetString()).GetSuffix());
 	return file.CheckSuffix("png"_s) || file.CheckSuffix("tif"_s) || file.CheckSuffix("tiff"_s) || file.CheckSuffix("tga"_s) ||
 		file.CheckSuffix("psd"_s) || file.CheckSuffix("exr"_s) || file.CheckSuffix("webp"_s);
 }
@@ -72,6 +77,8 @@ TextureMapping TextureMapping::Read(const cinema::BaseTag* tag)
 	mapping.lengthX = GetFloatParameter(tag, TEXTURETAG_LENGTHX, 1.0);
 	mapping.lengthY = GetFloatParameter(tag, TEXTURETAG_LENGTHY, 1.0);
 	mapping.tile = GetBoolParameter(tag, TEXTURETAG_TILE, true);
+	mapping.side = GetIntParameter(tag, TEXTURETAG_SIDE, TEXTURETAG_SIDE_FRONTANDBACK);
+	mapping.seamless = GetBoolParameter(tag, TEXTURETAG_SEAMLESS, false);
 	if (mapping.projection != TEXTURETAG_PROJECTION_UVW)
 		mapping.ml = static_cast<const cinema::TextureTag*>(tag)->GetMl();
 	return mapping;
@@ -124,8 +131,8 @@ public:
 	maxon::Result<void> ApplyAlphaToSurface();
 
 private:
-	// An image texture node for a bitmap shader. The result is invalid when the shader is
-	// missing or of a kind that is not translated yet.
+	// What gives the colour (or with @p wantAlpha the alpha channel) of the shader in a channel's texture slot, as nodes or
+	// baked (ShaderTranslator). The result is invalid when the slot is empty or its shader is not translated, which is named.
 	maxon::Result<NodeOutput> Texture(cinema::BaseShader* shader, maxon::Bool colorData, const maxon::Char* channel, maxon::Bool wantAlpha = false);
 
 	// Colour of a channel: its colour times brightness, combined with its texture as the
@@ -136,13 +143,13 @@ private:
 	// A normal for the BSDF made from a height map, the way Cinema 4D's bump channel does it.
 	maxon::Result<NodeOutput> Bump(const maxon::String& image, maxon::Float64 strength);
 
-	// The Diffusion channel (0.4.0; before, left out without a word): its brightness, or its texture mixed with it as the
+	// The Diffusion channel: its brightness, or its texture mixed with it as the
 	// channel's mix mode says, darkens the colour channel. Read here, applied by ColorChannel() to the base colour.
 	maxon::Result<void> Diffusion();
 	// Names the channels that are not translated (Environment, Fog, Glow, the old Specular Color), each once.
 	void NameOtherChannels();
 	// How much of a reflectance layer there is: its strength (the layer's own opacity), its reflection strength and the
-	// textures of both, as one number and, with a texture, one output to multiply by (0.4.0).
+	// textures of both, as one number and, with a texture, one output to multiply by.
 	struct LayerWeight
 	{
 		maxon::Float64 value = 1.0;
@@ -152,10 +159,16 @@ private:
 	// Sets @p socket of the BSDF to @p factor times the weight, linking its texture through a Math node.
 	maxon::Result<void> SetWeighted(const maxon::Char* socket, maxon::Float64 factor, const LayerWeight& weight);
 	// Names what of the reflectance layer at @p base (the layer's data id, which its parameters' ids are added to) is not
-	// translated: its bump, its Fresnel textures, a colour texture where the layer's colour is not used.
+	// translated: its bump, its Fresnel textures, its colour where that is not used (@p colorUsed false), its mask's colour
+	// and mixing, its anisotropy and the woven cloth type.
 	void NameLayerDrops(maxon::Int32 base, maxon::Bool colorUsed);
-	// The Reflectance channel: one specular lobe and a clear coat from its first two layers (the comment at ReadLayerWeight).
+	// The Reflectance channel: one specular lobe and a clear coat from its first two layers (the comment at the definition).
 	maxon::Result<void> Reflectance();
+	// Names what the one Principled BSDF cannot give a transparent material: its transparency's own blurriness and index
+	// beside those of the reflectance, and its absorption. After Reflectance().
+	void NameTransparencyDrops(maxon::Float64 transmission);
+	// Names settings of the texture tag that are not translated.
+	void NameTagDrops();
 	// The Alpha channel: sets _alpha, which the caller applies (ApplyAlphaToSurface, or a Mix Shader over the layer below).
 	maxon::Result<void> Alpha();
 	// The Normal channel, or failing that the Bump channel (Bump), into the BSDF's Normal.
@@ -168,10 +181,7 @@ private:
 	// True when the channel with the switch @p channelSwitch (MATERIAL_USE_...) is on.
 	maxon::Bool Uses(maxon::Int32 channelSwitch) const { return GetBoolParameter(_material, channelSwitch, false); }
 	// Says in the console that @p what of this material is not translated.
-	void NotTranslated(const maxon::Char* what)
-	{
-		_exporter.GetWriter().Warn(FormatString("Material \"@\": @ is not translated yet.", _material->GetName(), what));
-	}
+	void NotTranslated(const maxon::Char* what) { NotTranslated(maxon::String(what)); }
 	void NotTranslated(const maxon::String& what)
 	{
 		_exporter.GetWriter().Warn(FormatString("Material \"@\": @ is not translated yet.", _material->GetName(), what));
@@ -183,6 +193,8 @@ private:
 	TextureMapping _mapping;
 	ShaderTranslator _shaders;
 	maxon::Int _bsdf = NOTOK;
+	maxon::Float64 _roughness = 0.5;   ///< what Reflectance() gave the BSDF's Roughness (a texture multiplies it)
+	maxon::Float64 _layerIor = 0.0;    ///< the IOR of a dielectric layer that Reflectance() gave the BSDF, or 0
 	NodeOutput _alpha;
 	NodeOutput _displacement;
 	cinema::Vector _baseColor;         ///< what the colour channel gave the BSDF's Base Color: this constant,
@@ -193,8 +205,6 @@ private:
 
 maxon::Result<NodeOutput> ClassicMaterialGraph::Texture(cinema::BaseShader* shader, maxon::Bool colorData, const maxon::Char* channel, maxon::Bool wantAlpha)
 {
-	iferr_scope;
-
 	if (wantAlpha)
 		return _shaders.ImageAlpha(shader);
 	return _shaders.Translate(shader, colorData, channel);
@@ -206,15 +216,28 @@ maxon::Result<void> ClassicMaterialGraph::ColorChannel(const maxon::Char* socket
 	iferr_scope;
 
 	// The brightness counts before the document's colour conversion (measured, DocumentColors::Input).
-	cinema::Vector color = _exporter.GetColors().Input(GetVectorParameter(_material, colorId, cinema::Vector(1.0)) * GetFloatParameter(_material, brightnessId, 1.0));
-	color = color * (1.0 - tintAmount) + tintTowards * tintAmount;
+	const cinema::Vector color = _exporter.GetColors().Input(GetVectorParameter(_material, colorId, cinema::Vector(1.0)) * GetFloatParameter(_material, brightnessId, 1.0));
+	const cinema::Vector tinted = color * (1.0 - tintAmount) + tintTowards * tintAmount;
 
 	const NodeOutput texture = Texture(GetShaderParameter(_material, shaderId, _exporter.GetDocument()), true, channel) iferr_return;
 	// The Diffusion channel darkens the colour channel (Diffusion()).
 	const maxon::Bool diffused = colorId == MATERIAL_COLOR_COLOR && (_diffusion != 1.0 || _diffusionTexture.IsValid());
-	auto finish = [this, socket, diffused, colorId](const NodeOutput& out) -> maxon::Result<void>
+	auto finish = [this, socket, diffused, colorId, &tintTowards, tintAmount](const NodeOutput& textured) -> maxon::Result<void>
 	{
 		iferr_scope;
+		// The tint counts for what the texture made of the colour, as it does for a plain colour: a picture under a
+		// transparency of 90 % gives a tenth, not all of what passes through.
+		NodeOutput out = textured;
+		if (tintAmount > 0.0)
+		{
+			const maxon::Int tint = _graph.Add("ShaderNodeMix") iferr_return;
+			_graph.SetProperty(tint, "data_type", "RGBA"_s);
+			_graph.SetProperty(tint, "blend_type", "MIX"_s);
+			_graph.SetInput(tint, "Factor_Float", tintAmount);
+			_graph.Link(textured, tint, "A_Color") iferr_return;
+			_graph.SetInput(tint, "B_Color", tintTowards);
+			out = NodeOutput { tint, "Result_Color"_s };
+		}
 		if (!diffused)
 		{
 			_graph.Link(out, _bsdf, socket) iferr_return;
@@ -245,15 +268,15 @@ maxon::Result<void> ClassicMaterialGraph::ColorChannel(const maxon::Char* socket
 			_graph.SetProperty(darken, "data_type", "RGBA"_s);
 			_graph.SetProperty(darken, "blend_type", "MULTIPLY"_s);
 			_graph.SetInput(darken, "Factor_Float", 1.0);
-			_graph.SetInput(darken, "A_Color", color);
+			_graph.SetInput(darken, "A_Color", tinted);
 			_graph.Link(_diffusionTexture, darken, "B_Color") iferr_return;
 			_graph.Link(NodeOutput { darken, "Result_Color"_s }, _bsdf, socket) iferr_return;
 			_baseColorOut = NodeOutput { darken, "Result_Color"_s };
 			return maxon::OK;
 		}
-		_graph.SetInput(_bsdf, socket, diffused ? color * _diffusion : color);
+		_graph.SetInput(_bsdf, socket, diffused ? tinted * _diffusion : tinted);
 		if (colorId == MATERIAL_COLOR_COLOR)
-			_baseColor = diffused ? color * _diffusion : color;
+			_baseColor = diffused ? tinted * _diffusion : tinted;
 		return maxon::OK;
 	}
 
@@ -285,9 +308,8 @@ maxon::Result<void> ClassicMaterialGraph::Diffusion()
 	iferr_scope;
 	if (!Uses(MATERIAL_USE_DIFFUSION))
 		return maxon::OK;
-	// Measured next to the Standard renderer (the cases "diffusion_..." of the test `materials` of the local suite): the colour
-	// channel times the brightness; with a texture, times the texture mixed with the brightness as the channel's mix mode and strength say (Normal at 100 %:
-	// the texture alone).
+	// Measured next to the Standard renderer: the colour channel times the brightness; with a texture, times the texture
+	// mixed with the brightness as the channel's mix mode and strength say (Normal at 100 %: the texture alone).
 	const maxon::Float64 brightness = GetFloatParameter(_material, MATERIAL_DIFFUSION_BRIGHTNESS, 1.0);
 	_diffusion = brightness;
 	const NodeOutput texture = Texture(GetShaderParameter(_material, MATERIAL_DIFFUSION_SHADER, _exporter.GetDocument()), false, "diffusion") iferr_return;
@@ -346,30 +368,12 @@ void ClassicMaterialGraph::NameOtherChannels()
 		_exporter.GetWriter().Warn(FormatString("Material \"@\": the channel @ is not translated; the material renders without it.", _material->GetName(), names));
 }
 
-// The reflectance channel is a stack of any number of layers; the Principled BSDF has one
-// specular lobe and one clear coat. This is an approximation for the usual one or two layers,
-// and is not meant to be complete. Diffuse layers (Lambertian, Oren-Nayar) are skipped, and named. Each layer's strength,
-// mask texture and reflection-strength texture scale it (0.4.0: ReadLayerWeight). Of the
-// others, the first two count:
-//
-// One layer decides the specular lobe:
-//   legacy specular (the "Default Specular" of a new material): highlights only.
-//     roughness = width, specular level = 0.5 at the default strength of 20 %.
-//   reflection without Fresnel: reflects equally at every angle, like a metal.
-//     metallic = reflection strength, and at full strength the layer colour becomes the base colour.
-//   dielectric Fresnel: specular level = 0.5 * reflection strength, IOR from the layer.
-//   conductor Fresnel: metallic = reflection strength, layer colour becomes the base colour.
-//
-// With two layers, one of which has a dielectric Fresnel, that one becomes the clear coat
-// (weight = reflection strength, with its roughness and IOR) and the other the lobe. If both
-// or neither are dielectric, the first is the lobe and the second is left out with a warning,
-// as are all layers after the second.
 maxon::Result<ClassicMaterialGraph::LayerWeight> ClassicMaterialGraph::ReadLayerWeight(maxon::Int32 base, maxon::Bool specularOnly)
 {
 	iferr_scope;
 	// The layer's strength (the amount of its "Layer Mask", the percentage beside the layer in the list), the mask's texture, and
 	// the texture of its reflection strength (of its specular strength for a layer that only has highlights): each multiplies how
-	// much of the layer there is. Measured next to the Standard renderer (the cases "layer_..." of the test `materials` of the local suite).
+	// much of the layer there is. Measured next to the Standard renderer.
 	LayerWeight weight;
 	weight.value = maxon::Clamp01(GetFloatParameter(_material, base + REFLECTION_LAYER_TRANS_BRIGHTNESS, 1.0));
 	const maxon::Int32 slots[2] = { base + REFLECTION_LAYER_TRANS_TEXTURE, base + (specularOnly ? REFLECTION_LAYER_MAIN_SHADER_SPECULAR : REFLECTION_LAYER_MAIN_SHADER_REFLECTION) };
@@ -423,9 +427,40 @@ void ClassicMaterialGraph::NameLayerDrops(maxon::Int32 base, maxon::Bool colorUs
 		GetShaderParameter(_material, base + REFLECTION_LAYER_FRESNEL_SHADER_STRENGTH, doc))
 		NotTranslated("a texture on a reflectance layer's Fresnel (its IOR or strength)");
 	if (!colorUsed && GetShaderParameter(_material, base + REFLECTION_LAYER_COLOR_TEXTURE, doc))
-		NotTranslated("the colour texture of a reflectance layer with a dielectric Fresnel or with highlights only");
+		NotTranslated("the colour texture of a reflectance layer with a dielectric Fresnel or with highlights only, or of one below full strength");
+	if (!colorUsed && !(GetVectorParameter(_material, base + REFLECTION_LAYER_COLOR_COLOR, cinema::Vector(1.0)) *
+		GetFloatParameter(_material, base + REFLECTION_LAYER_COLOR_BRIGHTNESS, 1.0) == cinema::Vector(1.0)))
+		NotTranslated("the colour of a reflectance layer with a dielectric Fresnel or with highlights only, or of one below full strength");
+	const maxon::Bool maskTexture = GetShaderParameter(_material, base + REFLECTION_LAYER_TRANS_TEXTURE, doc) != nullptr;
+	if (!(GetVectorParameter(_material, base + REFLECTION_LAYER_TRANS_COLOR, cinema::Vector(1.0)) == cinema::Vector(1.0)))
+		NotTranslated("the colour of a reflectance layer's mask (its amount and texture are)");
+	if (maskTexture && (GetIntParameter(_material, base + REFLECTION_LAYER_TRANS_MIX_MODE, MATERIAL_TEXTUREMIXING_NORMAL) != MATERIAL_TEXTUREMIXING_NORMAL ||
+		GetFloatParameter(_material, base + REFLECTION_LAYER_TRANS_MIX_STRENGTH, 1.0) < 0.999))
+		NotTranslated("the mix mode and mix strength of a reflectance layer's mask texture (the texture counts in full)");
+	const maxon::Int32 distribution = GetIntParameter(_material, base + REFLECTION_LAYER_MAIN_DISTRIBUTION, REFLECTION_DISTRIBUTION_GGX);
+	if (distribution == REFLECTION_DISTRIBUTION_ANISOTROPIC)
+		NotTranslated("the anisotropy of a reflectance layer (it reflects alike in every direction)");
+	else if (distribution == REFLECTION_DISTRIBUTION_IRAWAN)
+		NotTranslated("the woven cloth of a reflectance layer of the type Irawan (it renders as an ordinary reflection)");
 }
 
+// The reflectance channel is a stack of any number of layers; the Principled BSDF has one
+// specular lobe and one clear coat. This is an approximation for the usual one or two layers,
+// and is not meant to be complete. Diffuse layers (Lambertian, Oren-Nayar) are skipped, and named. Each layer's strength,
+// mask texture and reflection-strength texture scale it (ReadLayerWeight). Of the others, the first two count:
+//
+// One layer decides the specular lobe:
+//   legacy specular (the "Default Specular" of a new material): highlights only.
+//     roughness = width, specular level = 0.5 at the default strength of 20 %.
+//   reflection without Fresnel: reflects equally at every angle, like a metal.
+//     metallic = reflection strength, and at full strength the layer colour becomes the base colour.
+//   dielectric Fresnel: specular level = 0.5 * reflection strength, IOR from the layer.
+//   conductor Fresnel: metallic = reflection strength, layer colour becomes the base colour.
+//
+// With two layers, one of which has a dielectric Fresnel, that one becomes the clear coat
+// (weight = reflection strength, with its roughness and IOR) and the other the lobe. If both
+// or neither are dielectric, the first is the lobe and the second is left out with a warning,
+// as are all layers after the second.
 maxon::Result<void> ClassicMaterialGraph::Reflectance()
 {
 	iferr_scope;
@@ -434,6 +469,10 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 	_graph.SetInput(_bsdf, "Specular IOR Level", 0.0);
 	if (!Uses(MATERIAL_USE_REFLECTION))
 		return maxon::OK;
+
+	if (maxon::Abs(GetFloatParameter(_material, REFLECTION_LAYER_GLOBAL_REFLECTION, 1.0) - 1.0) > 1e-4 ||
+		maxon::Abs(GetFloatParameter(_material, REFLECTION_LAYER_GLOBAL_SPECULAR, 1.0) - 1.0) > 1e-4)
+		NotTranslated("the global reflection and specular brightness of the Reflectance channel (its layers keep their full strength)");
 
 	// The data ids of the layers that reflect.
 	maxon::BaseArray<maxon::Int32> layers;
@@ -446,7 +485,7 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 		const maxon::Int32 distribution = GetIntParameter(_material, layer->GetDataID() + REFLECTION_LAYER_MAIN_DISTRIBUTION, REFLECTION_DISTRIBUTION_GGX);
 		if (distribution == REFLECTION_DISTRIBUTION_LAMBERTIAN || distribution == REFLECTION_DISTRIBUTION_ORENNAYAR)
 		{
-			// (Said since 0.4.0; such a layer is a diffuse surface of its own, which the one Principled BSDF has no place for.)
+			// (Such a layer is a diffuse surface of its own, which the one Principled BSDF has no place for.)
 			NotTranslated("a Lambertian or Oren-Nayar reflectance layer (a diffuse layer; the Color channel is the diffuse surface)");
 			continue;
 		}
@@ -496,6 +535,7 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 			GetFloatParameter(_material, base + REFLECTION_LAYER_COLOR_BRIGHTNESS, 1.0));
 
 		_graph.SetInput(_bsdf, "Roughness", roughness);
+		_roughness = roughness;
 		const NodeOutput roughnessTexture = Texture(GetShaderParameter(_material, base + REFLECTION_LAYER_MAIN_SHADER_ROUGHNESS, _exporter.GetDocument()),
 			false, "reflectance roughness") iferr_return;
 		if (roughnessTexture.IsValid())
@@ -507,19 +547,20 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 			_graph.Link(NodeOutput { scale, "Value"_s }, _bsdf, "Roughness") iferr_return;
 		}
 
-		// (0.4.0: the layer's strength, its mask and the texture of its reflection strength scale it; before, left out.)
+		// The layer's strength, its mask and the texture of its reflection strength scale it.
 		const LayerWeight weight = ReadLayerWeight(base, isSpecularOnly(base)) iferr_return;
 		maxon::Bool colorUsed = false;
 		if (isSpecularOnly(base))
 		{
 			// 0.2 is the specular strength of a new material's "Default Specular", which gives the Principled BSDF's default
-			// level of 0.5 (the table above ReadLayerWeight).
+			// level of 0.5 (the table above).
 			SetWeighted("Specular IOR Level", maxon::Clamp01(0.5 * specular / 0.2), weight) iferr_return;
 		}
 		else if (isDielectric(base))
 		{
 			SetWeighted("Specular IOR Level", 0.5 * reflection, weight) iferr_return;
-			_graph.SetInput(_bsdf, "IOR", maxon::Max(1.0, GetFloatParameter(_material, base + REFLECTION_LAYER_FRESNEL_VALUE_IOR, 1.5)));
+			_layerIor = maxon::Max(1.0, GetFloatParameter(_material, base + REFLECTION_LAYER_FRESNEL_VALUE_IOR, 1.5));
+			_graph.SetInput(_bsdf, "IOR", _layerIor);
 		}
 		else
 		{
@@ -529,7 +570,7 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 			if (reflection * weight.value >= 0.99 || fresnel == REFLECTION_FRESNEL_CONDUCTOR)
 			{
 				// The layer's colour is the metal's: with its texture, mixed as the layer's colour mix mode says. (A layer of less than
-				// full strength keeps the colour channel's colour, as before 0.4.0: the Principled BSDF has one colour for both.)
+				// full strength keeps the colour channel's colour: the Principled BSDF has one colour for both.)
 				colorUsed = true;
 				NodeOutput metal;
 				const NodeOutput colorTexture = Texture(GetShaderParameter(_material, base + REFLECTION_LAYER_COLOR_TEXTURE, _exporter.GetDocument()),
@@ -587,6 +628,27 @@ maxon::Result<void> ClassicMaterialGraph::Reflectance()
 	return maxon::OK;
 }
 
+void ClassicMaterialGraph::NameTransparencyDrops(maxon::Float64 transmission)
+{
+	if (transmission <= 0.0)
+		return;
+	// The Principled BSDF has one roughness and one IOR, for what it reflects and for what passes through.
+	const maxon::Float64 refraction = maxon::Max(1.0, GetFloatParameter(_material, MATERIAL_TRANSPARENCY_REFRACTION, 1.0));
+	const maxon::Float64 blur = GetFloatParameter(_material, MATERIAL_TRANSPARENCY_DISPERSION_EX, 0.0);
+	if ((refraction != 1.0 || blur > 0.0) && maxon::Abs(_roughness - blur) > 0.005)
+	{
+		_exporter.Warn(FormatString("Material \"@\": the transparency's own blurriness (@ %) is not translated; what is seen through it is blurred by the material's one "
+			"roughness (@ %), that of its reflection.", _material->GetName(), maxon::Int(blur * 100.0 + 0.5), maxon::Int(_roughness * 100.0 + 0.5)));
+	}
+	if (_layerIor > 0.0 && maxon::Abs(_layerIor - refraction) > 1e-4)
+	{
+		_exporter.Warn(FormatString("Material \"@\": the transparency's refraction (@) is not used; it refracts with the index of its dielectric reflectance layer (@), "
+			"as the material has one index for both.", _material->GetName(), JsonNumber(refraction), JsonNumber(_layerIor)));
+	}
+	if (!(GetVectorParameter(_material, MATERIAL_TRANSPARENCY_ABSORPTIONCOLOR, cinema::Vector(1.0)) == cinema::Vector(1.0)))
+		NotTranslated("the absorption colour and distance of the transparency (what passes through is not tinted by the thickness)");
+}
+
 maxon::Result<void> ClassicMaterialGraph::Alpha()
 {
 	iferr_scope;
@@ -604,6 +666,8 @@ maxon::Result<void> ClassicMaterialGraph::Alpha()
 	NodeOutput alpha = Texture(shader, false, "alpha", fromAlphaChannel) iferr_return;
 	if (!alpha.IsValid())
 		return maxon::OK;
+	if (!fromAlphaChannel && !GetBoolParameter(_material, MATERIAL_ALPHA_SOFT, true))
+		NotTranslated("an alpha channel with \"Soft\" off, which cuts out a colour (the texture's brightness is the alpha)");
 
 	if (GetBoolParameter(_material, MATERIAL_ALPHA_INVERT, false))
 	{
@@ -649,8 +713,12 @@ maxon::Result<NodeOutput> ClassicMaterialGraph::Bump(const maxon::String& image,
 		const maxon::Int coordinates = _graph.Add("ShaderNodeTexCoord") iferr_return;
 		uv = NodeOutput { coordinates, "UV"_s };
 	}
+	// With the tag's "Tile" off all three look-ups are 0 outside the one copy, so the surface is smooth there.
+	const maxon::Bool clip = _shaders.IsClipped();
 	const maxon::Int here = _graph.Add("ShaderNodeTexImage") iferr_return;
 	_graph.SetProperty(here, "image", image);
+	if (clip)
+		_graph.SetProperty(here, "extension", "CLIP"_s);
 	_graph.Link(uv, here, "Vector") iferr_return;
 
 	// The bridge replaces {"image", "is"} by the size of one texel in UV units.
@@ -666,6 +734,8 @@ maxon::Result<NodeOutput> ClassicMaterialGraph::Bump(const maxon::String& image,
 		_graph.Link(uv, shift, "Vector") iferr_return;
 		ahead[axis] = _graph.Add("ShaderNodeTexImage") iferr_return;
 		_graph.SetProperty(ahead[axis], "image", image);
+		if (clip)
+			_graph.SetProperty(ahead[axis], "extension", "CLIP"_s);
 		_graph.Link(NodeOutput { shift, "Vector"_s }, ahead[axis], "Vector") iferr_return;
 	}
 
@@ -711,7 +781,24 @@ maxon::Result<void> ClassicMaterialGraph::BumpAndNormal()
 			const maxon::Int map = _graph.Add("ShaderNodeNormalMap") iferr_return;
 			_graph.SetProperty(map, "space", "TANGENT"_s);
 			_graph.SetInput(map, "Strength", GetFloatParameter(_material, MATERIAL_NORMAL_STRENGTH, 1.0));
-			_graph.Link(texture, map, "Color") iferr_return;
+			// "Flip X (Red)" and its neighbours turn a channel round: c becomes 1 - c.
+			NodeOutput color = texture;
+			const maxon::Bool flips[3] = { GetBoolParameter(_material, MATERIAL_NORMAL_REVERSEX, false), GetBoolParameter(_material, MATERIAL_NORMAL_REVERSEY, false),
+				GetBoolParameter(_material, MATERIAL_NORMAL_REVERSEZ, false) };
+			if (flips[0] || flips[1] || flips[2])
+			{
+				const maxon::Int turn = _graph.Add("ShaderNodeVectorMath") iferr_return;
+				_graph.SetProperty(turn, "operation", "MULTIPLY_ADD"_s);
+				_graph.Link(texture, turn, "Vector") iferr_return;
+				_graph.SetInput(turn, "Vector_001", cinema::Vector(flips[0] ? -1.0 : 1.0, flips[1] ? -1.0 : 1.0, flips[2] ? -1.0 : 1.0));
+				_graph.SetInput(turn, "Vector_002", cinema::Vector(flips[0] ? 1.0 : 0.0, flips[1] ? 1.0 : 0.0, flips[2] ? 1.0 : 0.0));
+				color = NodeOutput { turn, "Vector"_s };
+			}
+			if (GetBoolParameter(_material, MATERIAL_NORMAL_SWAP, false))
+				NotTranslated("\"Swap Y & Z\" of the normal channel");
+			if (GetIntParameter(_material, MATERIAL_NORMAL_SPACE, MATERIAL_NORMAL_SPACE_TANGENT) != MATERIAL_NORMAL_SPACE_TANGENT)
+				NotTranslated("the method Object or World of the normal channel (the map is read as a tangent-space one)");
+			_graph.Link(color, map, "Color") iferr_return;
 			normal = NodeOutput { map, "Normal"_s };
 		}
 	}
@@ -719,25 +806,37 @@ maxon::Result<void> ClassicMaterialGraph::BumpAndNormal()
 	if (Uses(MATERIAL_USE_BUMP))
 	{
 		cinema::BaseShader* const shader = GetShaderParameter(_material, MATERIAL_BUMP_SHADER, _exporter.GetDocument());
-		// The bump graph steps from texel to texel, so it needs an image: the bitmap's file,
-		// or the shader baked into one.
-		maxon::String image = _exporter.GetImageId(shader, false) iferr_return;
-		if (shader && image.IsEmpty() && ShaderTranslator::CanBake(shader))
+		if (shader && normal.IsValid())
 		{
-			image = _exporter.GetBakedImageId(shader) iferr_return;
-		}
-		if (shader && image.IsEmpty())
-		{
-			_exporter.GetWriter().Warn(FormatString("Material \"@\": the @ shader in the bump channel is not translated; the surface stays smooth.",
-				_material->GetName(), shader->GetTypeName()));
-		}
-		else if (shader && normal.IsValid())
-		{
+			// Asked first, so that no shader is baked for nothing.
 			NotTranslated("a bump map together with a normal map (the normal map is used)");
 		}
 		else if (shader)
 		{
-			normal = Bump(image, GetFloatParameter(_material, MATERIAL_BUMP_STRENGTH, 0.2)) iferr_return;
+			// The bump graph steps from texel to texel, so it needs an image: the bitmap's file as it is, or the shader baked
+			// into one (a bitmap with an exposure, a gamma, a black or white point too).
+			maxon::String image;
+			if (ShaderTranslator::IsPlainBitmap(shader))
+			{
+				image = _exporter.GetImageId(shader, false) iferr_return;
+			}
+			if (image.IsEmpty() && ShaderTranslator::CanBake(shader))
+			{
+				image = _exporter.GetBakedImageId(shader) iferr_return;
+			}
+			if (image.IsEmpty())
+			{
+				_exporter.GetWriter().Warn(FormatString("Material \"@\": the @ shader in the bump channel is not translated; the surface stays smooth.",
+					_material->GetName(), shader->GetTypeName()));
+			}
+			else
+			{
+				if (_shaders.IsBoxMapped())
+				{
+					NotTranslated("the cubic projection of a bump map (its relief is laid on from above only; the pictures of the other channels are projected from six sides)");
+				}
+				normal = Bump(image, GetFloatParameter(_material, MATERIAL_BUMP_STRENGTH, 0.2)) iferr_return;
+			}
 		}
 	}
 
@@ -753,6 +852,7 @@ maxon::Result<void> ClassicMaterialGraph::Build()
 	iferr_scope;
 
 	_bsdf = _graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
+	NameTagDrops();
 	Coordinates() iferr_return;
 
 	// Transparency: the Principled BSDF tints what passes through with its base colour, so the
@@ -761,8 +861,9 @@ maxon::Result<void> ClassicMaterialGraph::Build()
 	cinema::Vector transmissionTint(1.0);
 	if (Uses(MATERIAL_USE_TRANSPARENCY))
 	{
-		const cinema::Vector transparency = GetVectorParameter(_material, MATERIAL_TRANSPARENCY_COLOR, cinema::Vector(1.0)) *
-			GetFloatParameter(_material, MATERIAL_TRANSPARENCY_BRIGHTNESS, 1.0);
+		// A colour parameter like any other (docs/reference/c4d-sdk.md, "Colour management"; not measured).
+		const cinema::Vector transparency = _exporter.GetColors().Input(GetVectorParameter(_material, MATERIAL_TRANSPARENCY_COLOR, cinema::Vector(1.0)) *
+			GetFloatParameter(_material, MATERIAL_TRANSPARENCY_BRIGHTNESS, 1.0));
 		transmission = maxon::Clamp01(MaxComponent(transparency));
 		if (transmission > 1e-6)
 			transmissionTint = transparency / MaxComponent(transparency);
@@ -778,6 +879,10 @@ maxon::Result<void> ClassicMaterialGraph::Build()
 	}
 	if (Uses(MATERIAL_USE_COLOR))
 	{
+		if (GetIntParameter(_material, MATERIAL_COLOR_MODEL, MATERIAL_COLOR_MODEL_LAMBERTIAN) != MATERIAL_COLOR_MODEL_LAMBERTIAN)
+			NotTranslated("the model Oren-Nayar of the colour channel, with its diffuse level and roughness (it renders as Lambertian)");
+		if (maxon::Abs(GetFloatParameter(_material, MATERIAL_COLOR_DIFFUSEFALLOFF, 0.0)) > 1e-4)
+			NotTranslated("the diffuse falloff of the colour channel");
 		// (Labels name the nodes of a material converted to Cycles nodes, node_graph.h; they are never sent.)
 		NodeGraph::LabelScope scope(_graph, "Color"_s);
 		ColorChannel("Base Color", "colour", MATERIAL_COLOR_COLOR, MATERIAL_COLOR_BRIGHTNESS, MATERIAL_COLOR_SHADER,
@@ -802,6 +907,7 @@ maxon::Result<void> ClassicMaterialGraph::Build()
 		NodeGraph::LabelScope scope(_graph, "Reflectance"_s);
 		Reflectance() iferr_return;
 	}
+	NameTransparencyDrops(transmission);
 	{
 		NodeGraph::LabelScope scope(_graph, "Alpha"_s);
 		Alpha() iferr_return;
@@ -937,7 +1043,7 @@ maxon::Result<ProjectedUv> ProjectTextureTag(NodeGraph& graph, const TextureMapp
 		graph.Link(point, separate, "Vector") iferr_return;
 
 		// U: the angle around the Y axis, as a fraction of the full turn. Measured against the
-		// Standard renderer: U is 0 towards +X and grows towards -Z (the side facing a default camera).
+		// Standard renderer: U is 0.5 towards +X (SPHERICAL_U_START) and grows towards -Z (the side facing a default camera).
 		const maxon::Int angle = graph.Add("ShaderNodeMath") iferr_return;
 		graph.SetProperty(angle, "operation", "ARCTAN2"_s);
 		graph.Link(NodeOutput { separate, "Z"_s }, angle, "Value") iferr_return;
@@ -1018,6 +1124,14 @@ maxon::Result<NodeOutput> TileTextureTag(NodeGraph& graph, const NodeOutput& uv,
 	return NodeOutput { place, "Vector"_s };
 }
 
+void ClassicMaterialGraph::NameTagDrops()
+{
+	if (_mapping.side != TEXTURETAG_SIDE_FRONTANDBACK)
+		NotTranslated("the side (front or back only) of its texture tag (the material shows on both)");
+	if (_mapping.seamless && _mapping.tile && !_mapping.IsPlain())
+		NotTranslated("\"Seamless\" of its texture tag (every tile lies the same way round)");
+}
+
 // Where the textures of this material are looked up: the texture tag's projection, then its
 // offset and length (tiles): ProjectTextureTag, TileTextureTag.
 maxon::Result<void> ClassicMaterialGraph::Coordinates()
@@ -1043,7 +1157,8 @@ maxon::Result<void> ClassicMaterialGraph::Coordinates()
 		const maxon::Int coordinates = _graph.Add("ShaderNodeTexCoord") iferr_return;
 		uv = NodeOutput { coordinates, "UV"_s };
 	}
-	_shaders.SetCoordinates(uv, false, projected.clip);
+	const maxon::Bool tiled = _mapping.offsetX != 0.0 || _mapping.offsetY != 0.0 || _mapping.lengthX != 1.0 || _mapping.lengthY != 1.0;
+	_shaders.SetCoordinates(uv, false, projected.clip, tiled);
 	return maxon::OK;
 }
 
@@ -1070,6 +1185,12 @@ maxon::Result<maxon::String> MaterialExporter::GetImageId(cinema::BaseShader* sh
 	const cinema::Filename name = GetFilenameParameter(shader, BITMAPSHADER_FILENAME);
 	if (!name.IsPopulated())
 		return maxon::String();
+	if (GetIntParameter(shader, BITMAPSHADER_TIMING_TO, 0) != GetIntParameter(shader, BITMAPSHADER_TIMING_FROM, 0))
+	{
+		const cinema::BaseList2D* const main = shader->GetMain();
+		Warn(FormatString("Material \"@\": a Bitmap shader plays a movie or an image sequence, which is not translated; its file is used as one image in every frame.",
+			main ? maxon::String(main->GetName()) : maxon::String()));
+	}
 
 	// Resolve the name the way Cinema 4D does: next to the document, in its "tex" folder, in
 	// the texture search paths. An unresolved name is sent as it is; the bridge reports it.
@@ -1322,7 +1443,7 @@ maxon::UInt64 ShaderFingerprint(cinema::BaseShader* shader, const cinema::BaseDo
 	hash = (hash ^ maxon::UInt64(shader->GetType())) * 0x100000001B3ull;
 	// Links (a Filter's texture, a Layer's layers, a shader's object) are left out of what is
 	// written: a link is written as the identity of what it points to, which Cinema 4D 2024 gives
-	// anew in every render's copy of the document (measured 2026-11-16: every render baked a Filter
+	// anew in every render's copy of the document (measured: every render baked a Filter
 	// over a bitmap again). What a link points to counts by its type and name here, and a shader
 	// inside by its own fingerprint below.
 	cinema::BaseContainer settings = shader->GetDataInstanceRef();
@@ -1336,6 +1457,17 @@ maxon::UInt64 ShaderFingerprint(cinema::BaseShader* shader, const cinema::BaseDo
 		const cinema::BaseList2D* const target = value->GetLink(doc);
 		hash = (hash ^ maxon::UInt64(id)) * 0x100000001B3ull;
 		hash = (hash ^ maxon::UInt64(target ? target->GetType() : 0) ^ maxon::UInt64(target ? target->GetName().GetHashCode() : 0)) * 0x100000001B3ull;
+		// An object of points (the spline of a Spline shader) by its points too: moved ones give another picture.
+		if (target && target->IsInstanceOf(Opoint))
+		{
+			const cinema::PointObject* const object = static_cast<const cinema::PointObject*>(target);
+			const cinema::Vector* const points = object->GetPointR();
+			for (maxon::Int32 i = 0; points && i < object->GetPointCount(); ++i)
+			{
+				const maxon::Float64 place[3] = { points[i].x, points[i].y, points[i].z };
+				hash = HashBytes(reinterpret_cast<const maxon::Char*>(place), SIZEOF(place), hash);
+			}
+		}
 		iferr (links.Append(id))
 			return hash;
 	}
@@ -1383,8 +1515,8 @@ maxon::UInt64 ShaderFingerprint(cinema::BaseShader* shader, const cinema::BaseDo
 // Bakes a copy of @p shader in a document of its own, with @p doc's settings and path. The way
 // out when baking the shader where it is fails: Cinema 4D 2024.5 could not bake a shader with a
 // bitmap inside it (Filter, Fusion, Layer over a bitmap) in the render document it had prepared
-// for its own renderer, while the same shaders without a bitmap baked (measured 2026-11-16,
-/// the test `shaders` of the local suite; 2026 and 2027 bake them in place).
+// for its own renderer, while the same shaders without a bitmap baked (measured; 2026 and 2027
+// bake them in place).
 //----------------------------------------------------------------------------------------
 static maxon::Bool BakeCopy(cinema::BaseShader* shader, const cinema::BaseDocument* doc, cinema::BaseBitmap& bitmap, maxon::Int32 colorProfile,
 	maxon::Bool linearWorkflow, maxon::Int32 resolution)
@@ -1407,6 +1539,9 @@ static maxon::Bool BakeCopy(cinema::BaseShader* shader, const cinema::BaseDocume
 	}
 	own->UpdateOcioColorSpaces();
 	own->SetDocumentPath(doc->GetDocumentPath());
+	// The time, for a shader that changes over time by itself: its picture is made for every frame (GetBakedImageId).
+	own->SetFps(doc->GetFps());
+	own->SetTime(doc->GetTime());
 	cinema::BaseMaterial* const material = cinema::BaseMaterial::Alloc(Mmaterial);
 	if (!material)
 		return false;
@@ -1424,7 +1559,8 @@ static maxon::Bool BakeCopy(cinema::BaseShader* shader, const cinema::BaseDocume
 // True when the shader or one inside it gives another picture at another time with the same
 // settings: it says so itself (SHADERINFO::TIMEDEPENDENT, which the Noise shader reports when
 // its animation speed is not 0, measured), or it is a bitmap shader playing a movie or an
-// image sequence. A shader animated by keys needs no such care: its settings change, and with
+// image sequence. (Such a bitmap is baked only where something else asks for it, an exposure or a
+// shader around it; by itself its file is sent as one image, and named: GetImageId.) A shader animated by keys needs no such care: its settings change, and with
 // them the fingerprint.
 //----------------------------------------------------------------------------------------
 static maxon::Bool IsTimeDependent(cinema::BaseShader* shader)
@@ -1447,19 +1583,18 @@ static maxon::Bool IsTimeDependent(cinema::BaseShader* shader)
 
 maxon::UInt64 ShaderSurroundings(cinema::BaseShader* shader, const cinema::BaseDocument* doc, maxon::UInt64 hash)
 {
-	const cinema::BaseContainer& documentData = doc->GetDataInstanceRef();
-	const maxon::Int32 colorProfile = documentData.GetInt32(cinema::DOCUMENT_COLORPROFILE, cinema::DOCUMENT_COLORPROFILE_SRGB);
-	const maxon::Bool linearWorkflow = documentData.GetBool(cinema::DOCUMENT_LINEARWORKFLOW, true);
+	const maxon::Int32 colorProfile = GetIntParameter(doc, cinema::DOCUMENT_COLORPROFILE, cinema::DOCUMENT_COLORPROFILE_SRGB);
+	const maxon::Bool linearWorkflow = GetBoolParameter(doc, cinema::DOCUMENT_LINEARWORKFLOW, true);
 	hash = (hash ^ maxon::UInt64(colorProfile) ^ (maxon::UInt64(linearWorkflow) << 8) ^
-		(maxon::UInt64(documentData.GetInt32(cinema::DOCUMENT_COLOR_MANAGEMENT)) << 16) ^
-		(maxon::UInt64(documentData.GetInt32(cinema::DOCUMENT_OCIO_RENDER_COLORSPACE)) << 24)) * 0x100000001B3ull;
-	hash = (hash ^ maxon::UInt64(documentData.GetFilename(cinema::DOCUMENT_OCIO_CONFIG).GetString().GetHashCode())) * 0x100000001B3ull;
+		(maxon::UInt64(GetIntParameter(doc, cinema::DOCUMENT_COLOR_MANAGEMENT, 0)) << 16) ^
+		(maxon::UInt64(GetIntParameter(doc, cinema::DOCUMENT_OCIO_RENDER_COLORSPACE, 0)) << 24)) * 0x100000001B3ull;
+	hash = (hash ^ maxon::UInt64(GetFilenameParameter(doc, cinema::DOCUMENT_OCIO_CONFIG).GetString().GetHashCode())) * 0x100000001B3ull;
 	if (IsTimeDependent(shader))
 		hash = (hash ^ maxon::UInt64(doc->GetTime().GetFrame(doc->GetFps()) + 1)) * 0x100000001B3ull;
 	return hash;
 }
 
-// The plugin ids of shaders that are baked although they read more than the UV coordinates, and what each reads (0.4.0).
+// The plugin ids of shaders that are baked although they read more than the UV coordinates, and what each reads.
 // Measured next to the Standard renderer on two cubes of different display colours and a ball under one light, the shader in
 // the colour channel, block difference of the pictures (a Checkerboard as the control: 0.08): Variation 0.24, Display Color
 // 0.75, Backlight (black in Cinema 4D, grey baked), ChanLum 0.38, Polygon Hair 0.61, Spots (of Sketch and Toon) 0.52. Not
@@ -1481,7 +1616,7 @@ static const BakedReader BAKED_READERS[] = {
 	{ 1017667, "the object's polygons" },                  // Xpolygonhair
 	{ 1012160, "the lights and the view" } };              // Xspots
 
-// Names what a baked picture of @p shader, or of a shader inside it, cannot show (0.4.0; before, without a word): a
+// Names what a baked picture of @p shader, or of a shader inside it, cannot show: a
 // Noise in a space other than UV (2D) and a Gradient of a 3D type are baked as their pattern over the UV square (measured: the
 // Noise's seven spaces bake to the same file), and the shaders of BAKED_READERS as one picture. One line per shader found, each
 // time the shader is baked for an image item (the scene writer says a repeated line once). @p depth ends a tree deeper than 16.
@@ -1495,7 +1630,7 @@ static void NameBakeLimits(cinema::BaseShader* shader, const maxon::String& owne
 		const maxon::Int32 space = GetIntParameter(shader, SLA_NOISE_SPACE, SLA_NOISE_SPACE_UV);
 		if (space != SLA_NOISE_SPACE_UV)
 		{
-			// Since 0.4.0 a Noise in Texture, Object or World space is a look-alike in its space wherever a channel takes
+			// A Noise in Texture, Object or World space is a look-alike in its space wherever a channel takes
 			// nodes (shader_noise.cpp); what is baked is the rest: a type without a look-alike, the spaces that follow the
 			// camera, and a channel that needs a picture (bump, a sky's texture).
 			const maxon::Char* const name = space == SLA_NOISE_SPACE_TEXTURE ? "Texture" : space == SLA_NOISE_SPACE_OBJECT ? "Object" : space == SLA_NOISE_SPACE_WORLD ? "World"
@@ -1550,9 +1685,8 @@ maxon::Result<maxon::String> MaterialExporter::GetBakedImageId(cinema::BaseShade
 	// when the shader changes over time by itself: otherwise every frame of an animation would
 	// be baked again.
 	const cinema::BaseList2D* const owner = shader->GetMain();
-	const cinema::BaseContainer& documentData = _doc->GetDataInstanceRef();
-	const maxon::Int32 colorProfile = documentData.GetInt32(cinema::DOCUMENT_COLORPROFILE, cinema::DOCUMENT_COLORPROFILE_SRGB);
-	const maxon::Bool linearWorkflow = documentData.GetBool(cinema::DOCUMENT_LINEARWORKFLOW, true);
+	const maxon::Int32 colorProfile = GetIntParameter(_doc, cinema::DOCUMENT_COLORPROFILE, cinema::DOCUMENT_COLORPROFILE_SRGB);
+	const maxon::Bool linearWorkflow = GetBoolParameter(_doc, cinema::DOCUMENT_LINEARWORKFLOW, true);
 	maxon::UInt64 key = ShaderFingerprint(shader, _doc, maxon::UInt64(_bakeResolution) * 0x9E3779B97F4A7C15ull);
 	key = (key ^ maxon::UInt64(owner ? owner->GetName().GetHashCode() : 0)) * 0x100000001B3ull;
 	key = ShaderSurroundings(shader, _doc, key);
@@ -1628,6 +1762,17 @@ maxon::Bool MaterialExporter::ImageHasAlpha(cinema::BaseShader* shader)
 	const maxon::String path = resolved.GetString();
 	if (const auto* const known = _imageAlpha.Find(path))
 		return known->GetValue();
+	// An image of the Asset Browser: the copy Blender gets (GetImageId, which names what goes wrong with it).
+	maxon::Int urlMark = 0;
+	if (path.Find("://"_s, &urlMark))
+	{
+		maxon::String problem;
+		iferr (const maxon::String copied = ResolveImagePath(path, problem))
+			return false;
+		if (copied.IsEmpty())
+			return false;
+		resolved = cinema::Filename(copied);
+	}
 	// The file has to be opened to know. A file that cannot be read counts as having none.
 	cinema::AutoAlloc<cinema::BaseBitmap> bitmap;
 	const maxon::Bool hasAlpha = bitmap && bitmap->Init(resolved) == cinema::IMAGERESULT::OK && bitmap->GetInternalChannel() != nullptr;
@@ -1635,13 +1780,11 @@ maxon::Bool MaterialExporter::ImageHasAlpha(cinema::BaseShader* shader)
 	return hasAlpha;
 }
 
-// A node material has the type of a classic material; what tells them apart is a node graph
-// in one of the node spaces.
+// A node material has the type of a classic material; what tells them apart is that it holds a node graph, in whichever
+// node space: the three the plugin reads itself (Standard, Redshift, Cycles) or another renderer's (Arnold, V-Ray).
 static maxon::Bool IsNodeMaterial(const cinema::BaseMaterial* material)
 {
-	const cinema::NodeMaterial* const nodeMaterial = static_cast<const cinema::NodeMaterial*>(material);
-	return nodeMaterial->HasSpace(maxon::Id("net.maxon.nodespace.standard")) || nodeMaterial->HasSpace(maxon::Id("com.redshift3d.redshift4c4d.class.nodespace")) ||
-		nodeMaterial->HasSpace(maxon::Id(CYCLES_NODESPACE_ID));
+	return material->IsNodeBased();
 }
 
 maxon::Bool MaterialExporter::HasAlpha(cinema::BaseMaterial* material)
@@ -1691,7 +1834,19 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 	const maxon::Int output = graph.Add("ShaderNodeOutputMaterial") iferr_return;
 	NodeOutput surface;
 	NodeOutput displacement;
-	NodeOutput volume;   // inside the surface (an Octane material's medium, 0.4.0)
+	NodeOutput volume;   // inside the surface (an Octane material's medium)
+	// The Material Output has one displacement: the topmost layer's that has one, on the whole object.
+	auto displace = [this, &displacement](const NodeOutput& layerDisplacement, const cinema::BaseMaterial* material)
+	{
+		if (!layerDisplacement.IsValid())
+			return;
+		if (displacement.IsValid())
+		{
+			Warn(FormatString("Material \"@\": its displacement replaces that of the material below it on the whole object, also where its alpha lets that one through.",
+				material->GetName()));
+		}
+		displacement = layerDisplacement;
+	};
 	for (maxon::Int i = 0; i < layers.GetCount(); ++i)
 	{
 		cinema::BaseMaterial* const material = layers[i].material;
@@ -1710,8 +1865,7 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 			{
 				classic.ApplyAlphaToSurface() iferr_return;
 			}
-			if (classic.GetDisplacement().IsValid())
-				displacement = classic.GetDisplacement();
+			displace(classic.GetDisplacement(), material);
 		}
 		else
 		{
@@ -1728,8 +1882,8 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 				&layerInside) iferr_return;
 			if (described)
 				settings = std::move(layerSettings);   // the topmost layer's count
-			if (described && layerDisplacement.IsValid())
-				displacement = layerDisplacement;
+			if (described)
+				displace(layerDisplacement, material);
 			if (described && layerInside.IsValid())
 				volume = layerInside;
 			if (described && !layerSurface.IsValid())
@@ -1755,16 +1909,15 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 					// The legacy "RS Shader Graph" (0.3.0): its Xpresso graph read as a Redshift node graph.
 					described = BuildRedshiftShaderGraph(*this, graph, material, layerSurface, &layerDisplacement) iferr_return;
 				}
-				if (layerDisplacement.IsValid())
-					displacement = layerDisplacement;
+				displace(layerDisplacement, material);
 				if (!described)
 				{
 					// An OctaneRender material (0.4.0): its channels and the Octane shaders linked into them, on the texture tag's
 					// placement as Redshift's are; its medium as the Material Output's Volume and its displacement.
 					NodeOutput layerVolume;
 					described = BuildOctaneSurface(*this, graph, material, layerSurface, layerVolume, layerDisplacement) iferr_return;
-					if (described && layerDisplacement.IsValid())
-						displacement = layerDisplacement;
+					if (described)
+						displace(layerDisplacement, material);
 					if (described && layerVolume.IsValid())
 						volume = layerVolume;
 				}

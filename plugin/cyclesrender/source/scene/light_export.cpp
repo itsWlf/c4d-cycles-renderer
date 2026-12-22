@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Lights as `light` items (light_export.h): Cinema 4D's standard lights through measured
-// conversion constants, Redshift lights exactly, the Cycles Light object and tag as they are.
+// conversion constants, Redshift lights exactly where Blender has the same light (what is approximated:
+// light_export.h, TranslateLight), the Cycles Light object and tag as they are.
 // Reading order: the translation of each kind into a BlenderLight, then ExportLight, which picks
 // the source and writes the item (WriteLight).
 
@@ -187,8 +188,7 @@ static void ApplyShadowSoftness(const cinema::BaseObject* light, const Coords& c
 //----------------------------------------------------------------------------------------
 // A Redshift light. Unlike Cinema 4D's standard lights these are physical, so the conversion
 // is exact where Blender has the same light. Measured with Redshift 2027.0.0 in Cinema 4D 2027.0.0
-// (docs/reference/c4d-sdk.md, "Redshift lights"; the test redshift_lights, of the local suite), with v = intensity
-// * 2^exposure in the unit "Image" (the default):
+// (docs/reference/c4d-sdk.md, "Redshift lights"), with v = intensity * 2^exposure in the unit "Image" (the default):
 //   infinite:     a white wall renders as v / pi                   -> sun strength v
 //   point, spot:  its radiant intensity is v (W/sr)                -> power 4 * pi * v
 //   area:         its radiance is v, or v / A with "Normalize", A the surface that emits
@@ -299,8 +299,8 @@ static maxon::Bool HasRedshiftTexture(const cinema::BaseObject* light)
 // lights list the units 5 and 6). Redshift 3.6.04, Cinema 4D 2024's, does not: there a point or spot
 // light in "Image" and a normalized area light depend on Redshift's unit scale (1 cm, the default of
 // a new document from Python: about 10000 times darker than 2027's; 1 m: the same), and the photometric
-// units on its photometric settings (lm: 10000 where 2027 has 683, at their defaults). Asked once:
-// Redshift does not change in a session.
+// units on its photometric settings (lm: 10000 where 2027 has 683, at their defaults). Asked until a light has
+// answered once: Redshift does not change in a session.
 static maxon::Bool RedshiftUnitsAsMeasured(const cinema::BaseObject* light);
 
 maxon::Bool IsRedshift2026OrNewer(const cinema::BaseObject* light)
@@ -314,14 +314,12 @@ static maxon::Bool RedshiftUnitsAsMeasured(const cinema::BaseObject* light)
 	const maxon::Int32 state = known.Load();
 	if (state != 0)
 		return state == 1;
-	maxon::Bool current = false;
 	cinema::AutoAlloc<cinema::Description> description;
-	if (description && light->GetDescription(description, cinema::DESCFLAGS_DESC::NONE))
-	{
-		const cinema::BaseContainer* const parameter = description->GetParameterI(ConstDescIDLevel(REDSHIFT_LIGHT_PHYSICAL_UNITSTYPE), nullptr);
-		const cinema::BaseContainer* const cycle = parameter ? parameter->GetContainerInstance(cinema::DESC_CYCLE) : nullptr;
-		current = cycle && cycle->GetDataPointer(REDSHIFT_UNITS_LUMINOUS_INTENSITY) != nullptr;
-	}
+	if (!description || !light->GetDescription(description, cinema::DESCFLAGS_DESC::NONE))
+		return false;   // no answer, so nothing to remember: the next light is asked
+	const cinema::BaseContainer* const parameter = description->GetParameterI(ConstDescIDLevel(REDSHIFT_LIGHT_PHYSICAL_UNITSTYPE), nullptr);
+	const cinema::BaseContainer* const cycle = parameter ? parameter->GetContainerInstance(cinema::DESC_CYCLE) : nullptr;
+	const maxon::Bool current = cycle && cycle->GetDataPointer(REDSHIFT_UNITS_LUMINOUS_INTENSITY) != nullptr;
 	known.Set(current ? 1 : 2);
 	return current;
 }
@@ -391,8 +389,9 @@ static RedshiftUnits ReadRedshiftUnits(const cinema::BaseObject* light, const Co
 //   lm/m2             (black)                         683 pi / 10000 (v / 10000)        683 4 pi / 10000 (v / 10000)
 //
 // (Omega: the solid angle RedshiftUnitFactor spreads lumens over; W/sr/m2 of an infinite light and cd of an area
-// light at other sizes than 2 x 2 m were not measured.) Under "Project Settings" only the first rows depend on the
-// unit: "Image" by imageMetres^2, candela by candelaMetres^2.
+// light at other sizes than 2 x 2 m were not measured, nor cd of an infinite light, which gets the point light's
+// factor and is named in the console.) Under "Project Settings" only the first rows depend on the unit: "Image" by
+// imageMetres^2, candela by candelaMetres^2.
 static maxon::Float64 RedshiftUnitsModeFactor(const RedshiftUnits& units, maxon::Int32 unit, maxon::Int32 type, maxon::Bool normalized,
 	maxon::Float64 solidAngle, maxon::Float64 surface)
 {
@@ -503,12 +502,6 @@ static const maxon::Float64 REDSHIFT_INFINITE_SOFTNESS_ANGLE = maxon::PI / 180.0
 static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
 	const cinema::Vector& scale, const cinema::Vector& shines, BlenderLight& out, SceneWriter* writer)
 {
-	const maxon::Float64 softness = maxon::Max(0.0, GetFloatParameter(light, REDSHIFT_LIGHT_SAMPLINGOVERRIDES_SHADOWSAMPLESSCALE, 0.0));
-	const maxon::Float64 value = GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_INTENSITY, 1.0) *
-		maxon::Pow(2.0, GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_EXPOSURE, 0.0)) * multiplier;
-	if (value <= 0.0)
-		return false;
-
 	const maxon::Int32 type = GetIntParameter(light, REDSHIFT_LIGHT_TYPE, REDSHIFT_LIGHT_TYPE_PHYSICAL_POINT);
 	if (type == REDSHIFT_LIGHT_TYPE_DOME)
 		return false;   // the environment: scene_exporter.cpp hands it to ExportWorldItem
@@ -517,39 +510,63 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 		Warn(writer, FormatString("Light \"@\": Redshift portal lights are not translated; Cycles samples the environment without them.", light->GetName()));
 		return false;
 	}
+	if (type == REDSHIFT_LIGHT_TYPE_PHYSICALSUN)
+	{
+		// None of the physical lights' settings below count for it (its page does not show them): it has an intensity of its
+		// own, no colour, unit or decay. At or below the horizon it gives no light.
+		out.useShadow = RedshiftLightCastsShadow(light);
+		TranslateRedshiftSun(light, colors, multiplier, shines, out, writer);
+		return out.energy > 0.0;
+	}
+
+	// An IES light has an intensity, exposure and colour of its own (orslight.h, REDSHIFT_LIGHT_IES_...; Redshift's page of it
+	// shows those and none of the physical lights'), and no unit, texture or decay.
+	const maxon::Bool ies = type == REDSHIFT_LIGHT_TYPE_IES;
+	const maxon::Float64 softness = maxon::Max(0.0, GetFloatParameter(light, REDSHIFT_LIGHT_SAMPLINGOVERRIDES_SHADOWSAMPLESSCALE, 0.0));
+	const maxon::Float64 value = GetFloatParameter(light, ies ? REDSHIFT_LIGHT_IES_MULTIPLIER : REDSHIFT_LIGHT_PHYSICAL_INTENSITY, 1.0) *
+		maxon::Pow(2.0, GetFloatParameter(light, ies ? REDSHIFT_LIGHT_IES_EXPOSURE : REDSHIFT_LIGHT_PHYSICAL_EXPOSURE, 0.0)) * multiplier;
+	if (value <= 0.0)
+		return false;
 
 	// The colour: the light's colour, its temperature's, or both multiplied (measured). In a document with Basic
 	// colour management Redshift takes the colour as Cinema 4D takes its own lights' (DocumentColors::Input: 0.5
 	// lights as 0.214, the curve continued above 1), and computes the temperature in its own rendering space,
 	// ACEScg, where it is made the brightest part 1, without decoding it (3000 K is (1.279, 0.608, 0.195) in linear
 	// Rec.709); measured with Redshift 2027.0.0, docs/reference/c4d-sdk.md, "Redshift lights".
-	const cinema::Vector color = colors.Input(GetVectorParameter(light, REDSHIFT_LIGHT_PHYSICAL_COLOR, cinema::Vector(1.0)));
-	const maxon::Int32 colorMode = GetIntParameter(light, REDSHIFT_LIGHT_PHYSICAL_COLORMODE, REDSHIFT_LIGHT_COLORMODE_COLOR);
+	const cinema::Vector color = colors.Input(GetVectorParameter(light, ies ? REDSHIFT_LIGHT_IES_COLOR : REDSHIFT_LIGHT_PHYSICAL_COLOR, cinema::Vector(1.0)));
+	const maxon::Int32 colorMode = GetIntParameter(light, ies ? REDSHIFT_LIGHT_IES_COLORMODE : REDSHIFT_LIGHT_PHYSICAL_COLORMODE, REDSHIFT_LIGHT_COLORMODE_COLOR);
 	if (colorMode == REDSHIFT_LIGHT_COLORMODE_COLOR)
 	{
 		out.color = color;
 	}
 	else
 	{
-		const maxon::Float64 kelvin = GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_TEMPERATURE, 6500.0);
+		const maxon::Float64 kelvin = GetFloatParameter(light, ies ? REDSHIFT_LIGHT_IES_TEMPERATURE : REDSHIFT_LIGHT_PHYSICAL_TEMPERATURE, 6500.0);
 		const cinema::Vector warm = colors.IsOcio() ? RedshiftTemperatureColor(kelvin, colors) : AcescgToRec709(RedshiftTemperatureColor(kelvin, DocumentColors()));
 		out.color = colorMode == REDSHIFT_LIGHT_COLORMODE_TEMPERATURE_AND_COLOR ? cinema::Vector(warm.x * color.x, warm.y * color.y, warm.z * color.z) : warm;
 	}
-	if (HasRedshiftTexture(light))
+	if (!ies && HasRedshiftTexture(light))
 		Warn(writer, FormatString("Light \"@\": a texture on a Redshift light is not translated; the light's colour is used.", light->GetName()));
 	out.useShadow = RedshiftLightCastsShadow(light);
 
-	const maxon::Int32 unit = GetIntParameter(light, REDSHIFT_LIGHT_PHYSICAL_UNITSTYPE, REDSHIFT_LIGHT_UNITSTYPE_IMAGE);
+	const maxon::Int32 unit = ies ? maxon::Int32(REDSHIFT_LIGHT_UNITSTYPE_IMAGE) : GetIntParameter(light, REDSHIFT_LIGHT_PHYSICAL_UNITSTYPE, REDSHIFT_LIGHT_UNITSTYPE_IMAGE);
 	const maxon::Float64 efficacy = maxon::Max(0.0, GetFloatParameter(light, REDSHIFT_LIGHT_PHYSICAL_LUMENSPERWATT, 17.0));
-	const maxon::Bool pointLike = type != REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE && type != REDSHIFT_LIGHT_TYPE_PHYSICALSUN && type != REDSHIFT_LIGHT_TYPE_PHYSICAL_AREA;
+	const maxon::Bool pointLike = type != REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE && type != REDSHIFT_LIGHT_TYPE_PHYSICAL_AREA;
 	// Redshift's Units Mode, "Image Units Scale" and Export Units (RedshiftUnitsModeFactor).
 	const RedshiftUnits units = ReadRedshiftUnits(light, coords);
 	const maxon::Bool legacyUnits = units.mode == REDSHIFT_RENDERER_UNIT_MODE_DISABLED || units.mode == REDSHIFT_RENDERER_UNIT_MODE_CUSTOM;
-	if (legacyUnits && !pointLike && type != REDSHIFT_LIGHT_TYPE_PHYSICAL_AREA &&
-		(unit == REDSHIFT_LIGHT_UNITSTYPE_LUMINOUS_POWER_LM || unit == REDSHIFT_LIGHT_UNITSTYPE_RADIANT_POWER_W))
+	if (legacyUnits && type == REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE)
 	{
-		Warn(writer, FormatString("Light \"@\": an infinite light in lumen or watt under Redshift's Units Mode \"Disabled\" or \"Custom\" is translated as under \"Project Settings\"; how Redshift counts it there was not measured.",
-			light->GetName()));
+		if (unit == REDSHIFT_LIGHT_UNITSTYPE_LUMINOUS_POWER_LM || unit == REDSHIFT_LIGHT_UNITSTYPE_RADIANT_POWER_W)
+		{
+			Warn(writer, FormatString("Light \"@\": an infinite light in lumen or watt under Redshift's Units Mode \"Disabled\" or \"Custom\" is translated as under \"Project Settings\"; how Redshift counts it there was not measured.",
+				light->GetName()));
+		}
+		else if (unit == REDSHIFT_UNITS_LUMINOUS_INTENSITY)
+		{
+			Warn(writer, FormatString("Light \"@\": an infinite light in candela under Redshift's Units Mode \"Disabled\" or \"Custom\" is translated by the rule of a point light; how Redshift counts it there was not measured, so its brightness may be far off.",
+				light->GetName()));
+		}
 	}
 	// An older Redshift counts these otherwise; named, translated as the measured versions render them.
 	// Measured alike in Redshift 3.6.04: area and infinite lights in "Image" with their shapes, scale and
@@ -566,11 +583,6 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 	const maxon::Float64 scaleZ = maxon::Abs(scale.z);
 	switch (type)
 	{
-		case REDSHIFT_LIGHT_TYPE_PHYSICALSUN:
-		{
-			TranslateRedshiftSun(light, colors, multiplier, shines, out, writer);
-			break;
-		}
 		case REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE:
 		{
 			out.type = BLENDERLIGHT::SUN;
@@ -630,6 +642,11 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 			// Its radiance in Redshift's terms of "Image": "Normalize" counts in that unit only.
 			const maxon::Float64 radiance = value * RedshiftUnitFactor(unit, efficacy, 0.0, surface, false) /
 				((unit == REDSHIFT_LIGHT_UNITSTYPE_IMAGE && normalized) ? surface : 1.0) * RedshiftUnitsModeFactor(units, unit, type, normalized, 0.0, surface);
+			if ((geometry == REDSHIFT_LIGHT_AREA_GEOMETRY_SPHERE || geometry == REDSHIFT_LIGHT_AREA_GEOMETRY_CYLINDER) &&
+				GetFloatParameter(light, REDSHIFT_CAMERA_CONTRIBUTION, 1.0) > 0.0)
+			{
+				Warn(writer, FormatString("Light \"@\": the camera does not see a sphere or cylinder light itself, as it does in Redshift; the light it gives is translated.", light->GetName()));
+			}
 			if (geometry == REDSHIFT_LIGHT_AREA_GEOMETRY_SPHERE)
 			{
 				// Blender's point light with a radius is that sphere: power pi * L * (pi d^2).
@@ -671,7 +688,9 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 		}
 		default:
 		{
-			if (type != REDSHIFT_LIGHT_TYPE_PHYSICAL_POINT)
+			if (ies)
+				Warn(writer, FormatString("Light \"@\": the IES Profile of a Redshift light is not read; it is rendered as a point light of its Intensity, Exposure and Color, as bright in every direction.", light->GetName()));
+			else if (type != REDSHIFT_LIGHT_TYPE_PHYSICAL_POINT)
 				Warn(writer, FormatString("Light \"@\": this Redshift light type is rendered as a point light.", light->GetName()));
 			out.type = BLENDERLIGHT::POINT;
 			out.energy = 4.0 * maxon::PI * value * RedshiftUnitFactor(unit, efficacy, 4.0 * maxon::PI, 0.0, false) *
@@ -682,7 +701,9 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 	}
 	if (out.energy <= 0.0)
 	{
-		Warn(writer, FormatString("Light \"@\": Redshift renders this light black in its unit (an area light's unit on a point or spot light); it is left out.", light->GetName()));
+		// (Black for another cause, a watt light of no efficacy, it emits nothing as it is set: no line.)
+		if (pointLike && RedshiftUnitFactor(unit, 1.0, 4.0 * maxon::PI, 0.0, false) <= 0.0)
+			Warn(writer, FormatString("Light \"@\": Redshift renders this light black in its unit (an area light's unit on a point or spot light); it is left out.", light->GetName()));
 		return false;
 	}
 
@@ -690,7 +711,7 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 	// as bright at any distance as its inverse square is at 1 m, and "Linear" falls from that to
 	// nothing between Start and Stop (measured; Start and Stop count for "Linear" only). Matched:
 	// "None" at 1 m (the light is unchanged), "Linear" halfway between Start and Stop.
-	if (type != REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE && type != REDSHIFT_LIGHT_TYPE_PHYSICALSUN)
+	if (type != REDSHIFT_LIGHT_TYPE_PHYSICAL_INFINITE && !ies)
 	{
 		const maxon::Int32 decay = GetIntParameter(light, REDSHIFT_LIGHT_PHYSICAL_DECAYTYPE, REDSHIFT_LIGHT_DECAYTYPE_INVERSE_SQUARE);
 		if (decay == REDSHIFT_LIGHT_DECAYTYPE_NONE)
@@ -713,6 +734,37 @@ static maxon::Bool TranslateRedshiftLight(const cinema::BaseObject* light, const
 	return true;
 }
 
+// What of a standard light has no translation, named once per light: every setting here that is not at its default changes the
+// Standard renderer's picture. (Shadow settings count only while the light has a shadow there.)
+static void NameStandardLightLimits(const cinema::BaseObject* light, maxon::Int32 type, SceneWriter* writer)
+{
+	if (!writer)
+		return;
+	maxon::String left;
+	const auto note = [&left](maxon::Bool differs, const maxon::Char* what)
+	{
+		if (differs)
+			left += left.IsEmpty() ? maxon::String(what) : ", "_s + maxon::String(what);
+	};
+	note(!GetBoolParameter(light, LIGHT_DETAILS_DIFFUSE, true), "\"Diffuse\" switched off");
+	note(!GetBoolParameter(light, LIGHT_DETAILS_SPECULAR, true), "\"Specular\" switched off");
+	note(GetBoolParameter(light, LIGHT_DETAILS_SHADOWCASTER, false), "\"Shadow Caster\"");
+	note(GetBoolParameter(light, LIGHT_DETAILS_NEARCLIP, false), "\"Use Near Clipping\"");
+	note(GetBoolParameter(light, LIGHT_DETAILS_FARCLIP, false), "\"Use Far Clipping\"");
+	note(GetIntParameter(light, LIGHT_VLTYPE, LIGHT_VLTYPE_NONE) != LIGHT_VLTYPE_NONE, "\"Visible Light\"");
+	note(GetIntParameter(light, LIGHT_NOISETYPE, LIGHT_NOISETYPE_NONE) != LIGHT_NOISETYPE_NONE, "\"Noise\"");
+	if (GetIntParameter(light, LIGHT_SHADOWTYPE, LIGHT_SHADOWTYPE_NONE) != LIGHT_SHADOWTYPE_NONE)
+	{
+		note(maxon::Abs(GetFloatParameter(light, LIGHT_SHADOW_DENSITY, 1.0) - 1.0) > 1e-4, "\"Shadow Density\"");
+		note(GetVectorParameter(light, LIGHT_SHADOW_COLOR, cinema::Vector(0.0)).GetLength() > 1e-4, "\"Shadow Color\"");
+	}
+	note(type == LIGHT_TYPE_AREA && GetBoolParameter(light, LIGHT_AREADETAILS_SHOWINRENDER, false), "\"Show in Render\"");
+	if (left.IsPopulated())
+		writer->Warn(FormatString("Light \"@\": not translated: @; it renders without.", light->GetName(), left));
+	if (GetBoolParameter(light, LIGHT_TEMPERATURE, false))
+		writer->Warn(FormatString("Light \"@\": \"Use Temperature\" is on; its Color Temperature is not read, the light has the colour its Color holds.", light->GetName()));
+}
+
 // A standard light (light_export.h, TranslateLight).
 static maxon::Bool TranslateStandardLight(const cinema::BaseObject* light, const Coords& coords, const DocumentColors& colors, maxon::Float64 multiplier,
 	BlenderLight& out, SceneWriter* writer)
@@ -729,12 +781,14 @@ static maxon::Bool TranslateStandardLight(const cinema::BaseObject* light, const
 	maxon::Bool photometric = false;
 	const maxon::Float64 lit = GetFloatParameter(light, LIGHT_BRIGHTNESS, 1.0) * PhotometricFactor(light, photometric, writer);
 	const maxon::Float64 brightness = lit * multiplier;
+	if (lit < 0.0)
+		Warn(writer, FormatString("Light \"@\": a negative Intensity (a light that darkens) is not translated; the light is left out.", light->GetName()));
 	if (brightness <= 0.0)
 		return false;
 	out.color = colors.Input(GetVectorParameter(light, LIGHT_COLOR, cinema::Vector(1.0)));
 	// Every standard light casts shadows, also with "Shadow" set to None (Cinema 4D's default, under
-	// which the Standard renderer casts none): the maintainer's decision. A Cycles
-	// Light tag's Settings tab turns them off (ExportLight). The shadow type decides how soft they are
+	// which the Standard renderer casts none), on purpose (docs/reference/c4d-sdk.md, "Shadows of Cinema 4D's lights"). A
+	// Cycles Light tag's Settings tab turns them off (ExportLight). The shadow type decides how soft they are
 	// (ApplyShadowSoftness): None and Raytraced (Hard) sharp, Area and Shadow Maps (Soft) through the
 	// light's size; an area light keeps its own size whatever the type.
 	out.useShadow = true;
@@ -743,6 +797,7 @@ static maxon::Bool TranslateStandardLight(const cinema::BaseObject* light, const
 	const maxon::Float64 radius = maxon::Max(coords.Length(GetFloatParameter(light, LIGHT_DETAILS_OUTERDISTANCE, 500.0)), 1e-4);
 
 	const maxon::Int32 type = GetIntParameter(light, LIGHT_TYPE, LIGHT_TYPE_OMNI);
+	NameStandardLightLimits(light, type, writer);
 	BLENDERLIGHT kind = BLENDERLIGHT::POINT;
 	switch (type)
 	{
@@ -803,6 +858,8 @@ static maxon::Bool TranslateStandardLight(const cinema::BaseObject* light, const
 		{
 			const maxon::Float64 outer = maxon::ClampValue(GetFloatParameter(light, LIGHT_DETAILS_OUTERANGLE, maxon::PI / 6.0), MIN_SPOT_SIZE, MAX_SPOT_SIZE);
 			const maxon::Float64 inner = GetFloatParameter(light, LIGHT_DETAILS_INNERANGLE, 0.0);
+			if (inner > 0.0 && !GetBoolParameter(light, LIGHT_DETAILS_INNERCONE, true))
+				Warn(writer, FormatString("Light \"@\": \"Use Inner\" switched off is not translated; the spot is evenly bright up to its Inner Angle.", light->GetName()));
 			out.energy = brightness * POINT_POWER * reference * reference;
 			out.radius = 0.0;
 			out.spotSize = outer;
@@ -812,6 +869,8 @@ static maxon::Bool TranslateStandardLight(const cinema::BaseObject* light, const
 		}
 		case BLENDERLIGHT::AREA:
 		{
+			// (Measured: Cinema 4D's area light is as bright on the side it faces away from.)
+			Warn(writer, FormatString("Light \"@\": Cinema 4D's area light shines to both sides; it is rendered shining to the side it faces only.", light->GetName()));
 			out.energy = brightness * AREA_POWER * reference * reference;
 			out.size = sizeX;
 			out.sizeY = sizeY;
@@ -978,8 +1037,10 @@ void WriteLight(SceneWriter& writer, const Coords& coords, const cinema::Matrix&
 		json.Float("shadow_maximum_resolution", light.shadowResolution);
 		if (light.type != BLENDERLIGHT::SUN)
 		{
-			json.Bool("use_custom_distance", light.useCustomDistance);
-			json.Float("cutoff_distance", light.customDistance);
+			// The tag's own custom distance, or while that is off the one a translated falloff ends at (its energy counts on it).
+			const maxon::Bool falloffEnds = !light.useCustomDistance && light.eeveeCutoff > 0.0;
+			json.Bool("use_custom_distance", light.useCustomDistance || falloffEnds);
+			json.Float("cutoff_distance", falloffEnds ? light.eeveeCutoff : light.customDistance);
 			json.Bool("use_absolute_resolution", light.shadowAbsolute);
 		}
 	}

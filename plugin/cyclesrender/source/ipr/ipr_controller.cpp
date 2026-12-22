@@ -6,8 +6,10 @@
 // send: SyncScene() after a change of the document, FollowRedraw() after a redraw, SyncCamera() and
 // SyncSize() on every tick. Then "a change in progress": the gate of the change counters and the steps
 // that send what moved alone (FollowStep, SyncAlone), and last the results the window reads. Nothing
-// here waits for Blender: requests are posted to the worker thread (ipr_worker.h), and frames come back
-// through shared memory (session/frame_watcher.h).
+// here waits for a reply of Blender: requests are posted to the worker thread (ipr_worker.h), and frames
+// come back through shared memory (session/frame_watcher.h). Two calls can hold the main thread up for a
+// limited time: Start(), when the version of a Blender chosen anew has to be asked for (GetBlenderProblem,
+// prefs/settings.h), and what deletes the worker (RestartBlender, the destructor).
 
 #include "c4d.h"
 
@@ -100,6 +102,17 @@ static const maxon::Float64 SETTLE_SECONDS = 0.25;
 // change is in progress".
 static const maxon::Float64 MESH_STEP_FREE_MILLISECONDS = 4.0;
 static const maxon::Float64 MESH_STEP_QUIET_FACTOR = 3.0;
+
+// How long a request may wait for Blender's reply before the window says so (GetWaitingText). A healthy Blender
+// answers most requests in milliseconds, but a heavy scene may keep it busy for long: the text gives the time, no verdict.
+static const maxon::Float64 WAITING_SECONDS = 30.0;
+
+// Seconds of a clock that only goes forward, for measuring intervals: platform::UnixTime() jumps when the
+// computer's clock is set, and an interval begun before would not end. Only differences mean anything.
+static maxon::Float64 SteadySeconds()
+{
+	return maxon::TimeValue::GetTime().GetSeconds();
+}
 
 // The one controller: written on the main thread (Get, Free), read there and, through
 // FollowEvaluation(), on a thread that evaluates the document.
@@ -273,6 +286,22 @@ void IprController::PostPass()
 	_worker->PostRequest(request);
 }
 
+void IprController::PostStop()
+{
+	PostSimple("view_stop");
+	if (!_worker)
+		return;
+	// Without the task (no memory for it) Blender keeps the scene until the next start sends another.
+	iferr (IprTask* const clear = NewObj(IprTask))
+		return;
+	clear->kind = IprTask::KIND::SCENE;
+	iferr (clear->scene = NewObj(SceneWriter, true))
+	{
+		// Without it the task does nothing.
+	}
+	_worker->Post(clear);
+}
+
 void IprController::Fail(const maxon::String& message)
 {
 	if (!cinema::GeIsMainThread())
@@ -281,6 +310,10 @@ void IprController::Fail(const maxon::String& message)
 		_deferredFailure = message;
 		return;
 	}
+	// After an error on this side (the export) Blender is still there and would go on rendering unseen. (When
+	// Blender is what failed, the worker has no session any more and drops these.)
+	if (_viewStarted)
+		PostStop();
 	_state = IPRSTATE::FAILED;
 	_message = message;
 	_viewStarted = false;
@@ -354,7 +387,10 @@ void IprController::Start()
 	_reportedWarnings.Reset();
 
 	iferr (IprTask* const open = NewObj(IprTask))
+	{
+		Fail(err.GetMessage());
 		return;
+	}
 	open->kind = IprTask::KIND::OPEN;
 	_worker->Post(open);
 
@@ -393,19 +429,9 @@ void IprController::Stop()
 	const IprLocked held(_lock);
 	if (_state == IPRSTATE::STOPPED)
 		return;
-	if (_state != IPRSTATE::FAILED && _worker)
-	{
-		PostSimple("view_stop");
-		// Blender stays running for a quick next start, but gives the scene's memory back.
-		iferr (IprTask* const clear = NewObj(IprTask))
-			return;
-		clear->kind = IprTask::KIND::SCENE;
-		iferr (clear->scene = NewObj(SceneWriter, true))
-		{
-			// Without it the task does nothing.
-		}
-		_worker->Post(clear);
-	}
+	// (A failure has done this already, if Blender was still there: Fail.)
+	if (_state != IPRSTATE::FAILED)
+		PostStop();
 	_state = IPRSTATE::STOPPED;
 	_message = maxon::String();
 	_viewStarted = false;
@@ -615,7 +641,7 @@ void IprController::SetWindowSize(maxon::Int32 width, maxon::Int32 height)
 		return;
 	_windowWidth = width;
 	_windowHeight = height;
-	_windowSizeTime = platform::UnixTime();
+	_windowSizeTime = SteadySeconds();
 	_sizeDirty = true;
 }
 
@@ -646,7 +672,7 @@ void IprController::SetViewSize(maxon::Int32 width, maxon::Int32 height)
 	_viewHeight = height;
 	if (_place == IPRPLACE::VIEW)
 	{
-		_windowSizeTime = platform::UnixTime();
+		_windowSizeTime = SteadySeconds();
 		_sizeDirty = true;
 	}
 }
@@ -659,16 +685,40 @@ void IprController::SetViewScale(maxon::Float64 scale)
 	_windowSizeTime = 0.0;
 }
 
+void IprController::CloseReader()
+{
+	_readerToken = maxon::String();
+	_processId = 0;
+	_reader.Close();
+	if (_watcher)
+		_watcher->Watch(maxon::String());
+}
+
 void IprController::RestartBlender()
 {
 	const IprLocked held(_lock);
+	// (From inside an export, whose rest still needs the worker: Tick().)
+	if (_exporting)
+		return;
 	Stop();
 	if (!_worker)
 		return;
-	iferr (IprTask* const close = NewObj(IprTask))
-		return;
-	close->kind = IprTask::KIND::CLOSE;
-	_worker->Post(close);
+	ReportWarnings();
+	// The worker goes with its Blender, and the next Start() makes another. A task that asked Blender to quit would
+	// wait behind the very request a hung Blender does not answer; ending the thread is what reaches that wait. (It
+	// cannot be broken off for one request only: once C4DThread::TestBreak() has seen a break, TestDBreak() included,
+	// the SDK cancels the thread for good, c4d_thread.cpp.)
+	_worker->GiveUpBlender();
+	DeleteObj(_worker);
+	CloseReader();
+	if (_export.state == IPREXPORT::RUNNING)
+	{
+		// Its answer went with the worker.
+		_export.state = IPREXPORT::FAILED;
+		_export.message = "The Blender file could not be exported: Blender was restarted."_s;
+		_export.finished = platform::UnixTime();
+		ApplicationOutput("Cycles Render IPR: the Blender file @ could not be exported: Blender was restarted.", _export.path);
+	}
 }
 
 void IprController::ShowBlenderWindow(maxon::Bool visible)
@@ -727,7 +777,7 @@ maxon::String IprController::ExportBlendFile(const maxon::String& path)
 	BlendExport what;
 	what.path = path;
 	iferr (DescribeDocumentForBlendFile(doc, _exportSettings.depthOfField,
-		_exportSettings.eevee && _exportSettings.blenderVersion < EEVEE_PANORAMA_VERSION, what))
+		_exportSettings.eevee && _exportSettings.blenderVersion < EEVEE_PANORAMA_VERSION, what, _autoFocusKnown ? _autoFocusDistance : -1.0))
 		return refuse(err.GetMessage());
 	what.names = &_blenderNames.Get();
 	JsonWriter request;
@@ -800,18 +850,18 @@ void IprController::KillBlenderForTest()
 void IprController::MarkSceneChanged()
 {
 	const IprLocked held(_lock);
-	_activityTime = platform::UnixTime();
+	_activityTime = SteadySeconds();
 	if (!_sceneDirty)
-		_dirtySince = _activityTime;
+		_dirtySince = platform::UnixTime();	// not SteadySeconds(): ArmLatency() compares it with the time a frame arrived
 	_sceneDirty = true;
 }
 
 void IprController::NoteRedraw()
 {
 	const IprLocked held(_lock);
-	_activityTime = platform::UnixTime();
+	_activityTime = SteadySeconds();
 	if (!_redrawn && !_sceneDirty)
-		_dirtySince = _activityTime;
+		_dirtySince = platform::UnixTime();
 	_redrawn = true;
 }
 
@@ -890,6 +940,8 @@ maxon::Result<void> IprController::SyncScene(maxon::Bool clear)
 	if (!doc)
 		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "There is no document to render."_s);
 	_document = doc;
+	// This export covers every change up to now; one reported while it runs asks for another.
+	_sceneDirty = false;
 	if (_resend)
 	{
 		clear = true;
@@ -1051,6 +1103,7 @@ void IprController::SyncSize(cinema::BaseDocument* doc)
 	// In a view (0.4.0): the view's size times the view's scale, the camera's picture fitted into it as the view
 	// fits it, so that the picture lies on the view's own drawing (measured: the selection outline on the rendered cube).
 	const maxon::Bool inView = _place == IPRPLACE::VIEW && _viewWidth > 0 && _viewHeight > 0;
+	maxon::Bool narrow = false;
 	const maxon::Bool fit = inView || (_fitWindow && _windowWidth > 0 && _windowHeight > 0);
 	if (inView)
 	{
@@ -1064,10 +1117,16 @@ void IprController::SyncSize(cinema::BaseDocument* doc)
 	}
 	else
 	{
-		width = maxon::ClampValue(maxon::Int32(maxon::Float64(width) * pixelAspect * _scale + 0.5), MIN_SIDE, MAX_SIDE);
-		height = maxon::ClampValue(maxon::Int32(maxon::Float64(height) * _scale + 0.5), MIN_SIDE, MAX_SIDE);
+		// A picture larger than the limit is reduced as a whole, so that it keeps its shape.
+		const maxon::Float64 exactWidth = maxon::Float64(width) * pixelAspect * _scale;
+		const maxon::Float64 exactHeight = maxon::Float64(height) * _scale;
+		const maxon::Float64 reduce = maxon::Min(1.0, maxon::Float64(MAX_SIDE) / maxon::Max(exactWidth, exactHeight));
+		// One so narrow that a side is below the lower limit is fitted into the larger image instead.
+		narrow = maxon::Min(exactWidth, exactHeight) * reduce + 0.5 < maxon::Float64(MIN_SIDE);
+		width = maxon::ClampValue(maxon::Int32(exactWidth * reduce + 0.5), MIN_SIDE, MAX_SIDE);
+		height = maxon::ClampValue(maxon::Int32(exactHeight * reduce + 0.5), MIN_SIDE, MAX_SIDE);
 	}
-	_framing = fit ? CameraFraming::Fit(width, height, _frameAspect) : CameraFraming::Full(width, height);
+	_framing = fit || narrow ? CameraFraming::Fit(width, height, _frameAspect) : CameraFraming::Full(width, height);
 
 	if (width != _width || height != _height)
 	{
@@ -1312,11 +1371,7 @@ void IprController::Tick()
 	}
 	else if (!_readerToken.IsEmpty())
 	{
-		_readerToken = maxon::String();
-		_processId = 0;
-		_reader.Close();
-		if (_watcher)
-			_watcher->Watch(maxon::String());
+		CloseReader();
 	}
 
 	FollowPriority();
@@ -1395,7 +1450,7 @@ void IprController::Tick()
 		iferr (FollowRedraw(doc))
 			Fail(err.GetMessage());
 	}
-	else if (_settlePending && platform::UnixTime() - _activityTime >= SETTLE_SECONDS)
+	else if (_settlePending && SteadySeconds() - _activityTime >= SETTLE_SECONDS)
 	{
 		if (_manual)
 		{
@@ -1419,6 +1474,15 @@ void IprController::Tick()
 					return;
 				}
 				_settlePending = alone == ALONE::POSTPONED;
+				if (alone == ALONE::WAITS)
+				{
+					// The lights go on while the scene waits for Reload.
+					iferr (SyncLights(doc))
+					{
+						Fail(err.GetMessage());
+						return;
+					}
+				}
 			}
 			iferr (SyncView(doc))
 				Fail(err.GetMessage());
@@ -1440,7 +1504,7 @@ void IprController::Tick()
 maxon::Result<void> IprController::SyncView(cinema::BaseDocument* doc)
 {
 	// The window got another size, or the menu asked for one: no need to look at the scene.
-	if (_sizeDirty && platform::UnixTime() - _windowSizeTime >= WINDOW_SIZE_SETTLE_SECONDS)
+	if (_sizeDirty && SteadySeconds() - _windowSizeTime >= WINDOW_SIZE_SETTLE_SECONDS)
 		SyncSize(doc);
 	return SyncCamera(doc);
 }
@@ -1452,9 +1516,10 @@ void IprController::FollowPriority()
 		_priorityProcess = 0;
 		return;
 	}
-	const maxon::Float64 now = platform::UnixTime();
-	if (_processId == _priorityProcess && now >= _priorityTime && now - _priorityTime < 1.0)
+	const maxon::Float64 now = SteadySeconds();
+	if (_processId == _priorityLooked && now - _priorityTime < 1.0)
 		return;
+	_priorityLooked = _processId;
 	_priorityTime = now;
 	const maxon::Int32 own = platform::GetOwnPriorityRank();
 	if (own < 0 || (_processId == _priorityProcess && own == _ownPriority))
@@ -1489,10 +1554,21 @@ maxon::String IprController::GetDeviceText() const
 	return FormatString("Cycles on CPU, @ threads @", info.threads, _askedDevice == CYCLES_DEVICE_CPU ? "(Render Settings)"_s : "(no GPU found)"_s);
 }
 
+maxon::String IprController::GetWaitingText() const
+{
+	if (!_worker || _state == IPRSTATE::STOPPED || _state == IPRSTATE::FAILED)
+		return maxon::String();
+	const maxon::Float64 waited = _worker->GetWaitingSeconds();
+	if (waited < WAITING_SECONDS)
+		return maxon::String();
+	return FormatString("Blender has not answered for @ seconds. Options > Restart Blender starts a new one.", maxon::Int(waited));
+}
+
 maxon::Result<maxon::String> IprController::VerifySync()
 {
 	iferr_scope;
 	const IprLocked held(_lock);
+	const Exporting exporting(_exporting);
 	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
 	if (!doc || doc != _document)
 		return "{\"problem\":\"the IPR holds another document or none\"}"_s;
@@ -1639,7 +1715,13 @@ maxon::Result<void> IprController::SyncLights(cinema::BaseDocument* doc)
 		ArmLatency(0.0);
 	}
 	if (lost)
-		MarkSceneChanged();
+	{
+		// (In the manual mode the scene waits for Reload; marked as changed, every tick would look at it again.)
+		if (_manual)
+			_refreshWaiting = true;
+		else
+			MarkSceneChanged();
+	}
 	return maxon::OK;
 }
 
@@ -1937,13 +2019,13 @@ maxon::Result<void> IprController::TakeNotes(SceneExporter& exporter, const maxo
 void IprController::SetMeshQuietForTest(maxon::Float64 seconds)
 {
 	const IprLocked held(_lock);
-	_meshQuietUntil = seconds > 0.0 ? platform::UnixTime() + seconds : 0.0;
+	_meshQuietUntil = seconds > 0.0 ? SteadySeconds() + seconds : 0.0;
 }
 
 maxon::Float64 IprController::GetMeshQuietMilliseconds() const
 {
 	const IprLocked held(_lock);
-	return maxon::Max(0.0, _meshQuietUntil - platform::UnixTime()) * 1000.0;
+	return maxon::Max(0.0, _meshQuietUntil - SteadySeconds()) * 1000.0;
 }
 
 IprController::ALONE IprController::Whole(WHOLE why)
@@ -2210,7 +2292,7 @@ maxon::Result<IprController::ALONE> IprController::SyncAlone(cinema::BaseDocumen
 		// Collecting reads caches and exports meshes: not while another thread may be evaluating the document,
 		// and not again right after a step that took long (the newest state goes with a later step, or with
 		// the whole export at the end).
-		if (!cachesReadable || platform::UnixTime() < _meshQuietUntil)
+		if (!cachesReadable || SteadySeconds() < _meshQuietUntil)
 		{
 			++_postponedCount;
 			TraceIpr("postponed", cachesReadable ? 0.0 : 1.0);
@@ -2368,7 +2450,7 @@ maxon::Result<IprController::ALONE> IprController::SyncAlone(cinema::BaseDocumen
 		TraceIpr("alone_meshes", maxon::Float64(_lastAloneMeshes));
 		// The guard: a step that collected and took longer than MESH_STEP_FREE_MILLISECONDS is followed by
 		// MESH_STEP_QUIET_FACTOR times its length without one.
-		_meshQuietUntil = _lastAloneMilliseconds > MESH_STEP_FREE_MILLISECONDS ? platform::UnixTime() + _lastAloneMilliseconds * MESH_STEP_QUIET_FACTOR / 1000.0 : 0.0;
+		_meshQuietUntil = _lastAloneMilliseconds > MESH_STEP_FREE_MILLISECONDS ? SteadySeconds() + _lastAloneMilliseconds * MESH_STEP_QUIET_FACTOR / 1000.0 : 0.0;
 	}
 	if (changes > 0)
 	{
@@ -2430,7 +2512,7 @@ maxon::Bool IprController::FollowEvaluated(cinema::BaseDocument* doc, maxon::Boo
 
 void IprController::FollowDocument(cinema::BaseDocument* doc, maxon::Bool allowWhole, maxon::Bool cachesReadable)
 {
-	_activityTime = platform::UnixTime();
+	_activityTime = SteadySeconds();
 	if (_sceneDirty && allowWhole)
 	{
 		// A whole export is due anyway (an edit before this step).
@@ -2514,6 +2596,11 @@ maxon::Result<void> IprController::FollowRedraw(cinema::BaseDocument* doc)
 		const ALONE alone = SyncAlone(doc, counters, true) iferr_return;
 		_wholeNeeded = alone == ALONE::NO;
 		// (Postponed: the next redraw, or the settle export, brings it.)
+		if (alone == ALONE::WAITS)
+		{
+			// The manual mode, and the step sent nothing: the lights go on while the scene waits for Reload.
+			SyncLights(doc) iferr_return;
+		}
 		if (alone != ALONE::NO)
 			return SyncView(doc);
 	}

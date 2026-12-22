@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The plugin's submenu of the Extensions menu (plugin_menu.h).
+// The plugin's three menus: in the Extensions menu, the main menu bar and the views' menu bars (plugin_menu.h).
 
 #include "c4d.h"
 #include "c4d_resource.h"

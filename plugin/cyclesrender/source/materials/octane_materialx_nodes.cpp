@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// The MaterialX texture nodes of Octane (octane_nodes.h, OctaneShaders::MaterialXTexture; 0.4.0): generic Octane Shaders of a
+// The MaterialX texture nodes of Octane (octane_nodes.h, OctaneShaders::MaterialXTexture): generic Octane Shaders of a
 // node type (scene/octane_ids.h, MXT_*), their inputs by pin id (octane_pins.h). Octane computes them as MaterialX defines them
-// (measured: of 67 value cases every one renders the definition's number within 0.001), so each kind is the definition written in
+// (measured: 80 value cases, each within 0.001 of Octane but for sampling), so each kind is the definition written in
 // the walker's values: linear Rec.709 numbers, a float a grey, a vector2 (x, y, 0), constants folded. Reading order: the node's
 // inputs, the small helpers, then the kinds by group: the arithmetic table, shaping (clamp, remap, range, smoothstep), channels and
 // colours, compositing, conditionals, coordinates and placement, constants and images, ramps, noises, the roughness helpers, and
-// the dispatch. 95 of Octane's 145 kinds are translated; the others are named. The measurements: docs/reference/c4d-sdk.md,
-// "Octane", "MaterialX Surface" (the test `octane_materialx` of the local suite).
+// the dispatch. 92 of Octane's 145 kinds are read (normalmap in a BSDF node's Normal pin only); the others are named. The
+// measurements: docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface".
 
 #include "c4d.h"
 
@@ -19,8 +19,11 @@
 namespace cyclesrender
 {
 
+namespace
+{
+
 // One row of the arithmetic: the MaterialX node, Blender's operation, how many inputs, and whether Blender's Vector Math has the
-// operation (else the Math node, per component).
+// operation (else the Math node, per component). Modulo is composed of others (Arithmetic).
 struct MxMath
 {
 	maxon::Int32 type;
@@ -30,12 +33,14 @@ struct MxMath
 	maxon::Float64 second;   // MaterialX's default of the second input
 };
 
-static const MxMath MX_MATH[] = {
+const MxMath MX_MATH[] = {
 	{ MXT_ADD, "ADD", 2, true, 0.0 }, { MXT_SUBTRACT, "SUBTRACT", 2, true, 0.0 }, { MXT_MULTIPLY, "MULTIPLY", 2, true, 1.0 }, { MXT_DIVIDE, "DIVIDE", 2, true, 1.0 },
 	{ MXT_MODULO, "MODULO", 2, true, 1.0 }, { MXT_POWER, "POWER", 2, true, 1.0 }, { MXT_MIN, "MINIMUM", 2, true, 0.0 }, { MXT_MAX, "MAXIMUM", 2, true, 0.0 },
 	{ MXT_ABSVAL, "ABSOLUTE", 1, true, 0.0 }, { MXT_SIGN, "SIGN", 1, true, 0.0 }, { MXT_FLOOR, "FLOOR", 1, true, 0.0 }, { MXT_CEIL, "CEIL", 1, true, 0.0 },
 	{ MXT_FRACT, "FRACTION", 1, true, 0.0 }, { MXT_SIN, "SINE", 1, true, 0.0 }, { MXT_COS, "COSINE", 1, true, 0.0 }, { MXT_TAN, "TANGENT", 1, true, 0.0 },
 	{ MXT_ROUND, "ROUND", 1, false, 0.0 }, { MXT_ASIN, "ARCSINE", 1, false, 0.0 }, { MXT_ACOS, "ARCCOSINE", 1, false, 0.0 }, { MXT_EXP, "EXPONENT", 1, false, 0.0 } };
+
+} // namespace
 
 // Linear Rec.709 from ACEScg and from ACES2065-1 (Bradford-adapted, as Blender's configuration converts them): the columns.
 static const cinema::Vector ACESCG_TO_REC709[3] = { cinema::Vector(1.7050510, -0.1302564, -0.0240034), cinema::Vector(-0.6217921, 1.1408048, -0.1289690),
@@ -73,6 +78,7 @@ private:
 	maxon::Result<Value> Second(maxon::Int32 pin, maxon::Float64 fallback);
 	maxon::Float64 Constant(maxon::Int32 pin, maxon::Float64 fallback, const maxon::Char* what);
 	Value NotTranslated();
+	void NameAlpha();
 
 	// --- helpers
 	maxon::Result<Value> Each(const maxon::Char* operation, const Value& a, const Value& b = Value());
@@ -191,6 +197,29 @@ OctaneValue MaterialXNode::NotTranslated()
 	return Value();
 }
 
+// Names a premult or unpremult whose input has an alpha: its own fourth number, or a MaterialX node with four numbers linked in (by
+// its input or output type, or a combine that makes a fourth). Any other input has the alpha 1, which changes nothing.
+void MaterialXNode::NameAlpha()
+{
+	maxon::Bool alpha = false;
+	if (cinema::BaseShader* const linked = _pins.Link(MXP_IN))
+	{
+		const maxon::Int32 type = Pins::GenericType(linked);
+		const Pins from(_shaders, linked);
+		const maxon::Int32 input = from.Attribute(OCTANE_ATTRIBUTE_INPUT_TYPE, 0);
+		const maxon::Int32 output = from.Attribute(OCTANE_ATTRIBUTE_OUTPUT_TYPE, input);
+		alpha = type != 0 && (output == OCTANE_MX_TYPE_COLOR4 || output == OCTANE_MX_TYPE_VECTOR4 || type == MXT_COMBINE4 || type == MXT_COMBINE2_COLOR3FLOAT ||
+			type == MXT_COMBINE2_VECTOR3FLOAT || type == MXT_COMBINE2_VECTOR2VECTOR2);
+	}
+	else
+	{
+		maxon::Float64 numbers[4];
+		alpha = _pins.Vector4(MXP_IN, numbers) && numbers[3] != 1.0;
+	}
+	if (alpha)
+		_shaders.NotTranslated(FormatString("the alpha of a premult or unpremult node in @ is not translated; the colour is used as it is.", _channel));
+}
+
 //----------------------------------------------------------------------------------------
 // Helpers
 //----------------------------------------------------------------------------------------
@@ -301,7 +330,9 @@ cinema::Vector MaterialXNode::FromSpace(const cinema::Vector& value, maxon::Int3
 //----------------------------------------------------------------------------------------
 
 // Per component and not clamped, on greys and colours alike (measured: add, subtract, multiply (also colour x float), divide,
-// modulo, absval, floor, fract, sin (radians), power, min, max; the others by their definitions).
+// modulo, absval, floor, fract, sin (radians), power, min, max; the others by their definitions). MaterialX's modulo has the sign of
+// the second input (a - b floor(a / b): -0.25 modulo 1 is 0.75), Blender's Vector Math that of the first: so it is written as b times
+// the fraction of a / b, the same number, and 0 where b is 0, as Blender's.
 maxon::Result<OctaneValue> MaterialXNode::Arithmetic(const MxMath& row)
 {
 	iferr_scope;
@@ -311,6 +342,12 @@ maxon::Result<OctaneValue> MaterialXNode::Arithmetic(const MxMath& row)
 	if (!unary)
 	{
 		b = Second(MXP_IN2, row.second) iferr_return;
+	}
+	if (row.type == MXT_MODULO)
+	{
+		const Value ratio = _shaders.VectorMath("DIVIDE", a, b) iferr_return;
+		const Value fraction = _shaders.VectorMath("FRACTION", ratio, Value()) iferr_return;
+		return _shaders.VectorMath("MULTIPLY", b, fraction);
 	}
 	if (row.vector)
 		return _shaders.VectorMath(row.operation, a, b);
@@ -499,6 +536,8 @@ maxon::Result<OctaneValue> MaterialXNode::Channels()
 		case MXT_UNPREMULT:
 			// The three numbers as they are: a float is a grey and a vector2 (x, y, 0) already (measured for convert), a fourth number
 			// (an alpha) is not carried.
+			if (_type == MXT_PREMULT || _type == MXT_UNPREMULT)
+				NameAlpha();
 			return In(_type == MXT_COMBINE2_VECTOR3FLOAT || _type == MXT_COMBINE2_COLOR3FLOAT ? MXP_IN1 : MXP_IN, 0.0);
 		case MXT_EXTRACT2:
 		case MXT_EXTRACT3:
@@ -566,7 +605,7 @@ maxon::Result<OctaneValue> MaterialXNode::Colors()
 		}
 		default: break;
 	}
-	return ColorCorrect();
+	return NotTranslated();
 }
 
 // colorcorrect in MaterialX's order: hue (in turns, through HSV), saturation (as saturate), gamma (x^(1 / gamma)), lift
@@ -624,7 +663,8 @@ maxon::Result<OctaneValue> MaterialXNode::ColorCorrect()
 
 // The compositing nodes (fg, bg, mix), their mix the part of the effect taken (measured on plus: 0.5 of it): plus bg + mix fg,
 // minus bg - mix fg, difference |bg - fg|, screen 1 - (1 - fg)(1 - bg) (these measured); overlay (it switches on bg: measured),
-// burn and dodge as Blender's Mix node blends them with bg as its first colour.
+// burn and dodge as Blender's Mix node blends them with bg as its first colour, at a factor of 1: their mix is outside the formula
+// too (mix x blend + (1 - mix) x bg, MaterialX's definition), where Blender's factor is inside it. Blender holds the blend to 0..1.
 maxon::Result<OctaneValue> MaterialXNode::Compositing()
 {
 	iferr_scope;
@@ -659,8 +699,10 @@ maxon::Result<OctaneValue> MaterialXNode::Compositing()
 	_graph.SetProperty(mix, "data_type", "RGBA"_s);
 	_graph.SetProperty(mix, "blend_type", _type == MXT_OVERLAY ? "OVERLAY"_s : (_type == MXT_BURN ? "BURN"_s : "DODGE"_s));
 	_graph.SetProperty(mix, "clamp_factor", false);
-	_graph.SetInput(mix, "Factor_Float", amount.value.x);
-	if (!amount.IsConstant())
+	// Overlay is linear in the factor, so it stays inside; burn and dodge are not.
+	const maxon::Bool outside = _type != MXT_OVERLAY;
+	_graph.SetInput(mix, "Factor_Float", outside ? 1.0 : amount.value.x);
+	if (!outside && !amount.IsConstant())
 	{
 		_graph.Link(amount.out, mix, "Factor_Float") iferr_return;
 	}
@@ -674,7 +716,10 @@ maxon::Result<OctaneValue> MaterialXNode::Compositing()
 	{
 		_graph.Link(fg.out, mix, "B_Color") iferr_return;
 	}
-	return Value::Of(NodeOutput { mix, "Result_Color"_s });
+	const Value blended = Value::Of(NodeOutput { mix, "Result_Color"_s });
+	if (outside)
+		return _shaders.Lerp(amount, bg, blended);
+	return blended;
 }
 
 // ifgreater (value1 > value2: in1, else in2), ifgreatereq, ifequal, and switch (which 0 is in1, 1 in2, ...: a constant index).
@@ -716,14 +761,19 @@ maxon::Result<OctaneValue> MaterialXNode::Conditionals()
 
 // texcoord: (u, v, 0) with v up (measured: (0, 0) at the picture's lower left on a plane seen from its front), on the texture tag's
 // projection, offset and tiles as every Octane texture (the tag's tiles with a MaterialX image: tested), or what a Triplanar above
-// gives.
+// gives. A box projection gives the point in space, which only an image can take: the UV map then, as for Checks.
 maxon::Result<OctaneValue> MaterialXNode::Uv()
 {
 	iferr_scope;
 	maxon::Bool box = false;
 	maxon::Bool clip = false;
 	NodeOutput uv = _shaders.Placement(_node, NOTOK, NOTOK, _walk, box, clip) iferr_return;
-	if (!uv.IsValid())
+	if (box)
+		_shaders.NotTranslated(FormatString("the texture coordinates of a MaterialX node in @ on a box projection are not translated; they are the UV map's.", _channel));
+	else if (clip)
+		_shaders.NotTranslated(FormatString("the texture tag's \"Tile\" off is not translated for the texture coordinates of a MaterialX node in @; they go on outside the one copy.",
+			_channel));
+	if (!uv.IsValid() || box)
 	{
 		const maxon::Int coordinates = _graph.Add("ShaderNodeTexCoord") iferr_return;
 		uv = NodeOutput { coordinates, "UV"_s };
@@ -1149,8 +1199,9 @@ maxon::Result<OctaneValue> MaterialXNode::Read()
 		case MXT_COMBINE2_VECTOR3FLOAT: case MXT_COMBINE2_COLOR3FLOAT: case MXT_CONVERT: case MXT_PREMULT: case MXT_UNPREMULT:
 		case MXT_EXTRACT2: case MXT_EXTRACT3: case MXT_EXTRACT4: case MXT_NORMALIZE: case MXT_MAGNITUDE: case MXT_DOTPRODUCT:
 		case MXT_CROSSPRODUCT: case MXT_DISTANCE: case MXT_LUMINANCE: case MXT_SATURATE: case MXT_RGBTOHSV: case MXT_HSVTORGB:
-		case MXT_HSVADJUST: case MXT_COLORCORRECT:
+		case MXT_HSVADJUST:
 			return Channels();
+		case MXT_COLORCORRECT: return ColorCorrect();
 		case MXT_PLUS: case MXT_MINUS: case MXT_DIFFERENCE: case MXT_SCREEN: case MXT_OVERLAY: case MXT_BURN: case MXT_DODGE:
 			return Compositing();
 		case MXT_IFGREATER: case MXT_IFGREATEREQ: case MXT_IFEQUAL: case MXT_SWITCH:

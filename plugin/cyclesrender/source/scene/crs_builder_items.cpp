@@ -81,6 +81,10 @@ maxon::Result<void> CrsBuilder::LightItem(maxon::Int item)
 
 	const maxon::String type = Text(item, "type");
 	const maxon::Bool area = type == "AREA"_s;
+	if (type.IsPopulated() && !area && type != "SUN"_s && type != "SPOT"_s && type != "POINT"_s)
+	{
+		LeftOut(FormatString("The light \"@\": its type \"@\" is not known to this plugin; it is a point light.", NameOf(item), type)) iferr_return;
+	}
 	Set(op, CYCLESLIGHT_TYPE, type == "SUN"_s ? CYCLESLIGHT_TYPE_SUN : type == "SPOT"_s ? CYCLESLIGHT_TYPE_SPOT : area ? CYCLESLIGHT_TYPE_AREA : CYCLESLIGHT_TYPE_POINT);
 	Set(op, CYCLESLIGHT_ENERGY, Number(item, "energy", 10.0));
 	Set(op, CYCLESLIGHT_COLOR, Colour(Member(item, "color"), cinema::Vector(1.0)));
@@ -121,6 +125,10 @@ maxon::Result<void> CrsBuilder::LightItem(maxon::Int item)
 		const maxon::String shapeName = Text(item, "shape");
 		maxon::Int32 shape = shapeName == "RECTANGLE"_s ? CYCLESLIGHT_SHAPE_RECTANGLE : shapeName == "DISK"_s ? CYCLESLIGHT_SHAPE_DISK :
 			shapeName == "ELLIPSE"_s ? CYCLESLIGHT_SHAPE_ELLIPSE : CYCLESLIGHT_SHAPE_SQUARE;
+		if (shape == CYCLESLIGHT_SHAPE_SQUARE && shapeName.IsPopulated() && shapeName != "SQUARE"_s)
+		{
+			LeftOut(FormatString("The light \"@\": its shape \"@\" is not known to this plugin; it is a square.", NameOf(item), shapeName)) iferr_return;
+		}
 		const maxon::Float64 scaleX = AxisScale(m, 0);
 		const maxon::Float64 scaleY = AxisScale(m, 1);
 		const maxon::Float64 size = Number(item, "size", 1.0);
@@ -137,7 +145,7 @@ maxon::Result<void> CrsBuilder::LightItem(maxon::Int item)
 	if (_tree.Kind(cycles) == JsonTree::KIND::OBJECT)
 	{
 		if (Has(cycles, "max_bounces"))
-			Set(op, CYCLESLIGHT_MAX_BOUNCES, maxon::Int32(Number(cycles, "max_bounces")));
+			Set(op, CYCLESLIGHT_MAX_BOUNCES, IntIn(cycles, "max_bounces", 0, 1024, 1024));   // the parameter's own range
 		if (Has(cycles, "use_multiple_importance_sampling"))
 			Set(op, CYCLESLIGHT_MULTIPLE_IMPORTANCE, Switch(cycles, "use_multiple_importance_sampling", true));
 		if (Has(cycles, "is_caustics_light"))
@@ -179,7 +187,8 @@ maxon::Result<void> CrsBuilder::LightItem(maxon::Int item)
 }
 
 // The light's `linking` as the Cycles Light's own list. Its shadows follow that list here; a `shadow_linking` that says
-// something else is named.
+// something else is named. So is what the list means otherwise: a listed object counts with everything below it here
+// (scene_exporter.cpp, GetLightLinking), for itself alone in Blender.
 maxon::Result<void> CrsBuilder::LightLinking(const CrsPendingLinking& pending)
 {
 	iferr_scope;
@@ -190,20 +199,52 @@ maxon::Result<void> CrsBuilder::LightLinking(const CrsPendingLinking& pending)
 		cinema::GeData data(CUSTOMDATATYPE_INEXCLUDE_LIST, cinema::DEFAULTVALUE);
 		cinema::InExcludeData* const list = data.GetCustomDataTypeWritable<cinema::InExcludeData>();
 		maxon::Int missing = 0;
+		maxon::HashSet<cinema::BaseObject*> listed;
 		const maxon::Int objects = Member(linking, "objects");
 		for (maxon::Int entry = _tree.First(objects); list && entry != NOTOK; entry = _tree.Next(entry))
 		{
 			cinema::BaseObject** const found = _objects.FindValue(_tree.Text(entry));
 			if (found)
+			{
 				list->InsertObject(*found, 0);
+				listed.Insert(*found) iferr_return;
+			}
 			else
+			{
 				++missing;
+			}
 		}
-		Set(pending.light, CYCLESLIGHT_LINKING_MODE, Text(linking, "mode") == "INCLUDE"_s ? CYCLESLIGHT_LINKING_MODE_INCLUDE : CYCLESLIGHT_LINKING_MODE_EXCLUDE);
+		const maxon::String mode = Text(linking, "mode");
+		const maxon::Bool include = mode == "INCLUDE"_s;
+		if (!include && mode.IsPopulated() && mode != "EXCLUDE"_s)
+		{
+			LeftOut(FormatString("The light \"@\": the mode \"@\" of its light linking is not known to this plugin; its list excludes.", NameOf(item), mode)) iferr_return;
+		}
+		Set(pending.light, CYCLESLIGHT_LINKING_MODE, include ? CYCLESLIGHT_LINKING_MODE_INCLUDE : CYCLESLIGHT_LINKING_MODE_EXCLUDE);
 		Set(pending.light, CYCLESLIGHT_LINKING_LIST, data);
 		if (missing)
 		{
-			LeftOut(FormatString("The light \"@\": @ objects of its light linking were not built; they are not in its list.", NameOf(item), missing)) iferr_return;
+			LeftOut(FormatString(include && listed.IsEmpty() ? "The light \"@\": @ objects of its light linking were not built; its list is empty, and it lights everything."_s
+				: "The light \"@\": @ objects of its light linking were not built; they are not in its list."_s, NameOf(item), missing)) iferr_return;
+		}
+		// The objects below a listed one that the file does not list (nulls, lights and cameras take no light).
+		maxon::Int below = 0;
+		for (const auto& entry : _objects)
+		{
+			cinema::BaseObject* const op = entry.GetValue();
+			const maxon::Int32 type = op->GetType();
+			if (listed.IsEmpty() || type == Onull || type == Ocamera || type == ID_LIGHT_OBJECT || listed.Contains(op))
+				continue;
+			maxon::Bool under = false;
+			for (cinema::BaseObject* above = op->GetUp(); above && !under; above = above->GetUp())
+				under = listed.Contains(above);
+			if (under)
+				++below;
+		}
+		if (below)
+		{
+			LeftOut(FormatString("The light \"@\": its light linking names objects that have others below them; a list of Cinema 4D counts for those too, so @ more objects are @ "
+				"than in Blender.", NameOf(item), below, include ? "lit"_s : "left dark"_s)) iferr_return;
 		}
 	}
 	// What the shadows would follow without a shadow list: the light linking. Anything else has its place only on the
@@ -268,7 +309,7 @@ maxon::Result<void> CrsBuilder::CameraItem(maxon::Int item)
 			Set(tag, CYCLESCAMERA_DOF_ENABLE, true);
 			Set(tag, CYCLESCAMERA_DOF_FOCUS_DISTANCE, Number(dof, "focus_distance", 10.0) * _unitsPerMetre);
 			Set(tag, CYCLESCAMERA_DOF_FSTOP, Number(dof, "fstop", 2.8));
-			Set(tag, CYCLESCAMERA_DOF_BLADES, maxon::Int32(Number(dof, "blades", 0.0)));
+			Set(tag, CYCLESCAMERA_DOF_BLADES, IntIn(dof, "blades", 0, 16, 0));   // the parameter's own range
 			Set(tag, CYCLESCAMERA_DOF_ROTATION, Number(dof, "rotation", 0.0));
 			Set(tag, CYCLESCAMERA_DOF_RATIO, Number(dof, "ratio", 1.0));
 			Set(op, CAMERAOBJECT_TARGETDISTANCE, Number(dof, "focus_distance", 10.0) * _unitsPerMetre);
@@ -285,10 +326,18 @@ maxon::Result<void> CrsBuilder::CameraItem(maxon::Int item)
 			const maxon::Char* const types[] = { "EQUIRECTANGULAR", "EQUIANGULAR_CUBEMAP_FACE", "MIRRORBALL", "FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID",
 				"FISHEYE_LENS_POLYNOMIAL", "CENTRAL_CYLINDRICAL" };
 			const maxon::String panoramaType = Text(panorama, "panorama_type");
+			maxon::Bool known = panoramaType.IsEmpty();
 			for (maxon::Int32 i = 0; i < maxon::Int32(SIZEOF(types) / SIZEOF(types[0])); ++i)
 			{
 				if (panoramaType == maxon::String(types[i]))
+				{
 					Set(tag, CYCLESCAMERA_LENS_PANORAMA_TYPE, i);   // the tag's options are in this order (tcyclescamera.h)
+					known = true;
+				}
+			}
+			if (!known)
+			{
+				LeftOut(FormatString("The camera \"@\": its panorama type \"@\" is not known to this plugin; the Cycles Camera tag keeps its default.", NameOf(item), panoramaType)) iferr_return;
 			}
 			struct Field { const maxon::Char* key; maxon::Int32 id; };
 			const Field fields[] =
@@ -307,12 +356,16 @@ maxon::Result<void> CrsBuilder::CameraItem(maxon::Int item)
 					Set(tag, field.id, Number(panorama, field.key));
 			}
 		}
+		else if (type.IsPopulated() && type != "PERSP"_s)
+		{
+			LeftOut(FormatString("The camera \"@\": its lens type \"@\" is not carried; it is a perspective camera.", NameOf(item), type)) iferr_return;
+		}
 	}
 	if (Has(item, "motion"))
 	{
 		LeftOut(FormatString("The camera \"@\": its movement during the shutter is not carried; it stands still.", NameOf(item))) iferr_return;
 	}
-	if (Switch(item, "active", false))
+	if (Switch(item, "active", false) && _ownDocument)
 	{
 		cinema::BaseDraw* const view = _doc->GetRenderBaseDraw();
 		if (view)
@@ -324,7 +377,7 @@ maxon::Result<void> CrsBuilder::CameraItem(maxon::Int item)
 			LeftOut(FormatString("The camera \"@\" is the scene's camera, and the document has no view to set it in; choose it in the view by hand.", NameOf(item))) iferr_return;
 		}
 	}
-	return Count("cameras with a Cycles Camera tag");
+	return Count(tag ? "cameras with a Cycles Camera tag" : "cameras");
 }
 
 // ---- Materials and the world ----------------------------------------------------------------------------------------------
@@ -362,7 +415,14 @@ maxon::Result<void> CrsBuilder::GraphFrom(maxon::Int item, NodeGraph& graph)
 			}
 			const maxon::Int* const image = _images.FindValue(_tree.Text(p));
 			if (!image)
-				continue;   // the graph writer names a node without a picture
+			{
+				// (No id at all: a node without a picture in Blender too.)
+				if (_tree.Text(p).IsPopulated())
+				{
+					LeftOut(FormatString("\"@\": the picture of its node \"@\" is not in the file; the node names none.", NameOf(item), _tree.Text(_tree.Member(node, "name"_s)))) iferr_return;
+				}
+				continue;
+			}
 			const maxon::String path = ResolvePath(Text(*image, "path"));
 			const maxon::String id = _exporter->GetFileImageIdAs(path, Has(*image, "colorspace") ? Text(*image, "colorspace") : "sRGB"_s) iferr_return;
 			graph.SetProperty(index, name, id);
@@ -394,7 +454,11 @@ maxon::Result<void> CrsBuilder::GraphFrom(maxon::Int item, NodeGraph& graph)
 		const maxon::Int* const from = byName.FindValue(_tree.Text(_tree.Item(link, 0)));
 		const maxon::Int* const to = byName.FindValue(_tree.Text(_tree.Item(link, 2)));
 		if (!from || !to)
+		{
+			LeftOut(FormatString("\"@\": a wire from \"@\" to \"@\" is left out: the file has no node of that name in the graph.", NameOf(item), _tree.Text(_tree.Item(link, 0)),
+				_tree.Text(_tree.Item(link, 2)))) iferr_return;
 			continue;
+		}
 		const maxon::Int fromSocket = _tree.Item(link, 1);
 		const maxon::Int toSocket = _tree.Item(link, 3);
 		const NodeOutput output { *from, _tree.Text(fromSocket) };
@@ -418,7 +482,11 @@ maxon::Result<void> CrsBuilder::MaterialItem(maxon::Int item)
 		return LeftOut(FormatString("The material \"@\" is stored as Blender's own data (a native material), which a file of Blender's export does not write; it is left out.", NameOf(item)));
 	TranslatedMaterial translated;
 	translated.name = NameOf(item);
-	GraphFrom(item, translated.graph) iferr_return;
+	// One material that cannot be written is left out; it does not keep the rest of the file from being opened.
+	iferr (GraphFrom(item, translated.graph))
+	{
+		return LeftOut(FormatString("The material \"@\" could not be read and is left out (@).", translated.name, err.GetMessage()));
+	}
 	// The material's own settings (`props`) are settings of the Material Output in the node space.
 	maxon::BaseArray<maxon::BaseArray<maxon::Char>> names;
 	const maxon::Int props = Member(item, "props");
@@ -434,15 +502,21 @@ maxon::Result<void> CrsBuilder::MaterialItem(maxon::Int item)
 	CyclesGraphOptions options;
 	options.colors = _nodeColors;
 	ConvertReport report;
-	cinema::BaseMaterial* const material = WriteCyclesMaterial(*_exporter, translated, options, report) iferr_return;
+	maxon::Result<cinema::BaseMaterial*> written = WriteCyclesMaterial(*_exporter, translated, options, report);
+	if (written == maxon::FAILED)
+		return LeftOut(FormatString("The material \"@\" could not be written as Cycles nodes and is left out (@).", translated.name, written.GetError().GetMessage()));
+	cinema::BaseMaterial* const material = written.GetValue();
+	if (material)
+	{
+		_doc->InsertMaterial(material, _lastMaterial);
+		_lastMaterial = material;
+	}
 	for (const maxon::String& line : report.lines)
 	{
 		LeftOut(line) iferr_return;
 	}
 	if (!material)
 		return maxon::OK;   // the report said why
-	_doc->InsertMaterial(material, _lastMaterial);
-	_lastMaterial = material;
 	_materials.Insert(Text(item, "id"), material) iferr_return;
 	return Count("materials of Cycles nodes");
 }
@@ -455,36 +529,50 @@ maxon::Result<void> CrsBuilder::WorldItem(maxon::Int item)
 		return LeftOut("The file holds more than one world; the first one is built."_s);
 	TranslatedMaterial translated;
 	translated.name = Has(item, "name") ? Text(item, "name") : "World"_s;
-	GraphFrom(item, translated.graph) iferr_return;
-	CyclesGraphOptions options;
-	options.world = true;
-	options.colors = _nodeColors;
-	ConvertReport report;
-	cinema::BaseMaterial* const material = WriteCyclesMaterial(*_exporter, translated, options, report) iferr_return;
-	for (const maxon::String& line : report.lines)
-	{
-		LeftOut(line) iferr_return;
-	}
 	cinema::BaseObject* const op = cinema::BaseObject::Alloc(ID_ENVIRONMENT_OBJECT);
 	if (!op)
-	{
-		cinema::BaseMaterial* unused = material;
-		cinema::BaseMaterial::Free(unused);
 		return LeftOut("The world: a Cycles Environment could not be made; it is left out."_s);
-	}
 	op->SetName(translated.name);
 	_doc->InsertObject(op, nullptr, _lastTop);
 	_lastTop = op;
 	_hasWorld = true;
+	CyclesGraphOptions options;
+	options.world = true;
+	options.colors = _nodeColors;
+	ConvertReport report;
+	cinema::BaseMaterial* material = nullptr;
+	iferr (GraphFrom(item, translated.graph))
+	{
+		LeftOut(FormatString("The world could not be read; it is black (@).", err.GetMessage())) iferr_return;
+	}
+	else
+	{
+		maxon::Result<cinema::BaseMaterial*> written = WriteCyclesMaterial(*_exporter, translated, options, report);
+		if (written == maxon::FAILED)
+		{
+			LeftOut(FormatString("The world could not be written as Cycles nodes; it is black (@).", written.GetError().GetMessage())) iferr_return;
+		}
+		else
+		{
+			material = written.GetValue();
+		}
+	}
+	if (material)
+	{
+		_doc->InsertMaterial(material, _lastMaterial);
+		_lastMaterial = material;
+	}
+	for (const maxon::String& line : report.lines)
+	{
+		LeftOut(line) iferr_return;
+	}
 	if (!material)
 	{
-		// Nothing of the graph reaches the World Output: Blender renders such a world black.
+		// Nothing of the graph reaches the World Output: Blender renders such a world black. (Or it was not written, as said above.)
 		Set(op, CYCLESENV_TYPE, CYCLESENV_TYPE_COLOR);
 		Set(op, CYCLESENV_COLOR, cinema::Vector(0.0));
 		return Count("Cycles Environments");
 	}
-	_doc->InsertMaterial(material, _lastMaterial);
-	_lastMaterial = material;
 	Set(op, CYCLESENV_TYPE, CYCLESENV_TYPE_MATERIAL);
 	cinema::TextureTag* const tag = cinema::TextureTag::Alloc();
 	if (!tag)
@@ -511,9 +599,9 @@ maxon::Result<void> CrsBuilder::ColourManagement(maxon::Int settings)
 	if (asked.IsEmpty())
 		return maxon::OK;
 	Set(_doc, cinema::DOCUMENT_COLOR_MANAGEMENT, cinema::DOCUMENT_COLOR_MANAGEMENT_OCIO);
-	// The document's colours are in the render space already: without this mark Cinema 4D converts every colour of a
-	// document a loader hands it from the Preferences' import colour space into the render space (measured, 2027: a light's
-	// 0.9 came out as 0.787; docs/reference/c4d-sdk.md, "A scene loader").
+	// What is true of the document: its colours are in the render space already. The mark does not keep Cinema 4D 2025 and
+	// later from converting the colours of a document a loader hands it (measured: it changed nothing); the loader undoes that
+	// conversion itself (crs_loader.cpp, ImportColorUndo; docs/reference/c4d-sdk.md, "A scene loader").
 	Set(_doc, cinema::DOCUMENT_COLOR_MANAGEMENT_OCIO_CONVERTED, true);
 	_doc->UpdateOcioColorSpaces();
 	maxon::CString render, display, view, thumbnails;
@@ -619,11 +707,11 @@ maxon::Result<void> CrsBuilder::SettingValues(maxon::Int settings, cinema::BaseC
 		const JsonTree::KIND kind = _tree.Kind(value);
 		if (!simplify && path.StartsWith("render.simplify_"_s))
 			continue;
-		if (path == "render.fps"_s)
+		if (path == "render.fps"_s && kind == JsonTree::KIND::NUMBER)
 		{
 			fps = _tree.Number(value);
 		}
-		else if (path == "render.fps_base"_s)
+		else if (path == "render.fps_base"_s && kind == JsonTree::KIND::NUMBER)
 		{
 			fpsBase = _tree.Number(value);
 		}
@@ -633,8 +721,13 @@ maxon::Result<void> CrsBuilder::SettingValues(maxon::Int settings, cinema::BaseC
 		}
 		else
 		{
-			const SETTINGBYPATH done = SetRenderSettingByPath(data, path, kind == JsonTree::KIND::TEXT, _tree.Number(value), _tree.Text(value));
-			if (done == SETTINGBYPATH::REFUSED)
+			// A value of another kind (null, a list) is no number to set: for it only whether the page has the setting is asked.
+			// A number is held to what a whole setting can store; no setting of Blender's reaches that.
+			const maxon::Bool usable = kind == JsonTree::KIND::NUMBER || kind == JsonTree::KIND::SWITCH || kind == JsonTree::KIND::TEXT;
+			cinema::BaseContainer aside;
+			const SETTINGBYPATH done = SetRenderSettingByPath(usable ? data : aside, path, kind == JsonTree::KIND::TEXT,
+				maxon::ClampValue(_tree.Number(value), -2147483647.0, 2147483647.0), _tree.Text(value));
+			if (done == SETTINGBYPATH::REFUSED || (done == SETTINGBYPATH::SET && !usable))
 			{
 				LeftOut(FormatString("The render setting @ cannot be @ on the Cycles Render page; it keeps its default.", path, _tree.Source(value))) iferr_return;
 			}
@@ -650,7 +743,7 @@ maxon::Result<void> CrsBuilder::SettingValues(maxon::Int settings, cinema::BaseC
 		LeftOut(FormatString("@ of Blender's render settings have no place on the Cycles Render page and are left out: @.", unknownCount, unknown)) iferr_return;
 	}
 	const maxon::Float64 rate = fpsBase > 0.0 ? fps / fpsBase : fps;
-	const maxon::Int32 whole = maxon::Int32(maxon::Max(1.0, rate + 0.5));
+	const maxon::Int32 whole = maxon::Int32(maxon::ClampValue(rate + 0.5, 1.0, 32767.0));   // Blender's own largest rate
 	_doc->SetFps(whole);
 	if (maxon::Abs(rate - maxon::Float64(whole)) > 1e-6)
 	{
@@ -709,6 +802,10 @@ maxon::Result<void> CrsBuilder::Settings()
 	cinema::BaseContainer& data = post->GetDataInstanceRef();
 	const maxon::String engine = Text(settings, "engine");
 	data.SetInt32(CYCLES_ENGINE, engine == "EEVEE"_s ? CYCLES_ENGINE_EEVEE : CYCLES_ENGINE_CYCLES);
+	if (engine.IsPopulated() && engine != "EEVEE"_s && engine != "CYCLES"_s)
+	{
+		LeftOut(FormatString("The render engine \"@\" is not known to this plugin; the document renders with Cycles.", engine)) iferr_return;
+	}
 	SettingValues(settings, data) iferr_return;
 
 	if (_width > 0 && _height > 0)
@@ -720,7 +817,8 @@ maxon::Result<void> CrsBuilder::Settings()
 	}
 	if (Has(0, "frame"))
 	{
-		const cinema::BaseTime time(Number(0, "frame"), maxon::Float64(_doc->GetFps()));
+		// (Held to the frames Blender has.)
+		const cinema::BaseTime time(maxon::ClampValue(Number(0, "frame"), -1048574.0, 1048574.0), maxon::Float64(_doc->GetFps()));
 		_doc->SetTime(time);
 		Set(renderData, RDATA_FRAMERATE, maxon::Float64(_doc->GetFps()));
 		Set(renderData, RDATA_FRAMESEQUENCE, RDATA_FRAMESEQUENCE_CURRENTFRAME);

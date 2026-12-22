@@ -17,6 +17,9 @@ static const maxon::Float64 SH_C0 = 0.28209479177387814;
 static const maxon::Float64 ALPHA_SHOWN = 1.0 / 255.0;
 // How much of a .ply is read to find the end of its header.
 static const maxon::Int PLY_HEADER_LIMIT = 1 << 16;
+// The most that is unpacked of an .spz (512 MB, the places, opacities and colours of 41 million splats): the packed
+// size bounds nothing, a few megabytes of zeros unpack to gigabytes.
+static const maxon::Int64 SPZ_UNPACKED_LIMIT = maxon::Int64(512) << 20;
 
 SPLATFORMAT GetSplatFormat(const cinema::Filename& file)
 {
@@ -72,7 +75,8 @@ static maxon::Result<void> AddToSample(SplatSample& sample, const cinema::Vector
 	sample.points.Append(cinema::Vector32(maxon::Float32(place.x), maxon::Float32(place.y), maxon::Float32(place.z))) iferr_return;
 	for (maxon::Int channel = 0; channel < 3; ++channel)
 	{
-		sample.colors.Append(maxon::Float32(maxon::Clamp01(color[channel]))) iferr_return;
+		// (A colour that is no number is black: Clamp01 would hand it on to the viewport.)
+		sample.colors.Append(IsNumber(color[channel]) ? maxon::Float32(maxon::Clamp01(color[channel])) : 0.0f) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -246,6 +250,13 @@ static maxon::Bool ReadPlyHeader(cinema::BaseFile* file, PlyLayout& layout, maxo
 			}
 			iferr (elementCount = words[2].ToInt64())
 				elementCount = 0;
+			// Every element takes at least a byte: no file holds more of them than its length. (Tested here, so that the products
+			// with it below cannot overflow.)
+			if (elementCount < 0 || elementCount > length)
+			{
+				problem = "The .ply file is cut short."_s;
+				return false;
+			}
 			if (inVertex)
 				layout.count = elementCount;
 		}
@@ -307,7 +318,7 @@ static maxon::Bool ReadPlyHeader(cinema::BaseFile* file, PlyLayout& layout, maxo
 		problem = "The .ply file holds points, but no Gaussian splats (no f_dc_0 or no opacity)."_s;
 		return false;
 	}
-	if (layout.start + layout.count * layout.stride > length)
+	if (layout.start > length || layout.count > (length - layout.start) / layout.stride)
 	{
 		problem = "The .ply file is cut short."_s;
 		return false;
@@ -371,6 +382,26 @@ static maxon::Result<void> ReadSplat(cinema::BaseFile* file, maxon::Int limit, S
 
 // --- .spz ---------------------------------------------------------------------------------------------
 
+// Unpacks more of the stream @p packed into @p data, until it holds @p wanted bytes (or a little more) or the stream has
+// ended. @p position is how much of @p packed the decoder has taken so far, @p finished whether it said it is done.
+static maxon::Result<void> UnpackUntil(const maxon::StreamConversionRef& unpack, const maxon::BaseArray<maxon::Char>& packed, maxon::Int wanted,
+	maxon::Int& position, maxon::Bool& finished, maxon::BaseArray<maxon::Char>& data)
+{
+	iferr_scope;
+	static const maxon::Int STEP = 1 << 16;   // the hint ConvertAll() gives
+	while (!finished && data.GetCount() < wanted)
+	{
+		const maxon::Int before = data.GetCount();
+		const maxon::Block<const maxon::Char> rest(packed.GetFirst() + position, packed.GetCount() - position);
+		const maxon::Int used = unpack.Convert(rest, data, STEP, true, finished) iferr_return;
+		position += used;
+		// Neither taken nor given anything: a stream cut short, which would go on like this for ever.
+		if (used <= 0 && data.GetCount() == before)
+			break;
+	}
+	return maxon::OK;
+}
+
 // A gzip stream. Unpacked: a header of 16 bytes (the magic number "NGSP", the version, the number of splats, then
 // one byte each for the harmonics' degree, the fractional bits of a position and the flags, and one unused), the
 // positions (three signed 24 bit numbers per splat, a fixed point value with that many fractional bits), the
@@ -400,33 +431,55 @@ static maxon::Result<void> ReadSpz(cinema::BaseFile* file, maxon::Int limit, Spl
 		sample.problem = "The .spz file could not be unpacked."_s;
 		return maxon::OK;
 	}
-	iferr (unpack.ConvertAll(packed, data))
+	// The header first: it says how much there is to unpack.
+	maxon::Int position = 0;
+	maxon::Bool finished = false;
+	iferr (UnpackUntil(unpack, packed, HEADER, position, finished, data))
 	{
 		sample.problem = "The .spz file could not be unpacked."_s;
 		return maxon::OK;
 	}
-	packed.Reset();
-	const maxon::UChar* const bytes = reinterpret_cast<const maxon::UChar*>(data.GetFirst());
-	if (data.GetCount() < HEADER || Bits(bytes, 4, false) != 0x5053474e)
+	const maxon::UChar* const header = reinterpret_cast<const maxon::UChar*>(data.GetFirst());
+	if (data.GetCount() < HEADER || Bits(header, 4, false) != 0x5053474e)
 	{
 		sample.problem = "The file is not an .spz file."_s;
 		return maxon::OK;
 	}
-	const maxon::Int64 version = maxon::Int64(Bits(bytes + 4, 4, false));
-	sample.count = maxon::Int64(Bits(bytes + 8, 4, false));
-	sample.shDegree = maxon::Int32(maxon::Min(maxon::Int(bytes[12]), maxon::Int(3)));
-	const maxon::Int fractionalBits = bytes[13];
+	const maxon::Int64 version = maxon::Int64(Bits(header + 4, 4, false));
+	sample.count = maxon::Int64(Bits(header + 8, 4, false));
+	sample.shDegree = maxon::Int32(maxon::Min(maxon::Int(header[12]), maxon::Int(3)));
+	const maxon::Int fractionalBits = header[13];
 	if (version != 2 && version != 3)
 	{
 		sample.problem = FormatString("An .spz file of version @ is not read.", version);
 		return maxon::OK;
 	}
-	// Positions, opacities and colours: 9 + 1 + 3 bytes per splat.
-	if (sample.count <= 0 || HEADER + sample.count * 13 > data.GetCount())
+	// A position has 24 bits; a number no 64 bit shift takes is a damaged header.
+	if (fractionalBits > 62)
+	{
+		sample.problem = "The .spz file's header is damaged."_s;
+		return maxon::OK;
+	}
+	// Positions, opacities and colours: 9 + 1 + 3 bytes per splat. What lies behind them is not unpacked.
+	const maxon::Int64 needed = HEADER + sample.count * 13;
+	if (needed > SPZ_UNPACKED_LIMIT)
+	{
+		sample.problem = "The .spz file is too large to be shown as points."_s;
+		return maxon::OK;
+	}
+	iferr (UnpackUntil(unpack, packed, maxon::Int(needed), position, finished, data))
+	{
+		sample.problem = "The .spz file could not be unpacked."_s;
+		return maxon::OK;
+	}
+	packed.Reset();
+	if (sample.count <= 0 || needed > data.GetCount())
 	{
 		sample.problem = "The .spz file is cut short."_s;
 		return maxon::OK;
 	}
+	// (Asked for again: the array may have moved while it grew.)
+	const maxon::UChar* const bytes = reinterpret_cast<const maxon::UChar*>(data.GetFirst());
 	const maxon::UChar* const places = bytes + HEADER;
 	const maxon::UChar* const alphas = places + sample.count * 9;
 	const maxon::UChar* const colors = alphas + sample.count;

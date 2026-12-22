@@ -49,8 +49,8 @@ EnvironmentRoles GetOctaneEnvironmentRoles(const cinema::BaseObject* sky);
 /// environment, wherever the Skies are in the Object Manager (scene/scene_exporter.cpp, WriteWorld).
 maxon::Bool IsOctaneBackplate(const cinema::BaseObject* sky);
 
-/// What else than the camera's rays sees a visible environment (its "Reflections" and "Refractions" switches; untested: the probe's
-/// mirror could not tell them apart), as Blender's glossy and transmission rays.
+/// What else than the camera's rays sees a visible environment (its "Reflections" and "Refractions" switches; untested: a mirror
+/// in Octane's render did not tell them apart), as Blender's glossy and transmission rays.
 struct OctaneVisibleRays
 {
 	maxon::Bool glossy = false;				///< "Reflections": Blender's glossy rays see it
@@ -68,7 +68,7 @@ OctaneVisibleRays GetOctaneVisibleRays(const cinema::BaseObject* sky);
 /// a Cinema 4D Sky's material: measured with the Sky turned by H 90), U = 0.5 + atan2(d.x, d.z) / 2 pi - RotX and V (from the
 /// bottom) = 0.5 + asin(d.y) / pi - RotY: +Z sees the picture's middle, +X its three-quarter point, up its top row; RotX and RotY
 /// are offsets in turns along U and V (measured: RotX 0.25 shows at +Z what +X showed, RotY 0.25 shows at the horizon what lay 45
-/// degrees below). Named once: the medium, the AO texture, the exclusion list, a texture that cannot be translated. For a light
+/// degrees below). Named once: the medium, the AO texture, the exclusion list, a texture that cannot be translated, a shader of Cinema 4D's in it. For a light
 /// with Octane's Daylight tag the world is its sky instead: Blender's Sky Texture without the sun disc, a look-alike that is named.
 /// A Sky without the tag gives a black world.
 /// @param[in] materials					The material exporter: its document, colour conversion and warnings.

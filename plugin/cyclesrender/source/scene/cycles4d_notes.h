@@ -46,8 +46,9 @@ private:
 	maxon::BaseArray<maxon::String> _environments;     ///< cyEnvironment
 	maxon::BaseArray<maxon::String> _volumes;
 	maxon::BaseArray<maxon::String> _objectTags;       ///< the objects that carry a cyObject tag
-	maxon::BaseArray<maxon::String> _objectTagsExtra;  ///< of those, the ones whose tag has subdivision or motion blur on
-	maxon::BaseArray<maxon::String> _lightTags;
+	maxon::BaseArray<maxon::String> _objectTagsExtra;  ///< of those, the ones whose tag has subdivision, motion blur or an object id
+	maxon::BaseArray<maxon::String> _lightTags;        ///< Cinema 4D's own lights that carry a cyLight tag
+	maxon::BaseArray<maxon::String> _lightTagsUnused;  ///< every other object that carries one (a Redshift light): it does nothing there
 	maxon::BaseArray<maxon::String> _curveTags;
 	maxon::BaseArray<maxon::String> _attributeTags;
 	maxon::BaseArray<maxon::String> _materials;        ///< Cycles 4D materials worn by objects that are seen

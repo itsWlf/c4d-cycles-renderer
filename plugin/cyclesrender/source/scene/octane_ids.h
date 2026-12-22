@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Ids of OctaneRender's own types and parameters that the exporter reads: one home for them, as
-// scene/redshift_ids.h is Redshift's. They are Octane's, not this plugin's: never change one. No SDK
-// lists them. Each says where it was found: the plugin ids in Octane's res/c4d_symbols.h, the parameter
-// ids in its res/description/<file>.h (an enum, counted as C counts it), read from OctaneRender for
-// Cinema 4D 2027.1-2.0.5; types and defaults were dumped from c4dpy (2026-12-03).
+// Ids of OctaneRender's own types and parameters: one home for them, as scene/redshift_ids.h is Redshift's.
+// Most are what the exporter reads and the converter writes; the others stand beside them so that a group
+// reads whole (the MaterialX node types above all). They are Octane's, not this plugin's: never change one.
+// No SDK lists them. Each group says where it was found: the plugin ids in Octane's res/c4d_symbols.h, the
+// parameter ids in its res/description/<file>.h (an enum, counted as C counts it), read from OctaneRender for
+// Cinema 4D 2027.1-2.0.5. "Dumped" is said of what no file holds: the description Octane makes at run time,
+// its labels, types and defaults, listed in c4dpy from a new material, shader, tag or object of the kind.
 // Only the numbers are kept here, no file of Octane's.
 
 #ifndef CYCLESRENDER_OCTANE_IDS_H__
@@ -23,10 +25,9 @@ static const maxon::Int32 OCTANE_MATERIAL = 1029501;
 static const maxon::Int32 OCTANE_STANDARD_SURFACE = 1058763;
 /// The other material plugins: Mix (ID_OCTANE_MIX_MATERIAL), Portal, Composite (ID_OCTANE_COMPOSITE_MATERIAL), Layered,
 /// Hair, Clipping, Shadow Catcher, Null, OpenPBR (ID_OCTANE_PBR_MATERIAL: the dump names it "OpenPBR surface material"),
-/// Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are
-/// translated (0.4.0: materials/octane_layers.cpp), OpenPBR, Physical Optics and Hair too (0.4.0:
-/// materials/octane_surfaces.cpp) and MaterialX Surface (0.4.0: materials/octane_materialx.cpp); Clipping is named. Their names in the console come from the
-/// plugin (GetTypeName).
+/// Physical Optics, MaterialX Surface. Mix, Composite, Layered, Null and Shadow Catcher are translated in
+/// materials/octane_layers.cpp, OpenPBR, Physical Optics and Hair in materials/octane_surfaces.cpp, MaterialX Surface in
+/// materials/octane_materialx.cpp; Portal and Clipping are named. Their names in the console come from the plugin (GetTypeName).
 static const maxon::Int32 OCTANE_OTHER_MATERIALS[] = { 1029622, 1029623, 1040075, 1052933, 1054119, 1056989, 1057003, 1061767, 1066802,
 	1069247, 1069248 };
 static const maxon::Int32 OCTANE_MIX_MATERIAL = 1029622, OCTANE_PORTAL_MATERIAL = 1029623, OCTANE_COMPOSITE_MATERIAL = 1040075;
@@ -138,6 +139,18 @@ static const maxon::Int32 SUBMAT_INDEX = 1426, SUBMAT_ANISOTROPY = 1430, SUBMAT_
 static const maxon::Int32 SUBMAT_BUMP_HEIGHT = 1516, SUBMAT_NORMAL_LINK = 1418, SUBMAT_EMISSION_LINK = 1411, SUBMAT_MEDIUM_LINK = 1412;
 static const maxon::Int32 SUBMAT_DISPLACEMENT_LINK = 1425, SUBMAT_ROUNDEDGE_LINK = 1502, SUBMAT_MATERIAL_LAYER = 1504, SUBMAT_TRANSMISSION_TYPE = 1506;
 static const maxon::Int32 SUBMAT_BRDF_MODEL = 1405, SUBMAT_DIFFUSE_BRDF_MODEL = 1374, SUBMAT_METALLIC_MODE = 1457;
+/// Its other links and settings, as the Octane Material's: the anisotropy's link, the sheen's and the coating's own bump and normal maps, the
+/// links of the coating's IOR, of the IOR and of 1/IOR, the reflection, the dispersion, and the switches of the Common group.
+static const maxon::Int32 SUBMAT_ANISOTROPY_LINK = 1518, SUBMAT_SHEEN_BUMP_LINK = 1467, SUBMAT_SHEEN_NORMAL_LINK = 1468;
+static const maxon::Int32 SUBMAT_COATING_BUMP_LINK = 1469, SUBMAT_COATING_NORMAL_LINK = 1470, SUBMAT_COATING_INDEX_LINK = 1521, SUBMAT_INDEX_LINK = 1520;
+static const maxon::Int32 SUBMAT_INVERSE_IOR_LINK = 1466, SUBMAT_REFLECTION_LINK = 1409, SUBMAT_DISPERSION = 1432;
+static const maxon::Int32 SUBMAT_MATTE = 1435, SUBMAT_SMOOTH = 1433, SUBMAT_FAKESHADOW = 1431, SUBMAT_AFFECT_ALPHA = 1434, SUBMAT_THIN_WALL = 1503;
+static const maxon::Int32 SUBMAT_PRIORITY = 1507;
+/// The "use" switches of its channels (SUBMAT_USE_*).
+static const maxon::Int32 SUBMAT_USE_DIFFUSE = 1471, SUBMAT_USE_SPECULAR = 1472, SUBMAT_USE_ROUGHNESS = 1474, SUBMAT_USE_ANISOTROPY = 1477;
+static const maxon::Int32 SUBMAT_USE_SHEEN = 1478, SUBMAT_USE_COATING = 1479, SUBMAT_USE_FILM = 1480, SUBMAT_USE_BUMP = 1481, SUBMAT_USE_NORMAL = 1482;
+static const maxon::Int32 SUBMAT_USE_OPACITY = 1483, SUBMAT_USE_TRANSMISSION = 1484, SUBMAT_USE_EMISSION = 1486, SUBMAT_USE_MEDIUM = 1487;
+static const maxon::Int32 SUBMAT_USE_ROUNDEDGES = 1491;
 /// The Sub Material's "Material layer" switch (its tab, SUBMAT_USE_MATERIAL_LAYER: off by default, and off the layer counts not,
 /// measured on the Octane Material's own switch).
 static const maxon::Int32 SUBMAT_USE_MATERIAL_LAYER = 1489;
@@ -184,7 +197,7 @@ static const maxon::Int32 SHADOWCATCHER_ENABLED = 1200, SHADOWCATCHER_OPACITY = 
 // OCTANE_NODE_TYPE (1000, Octane's raw NodeType), each input's value in the sub-container OCTANE_NODE_PIN_VALUES (1001) and what is
 // linked into it (a BaseLink to a shader inserted into the material) in OCTANE_NODE_PIN_LINKS (1002), both keyed by the pin's id
 // (OCTANE_P_*: Octane's pin id plus OCTANE_NODE_IDS_START, 10000). Their run-time descriptions name each as the DescID (1001, pin);
-// the containers' entries and defaults were read in c4dpy (2026-12-07). The generic Octane Shader
+// the containers' entries and defaults were read in c4dpy. The generic Octane Shader
 // (ID_OCTANE_SHADER, 1064614) is any Octane node by its type: a MaterialX BSDF (NT_MAT_MX_*, 50145 to 50161) or texture (NT_TEX_MX_*).
 static const maxon::Int32 OCTANE_NODE_TYPE = 1000, OCTANE_NODE_PIN_VALUES = 1001, OCTANE_NODE_PIN_LINKS = 1002;
 
@@ -229,8 +242,8 @@ static const maxon::Int32 MX_BSDF = 12738, MX_EDF = 12739;
 
 // --- MaterialX (0.4.0): the MaterialX Surface material and its nodes -------------------------------------------------------
 // Read from the installed res/description/OctaneNode.h (OCTANE_NT_MAT_MX_*, OCTANE_NT_TEX_MX_*, OCTANE_P_*) and measured
-// in c4dpy (every node type made as a generic Octane Shader, its containers and run-time description dumped;
-// 2026-12-09, OctaneRender 2027.1-2.0.5). What each node becomes: docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface".
+// in c4dpy (every node type made as a generic Octane Shader, its containers and run-time description dumped).
+// What each node becomes: docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface".
 
 /// The generic Octane Shader (ID_OCTANE_SHADER): any Octane node by its type in OCTANE_NODE_TYPE; here a MaterialX BSDF or texture.
 static const maxon::Int32 OCTANE_GENERIC_SHADER = 1064614;
@@ -240,9 +253,8 @@ static const maxon::Int32 OCTANE_NODE_ATTRIBUTES = 1003, OCTANE_ATTRIBUTE_OUTPUT
 static const maxon::Int32 OCTANE_ATTRIBUTE_INPUT_TYPE = 10500;
 static const maxon::Int32 OCTANE_MX_TYPE_FLOAT = 2, OCTANE_MX_TYPE_VECTOR2 = 4, OCTANE_MX_TYPE_VECTOR3 = 8, OCTANE_MX_TYPE_VECTOR4 = 16;
 static const maxon::Int32 OCTANE_MX_TYPE_COLOR4 = 32, OCTANE_MX_TYPE_COLOR3 = 64;
-/// The GeData type of a MaterialX texture pin's value (Vector4d; no class in the C++ SDK) and the ids of its four numbers in a
-/// DescID's third level (VECTOR4D_X to _W of lib_description.h: 1000 to 1003).
-static const maxon::Int32 OCTANE_VECTOR4D = 1040682, OCTANE_VECTOR4D_X = 1000;
+// (A MaterialX texture pin's value is a Vector4d, for which the C++ SDK has the ids DTYPE_VECTOR4D and VECTOR4D_X to _W but no class:
+// octane_pins.h reads its four numbers.)
 /// The colour space of a MaterialX constant or image: a sub-container in the pin MXP_COLORSPACE holding the space as the Image
 /// Texture's IMAGETEX_SPACE_* (406) and an OCIO name (407).
 static const maxon::Int32 OCTANE_SPACE_ID = 406, OCTANE_SPACE_OCIO = 407;
@@ -268,7 +280,7 @@ static const maxon::Int32 MXB_P_SHEEN_MODE = 10324, MXB_P_COLOR0 = 12733, MXB_P_
 static const maxon::Int32 MXB_P_SCATTER_MODE = 12770, MXB_P_TINT = 10853, MXB_P_IOR = 10951, MXB_P_EXTINCTION = 12771, MXB_P_FILM_THICKNESS = 10049;
 static const maxon::Int32 MXB_P_FILM_IOR = 10953, MXB_P_TANGENT = 12598, MXB_P_RETRO_REFLECTIVE = 12743;
 
-/// The MaterialX texture nodes (OCTANE_NT_TEX_MX_*), all 145: 95 translated (materials/octane_materialx_nodes.cpp), 50 named.
+/// The MaterialX texture nodes (OCTANE_NT_TEX_MX_*), all 145: 92 translated (materials/octane_materialx_nodes.cpp), 53 named.
 static const maxon::Int32 MXT_IMAGE = 50001, MXT_TILEDIMAGE = 50002, MXT_CONSTANT = 50003, MXT_RAMPLR = 50004, MXT_RAMPTB = 50005, MXT_RAMP4 = 50006;
 static const maxon::Int32 MXT_SPLITLR = 50007, MXT_SPLITTB = 50008, MXT_NOISE2D = 50009, MXT_NOISE3D = 50010, MXT_FRACTAL3D = 50011;
 static const maxon::Int32 MXT_CELLNOISE2D = 50012, MXT_CELLNOISE3D = 50013, MXT_WORLEYNOISE2D = 50014, MXT_WORLEYNOISE3D = 50015;
@@ -563,7 +575,7 @@ static const maxon::Int32 CURVATURE_INVERT_NORMAL = 1248, CURVATURE_INCLUDE = 12
 static const maxon::Int32 OCTANE_W_COORDINATE = 1038090, OCTANE_POLYGON_SIDE = 1034143, POLYGON_SIDE_INVERT = 3020;
 
 // --- Lights and environments (0.4.0) -----------------------------------------------------------------
-// Types and defaults read from the tags' run-time descriptions and containers (c4dpy, 2026-12-03).
+// Types and defaults read from the tags' run-time descriptions and containers in c4dpy.
 
 /// The Octane Light tag (ID_OCTANE_LIGHT_TAG) on a Cinema 4D light, and its parameters (octaneLightTag.h, an enum from 1150):
 /// LIGHTTAG_POWER (W), _BB_TEMPERATURE (K), _NORMALIZE, _DISTRIBUTION (a link: an IES file's Image Texture, a spotlight
@@ -709,7 +721,7 @@ static const maxon::Int32 DISPLACEMENT_TYPE_TEXTURE = 0, DISPLACEMENT_TYPE_VERTE
 // --- What else an Octane scene has (0.4.0: scene/octane_notes.h; the Camera tag's Imager and thin lens and the Object tag's camera
 // and shadow visibility are translated: scene/octane_camera.h, the walk; the Object tag's general visibility, instance ID and light
 // pass mask since 0.5.0: scene/octane_object.h) -------------------------------------------------------------------------------
-// What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (c4dpy, 2026-12-07): 18 objects, 6 tags, one
+// What registers in Cinema 4D 2027 with Octane 2027.1-2.0.5 (listed in c4dpy): 18 objects, 6 tags, one
 // video post (the renderer) and one scene hook (1030798, Octane's own bookkeeping). Defaults and types are the run-time descriptions
 // of a new tag or object, dumped there; the parameter ids are the enums of the description files named.
 
@@ -745,7 +757,7 @@ static const maxon::Int32 OCTCAM_BOKEH_ROTATION = 1475, OCTCAM_BOKEH_ROUNDNESS =
 /// OCT_UNICAM_APERTURE_TEXTURE 1507), OCT_UNICAM_CENT_OBSTRUCTION (1512, 0), the notch's position and scale (1513, 1514), the optical
 /// vignetting's distance and scale (1544, 0; 1545, 1), the split-focus diopter (1546, off), the aberrations (spherical 1502, coma 1503,
 /// astigmatism 1504, field curvature 1505, all 0) and the distortion (texture switch 1497, spherical 1499, barrel 1500, its corners 1501).
-/// The run-time description dumped with the type set to 5 (2026-12-21).
+/// The run-time description dumped with the type set to 5.
 static const maxon::Int32 OCTCAM_TYPE_UNIVERSAL = 5, OCTCAM_UNIVERSAL_MODE = 1492, OCTCAM_UNIVERSAL_THINLENS = 1, OCTCAM_APERTURE_SHAPE = 1515;
 static const maxon::Int32 OCTCAM_SHAPE_CIRCULAR = 1, OCTCAM_SHAPE_POLYGONAL = 2, OCTCAM_SHAPE_NOTCHED = 3, OCTCAM_SHAPE_CUSTOM = 4;
 static const maxon::Int32 OCTCAM_OBSTRUCTION = 1512, OCTCAM_OPTICAL_VIGNETTING = 1544, OCTCAM_OPTICAL_VIGNETTING_SCALE = 1545, OCTCAM_SPLIT_FOCUS = 1546;

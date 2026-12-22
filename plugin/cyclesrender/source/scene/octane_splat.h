@@ -23,10 +23,10 @@ maxon::Bool IsOctaneSplat(const cinema::BaseObject* op);
 /// - its file, found as a bitmap's is (as named, next to the document, in the search paths); with "Enable Animation" the
 ///   file of the document's frame, by its start and end frame, playback and offset as a SplatSequence (splat_export.h):
 ///   the number is the frame plus the offset, held at the ends ("Single"), looped or played forwards and backwards, and
-///   a file that is missing shows nothing, all as Octane renders it (measured: the test octane_splat, of the local suite);
+///   a file that is missing shows nothing, all as Octane renders it (measured);
 /// - its place: with the conversion "None" a point (x, y, z) of the file lies at the object's (x, y, -z) x 100 document
 ///   units (measured in a centimetre document), "Rotate X 180" and "Rotate Z 180" (the default) turn the file half round
-///   that axis first (measured against Octane's render: the same test);
+///   that axis first (measured against Octane's render);
 /// - its tint colour (linear Rec.709, as Octane takes its colours) times its intensity, and its "Alpha min";
 /// - every harmonics degree the file holds (Octane's "SH Level" is its viewport's alone), shown as captured (emissive).
 /// @param[in] splat     The Gaussian Splat object; nullptr gives false.

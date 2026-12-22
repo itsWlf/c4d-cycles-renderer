@@ -187,17 +187,18 @@ cinema::FILEERROR BlendSaver::Save(cinema::BaseSceneSaver* node, const cinema::F
 			cinema::GeIsMainThread(), doc == cinema::GetActiveDocument(), generators, cached, maxon::Int64(filterflags), doc->GetChanged());
 	}
 
+	maxon::String path = name.GetString();
+	if (!path.ToLower().EndsWith(".blend"_s))
+		path += ".blend"_s;
+
 	// No Blender that can be started: said in the words a render uses.
 	const maxon::String problem = GetBlenderProblem();
 	if (problem.IsPopulated())
 	{
-		ApplicationOutput("Cycles Render: the Blender file @ could not be exported. @", name.GetString(), problem);
+		ApplicationOutput("Cycles Render: the Blender file @ could not be exported. @", path, problem);
 		return cinema::FILEERROR::WRITE;
 	}
 
-	maxon::String path = name.GetString();
-	if (!path.ToLower().EndsWith(".blend"_s))
-		path += ".blend"_s;
 	const maxon::Bool pack = node->GetDataInstanceRef().GetBool(CYCLESBLENDEXPORT_PACK, false);
 	maxon::BaseArray<maxon::String> warnings;
 	// A render works on a copy of the document, evaluated for the render: so does the saver. The user's document keeps
@@ -216,7 +217,7 @@ cinema::FILEERROR BlendSaver::Save(cinema::BaseSceneSaver* node, const cinema::F
 		ApplicationOutput("Cycles Render: @", warning);
 	if (exported == maxon::FAILED)
 	{
-		ApplicationOutput("Cycles Render: the Blender file @ could not be exported. @", path, exported.GetError());
+		ApplicationOutput("Cycles Render: the Blender file @ could not be exported. @", path, exported.GetError().GetMessage());
 		return cinema::FILEERROR::WRITE;
 	}
 	const BlendExportResult& result = exported.GetValue();

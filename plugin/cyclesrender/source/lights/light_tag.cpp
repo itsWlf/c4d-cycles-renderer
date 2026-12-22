@@ -69,7 +69,9 @@ public:
 		if (!node || !description || !description->LoadDescription(node->GetType()))
 			return false;
 		flags |= cinema::DESCFLAGS_DESC::LOADED;
-		ShowLightSettings(static_cast<const cinema::BaseList2D*>(node)->GetDataInstanceRef(), description);
+		const cinema::BaseContainer& values = static_cast<const cinema::BaseList2D*>(node)->GetDataInstanceRef();
+		// With the Light tab off the light keeps its own type, and the tag's says nothing about it.
+		ShowLightSettings(values, description, values.GetBool(CYCLESLIGHTTAG_LIGHT_ENABLE, false));
 		return SUPER::GetDDescription(node, description, flags);
 	}
 
@@ -84,7 +86,7 @@ public:
 			const maxon::Int32 owner = SwitchOf(parameter);
 			if (owner != NOTOK && !values.GetBool(owner, false))
 				return false;
-			if (!IsLightSettingActive(values, parameter))
+			if (!IsLightSettingActive(values, parameter, values.GetBool(CYCLESLIGHTTAG_LIGHT_ENABLE, false)))
 				return false;
 		}
 		return SUPER::GetDEnabling(node, id, data, flags, itemdesc);
@@ -106,7 +108,9 @@ public:
 
 private:
 	// Fills the Light tab with what the light it sits on is translated to now (scene/light_export.h,
-	// TranslateLight), so that ticking "Light" changes nothing until a value is changed. The colour
+	// TranslateLight). Ticking "Light" then changes nothing until a value is changed, but for what Blender's
+	// Light panel has no setting for and the tab so cannot hold: a falloff other than the inverse square (a new
+	// Cinema 4D light has none at all), a second side, a spotlight distribution. The console names those. The colour
 	// is taken as Cinema 4D stores it (the export converts the tag's colour as it does the light's).
 	// The Light Multiplier of the render settings is not part of it: it applies to the tag as well.
 	static void TakeFromLight(cinema::BaseTag* tag)
@@ -114,13 +118,20 @@ private:
 		cinema::BaseObject* const light = tag ? tag->GetObject() : nullptr;
 		cinema::BaseDocument* const doc = tag ? tag->GetDocument() : nullptr;
 		if (!IsTaggableLight(light))
+		{
+			Say(FormatString("Cycles Render: \"@\" is not a light of Cinema 4D or Redshift, so the Cycles Light tag on it has no values to take.",
+				light ? light->GetName() : maxon::String()));
 			return;
+		}
 		const Coords coords = Coords::FromDocument(doc);
 		BlenderLight values;
 		// The colour as Cinema 4D stores it (a Redshift light's temperature made a colour of the
 		// document's render space), the size with the light's scale, as the export takes them.
 		if (!TranslateLight(light, coords, DocumentColors::Stored(doc), 1.0, light->GetMg(), values, nullptr))
+		{
+			Say(FormatString("Cycles Render: the light \"@\" emits nothing, so there are no values to take from it.", light->GetName()));
 			return;
+		}
 		if (doc)
 		{
 			doc->StartUndo();
@@ -131,6 +142,24 @@ private:
 			doc->EndUndo();
 		tag->SetDirty(cinema::DIRTYFLAGS::DATA);
 		cinema::EventAdd();
+
+		maxon::String missing;
+		const auto add = [&missing](const maxon::String& what) { missing += (missing.IsEmpty() ? maxon::String() : "; "_s) + what; };
+		if (values.falloff != LIGHTFALLOFF::PHYSICAL)
+			add("its falloff (with the Light tab on it falls off with the square of the distance)"_s);
+		if (values.twoSided)
+			add("the light from its other side"_s);
+		if (values.beamOuter > 0.0)
+			add("its spotlight distribution"_s);
+		if (missing.IsPopulated())
+			Say(FormatString("Cycles Render: \"Take Values from the Light\" left out what the Light tab has no setting for on \"@\": @.", light->GetName(), missing));
+	}
+
+	// The status bar and the console.
+	static void Say(const maxon::String& text)
+	{
+		ApplicationOutput("@", text);
+		cinema::StatusSetText(text);
 	}
 };
 

@@ -16,7 +16,7 @@ maxon::Bool IsSceneDumpRequested();
 /// Writes SceneExporter::GetListing() for the active document into the file named by
 /// g_cyclesRenderDumpFile, replacing its content. No Blender is involved. The document must
 /// have been evaluated (ExecutePasses) by the caller.
-/// Triggered from tests with GePluginMessage(<renderer id>, ...), as the test traversal does (the suite is local).
+/// Triggered from tests with GePluginMessage(<renderer id>, ...) (main.cpp, PluginMessage).
 /// @return  False when the listing could not be made or written; the console says why.
 //----------------------------------------------------------------------------------------
 maxon::Bool DumpActiveDocument();

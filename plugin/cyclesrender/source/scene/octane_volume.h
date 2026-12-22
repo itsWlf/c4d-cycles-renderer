@@ -41,8 +41,8 @@ struct OctaneVolumeWritten
 ///   each face over the feather times half the box's edge (measured: the ramp's width and the plateau's loss along the ray). An
 ///   Octane texture is looked up in Blender's nodes on the box (U along X, V up the box, from its bottom: Octane's image textures
 ///   show their top at the box's bottom, measured); a Cinema 4D shader is sampled at the centres of a grid of the object's voxel
-///   size (its "Voxel size" over its render multiplier, held to 1024 voxels along the longest edge as the Cycles Fog's) with p as
-///   Octane gives it and written as a `volume` of that grid. Octane renders no emission from a fog volume (measured with every
+///   size (its "Voxel size" over its render multiplier, held to 1024 voxels along the longest edge as the Cycles Fog's, and to 2^27
+///   in all; named where that makes the voxels larger) with p as Octane gives it and written as a `volume` of that grid. Octane renders no emission from a fog volume (measured with every
 ///   mapping and scale), so neither does the translation, and says so.
 /// - The VDB type is its file at the document's frame (OctaneVolumeFile), placed by the object's matrix at its import unit: one unit
 ///   of the file is the unit's length in metres in document units (measured: in a centimetre document "Meters" draws a file's 100
@@ -69,9 +69,9 @@ maxon::Result<OctaneVolumeWritten> ExportOctaneVolume(SceneWriter& writer, Mater
 /// The .vdb file of a VDB-type volume object at the document's frame: its File, found as a bitmap is (as named, next to the document);
 /// with an End frame after the Start, a sequence: the last run of digits in the file's name replaced by the frame plus the Offset,
 /// held to Start..End or, with Loop, wrapped into it, padded to the run's width or to Digits [untested against Octane]. Empty, with
-/// @p problem said, when it is not found.
+/// @p problem said, when it is not found. @p note says when a sequence stays on one file, its name having no number.
 //----------------------------------------------------------------------------------------
-cinema::Filename OctaneVolumeFile(const cinema::BaseObject* volume, const cinema::BaseDocument* doc, maxon::String& problem);
+cinema::Filename OctaneVolumeFile(const cinema::BaseObject* volume, const cinema::BaseDocument* doc, maxon::String& problem, maxon::String& note);
 
 /// Document units per unit of a .vdb file at the volume object's import unit (VOLOBJ_VDB_UNIT: 1 millimetre .. 12 miles): the unit's
 /// length in metres (measured for millimetres, centimetres, decimetres and metres; the others by the same rule).

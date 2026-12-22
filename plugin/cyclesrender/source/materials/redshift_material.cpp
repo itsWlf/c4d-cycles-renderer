@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Redshift Standard Material as Principled BSDFs (redshift_material.h). What each option
-// maps to is listed in docs/reference/c4d-sdk.md, "Redshift Standard Material"; the nodes wired
-// into its inputs are translated by redshift_nodes.cpp.
+// Redshift's material nodes as Blender shaders (redshift_material.h): the Standard Material, the OpenPBR Material and the old
+// Material as Principled BSDFs, Incandescent, Sprite, the Material Blender, the Material Layer and the Ray Switch; and the node at
+// the Output's Volume. What each option maps to is listed in docs/reference/c4d-sdk.md, "Redshift Standard Material"; the nodes
+// wired into the inputs are translated by redshift_nodes.cpp. One RedshiftNodes object is handed through all of them, so that a
+// node that feeds several inputs is translated once.
 
 #include "c4d.h"
 #include "c4d_basematerial.h"
@@ -13,6 +15,7 @@
 
 #include "../sdk_compat.h"
 #include "../scene/coords.h"
+#include "cycles_node_material.h"
 #include "material_export.h"
 #include "redshift_material.h"
 #include "redshift_nodes.h"
@@ -39,8 +42,8 @@ struct NumberInput
 class RedshiftReader
 {
 public:
-	RedshiftReader(MaterialExporter& exporter, NodeGraph& graph, const cinema::BaseMaterial* material, const maxon::GraphNode& inputs)
-		: _exporter(exporter), _graph(graph), _material(material), _inputs(inputs) { }
+	RedshiftReader(MaterialExporter& exporter, NodeGraph& graph, const cinema::BaseMaterial* material, RedshiftNodes& nodes, const maxon::GraphNode& inputs)
+		: _exporter(exporter), _graph(graph), _material(material), _nodes(nodes), _inputs(inputs) { }
 
 	maxon::Result<maxon::Float64> Number(const maxon::Id& id, maxon::Float64 fallback) const
 	{
@@ -82,6 +85,18 @@ public:
 		return PortColor(port, fallback);
 	}
 
+	/// A pair of numbers (a texture's repeats).
+	maxon::Result<maxon::Vector2d> Pair(const maxon::Id& id, const maxon::Vector2d& fallback) const
+	{
+		iferr_scope;
+		const maxon::GraphNode port = _inputs.FindChild(id) iferr_return;
+		if (!port.IsValid())
+			return fallback;
+		iferr (const maxon::Opt<const maxon::Vector2d&> value = port.GetEffectivePortValue<maxon::Vector2d>())
+			return fallback;
+		return value ? *value : fallback;
+	}
+
 	/// A colour input with the texture plugged into it. @p what names the input in a warning. @p colorData false: three
 	/// numbers (a subsurface radius), a picture read there holds data.
 	maxon::Result<ColorInput> ColorWithTexture(const maxon::Id& id, const cinema::Vector& fallback, const maxon::Char* what, maxon::Bool colorData = true)
@@ -109,7 +124,7 @@ public:
 			}, maxon::NODE_KIND::INPORT) iferr_return;
 		for (const maxon::GraphNode& port : ports)
 		{
-			const maxon::GraphNode source = Source(port) iferr_return;
+			const maxon::GraphNode source = RedshiftNodes::SourceNode(port) iferr_return;
 			if (!source.IsValid())
 				continue;
 			const maxon::Id id(port.GetId());
@@ -124,6 +139,18 @@ public:
 			Warn(FormatString("the \"@\" node wired into the @'s input \"@\" is not translated; the value set on the input is used.", kind, maxon::String(label), name));
 		}
 		return maxon::OK;
+	}
+
+	/// The same with the ids of the inputs that are followed as a list of names.
+	template <maxon::Int COUNT> maxon::Result<void> NameOtherWires(const maxon::Char* const (&read)[COUNT], const maxon::Char* label) const
+	{
+		iferr_scope;
+		maxon::BaseArray<maxon::Id> ids;
+		for (const maxon::Char* const name : read)
+		{
+			ids.Append(maxon::Id(name)) iferr_return;
+		}
+		return NameOtherWires(ids, label);
 	}
 
 	maxon::Result<NumberInput> NumberWithTexture(const maxon::Id& id, maxon::Float64 fallback, const maxon::Char* what)
@@ -142,7 +169,7 @@ public:
 	{
 		iferr_scope;
 		const maxon::GraphNode port = _inputs.FindChild(id) iferr_return;
-		const maxon::GraphNode source = Source(port) iferr_return;
+		const maxon::GraphNode source = RedshiftNodes::SourceNode(port) iferr_return;
 		if (!source.IsValid())
 			return NodeOutput();
 		return BumpOf(source, what, 0);
@@ -153,7 +180,7 @@ public:
 		iferr_scope;
 		const maxon::Id asset = AssetOf(source) iferr_return;
 		const maxon::GraphNode inputs = source.GetInputs() iferr_return;
-		const RedshiftReader node(_exporter, _graph, _material, inputs);
+		RedshiftReader node(_exporter, _graph, _material, _nodes, inputs);
 		if (depth > 8)
 		{
 			Warn(FormatString("the bump nodes plugged into @ are nested too deeply; there is no bump.", maxon::String(what)));
@@ -170,12 +197,21 @@ public:
 				return NodeOutput();
 			const maxon::Float64 scale = node.Number(maxon::Id(RS_NODE "bumpmap.scale"), 1.0) iferr_return;
 			const maxon::Int type = node.Integer(maxon::Id(RS_NODE "bumpmap.inputtype"), 0) iferr_return;
+			static const maxon::Char* const FOLLOWED[] = { RS_NODE "bumpmap.input" };
+			node.NameOtherWires(FOLLOWED, "Bump Map") iferr_return;
 			if (type == 0)
 			{
-				// A height field. Redshift's scale is a height in scene units; a centimetre scene is assumed.
+				// (An offset alone bumps nothing: only a range that changes the height's size is named.)
+				const maxon::Float64 oldMin = node.Number(maxon::Id(RS_NODE "bumpmap.oldrange_min"), 0.0) iferr_return;
+				const maxon::Float64 oldMax = node.Number(maxon::Id(RS_NODE "bumpmap.oldrange_max"), 1.0) iferr_return;
+				const maxon::Float64 newMin = node.Number(maxon::Id(RS_NODE "bumpmap.newrange_min"), 0.0) iferr_return;
+				const maxon::Float64 newMax = node.Number(maxon::Id(RS_NODE "bumpmap.newrange_max"), 1.0) iferr_return;
+				if (maxon::Abs((newMax - newMin) - (oldMax - oldMin)) > 1e-6)
+					Warn(FormatString("the Remap ranges of the Bump Map node plugged into @ are not translated; the height is used as it is.", maxon::String(what)));
+				// A height field. Redshift's scale is a height in document units, Blender's distance in metres.
 				const maxon::Int bump = _graph.Add("ShaderNodeBump") iferr_return;
 				_graph.SetInput(bump, "Strength", 1.0);
-				_graph.SetInput(bump, "Distance", scale * 0.01);
+				_graph.SetInput(bump, "Distance", Coords::FromDocument(_exporter.GetDocument()).Length(scale));
 				_graph.Link(texture, bump, "Height") iferr_return;
 				return NodeOutput { bump, "Normal"_s };
 			}
@@ -186,10 +222,14 @@ public:
 		if (asset == maxon::Id(RS_NODE "normalmap"))
 		{
 			// The older Normal Map node, with a file of its own (a tangent-space map).
-			RedshiftNodes nodes(_exporter, _graph, _material);
-			const maxon::String image = nodes.FileImage(source, "normalmap"_s, false, what, "Normal Map") iferr_return;
+			const maxon::String image = _nodes.FileImage(source, "normalmap"_s, false, what, "Normal Map") iferr_return;
 			if (image.IsEmpty())
 				return NodeOutput();
+			node.NameOtherWires(maxon::BaseArray<maxon::Id>(), "Normal Map") iferr_return;
+			const maxon::Vector2d repeats = node.Pair(maxon::Id(RS_NODE "normalmap.repeats"), maxon::Vector2d(1.0)) iferr_return;
+			if (repeats != maxon::Vector2d(1.0) || !_exporter.GetCurrentMapping().IsPlain())
+				Warn(FormatString("the Normal Map node plugged into @ is read on the object's UV map as it is: its Texture Repeats and the texture tag's placement are not "
+					"translated.", maxon::String(what)));
 			const maxon::Int texture = _graph.Add("ShaderNodeTexImage") iferr_return;
 			_graph.SetProperty(texture, "image", image);
 			const maxon::Float64 scale = node.Number(maxon::Id(RS_NODE "normalmap.scale"), 1.0) iferr_return;
@@ -203,6 +243,7 @@ public:
 			const maxon::Float64 radius = node.Number(maxon::Id(RS_NODE "roundcorners.radius"), 0.5) iferr_return;
 			const maxon::Int samples = node.Integer(maxon::Id(RS_NODE "roundcorners.numsamples"), 6) iferr_return;
 			const maxon::Bool sameObject = node.Switch(maxon::Id(RS_NODE "roundcorners.sameobjectonly"), false) iferr_return;
+			node.NameOtherWires(maxon::BaseArray<maxon::Id>(), "Round Corners") iferr_return;
 			if (!sameObject)
 				Warn(FormatString("a Round Corners node plugged into @ also rounds where other objects meet the surface; Blender's Bevel rounds the object's own edges only.", maxon::String(what)));
 			const maxon::Int bevel = _graph.Add("ShaderNodeBevel") iferr_return;
@@ -220,7 +261,7 @@ public:
 			const NodeOutput plain { geometry, "Normal"_s };
 			NodeOutput result = plain;
 			const maxon::GraphNode basePort = inputs.FindChild(maxon::Id(RS_NODE "bumpblender.baseinput")) iferr_return;
-			const maxon::GraphNode baseSource = Source(basePort) iferr_return;
+			const maxon::GraphNode baseSource = RedshiftNodes::SourceNode(basePort) iferr_return;
 			if (baseSource.IsValid())
 			{
 				const NodeOutput base = BumpOf(baseSource, what, depth + 1) iferr_return;
@@ -231,12 +272,17 @@ public:
 				{ RS_NODE "bumpblender.bumpinput0", RS_NODE "bumpblender.bumpweight0" },
 				{ RS_NODE "bumpblender.bumpinput1", RS_NODE "bumpblender.bumpweight1" },
 				{ RS_NODE "bumpblender.bumpinput2", RS_NODE "bumpblender.bumpweight2" } };
+			static const maxon::Char* const FOLLOWED[] = { RS_NODE "bumpblender.baseinput", RS_NODE "bumpblender.bumpinput0", RS_NODE "bumpblender.bumpweight0",
+				RS_NODE "bumpblender.bumpinput1", RS_NODE "bumpblender.bumpweight1", RS_NODE "bumpblender.bumpinput2", RS_NODE "bumpblender.bumpweight2" };
+			node.NameOtherWires(FOLLOWED, "Bump Blender") iferr_return;
 			for (const auto& layer : LAYERS)
 			{
-				const maxon::Float64 weight = node.Number(maxon::Id(layer[1]), 0.0) iferr_return;
 				const maxon::GraphNode layerPort = inputs.FindChild(maxon::Id(layer[0])) iferr_return;
-				const maxon::GraphNode layerSource = Source(layerPort) iferr_return;
-				if (weight == 0.0 || !layerSource.IsValid())
+				const maxon::GraphNode layerSource = RedshiftNodes::SourceNode(layerPort) iferr_return;
+				if (!layerSource.IsValid())
+					continue;
+				const NumberInput weight = node.NumberWithTexture(maxon::Id(layer[1]), 0.0, "Bump Blender Weight") iferr_return;
+				if (weight.value == 0.0 && !weight.texture.IsValid())
 					continue;
 				const NodeOutput normal = BumpOf(layerSource, what, depth + 1) iferr_return;
 				if (!normal.IsValid())
@@ -246,10 +292,19 @@ public:
 				_graph.SetProperty(difference, "operation", "SUBTRACT"_s);
 				_graph.Link(normal, difference, "Vector") iferr_return;
 				_graph.Link(additive ? plain : result, difference, "Vector_001") iferr_return;
+				NodeOutput change { difference, "Vector"_s };
+				if (weight.texture.IsValid())
+				{
+					const maxon::Int scaled = _graph.Add("ShaderNodeVectorMath") iferr_return;
+					_graph.SetProperty(scaled, "operation", "SCALE"_s);
+					_graph.Link(change, scaled, "Vector") iferr_return;
+					_graph.Link(weight.texture, scaled, "Scale") iferr_return;
+					change = NodeOutput { scaled, "Vector"_s };
+				}
 				const maxon::Int mix = _graph.Add("ShaderNodeVectorMath") iferr_return;
 				_graph.SetProperty(mix, "operation", "MULTIPLY_ADD"_s);
-				_graph.Link(NodeOutput { difference, "Vector"_s }, mix, "Vector") iferr_return;
-				_graph.SetInput(mix, "Vector_001", cinema::Vector(weight));
+				_graph.Link(change, mix, "Vector") iferr_return;
+				_graph.SetInput(mix, "Vector_001", cinema::Vector(weight.texture.IsValid() ? 1.0 : weight.value));
 				_graph.Link(result, mix, "Vector_002") iferr_return;
 				const maxon::Int normalised = _graph.Add("ShaderNodeVectorMath") iferr_return;
 				_graph.SetProperty(normalised, "operation", "NORMALIZE"_s);
@@ -261,8 +316,7 @@ public:
 		if (asset == maxon::Id(RS_NODE "flakes"))
 		{
 			// The surface's normal tilted per flake (a look-alike, redshift_lookalikes.cpp).
-			RedshiftNodes nodes(_exporter, _graph, _material);
-			return nodes.FlakesNormal(source, what);
+			return _nodes.FlakesNormal(source, what);
 		}
 		NotTranslated(source, what);
 		return NodeOutput();
@@ -323,23 +377,6 @@ private:
 		return fallback;
 	}
 
-	// The node whose output is wired into the port; invalid when nothing is.
-	static maxon::Result<maxon::GraphNode> Source(const maxon::GraphNode& port)
-	{
-		iferr_scope;
-		maxon::GraphNode output;
-		if (!port.IsValid())
-			return output;
-		port.GetConnections(maxon::PORT_DIR::INPUT, [&output](const maxon::GraphConnection& connection) -> maxon::Result<maxon::Bool>
-			{
-				output = connection.first;
-				return false;
-			}) iferr_return;
-		if (!output.IsValid())
-			return output;
-		return output.GetAncestor(maxon::NODE_KIND::NODE);
-	}
-
 	static maxon::Result<maxon::Id> AssetOf(const maxon::GraphNode& node)
 	{
 		iferr_scope;
@@ -363,13 +400,13 @@ private:
 	// of the nodes that have a counterpart; invalid (and named in the console) otherwise.
 	maxon::Result<NodeOutput> Texture(const maxon::GraphNode& port, maxon::Bool colorData, const maxon::Char* what)
 	{
-		RedshiftNodes nodes(_exporter, _graph, _material);
-		return nodes.Wired(port, colorData, what);
+		return _nodes.Wired(port, colorData, what);
 	}
 
 	MaterialExporter& _exporter;
 	NodeGraph& _graph;
 	const cinema::BaseMaterial* _material;
+	RedshiftNodes& _nodes;
 	maxon::GraphNode _inputs;
 };
 
@@ -491,6 +528,22 @@ static maxon::Result<void> SetColor(NodeGraph& graph, maxon::Int node, const max
 	return maxon::OK;
 }
 
+// A glossiness as a roughness: 1 - x.
+static maxon::Result<void> InvertNumber(NodeGraph& graph, NumberInput& number)
+{
+	iferr_scope;
+	number.value = 1.0 - number.value;
+	if (number.texture.IsValid())
+	{
+		const maxon::Int invert = graph.Add("ShaderNodeMath") iferr_return;
+		graph.SetProperty(invert, "operation", "SUBTRACT"_s);
+		graph.SetInput(invert, "Value", 1.0);
+		graph.Link(number.texture, invert, "Value_001") iferr_return;
+		number.texture = NodeOutput { invert, "Value"_s };
+	}
+	return maxon::OK;
+}
+
 // The number, times a factor when it is a constant. A texture is linked as it is: scaling one
 // needs a Math node, added only where the factor matters.
 static maxon::Result<void> SetNumber(NodeGraph& graph, maxon::Int node, const maxon::Char* socket, const NumberInput& number, maxon::Float64 factor = 1.0)
@@ -529,6 +582,7 @@ struct SurfacePorts
 	const maxon::Char* opacity; const maxon::Char* overall; const maxon::Char* overallOnEmission;
 	const maxon::Char* bump; const maxon::Char* coatBump;
 	const maxon::Char* fresnelMode;   ///< the old Material's Fresnel type (0.3.0); nullptr for the others
+	const maxon::Char* refrGlossiness; const maxon::Char* sheenGlossiness; const maxon::Char* coatGlossiness;   ///< as reflGlossiness, of the other lobes
 };
 
 #define SM RS_NODE "standardmaterial."
@@ -547,7 +601,8 @@ static const SurfacePorts STANDARD_PORTS =
 	SM "emission_weight", SM "emission_color",
 	SM "opacity_color", SM "overall_color", SM "overallaffectsemission",
 	SM "bump_input", SM "coat_bump_input",
-	nullptr
+	nullptr,
+	SM "refr_isglossiness", SM "sheen_isglossiness", SM "coat_isglossiness"
 };
 #undef SM
 
@@ -570,7 +625,8 @@ static const SurfacePorts OPENPBR_PORTS =
 	OP "emission_luminance", OP "emission_color",
 	OP "geometry_opacity", nullptr, nullptr,
 	OP "geometry_normal", OP "geometry_coat_normal",
-	nullptr
+	nullptr,
+	nullptr, nullptr, nullptr
 };
 #undef OP
 
@@ -592,7 +648,8 @@ static const SurfacePorts OLD_MATERIAL_PORTS =
 	OM "emission_weight", OM "emission_color",
 	OM "opacity_color", OM "overall_color", OM "overallaffectsemission",
 	OM "bump_input", OM "coat_bump_input",
-	OM "refl_fresnel_mode"
+	OM "refl_fresnel_mode",
+	OM "refr_isglossiness", OM "sheen_isglossiness", OM "coat_isglossiness"
 };
 #undef OM
 
@@ -602,17 +659,17 @@ static maxon::Id PortId(const maxon::Char* name)
 	return maxon::Id(name ? name : RS_NODE "none");
 }
 
-static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
-	NodeOutput& surface, maxon::Int depth);
+static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& node, NodeOutput& surface, maxon::Int depth);
 
 // The Standard Material or the OpenPBR Material as Principled BSDFs.
-static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& standard,
-	const SurfacePorts& ports, NodeOutput& surface)
+static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& standard, const SurfacePorts& ports, NodeOutput& surface)
 {
 	iferr_scope;
 	const maxon::Bool openPbr = &ports == &OPENPBR_PORTS;
 	const maxon::GraphNode inputs = standard.GetInputs() iferr_return;
-	RedshiftReader read(exporter, graph, material, inputs);
+	RedshiftReader read(exporter, graph, material, nodes, inputs);
 
 	// --- read
 	ColorInput baseColor = read.ColorWithTexture(PortId(ports.baseColor), cinema::Vector(0.5), "Base Color") iferr_return;
@@ -655,7 +712,10 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 
 	const NumberInput refrWeight = read.NumberWithTexture(PortId(ports.refrWeight), 0.0, "Transmission Weight") iferr_return;
 	const ColorInput refrColor = read.ColorWithTexture(PortId(ports.refrColor), cinema::Vector(1.0), "Transmission Color") iferr_return;
-	const maxon::Float64 refrRoughness = read.Number(PortId(ports.refrRoughness), 0.0) iferr_return;
+	maxon::Float64 refrRoughness = read.Number(PortId(ports.refrRoughness), 0.0) iferr_return;
+	const maxon::Bool refrGlossiness = read.Switch(PortId(ports.refrGlossiness), false) iferr_return;
+	if (refrGlossiness)
+		refrRoughness = 1.0 - refrRoughness;
 	const maxon::Float64 refrDepth = read.Number(PortId(ports.refrDepth), 0.0) iferr_return;
 	maxon::Float64 dispersion = read.Number(PortId(ports.refrAbbe), 0.0) iferr_return;
 	const maxon::Bool thinWalled = read.Switch(PortId(ports.thinWalled), false) iferr_return;
@@ -668,7 +728,8 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 
 	const NumberInput sheenWeight = read.NumberWithTexture(PortId(ports.sheenWeight), 0.0, "Sheen Weight") iferr_return;
 	const ColorInput sheenColor = read.ColorWithTexture(PortId(ports.sheenColor), cinema::Vector(1.0), "Sheen Color") iferr_return;
-	const NumberInput sheenRoughness = read.NumberWithTexture(PortId(ports.sheenRoughness), 0.3, "Sheen Roughness") iferr_return;
+	NumberInput sheenRoughness = read.NumberWithTexture(PortId(ports.sheenRoughness), 0.3, "Sheen Roughness") iferr_return;
+	const maxon::Bool sheenGlossiness = read.Switch(PortId(ports.sheenGlossiness), false) iferr_return;
 
 	NumberInput filmThickness = read.NumberWithTexture(PortId(ports.filmThickness), 0.0, "Thin Film Thickness") iferr_return;
 	maxon::Float64 filmFactor = 1.0;	// nanometres in both
@@ -676,7 +737,8 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 
 	const NumberInput coatWeight = read.NumberWithTexture(PortId(ports.coatWeight), 0.0, "Coat Weight") iferr_return;
 	const ColorInput coatColor = read.ColorWithTexture(PortId(ports.coatColor), cinema::Vector(1.0), "Coat Color") iferr_return;
-	const NumberInput coatRoughness = read.NumberWithTexture(PortId(ports.coatRoughness), 0.0, "Coat Roughness") iferr_return;
+	NumberInput coatRoughness = read.NumberWithTexture(PortId(ports.coatRoughness), 0.0, "Coat Roughness") iferr_return;
+	const maxon::Bool coatGlossiness = read.Switch(PortId(ports.coatGlossiness), false) iferr_return;
 	NumberInput coatIor = read.NumberWithTexture(PortId(ports.coatIor), 1.5, "Coat IOR") iferr_return;
 
 	NumberInput emissionWeight = read.NumberWithTexture(PortId(ports.emissionWeight), 0.0, "Emission Weight") iferr_return;
@@ -764,15 +826,15 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	// --- build
 	if (reflGlossiness)
 	{
-		reflRoughness.value = 1.0 - reflRoughness.value;
-		if (reflRoughness.texture.IsValid())
-		{
-			const maxon::Int invert = graph.Add("ShaderNodeMath") iferr_return;
-			graph.SetProperty(invert, "operation", "SUBTRACT"_s);
-			graph.SetInput(invert, "Value", 1.0);
-			graph.Link(reflRoughness.texture, invert, "Value_001") iferr_return;
-			reflRoughness.texture = NodeOutput { invert, "Value"_s };
-		}
+		InvertNumber(graph, reflRoughness) iferr_return;
+	}
+	if (sheenGlossiness)
+	{
+		InvertNumber(graph, sheenRoughness) iferr_return;
+	}
+	if (coatGlossiness)
+	{
+		InvertNumber(graph, coatRoughness) iferr_return;
 	}
 	// The numbers as the Principled BSDF takes them; what is wired into one of them is linked as it is (a wired anisotropy
 	// below 0 does not turn the highlight: the sign of a texture is not known here).
@@ -780,8 +842,18 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 	filmIor.value = maxon::Max(1.0, filmIor.value);
 	coatIor.value = maxon::Max(1.0, coatIor.value);
 	// A negative anisotropy stretches the highlight the other way: a quarter turn.
-	if (anisotropy.value < 0.0)
+	if (anisotropy.value < 0.0 && !anisotropy.texture.IsValid())
+	{
 		anisotropyRotation.value += 0.25;
+		if (anisotropyRotation.texture.IsValid())
+		{
+			const maxon::Int turned = graph.Add("ShaderNodeMath") iferr_return;
+			graph.SetProperty(turned, "operation", "ADD"_s);
+			graph.Link(anisotropyRotation.texture, turned, "Value") iferr_return;
+			graph.SetInput(turned, "Value_001", 0.25);
+			anisotropyRotation.texture = NodeOutput { turned, "Value"_s };
+		}
+	}
 	anisotropy.value = maxon::Clamp01(maxon::Abs(anisotropy.value));
 	sssAmount.value = maxon::Clamp01(sssAmount.value);
 	sssPhase.value = maxon::Clamp01(sssPhase.value);
@@ -792,6 +864,7 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 		emissionColor = Multiply(graph, emissionColor, overall) iferr_return;
 	}
 
+	const maxon::Float64 metresPerUnit = Coords::FromDocument(exporter.GetDocument()).GetScale();
 	// One Principled BSDF with everything but the base colour and the transmission.
 	auto principled = [&](const ColorInput& color, maxon::Float64 transmission) -> maxon::Result<maxon::Int>
 	{
@@ -812,7 +885,7 @@ static maxon::Result<maxon::Bool> BuildStandardSurface(MaterialExporter& exporte
 
 		SetNumber(graph, bsdf, "Subsurface Weight", sssAmount) iferr_return;
 		SetColor(graph, bsdf, "Subsurface Radius", sssRadius) iferr_return;
-		SetNumber(graph, bsdf, "Subsurface Scale", sssScale, 0.01) iferr_return;	// scene units, taken as centimetres
+		SetNumber(graph, bsdf, "Subsurface Scale", sssScale, metresPerUnit) iferr_return;	// document units in Redshift
 		SetNumber(graph, bsdf, "Subsurface Anisotropy", sssPhase) iferr_return;
 
 		SetNumber(graph, bsdf, "Sheen Weight", sheenWeight) iferr_return;
@@ -925,6 +998,8 @@ static maxon::Result<maxon::GraphNode> OutputSurface(const maxon::nodes::NodesGr
 					output = connection.first;
 					return false;
 				}) iferr_return;
+			// Through Wire Rerouters and across the borders of groups, as the wires between nodes (RedshiftNodes::Find).
+			output = ThroughBorders(output) iferr_return;
 			if (output.IsValid())
 			{
 				found = output.GetAncestor(maxon::NODE_KIND::NODE) iferr_return;
@@ -944,17 +1019,17 @@ static maxon::Result<maxon::GraphNode> WiredNode(const maxon::GraphNode& node, c
 
 // Incandescent: colour (or a black body's) times its radiance, as an Emission shader (measured: 1
 // renders 1); the ray multipliers by ray type; its alpha lets what is behind show through.
-static maxon::Result<maxon::Bool> BuildIncandescent(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
-	NodeOutput& surface)
+static maxon::Result<maxon::Bool> BuildIncandescent(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& node, NodeOutput& surface)
 {
 	iferr_scope;
 	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
-	RedshiftReader read(exporter, graph, material, inputs);
+	RedshiftReader read(exporter, graph, material, nodes, inputs);
 #define IN(name) maxon::Id(RS_NODE "incandescent." name)
 	const maxon::Int mode = read.Integer(IN("colormode"), 0) iferr_return;
 	const ColorInput color = read.ColorWithTexture(IN("color"), cinema::Vector(1.0), "Color") iferr_return;
 	const NumberInput intensity = read.NumberWithTexture(IN("intensity"), 1.0, "Radiance") iferr_return;
-	const maxon::Float64 temperature = read.Number(IN("temperature"), 6500.0) iferr_return;
+	const NumberInput temperature = read.NumberWithTexture(IN("temperature"), 6500.0, "Temperature") iferr_return;
 	const NumberInput alpha = read.NumberWithTexture(IN("alpha"), 1.0, "Alpha") iferr_return;
 	const maxon::Bool doubleSided = read.Switch(IN("doublesided"), true) iferr_return;
 	const maxon::Float64 reflectScale = read.Number(IN("reflectscale"), 1.0) iferr_return;
@@ -963,6 +1038,9 @@ static maxon::Result<maxon::Bool> BuildIncandescent(MaterialExporter& exporter, 
 	const maxon::Int alphaMode = read.Integer(IN("alphamode"), 1) iferr_return;
 	const maxon::Bool additive = read.Switch(IN("additive_blend"), false) iferr_return;
 #undef IN
+	static const maxon::Char* const FOLLOWED[] = { RS_NODE "incandescent.color", RS_NODE "incandescent.intensity", RS_NODE "incandescent.temperature",
+		RS_NODE "incandescent.alpha" };
+	read.NameOtherWires(FOLLOWED, "Incandescent material") iferr_return;
 	if (alphaMode == 0)
 		read.Warn("the Incandescent material's alpha replaces the picture's alpha in Redshift; here it lets what is behind show through."_s);
 	if (additive)
@@ -971,7 +1049,7 @@ static maxon::Result<maxon::Bool> BuildIncandescent(MaterialExporter& exporter, 
 	if (mode == 1)
 	{
 		const maxon::Int body = graph.Add("ShaderNodeBlackbody") iferr_return;
-		graph.SetInput(body, "Temperature", temperature);
+		SetNumber(graph, body, "Temperature", temperature) iferr_return;
 		graph.Link(NodeOutput { body, "Color"_s }, emission, "Color") iferr_return;
 	}
 	else
@@ -1054,17 +1132,17 @@ static maxon::Result<maxon::Bool> BuildIncandescent(MaterialExporter& exporter, 
 // Sprite: the material wired into it where its stencil file reaches the threshold, transparent
 // elsewhere (measured: a hard cut at the threshold on the file's own values, which are read as
 // data); the stencil follows the UV map, tiled by its repeats.
-static maxon::Result<maxon::Bool> BuildSprite(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
-	NodeOutput& surface, maxon::Int depth)
+static maxon::Result<maxon::Bool> BuildSprite(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& node, NodeOutput& surface, maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
-	RedshiftReader read(exporter, graph, material, inputs);
+	RedshiftReader read(exporter, graph, material, nodes, inputs);
 	const maxon::GraphNode inner = WiredNode(node, maxon::Id(RS_NODE "sprite.input")) iferr_return;
 	NodeOutput shown;
 	if (inner.IsValid())
 	{
-		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, inner, shown, depth + 1) iferr_return;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, nodes, inner, shown, depth + 1) iferr_return;
 		if (!built)
 			return false;
 	}
@@ -1075,25 +1153,19 @@ static maxon::Result<maxon::Bool> BuildSprite(MaterialExporter& exporter, NodeGr
 		graph.SetInput(black, "Color", cinema::Vector(0.0));
 		shown = NodeOutput { black, "BSDF"_s };
 	}
-	RedshiftNodes nodes(exporter, graph, material);
-	const maxon::String image = nodes.FileImage(node, "sprite"_s, false, "Sprite", "Sprite") iferr_return;
+	static const maxon::Char* const FOLLOWED[] = { RS_NODE "sprite.input" };
+	read.NameOtherWires(FOLLOWED, "Sprite material") iferr_return;
+	const maxon::String image = nodes.FileImage(node, "sprite"_s, false, "the material's surface", "Sprite") iferr_return;
 	if (image.IsEmpty())
 	{
 		surface = shown;
 		return true;
 	}
+	if (!exporter.GetCurrentMapping().IsPlain())
+		read.Warn("the Sprite material's stencil is read on the object's UV map: the texture tag's placement is not translated for it."_s);
 	const maxon::Int mode = read.Integer(maxon::Id(RS_NODE "sprite.mode"), 0) iferr_return;
 	const maxon::Float64 threshold = read.Number(maxon::Id(RS_NODE "sprite.threshold"), 0.5) iferr_return;
-	const maxon::GraphNode repeatsPort = inputs.FindChild(maxon::Id(RS_NODE "sprite.repeats")) iferr_return;
-	maxon::Vector2d repeats(1.0);
-	if (repeatsPort.IsValid())
-	{
-		ifnoerr (const maxon::Opt<const maxon::Vector2d&> value = repeatsPort.GetEffectivePortValue<maxon::Vector2d>())
-		{
-			if (value)
-				repeats = *value;
-		}
-	}
+	const maxon::Vector2d repeats = read.Pair(maxon::Id(RS_NODE "sprite.repeats"), maxon::Vector2d(1.0)) iferr_return;
 	const maxon::Int texture = graph.Add("ShaderNodeTexImage") iferr_return;
 	graph.SetProperty(texture, "image", image);
 	if (repeats != maxon::Vector2d(1.0))
@@ -1132,8 +1204,8 @@ static maxon::Result<maxon::Bool> BuildSprite(MaterialExporter& exporter, NodeGr
 // blend colour (its mean as Blender's Mix Shader takes one number; a colour that is not grey is approximated so), or added
 // times the blend colour where the layer is additive. A layer or the base that is no material node this file reads is named
 // and left out.
-static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& blender,
-	NodeOutput& surface, maxon::Int depth)
+static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& blender, NodeOutput& surface, maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::GraphNode inputs = blender.GetInputs() iferr_return;
@@ -1142,7 +1214,7 @@ static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporte
 	NodeOutput below;
 	if (base.IsValid())
 	{
-		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, base, below, depth + 1) iferr_return;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, nodes, base, below, depth + 1) iferr_return;
 		if (!built)
 		{
 			const maxon::String kind = RedshiftNodes::ShortName(base) iferr_return;
@@ -1155,6 +1227,12 @@ static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporte
 		graph.SetInput(black, "Color", cinema::Vector(0.0));
 		below = NodeOutput { black, "BSDF"_s };
 	}
+	RedshiftReader read(exporter, graph, material, nodes, inputs);
+#define MB RS_NODE "materialblender."
+	static const maxon::Char* const FOLLOWED[] = { MB "basecolor", MB "layercolor1", MB "blendcolor1", MB "layercolor2", MB "blendcolor2", MB "layercolor3",
+		MB "blendcolor3", MB "layercolor4", MB "blendcolor4", MB "layercolor5", MB "blendcolor5", MB "layercolor6", MB "blendcolor6" };
+#undef MB
+	read.NameOtherWires(FOLLOWED, "Material Blender") iferr_return;
 	for (maxon::Int layer = 1; layer <= 6; ++layer)
 	{
 		maxon::Id layerId;
@@ -1163,26 +1241,24 @@ static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporte
 		const maxon::GraphNode layerNode = RedshiftNodes::SourceNode(layerPort) iferr_return;
 		if (!layerNode.IsValid())
 			continue;
+		maxon::Id blendId;
+		blendId.Init(FormatString("@materialblender.blendcolor@", maxon::String(RS_NODE), layer)) iferr_return;
+		maxon::Id additiveId;
+		additiveId.Init(FormatString("@materialblender.additivemode@", maxon::String(RS_NODE), layer)) iferr_return;
+		const ColorInput blend = read.ColorWithTexture(blendId, cinema::Vector(0.0), "Material Blender") iferr_return;
+		const maxon::Float64 constant = (blend.value.x + blend.value.y + blend.value.z) / 3.0;
+		// A layer that does not show is not built: its nodes and pictures would be made for nothing.
+		if (!blend.texture.IsValid() && constant <= 0.0)
+			continue;
 		NodeOutput shown;
-		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, layerNode, shown, depth + 1) iferr_return;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, nodes, layerNode, shown, depth + 1) iferr_return;
 		if (!built || !shown.IsValid())
 		{
 			const maxon::String kind = RedshiftNodes::ShortName(layerNode) iferr_return;
 			exporter.Warn(FormatString("Material \"@\": the \"@\" node of layer @ of its Material Blender is not translated; the layer is left out.", material->GetName(), kind, layer));
 			continue;
 		}
-		maxon::Id blendId;
-		blendId.Init(FormatString("@materialblender.blendcolor@", maxon::String(RS_NODE), layer)) iferr_return;
-		maxon::Id additiveId;
-		additiveId.Init(FormatString("@materialblender.additivemode@", maxon::String(RS_NODE), layer)) iferr_return;
-		const maxon::GraphNode additivePort = inputs.FindChild(additiveId) iferr_return;
-		RedshiftReader read(exporter, graph, material, inputs);
-		const ColorInput blend = read.ColorWithTexture(blendId, cinema::Vector(0.0), "Material Blender") iferr_return;
-		maxon::Bool additive = false;
-		if (additivePort.IsValid())
-		{
-			additive = read.Switch(additiveId, false) iferr_return;
-		}
+		const maxon::Bool additive = read.Switch(additiveId, false) iferr_return;
 		// The blend colour as one number: its mean.
 		NodeOutput factor;
 		if (blend.texture.IsValid())
@@ -1193,9 +1269,6 @@ static maxon::Result<maxon::Bool> BuildMaterialBlender(MaterialExporter& exporte
 			graph.SetInput(mean, "Vector_001", cinema::Vector(1.0 / 3.0));
 			factor = NodeOutput { mean, "Value"_s };
 		}
-		const maxon::Float64 constant = (blend.value.x + blend.value.y + blend.value.z) / 3.0;
-		if (!factor.IsValid() && constant <= 0.0)
-			continue;
 		if (additive)
 		{
 			// The layer added times its blend colour: a Mix Shader with a black (no) shader scales it.
@@ -1250,31 +1323,35 @@ static maxon::Result<NodeOutput> MixShaders(NodeGraph& graph, const NodeOutput& 
 // The Material Layer node (0.4.0; before, a material with one at its Output went through Cinema 4D's exchange without a
 // word and came out as one bare Principled BSDF): its base material with its layer material over it by the mask (a number or
 // what is wired into it), mixed (blend type 1, "Normal", the default) or added times the mask (0, "Additive"), as the Material
-// Blender's layers are. Measured against Redshift (the test `redshift_material` of the local suite, its cases "layer_...": a mix by 0.3 and by 1,
-// an addition by 0.5 and a Ray Switch's camera material each within 0.01 of Redshift's render, block difference). A base or a
-// layer that is no material node this file reads is named and left out.
-static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
-	NodeOutput& surface, maxon::Int depth)
+// Blender's layers are. Measured against Redshift: a mix by 0.3 and by 1, an addition by 0.5 and a Ray Switch's camera material
+// each within 0.01 of Redshift's render (block difference). A base that is no material node this file reads is named and black; a
+// layer that is none is named and left out, the base alone shows.
+static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& node, NodeOutput& surface, maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
-	RedshiftReader read(exporter, graph, material, inputs);
+	RedshiftReader read(exporter, graph, material, nodes, inputs);
 	NodeOutput parts[2];
 	static const maxon::Char* const PORTS[2] = { RS_NODE "materiallayer.basecolor", RS_NODE "materiallayer.layercolor" };
 	static const maxon::Char* const NAMES[2] = { "base", "layer" };
+	static const maxon::Char* const FOLLOWED[] = { RS_NODE "materiallayer.basecolor", RS_NODE "materiallayer.layercolor", RS_NODE "materiallayer.layermask" };
+	read.NameOtherWires(FOLLOWED, "Material Layer") iferr_return;
+	maxon::Bool leftOut = false;   // a layer material is wired, but not one that can be built
 	for (maxon::Int i = 0; i < 2; ++i)
 	{
 		const maxon::GraphNode port = inputs.FindChild(maxon::Id(PORTS[i])) iferr_return;
 		const maxon::GraphNode source = RedshiftNodes::SourceNode(port) iferr_return;
 		if (!source.IsValid())
 			continue;
-		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, source, parts[i], depth + 1) iferr_return;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, nodes, source, parts[i], depth + 1) iferr_return;
 		if (!built || !parts[i].IsValid())
 		{
 			parts[i] = NodeOutput();
 			const maxon::String kind = RedshiftNodes::ShortName(source) iferr_return;
-			exporter.Warn(FormatString("Material \"@\": the \"@\" node at the @ of its Material Layer is not translated; the @ is left out.", material->GetName(), kind,
-				maxon::String(NAMES[i]), maxon::String(NAMES[i])));
+			exporter.Warn(FormatString("Material \"@\": the \"@\" node at the @ of its Material Layer is not translated; the @.", material->GetName(), kind,
+				maxon::String(NAMES[i]), i == 0 ? "base is black"_s : "layer is left out"_s));
+			leftOut = i == 1;
 		}
 	}
 	if (!parts[0].IsValid())
@@ -1285,6 +1362,8 @@ static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter,
 		parts[0] = NodeOutput { black, "BSDF"_s };
 	}
 	surface = parts[0];
+	if (leftOut)
+		return true;
 	const NumberInput mask = read.NumberWithTexture(maxon::Id(RS_NODE "materiallayer.layermask"), 1.0, "Material Layer Mask") iferr_return;
 	const maxon::Int type = read.Integer(maxon::Id(RS_NODE "materiallayer.layerblendtype"), 1) iferr_return;
 	if (!mask.texture.IsValid() && mask.value <= 0.0)
@@ -1324,12 +1403,16 @@ static maxon::Result<maxon::Bool> BuildMaterialLayer(MaterialExporter& exporter,
 // for reflection (glossy), refraction (transmission) and GI (diffuse) rays by their materials where their switch is on, by
 // Blender's Light Path, as the node between colours is (redshift_nodes.cpp). False when the camera input has no material
 // node: a Ray Switch between colours is no surface.
-static maxon::Result<maxon::Bool> BuildRaySwitch(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& node,
-	NodeOutput& surface, maxon::Int depth)
+static maxon::Result<maxon::Bool> BuildRaySwitch(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& node, NodeOutput& surface, maxon::Int depth)
 {
 	iferr_scope;
 	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
-	const RedshiftReader read(exporter, graph, material, inputs);
+	const RedshiftReader read(exporter, graph, material, nodes, inputs);
+#define RAY RS_NODE "rayswitch."
+	static const maxon::Char* const FOLLOWED[] = { RAY "cameracolor", RAY "cameracolorback", RAY "gicolor", RAY "gicolorback", RAY "reflectioncolor",
+		RAY "reflectioncolorback", RAY "refractioncolor", RAY "refractioncolorback" };
+#undef RAY
 	maxon::Int geometry = NOTOK;
 	maxon::Int path = NOTOK;
 	// The material wired into the input @p name; invalid when nothing is wired or what is wired is no material node (named
@@ -1344,7 +1427,7 @@ static maxon::Result<maxon::Bool> BuildRaySwitch(MaterialExporter& exporter, Nod
 		NodeOutput shader;
 		if (!source.IsValid())
 			return shader;
-		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, source, shader, depth + 1) iferr_return;
+		const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, nodes, source, shader, depth + 1) iferr_return;
 		if (built && shader.IsValid())
 			return shader;
 		if (say)
@@ -1384,6 +1467,7 @@ static maxon::Result<maxon::Bool> BuildRaySwitch(MaterialExporter& exporter, Nod
 	NodeOutput result = sided("camera", false) iferr_return;
 	if (!result.IsValid())
 		return false;
+	read.NameOtherWires(FOLLOWED, "Ray Switch") iferr_return;
 	struct Kind { const maxon::Char* name; const maxon::Char* ray; };
 	static const Kind KINDS[] = { { "gi", "Is Diffuse Ray" }, { "reflection", "Is Glossy Ray" }, { "refraction", "Is Transmission Ray" } };
 	for (const Kind& kind : KINDS)
@@ -1408,13 +1492,16 @@ static maxon::Result<maxon::Bool> BuildRaySwitch(MaterialExporter& exporter, Nod
 
 // A material node: the Standard Material, OpenPBR, Incandescent, Sprite, the Material Blender, a Material Layer, a Ray Switch
 // between materials, or a Store To AOV node in front of one of them. False for any other.
-static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, const maxon::GraphNode& start,
-	NodeOutput& surface, maxon::Int depth)
+static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, NodeGraph& graph, cinema::BaseMaterial* material, RedshiftNodes& nodes,
+	const maxon::GraphNode& start, NodeOutput& surface, maxon::Int depth)
 {
 	iferr_scope;
 	maxon::GraphNode node = start;
 	if (depth > 8)
+	{
+		exporter.Warn(FormatString("Material \"@\": its material nodes are nested more than 8 deep; what lies deeper is not translated.", material->GetName()));
 		return false;
+	}
 	for (maxon::Int hop = 0; hop < 16 && node.IsValid(); ++hop)
 	{
 		const maxon::String name = RedshiftNodes::ShortName(node) iferr_return;
@@ -1431,21 +1518,21 @@ static maxon::Result<maxon::Bool> BuildSurfaceNode(MaterialExporter& exporter, N
 		return false;
 	const maxon::String name = RedshiftNodes::ShortName(node) iferr_return;
 	if (name == "standardmaterial"_s)
-		return BuildStandardSurface(exporter, graph, material, node, STANDARD_PORTS, surface);
+		return BuildStandardSurface(exporter, graph, material, nodes, node, STANDARD_PORTS, surface);
 	if (name == "openpbrmaterial"_s)
-		return BuildStandardSurface(exporter, graph, material, node, OPENPBR_PORTS, surface);
+		return BuildStandardSurface(exporter, graph, material, nodes, node, OPENPBR_PORTS, surface);
 	if (name == "material"_s)
-		return BuildStandardSurface(exporter, graph, material, node, OLD_MATERIAL_PORTS, surface);
+		return BuildStandardSurface(exporter, graph, material, nodes, node, OLD_MATERIAL_PORTS, surface);
 	if (name == "materialblender"_s)
-		return BuildMaterialBlender(exporter, graph, material, node, surface, depth);
+		return BuildMaterialBlender(exporter, graph, material, nodes, node, surface, depth);
 	if (name == "incandescent"_s)
-		return BuildIncandescent(exporter, graph, material, node, surface);
+		return BuildIncandescent(exporter, graph, material, nodes, node, surface);
 	if (name == "sprite"_s)
-		return BuildSprite(exporter, graph, material, node, surface, depth);
+		return BuildSprite(exporter, graph, material, nodes, node, surface, depth);
 	if (name == "materiallayer"_s)
-		return BuildMaterialLayer(exporter, graph, material, node, surface, depth);
+		return BuildMaterialLayer(exporter, graph, material, nodes, node, surface, depth);
 	if (name == "rayswitch"_s)
-		return BuildRaySwitch(exporter, graph, material, node, surface, depth);
+		return BuildRaySwitch(exporter, graph, material, nodes, node, surface, depth);
 	return false;
 }
 
@@ -1460,6 +1547,7 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
 	if (!model)
 		return false;
+	RedshiftNodes nodes(exporter, graph, material);
 	// A Displacement node into the Output (0.4.0; before, named and not displaced): Blender's Displacement node, which
 	// what wears the material scales or switches off (redshift_displacement.cpp). Any other node there is named.
 	const maxon::GraphNode displaced = OutputSurface(model, maxon::Id("com.redshift3d.redshift4c4d.node.output.displacement")) iferr_return;
@@ -1469,7 +1557,6 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 		if (kind == "displacement"_s && displacement)
 		{
 			NodeGraph::LabelScope scope(graph, "Displacement"_s);
-			RedshiftNodes nodes(exporter, graph, material);
 			*displacement = nodes.Displacement(displaced) iferr_return;
 		}
 		else
@@ -1500,7 +1587,7 @@ maxon::Result<maxon::Bool> BuildRedshiftSurface(MaterialExporter& exporter, Node
 			: "nothing is wired into its Output's Surface"_s));
 		return false;
 	}
-	const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, node, surface, 0) iferr_return;
+	const maxon::Bool built = BuildSurfaceNode(exporter, graph, material, nodes, node, surface, 0) iferr_return;
 	if (!built)
 	{
 		// (0.4.0: said; before, such a material went through the exchange without a word.)

@@ -29,9 +29,14 @@ static const maxon::Int MAX_RAMP_STOPS = 32;
 // Shaders whose result depends on more than the UV coordinates: the view, the mesh, the scene.
 // A tree containing one of them cannot be baked into a texture.
 // (1025614 is the Subsurface Scattering shader of the channels' Effects menu, beside the old Xsss: baked, it was a grey picture
-// where Cinema 4D renders the scattering, block difference 1.9, measured for 0.4.0; it is named and left out now.)
+// where Cinema 4D renders the scattering, block difference 1.9, measured; it is named and left out.)
 static const maxon::Int32 NOT_BAKEABLE[] = { Xfresnel, Xvertexmap, Xmgcolor, Xmgmultishader, Xfalloff, Xlumas, Xproximal, Xnormaldirection,
 	Xambientocclusion, Xsss, 1025614, Xthinfilm, Xspectral, Xterrainmask, Xcel };
+
+maxon::Bool DiffersFromNew(const cinema::BaseList2D* node, const cinema::BaseList2D* fresh, maxon::Int32 id)
+{
+	return node && fresh && !(GetParameterData(node, id) == GetParameterData(fresh, id));
+}
 
 maxon::Bool ShaderTranslator::CanBake(cinema::BaseShader* shader)
 {
@@ -135,13 +140,18 @@ maxon::Result<NodeOutput> ShaderTranslator::Image(const maxon::String& imageId, 
 	return NodeOutput { node, maxon::String(output) };
 }
 
+maxon::Bool ShaderTranslator::IsPlainBitmap(cinema::BaseShader* shader)
+{
+	return shader && shader->GetType() == Xbitmap && GetFloatParameter(shader, BITMAPSHADER_EXPOSURE, 0.0) == 0.0 &&
+		GetFloatParameter(shader, BITMAPSHADER_GAMMA, 1.0) == 1.0 && GetFloatParameter(shader, BITMAPSHADER_BLACKPOINT, 0.0) == 0.0 &&
+		GetFloatParameter(shader, BITMAPSHADER_WHITEPOINT, 1.0) == 1.0;
+}
+
 maxon::Result<NodeOutput> ShaderTranslator::Bitmap(cinema::BaseShader* shader, maxon::Bool colorData)
 {
 	iferr_scope;
 
-	// Exposure, gamma, black and white point change the pixels; baking applies them exactly.
-	if (GetFloatParameter(shader, BITMAPSHADER_EXPOSURE, 0.0) != 0.0 || GetFloatParameter(shader, BITMAPSHADER_GAMMA, 1.0) != 1.0 ||
-		GetFloatParameter(shader, BITMAPSHADER_BLACKPOINT, 0.0) != 0.0 || GetFloatParameter(shader, BITMAPSHADER_WHITEPOINT, 1.0) != 1.0)
+	if (!IsPlainBitmap(shader))
 		return NodeOutput();
 	const maxon::String image = _exporter.GetImageId(shader, colorData) iferr_return;
 	if (image.IsEmpty())
@@ -165,6 +175,10 @@ maxon::Result<NodeOutput> ShaderTranslator::Checkerboard(cinema::BaseShader* sha
 {
 	iferr_scope;
 
+	// Under a cubic projection the coordinates are a point in space, and with "Tile" off nothing may show outside the one
+	// copy: only an Image Texture node does either (Image()), so the pattern is baked for it.
+	if (_box || _clip)
+		return NodeOutput();
 	// A frequency of 1 is one pair of fields, so two fields, across the UV square. Blender's
 	// Checker Texture makes fields of size 1; the coordinates are scaled to fit.
 	const maxon::Float64 frequencyU = GetFloatParameter(shader, CHECKERBOARDSHADER_SCALEX, 1.0);
@@ -362,11 +376,18 @@ maxon::Result<NodeOutput> ShaderTranslator::GradientShader(cinema::BaseShader* s
 	iferr_scope;
 
 	// Along U or V a gradient is a Color Ramp over one coordinate. The other types and
-	// turbulence are baked. ("Cycle" makes no difference between 0 and 1.)
+	// turbulence are baked. ("Cycle" makes no difference between 0 and 1.) A cubic projection and "Tile" off need a picture,
+	// as for the Checkerboard.
 	const maxon::Int32 type = GetIntParameter(shader, SLA_GRADIENT_TYPE, SLA_GRADIENT_TYPE_2D_U);
 	if ((type != SLA_GRADIENT_TYPE_2D_U && type != SLA_GRADIENT_TYPE_2D_V) ||
-		GetFloatParameter(shader, SLA_GRADIENT_TURBULENCE, 0.0) != 0.0 || GetFloatParameter(shader, SLA_GRADIENT_ANGLE, 0.0) != 0.0)
+		GetFloatParameter(shader, SLA_GRADIENT_TURBULENCE, 0.0) != 0.0 || GetFloatParameter(shader, SLA_GRADIENT_ANGLE, 0.0) != 0.0 || _box || _clip)
 		return NodeOutput();
+	// A Color Ramp holds its end colours outside 0..1. What Cinema 4D's gradient does there was not measured.
+	if (_tiled)
+	{
+		_exporter.GetWriter().Warn(FormatString("Material \"@\": the Gradient shader in the @ channel lies under a texture tag with tiles or an offset; it is not repeated "
+			"with the tiles, but keeps its end colours outside the first one.", _materialName, _channel));
+	}
 	const NodeOutput coordinate = Coordinate(type == SLA_GRADIENT_TYPE_2D_V) iferr_return;
 	return Ramp(shader, SLA_GRADIENT_GRADIENT, coordinate);
 }
@@ -388,7 +409,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Colorizer(cinema::BaseShader* shader
 		if (!ramp.IsValid())
 			return NodeOutput();
 	}
-	// The input as nodes, or baked by itself (0.4.0: before, a Colorizer over a baked input was one picture).
+	// The input as nodes, or baked by itself.
 	const NodeOutput color = Any(inputShader, colorData) iferr_return;
 	if (!color.IsValid())
 		return NodeOutput();
@@ -414,6 +435,14 @@ maxon::Result<NodeOutput> ShaderTranslator::Fresnel(cinema::BaseShader* shader)
 	// the surface is seen edge-on, its right end where it faces the viewer.
 	if (GetBoolParameter(shader, SLA_FRESNEL_PHY_ENABLE, false))
 		return NodeOutput();
+	{
+		cinema::AutoAlloc<cinema::BaseShader> fresh(Xfresnel);
+		if (DiffersFromNew(shader, fresh.GetPointer(), SLA_FRESNEL_RENDER))
+		{
+			_exporter.GetWriter().Warn(FormatString("Material \"@\": the Fresnel shader's setting \"Render\" (which sides of the surface it shades) in the @ channel is not "
+				"translated; both sides show its gradient.", _materialName, _channel));
+		}
+	}
 	const maxon::Int geometry = _graph.Add("ShaderNodeNewGeometry") iferr_return;
 	const maxon::Int dot = _graph.Add("ShaderNodeVectorMath") iferr_return;
 	_graph.SetProperty(dot, "operation", "DOT_PRODUCT"_s);
@@ -430,10 +459,10 @@ maxon::Result<NodeOutput> ShaderTranslator::FalloffShader(cinema::BaseShader* sh
 	iferr_scope;
 
 	// Measured with the Standard renderer (docs/reference/c4d-sdk.md, "Materials and shaders", "Falloff shader": a ball
-	// under a parallel camera, 116 normals per case): the gradient's position is (1 + N . V) / 2, N the surface's normal and V the shader's vector made
-	// unit length, in the shader's space: World as it is, Object in the object's axes (a turned ball followed its
-	// axes), Camera in the camera's (a turned camera followed it). Within 0.011 of a smooth gradient's ease for a
-	// vector along an axis, 0.03 for a slanted one. "Use Bump" is not followed.
+	// under a parallel camera, 116 normals per case): the gradient's position is (1 + N . V) / 2, N the surface's
+	// normal and V the shader's vector made unit length, in the shader's space: World as it is, Object in the object's
+	// axes (a turned ball followed its axes), Camera in the camera's (a turned camera followed it). Within 0.011 of a
+	// smooth gradient's ease for a vector along an axis, 0.03 for a slanted one. "Use Bump" is not followed.
 	cinema::Vector vector = GetVectorParameter(shader, SLA_FALLOFF_VECTOR, cinema::Vector(0.0, 1.0, 0.0));
 	if (vector.GetLength() < 1e-9)
 		return NodeOutput();
@@ -510,6 +539,9 @@ maxon::Result<NodeOutput> ShaderTranslator::Fusion(cinema::BaseShader* shader, m
 	const maxon::Float64 amount = GetFloatParameter(shader, SLA_FUSION_BLEND, 1.0);
 	if (mode == NOTOK || !blendShader)
 		return NodeOutput();
+	// Levr below 100 % has no translation (Blend()): asked first, so that no channel is baked for nothing.
+	if (mode == cinema::BlendLevr && amount < LEVR_FULL_AMOUNT)
+		return NodeOutput();
 	// Nothing of the blend channel shows at an amount of 0 without a mask (measured: every mode is the base
 	// channel mixed with its result by the amount, Levr aside): the base alone, whatever the blend channel holds.
 	if (amount <= 0.0 && !maskShader && mode != cinema::BlendLevr)
@@ -527,8 +559,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Fusion(cinema::BaseShader* shader, m
 		}
 		return result;
 	}
-	// Each channel as nodes, or baked by itself (0.4.0: before, a Fusion that held a baked shader and nothing that
-	// cannot be baked was one picture, its bitmaps at the bake resolution).
+	// Each channel as nodes, or baked by itself, so that a bitmap beside a baked shader keeps its own resolution.
 	const NodeOutput base = Any(baseShader, colorData) iferr_return;
 	const NodeOutput blend = Any(blendShader, colorData) iferr_return;
 	if (!blend.IsValid() || (baseShader && !base.IsValid()))

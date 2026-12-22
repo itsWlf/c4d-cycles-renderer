@@ -47,9 +47,10 @@ maxon::Result<NodeOutput> OctaneShaders::ApplyTransform(const NodeOutput& uv, ci
 		if (GetIntParameter(transform, TRANSFORM_ORDER, 0) != 0)
 			NotTranslated(FormatString("the rotation order of a Transform in @ is not translated; XYZ is used.", maxon::String(walk.channel)));
 	}
-	else if (rotation3.x != 0.0 || rotation3.y != 0.0 || move3.z != 0.0 || scale3.z != 1.0)
+	else if (rotation3.x != 0.0 || rotation3.y != 0.0 || move3.z != 0.0)
 	{
-		NotTranslated(FormatString("a 2D Transform in @ has 3D values (R.X, R.Y, S.Z, T.Z), which a 2D transform does not use; they are left out.",
+		// S.Z is not looked at: "Lock Aspect Ratio", on by default, sets it with S.X and S.Y.
+		NotTranslated(FormatString("a 2D Transform in @ has 3D values (R.X, R.Y, T.Z), which a 2D transform does not use; they are left out.",
 			maxon::String(walk.channel)));
 	}
 	if (rotation == cinema::Vector(0.0) && scale == cinema::Vector(1.0) && move == cinema::Vector(0.0))
@@ -456,11 +457,14 @@ maxon::Result<OctaneValue> OctaneShaders::ImageNodes(const ImageRead& read)
 
 	// Border modes (measured with a picture scaled to half its size): wrap repeats, black and white fill outside the UV square,
 	// clamp extends the edge, mirror mirrors. Blender's image has one setting for both directions: where U's and V's differ,
-	// each direction is folded in the coordinates (wrap: the fraction, mirror: ping-pong) and the image extends its edge.
+	// each direction is folded in the coordinates (wrap: the fraction, mirror: ping-pong) and the image extends its edge. Where a
+	// direction fills, or the tag shows one copy ("Tile" off), what is inside is told by the coordinates, not by the alpha Blender gives
+	// outside: a file's own alpha would let the fill into the picture. A box projection has no such coordinates and keeps the alpha.
 	const maxon::Int32 borderU = read.borderU;
 	const maxon::Int32 borderV = read.borderV;
-	NodeOutput inside;      // 1 inside the UV square along the directions that fill outside it, where the modes differ
-	if (borderU == borderV || box)
+	const maxon::Bool filled = clip || borderU == 1 || borderU == 2;
+	NodeOutput inside;      // 1 inside the UV square along the directions that fill outside it
+	if (box || (borderU == borderV && !filled))
 	{
 		if (borderU != borderV)
 			NotTranslated(FormatString("an Image Texture in @ has another border mode along V than along U, which is not translated on a box projection; U's is used.", channel));
@@ -486,7 +490,7 @@ maxon::Result<OctaneValue> OctaneShaders::ImageNodes(const ImageRead& read)
 		const maxon::Int separate = _graph.Add("ShaderNodeSeparateXYZ") iferr_return;
 		_graph.Link(at, separate, "Vector") iferr_return;
 		const maxon::Int combine = _graph.Add("ShaderNodeCombineXYZ") iferr_return;
-		const maxon::Int32 modes[2] = { borderU, borderV };
+		const maxon::Int32 modes[2] = { clip ? 1 : borderU, clip ? 1 : borderV };   // both fill with read.fill
 		static const maxon::Char* const AXES[2] = { "X", "Y" };
 		for (maxon::Int i = 0; i < 2; ++i)
 		{
@@ -542,7 +546,7 @@ maxon::Result<OctaneValue> OctaneShaders::ImageNodes(const ImageRead& read)
 	}
 	if (clip || inside.IsValid())
 	{
-		// Outside the picture: the fill colour (CLIP gives a transparent black).
+		// Outside the picture: the fill colour (on a box projection CLIP gives a transparent black).
 		const maxon::Int fill = _graph.Add("ShaderNodeMix") iferr_return;
 		_graph.SetProperty(fill, "data_type", "RGBA"_s);
 		if (inside.IsValid())

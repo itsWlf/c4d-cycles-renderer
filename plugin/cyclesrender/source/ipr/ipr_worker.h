@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The thread that talks to the IPR's Blender, so that Cinema 4D's interface never waits for it.
+// The thread that talks to the IPR's Blender, so that Cinema 4D's interface does not wait for its replies. Only
+// deleting the worker waits: for the thread, and when Cinema 4D quits for an idle Blender's goodbye, both for a
+// limited time (IprWorker::~IprWorker).
 
 #ifndef CYCLESRENDER_IPR_WORKER_H__
 #define CYCLESRENDER_IPR_WORKER_H__
@@ -35,8 +37,7 @@ struct IprTask
 	{
 		OPEN,			///< start Blender if it is not running
 		REQUEST,	///< send `request`
-		SCENE,		///< send `scene`
-		CLOSE			///< ask Blender to quit
+		SCENE			///< send `scene`
 	} MAXON_ENUM_LIST_CLASS(KIND);
 
 	KIND kind = KIND::REQUEST;
@@ -53,13 +54,23 @@ struct IprTask
 //----------------------------------------------------------------------------------------
 /// Owns the windowed Blender of the IPR. The main thread posts tasks and polls the results;
 /// every request to Blender is sent from this thread. When a task fails, or Blender exits by
-/// itself, the session is dropped, waiting tasks are discarded and HasFailed() reports why.
+/// itself, the session is dropped, waiting tasks are discarded and HasFailed() reports why. When an OPEN
+/// is among the waiting tasks, only what was posted before it is discarded and nothing is reported: that
+/// start needs nothing of the session that ended.
 //----------------------------------------------------------------------------------------
 class IprWorker : public cinema::C4DThread
 {
 public:
 	IprWorker();
+	//----------------------------------------------------------------------------------------
+	/// Ends the thread and Blender. An idle Blender is asked to quit and stopped if it does not answer
+	/// (BridgeClient::Shutdown). One that still owes a reply, or any after GiveUpBlender(), is stopped at
+	/// once, so a Blender that hangs does not hold the caller up.
+	//----------------------------------------------------------------------------------------
 	virtual ~IprWorker();
+	/// The destructor is to stop Blender without asking it to quit: for a Blender that may hang. Call it
+	/// right before deleting the worker, on the same thread.
+	void GiveUpBlender() { _giveUp = true; }
 
 	virtual void Main() override;
 	virtual const cinema::Char* GetThreadName() override { return "CyclesRenderIPR"; }
@@ -79,6 +90,10 @@ public:
 
 	/// Tasks posted and not finished yet. 0 means Blender has everything that was sent.
 	maxon::Int32 GetPendingCount() const { return _pending.LoadRelaxed(); }
+
+	/// How long the request in progress has been waiting for Blender's reply, in seconds; 0 while none is.
+	/// (Starting Blender does not count: that has a time limit of its own, BridgeClient::Open.)
+	maxon::Float64 GetWaitingSeconds();
 
 	/// True after a failure, until ClearFailure(). @p message says what went wrong, for the user.
 	maxon::Bool HasFailed(maxon::String& message);
@@ -122,13 +137,15 @@ private:
 	maxon::Bool _answered = false;				///< it has come
 	maxon::DataDictionary _answer;
 	maxon::String _answerFailure;
+	maxon::Float64 _waitingSince = 0.0;		///< when the request in progress was begun (seconds of maxon::TimeValue); 0: none is
 
 	maxon::AtomicInt32 _pending;
 	maxon::AtomicInt32 _scenesSent;
 	maxon::AtomicInt32 _requestsSent;
 	maxon::AtomicInt32 _killRequested;
 	platform::Signal _wake;								///< raised when there is something to do
-	BridgeClient* _client = nullptr;			///< used by the worker thread only
+	maxon::Bool _giveUp = false;					///< GiveUpBlender(); used by the thread that deletes the worker only
+	BridgeClient* _client = nullptr;			///< used by the worker thread only, and by the destructor once that has ended
 };
 
 } // namespace cyclesrender

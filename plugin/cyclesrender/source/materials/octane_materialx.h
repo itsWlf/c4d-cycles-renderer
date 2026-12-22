@@ -29,11 +29,13 @@ class OctaneShaders;
 ///   over the base; a generalized Schlick: by its term; a sheen: added, the base darkened by a fitted factor; anything else renders
 ///   alone, as in Octane); mix as a Mix Shader (an empty input is Octane's grey of 0.7), add as an Add Shader, multiply as a factor
 ///   carried down into the lobes' colours;
-/// - the common stack (a coat over a metal mixed in over a dielectric over a diffuse, with a sheen) as one Principled BSDF;
+/// - the common stack (a coat over a metal mixed in over a dielectric over a diffuse, with a sheen) as one Principled BSDF, where all
+///   but the coat have the same normal;
 /// - the surface's own pins: the EDF as an emission added (from the front), opacity as a mix with a transparent surface,
 ///   displacement and round edges as OpenPBR's.
 /// What it leaves out is named (thin film, retro-reflection, tangents, the switches). An empty BSDF pin is Octane's default grey; a
-/// graph that cannot be followed becomes a look-alike of its first diffuse colour and first roughness, named. Never invalid.
+/// graph that cannot be followed becomes a look-alike of its first diffuse colour and first roughness, named. A loop in the graph is
+/// cut and named, and the nodes built are bounded, a shared one counting each time it is used. Never invalid.
 //----------------------------------------------------------------------------------------
 maxon::Result<NodeOutput> BuildOctaneMaterialX(OctaneShaders& shaders, cinema::BaseMaterial* material);
 

@@ -12,8 +12,10 @@ version if the default material's look changed.
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUTPUT = os.path.join(HERE, "..", "plugin", "cyclesrender", "res", "native_default.preview")
@@ -72,6 +74,15 @@ if "bpy" in sys.modules or os.path.basename(sys.argv[0]).lower().startswith("ble
     in_blender(sys.argv[sys.argv.index("--") + 1])
 elif __name__ == "__main__":
     blender = sys.argv[1] if len(sys.argv) > 1 else BLENDER
-    done = subprocess.run([blender, "--factory-startup", "--no-window-focus", "--python", os.path.abspath(__file__), "--", os.path.abspath(OUTPUT)],
-                          capture_output=True, text=True, timeout=180)
-    print([line for line in done.stdout.splitlines() if line.startswith("PLACEHOLDER")] or done.stdout[-800:])
+    if not os.path.isfile(blender):
+        sys.exit(f"There is no Blender at {blender}. Name one: python tools\\make_native_placeholder.py <path to blender.exe>")
+    with tempfile.TemporaryDirectory(prefix="cyclesrender_") as folder:
+        # Blender writes into a folder of its own: only a picture that was made replaces the old one.
+        made = os.path.join(folder, "native_default.preview")
+        done = subprocess.run([blender, "--factory-startup", "--no-window-focus", "--python", os.path.abspath(__file__), "--", made],
+                              capture_output=True, text=True, errors="replace", timeout=180)
+        print([line for line in done.stdout.splitlines() if line.startswith("PLACEHOLDER")] or done.stdout[-800:])
+        if done.returncode != 0 or not os.path.isfile(made) or os.path.getsize(made) <= 8:
+            print(done.stderr[-800:])
+            sys.exit(f"Blender made no picture (it ended with {done.returncode}); {os.path.normpath(OUTPUT)} is as it was.")
+        shutil.copyfile(made, OUTPUT)

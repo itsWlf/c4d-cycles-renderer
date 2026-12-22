@@ -44,10 +44,8 @@ maxon::String BlenderVersionName(maxon::Int32 code)
 }
 
 // The version detection prefers when the bridge is installed in none of the Blenders found (or
-// in several): 5.3 since 0.4.0 (the maintainer's decision of 2026-12-09; before, from 2026-11-16,
-// 5.2, the long-term support release). As 5.3 is the newest supported version, the order is
-// 5.3, 5.2, 5.1, 5.0. A newer version added to SUPPORTED_VERSIONS does not come first by itself:
-// change it here; DetectBlender() uses it.
+// in several). As 5.3 is the newest supported version, the order is 5.3, 5.2, 5.1, 5.0. A newer
+// version added to SUPPORTED_VERSIONS does not come first by itself: change it here; DetectBlender() uses it.
 static const maxon::Int32 PREFERRED_MAJOR = 5;
 static const maxon::Int32 PREFERRED_MINOR = 3;
 
@@ -78,7 +76,7 @@ static void ParseVersion(const maxon::BaseArray<maxon::Char>& output, BlenderIns
 		if (match)
 			start = i + prefixLength;
 	}
-	if (start == NOTOK)
+	if (start == NOTOK || start >= count)
 		return;
 
 	maxon::Int end = start;
@@ -91,7 +89,7 @@ static void ParseVersion(const maxon::BaseArray<maxon::Char>& output, BlenderIns
 	for (maxon::Int i = start; i < end && index < 3; ++i)
 	{
 		const maxon::Char c = output[i];
-		if (c >= '0' && c <= '9')
+		if (c >= '0' && c <= '9' && numbers[index] < 10000)	// (more digits are no version, and would overflow)
 			numbers[index] = numbers[index] * 10 + maxon::Int32(c - '0');
 		else if (c == '.')
 			++index;
@@ -104,15 +102,24 @@ static void ParseVersion(const maxon::BaseArray<maxon::Char>& output, BlenderIns
 	install.supported = IsSupportedBlender(install.major, install.minor);
 }
 
+// What ProbeBlender() shares with its callback.
+struct ProbeState
+{
+	maxon::Int32 seconds = 0;		// how long the program has been running
+	maxon::Url logFile;					// where its output goes: the only place that tells it when the probe fails
+};
+
+// A program that has not answered --version after this many seconds hangs, or is no Blender.
+static const maxon::Int32 PROBE_SECONDS = 30;
+
 // Called by the SDK once per second while Blender runs; gives up on a Blender that hangs.
 static maxon::Int32 ProbeCallback(maxon::SystemProcessObjectRef process, maxon::EXECUTEPROGRAMCALLBACK command, void* userData, const maxon::Url& logFile)
 {
-	if (command == maxon::EXECUTEPROGRAMCALLBACK::RUNNING)
-	{
-		maxon::Int32* const seconds = static_cast<maxon::Int32*>(userData);
-		if (++(*seconds) > 30)
-			return 'stop';
-	}
+	ProbeState* const state = static_cast<ProbeState*>(userData);
+	if (logFile.IsPopulated())
+		state->logFile = logFile;
+	if (command == maxon::EXECUTEPROGRAMCALLBACK::RUNNING && ++state->seconds > PROBE_SECONDS)
+		return 'stop';
 	return 0;
 }
 
@@ -195,12 +202,14 @@ maxon::Result<BlenderInstall> ProbeBlender(const maxon::Url& executable)
 	maxon::BaseArray<maxon::String> arguments;
 	arguments.Append("--version"_s) iferr_return;
 
-	maxon::Int32 seconds = 0;
+	ProbeState state;
 	const maxon::EXECUTEPROGRAMFLAGS flags = maxon::EXECUTEPROGRAMFLAGS::CAPTURELOGFILE |
 		maxon::EXECUTEPROGRAMFLAGS::DONT_DELETE_LOGFILE | maxon::EXECUTEPROGRAMFLAGS::HIDE_APPLICATION;
 
-	iferr (maxon::SystemProcessObjectRef process = maxon::SystemProcessInterface::StartProcessAndWait(executable, arguments, flags, ProbeCallback, &seconds))
+	iferr (maxon::SystemProcessObjectRef process = maxon::SystemProcessInterface::StartProcessAndWait(executable, arguments, flags, ProbeCallback, &state))
 	{
+		if (state.logFile.IsPopulated())
+			state.logFile.IoDelete(true) iferr_ignore("Only a temporary log file.");
 		VersionFromDataFolder(install) iferr_return;
 		return install; // Not something that can be run, or no version folder: "found but no version".
 	}
@@ -222,6 +231,18 @@ maxon::Result<BlenderInstall> ProbeBlender(const maxon::Url& executable)
 // this does not, so that detection can prefer the Blender the user installed the bridge into.
 static maxon::Result<maxon::Bool> HasOwnBridge(const BlenderInstall& install);
 
+// The folder an environment variable names, or an empty Url when the variable is not set.
+static maxon::Url EnvironmentFolder(const maxon::Char* name)
+{
+	maxon::Char text[4096];
+	if (!platform::GetEnvironmentText(name, text, int(sizeof(text))))
+		return maxon::Url();
+	maxon::Url folder;
+	iferr (folder.SetSystemPath(maxon::String(text)))
+		return maxon::Url();
+	return folder;
+}
+
 maxon::Result<BlenderInstall> DetectBlender()
 {
 	iferr_scope;
@@ -232,7 +253,14 @@ maxon::Result<BlenderInstall> DetectBlender()
 
 #ifdef MAXON_TARGET_WINDOWS
 	// The official installer puts each version in its own folder below this one (tests name another).
+	// Windows says where programs are installed: the folder can lie on another drive.
 	maxon::Url root("file:///C:/Program Files/Blender Foundation"_s);
+	const maxon::Url programs = EnvironmentFolder("ProgramFiles");
+	if (programs.IsPopulated())
+	{
+		root = programs;
+		root.Append("Blender Foundation"_s) iferr_return;
+	}
 	if (!g_cyclesRenderBlenderSearch.IsEmpty())
 	{
 		root.SetSystemPath(maxon::String(g_cyclesRenderBlenderSearch)) iferr_return;
@@ -297,18 +325,6 @@ static maxon::Result<maxon::Url> BridgeScriptIn(const maxon::Url& extensionsFold
 	script.Append("c4d_bridge"_s) iferr_return;
 	script.Append("main.py"_s) iferr_return;
 	return script;
-}
-
-// The folder an environment variable names, or an empty Url when the variable is not set.
-static maxon::Url EnvironmentFolder(const maxon::Char* name)
-{
-	maxon::Char text[4096];
-	if (!platform::GetEnvironmentText(name, text, int(sizeof(text))))
-		return maxon::Url();
-	maxon::Url folder;
-	iferr (folder.SetSystemPath(maxon::String(text)))
-		return maxon::Url();
-	return folder;
 }
 
 maxon::Result<maxon::Url> FindBridgeScript(const maxon::Url& executable)

@@ -117,8 +117,8 @@ maxon::Result<OctaneEmission> OctaneShaders::Emission(cinema::BaseShader* shader
 		NotTranslated("\"Cast shadows\" off of its emission is not translated; it casts shadows."_s);
 	if (!GetBoolParameter(shader, blackbody ? BB_VISIBLE_SCATTERING : TE_VISIBLE_SCATTERING, true))
 		NotTranslated("\"Visible on scattering volumes\" off of its emission is not translated."_s);
-	if (GetBoolParameter(shader, blackbody ? BB_TRANSPARENT : TE_TRANSPARENT, blackbody) != blackbody)
-		NotTranslated("\"Transparent emission\" of its emission is not translated; its opacity dims the emission (measured with it on)."_s);
+	// Off, it matters only on a surface that is not opaque: the caller, which knows the opacity, names it.
+	emission.transparent = GetBoolParameter(shader, blackbody ? BB_TRANSPARENT : TE_TRANSPARENT, blackbody);
 
 	// The colour in the render space.
 	if (color.IsConstant())
@@ -229,7 +229,14 @@ maxon::Result<OctaneDisplacement> OctaneShaders::Displacement(cinema::BaseShader
 		return result;   // Octane moves nothing without a texture (measured)
 	const maxon::Bool vertex = GetIntParameter(shader, DISPLACEMENT_TYPE, DISPLACEMENT_TYPE_TEXTURE) == DISPLACEMENT_TYPE_VERTEX;
 	// Texture displacement takes an image only (measured: a Float texture moves nothing, and Octane's log counts no displaced triangles).
-	if (!vertex && texture->GetType() != OCTANE_IMAGE_TEXTURE)
+	const maxon::Int32 fed = texture->GetType();
+	if (!vertex && (fed == OCTANE_REFSHADER || fed == OCTANE_WIRE_REROUTE || fed == OCTANE_SEND_REROUTE || fed == OCTANE_RECEIVE_REROUTE || fed == OCTANE_NODEGRAPH))
+	{
+		NotTranslated(FormatString("its texture displacement is fed through a \"@\", which is not followed there; the surface is not displaced (link the Image Texture "
+			"itself).", texture->GetTypeName()));
+		return result;
+	}
+	if (!vertex && fed != OCTANE_IMAGE_TEXTURE)
 	{
 		NotTranslated(FormatString("its texture displacement is fed by a \"@\", from which Octane displaces nothing (it takes an Image Texture); the surface is "
 			"not displaced.", texture->GetTypeName()));

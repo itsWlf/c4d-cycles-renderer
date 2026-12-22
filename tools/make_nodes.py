@@ -60,6 +60,7 @@ DATABASE = "com.wolfnimations.cyclesrender.nodes"
 # session/blender_install.cpp (checked when the tool runs) and SUPPORTED_BLENDER in the bridge.
 VERSIONS = ["5.0", "5.1", "5.2", "5.3"]
 BLENDER = r"C:\Program Files\Blender Foundation\Blender {}\blender.exe"
+DUMP_TIMEOUT = 600      # seconds one Blender may take before it is taken for hung and ended
 
 # The nodes each version brought, each looked at by hand: in the node space, or left out in
 # SKIP_NODES with the reason. "*" stands for every node of that version. The tool fails on a node
@@ -412,8 +413,9 @@ def default_value(kind, default):
     return value(stored, str(default))
 
 
-def condition(rule, property_ports):
-    """{"data_type": ["RGBA", "ROTATION"]} -> (prop.data_type=="RGBA" || prop.data_type=="ROTATION")"""
+def condition(rule, property_ports, one_is_enough=False):
+    """{"data_type": ["RGBA", "ROTATION"]} -> (prop.data_type=="RGBA" || prop.data_type=="ROTATION"). Of several
+    settings each has to have one of its values, or, with one_is_enough, any one of them."""
     parts = []
     for name, values in (rule or {}).items():
         if name not in property_ports:
@@ -424,11 +426,13 @@ def condition(rule, property_ports):
         else:
             terms = [f'{port}=="{v}"' for v in values]
         parts.append("(" + " || ".join(terms) + ")")
-    return " && ".join(parts) if parts else None
+    return (" || " if one_is_enough else " && ").join(parts) if parts else None
 
 
-def table_rule(rule, enabled, property_ports):
-    """The same rule for the plugin's table: "prop.data_type=RGBA|ROTATION&prop.clamp=1", "!" for never, "" for always."""
+def table_rule(rule, enabled, property_ports, one_is_enough=False):
+    """The same rule for the plugin's table: "prop.data_type=RGBA|ROTATION&prop.clamp=1", "!" for never, "" for always;
+    "prop.sky_type=PREETHAM|HOSEK_WILKIE/prop.sun_disc=0" where one of the settings is enough (IsCyclesSocketShown in
+    nodespace/cycles_nodes.cpp reads it)."""
     parts = []
     for name, values in (rule or {}).items():
         if name not in property_ports:
@@ -437,7 +441,7 @@ def table_rule(rule, enabled, property_ports):
         parts.append(port + "=" + "|".join(("1" if v else "0") if kind == "b" else str(v) for v in values))
     if not parts:
         return "" if enabled else "!"
-    return "&".join(parts)
+    return ("/" if one_is_enough else "&").join(parts)
 
 
 class Description:
@@ -599,12 +603,14 @@ def dump_all(executables):
     """Asks each Blender for its nodes: {"5.2": dump, ...}, oldest first."""
     dumps = {}
     for blender in executables:
-        out = os.path.join(tempfile.gettempdir(), "cyclesrender_blender_nodes_%d.json" % len(dumps))
-        if os.path.exists(out):
-            os.remove(out)
-        subprocess.run([blender, "-b", "--factory-startup", "--python", os.path.join(HERE, "dump_blender_nodes.py"), "--", out],
-                       check=True, stdout=subprocess.DEVNULL)
-        data = json.load(open(out, encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="cyclesrender_") as folder:
+            out = os.path.join(folder, "nodes.json")
+            subprocess.run([blender, "-b", "--factory-startup", "--python", os.path.join(HERE, "dump_blender_nodes.py"), "--", out],
+                           check=True, stdout=subprocess.DEVNULL, timeout=DUMP_TIMEOUT)
+            if not os.path.exists(out):     # Blender ends with 0 after an error in the script too
+                sys.exit(f"{blender} wrote no list of its nodes; its error is above.")
+            with open(out, encoding="utf-8") as file:
+                data = json.load(file)
         version = ".".join(data["blender"].split(".")[:2])
         if version in dumps:
             sys.exit(f"Two of the executables are Blender {version}.")
@@ -640,8 +646,9 @@ class Union:
                     seen.setdefault(key, []).append(version)
         for key, versions in seen.items():
             self.since[key] = versions[0]
-            # What a version had and a later one that has the node lacks: the table has no "until".
-            node_versions = seen[("node", key[1])]
+            # What a version had and a later one lacks: the table has no "until". A node counts against every
+            # version, what is on a node against those that have the node (a node that is gone is named once).
+            node_versions = self.versions if key[0] == "node" else seen[("node", key[1])]
             later = [v for v in node_versions if version_code(v) > version_code(versions[0]) and v not in versions]
             if later:
                 self.problems.append(f"{' '.join(key)}: in Blender {versions[0]}, gone in {', '.join(later)}; "
@@ -691,6 +698,13 @@ class Union:
     def report(self):
         """What each version adds, in words."""
         lines = []
+        for version, data in self.dumps.items():
+            for kind, reason in sorted(data["failed"].items()):
+                lines.append(f"Blender {version} does not create {kind} in a material's node tree: {reason}")
+            for node in data["nodes"]:
+                for socket in node["show_unclear"]:
+                    lines.append(f"WARNING: Blender {version}, {node['type']} {socket}: which settings show it together was not found; "
+                                 f"the table says every one of {', '.join(node['show'][socket])}")
         for version in self.versions[1:]:
             added = sorted(key for key, first in self.since.items() if first == version)
             nodes = [key[1] for key in added if key[0] == "node"]
@@ -757,6 +771,9 @@ def write_node_list(union, skipped):
 
 # ------------------------------------------------------------------------------------------------
 def main():
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__)
+        return
     supported = plugin_versions()
     if supported != VERSIONS:
         sys.exit(f"VERSIONS {VERSIONS} differs from SUPPORTED_VERSIONS {supported} in session/blender_install.cpp: change both")
@@ -896,16 +913,16 @@ def main():
         for socket, kind, label in in_ports:
             inputs.append(f'\t{{ {c_string(socket["identifier"])}, {c_string(port_id("in.", socket["identifier"]))}, {c_string(label)}, \'{kind}\', '
                           f'{numbers(socket["default"])}, {c_string(socket["default"] if isinstance(socket["default"], str) else "")}, '
-                          f'{c_string(table_rule(node["show"].get("in:" + socket["identifier"]), socket["enabled"], by_property))}, '
+                          f'{c_string(table_rule(node["show"].get("in:" + socket["identifier"]), socket["enabled"], by_property, "in:" + socket["identifier"] in node["show_any"]))}, '
                           f'{union.code("in", node["type"], socket["identifier"])} }},')
         for socket, kind, label in out_ports:
             outputs.append(f'\t{{ {c_string(socket["identifier"])}, {c_string(port_id("out.", socket["identifier"]))}, {c_string(label)}, \'{kind}\', '
-                           f'{numbers(0.0)}, "", {c_string(table_rule(node["show"].get("out:" + socket["identifier"]), socket["enabled"], by_property))}, '
+                           f'{numbers(0.0)}, "", {c_string(table_rule(node["show"].get("out:" + socket["identifier"]), socket["enabled"], by_property, "out:" + socket["identifier"] in node["show_any"]))}, '
                            f'{union.code("out", node["type"], socket["identifier"])} }},')
 
         def shown_when(key, socket):
             # A socket Blender never switches on (for no setting of the node) is not shown at all.
-            rule = condition(node["show"].get(key), by_property)
+            rule = condition(node["show"].get(key), by_property, key in node["show_any"])
             return rule if rule or socket["enabled"] else "false"
 
         for index, (socket, kind, label) in enumerate(out_ports):

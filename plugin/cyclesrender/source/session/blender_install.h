@@ -46,13 +46,14 @@ maxon::String SupportedBlenderVersionsText();
 /// The bridge applies the same rule when it starts (SUPPORTED_BLENDER in bridge/c4d_bridge).
 maxon::Bool IsSupportedBlender(maxon::Int32 major, maxon::Int32 minor);
 
-/// Runs "<executable> --version" and reports what it is. Blocks for about a second.
+/// Runs "<executable> --version" and reports what it is. Blocks for about a second, for 30 s with an
+/// executable that does not end by itself.
 /// A missing or unrunnable executable is reported in the result, not as an error.
 maxon::Result<BlenderInstall> ProbeBlender(const maxon::Url& executable);
 
 /// Searches the standard install locations and returns a supported Blender: of several, the one
 /// the bridge is installed into (its own profile or portable folder), else the preferred version
-/// (5.3 since 0.4.0: PREFERRED_MAJOR / PREFERRED_MINOR in the .cpp), else the newest: 5.3, 5.2,
+/// (5.3: PREFERRED_MAJOR / PREFERRED_MINOR in the .cpp), else the newest: 5.3, 5.2,
 /// 5.1, 5.0. Only used while the user has chosen none in the Preferences. The result has
 /// found == false when there is none.
 maxon::Result<BlenderInstall> DetectBlender();

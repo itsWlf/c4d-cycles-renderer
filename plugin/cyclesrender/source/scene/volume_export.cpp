@@ -15,6 +15,8 @@
 #include "../ids.h"
 #include "../sdk_compat.h"
 #include "../materials/node_graph.h"
+#include "../platform/file_lock.h"
+#include "../platform/shared_memory.h"
 #include "../tags/object_tag.h"
 #include "document_colors.h"
 #include "parameters.h"
@@ -30,9 +32,25 @@ struct WrittenVolume
 	cinema::Filename file;
 };
 
-static maxon::HashMap<maxon::String, WrittenVolume> g_written;
-static maxon::Spinlock g_writtenLock;
+// The folder this Cinema 4D writes into, one per process (g_session): a folder of its own below VolumeFolder(), so that two
+// Cinema 4D that share a preferences folder never write or delete each other's files, and what a crash leaves can be told
+// from what is in use (the lock file, as materials/baked_files.cpp has it).
+struct VolumeSession
+{
+	cinema::Filename folder;                        ///< empty until the first file is written
+	void* lock = nullptr;                           ///< the lock file in the folder, held open; nullptr: it could not be made
+	maxon::Int nextNumber = 1;                      ///< the number in the next temporary file's name
+	maxon::BaseArray<cinema::Filename> undeleted;   ///< replaced files whose deletion failed (Blender was reading them): tried again
+};
 
+static const maxon::Char* const SESSION_PREFIX = "session-";
+static const maxon::Char* const LOCK_FILE = "session.lock";
+
+static maxon::HashMap<maxon::String, WrittenVolume> g_written;
+static VolumeSession* g_session = nullptr;   // made when first needed (a Filename must not be made before Cinema 4D runs)
+static maxon::Spinlock g_writtenLock;        // guards the two; no volume is written or read while holding it
+
+// The folder the session folders lie in.
 static cinema::Filename VolumeFolder()
 {
 	return cinema::GeGetC4DPath(C4D_PATH_PREFS) + cinema::Filename("cyclesrender"_s) + cinema::Filename("volumes"_s);
@@ -43,16 +61,238 @@ cinema::Filename GetVolumeFilesFolder()
 	return VolumeFolder();
 }
 
+// @p text as a zero-terminated string in @p out, for the platform's file functions (platform/file_lock.h).
+static maxon::Result<void> ToCString(const maxon::String& text, maxon::BaseArray<maxon::Char>& out)
+{
+	iferr_scope;
+	out = text.GetCString() iferr_return;
+	out.Append('\0') iferr_return;
+	return maxon::OK;
+}
+
+// This session's folder, made when it is first asked for; an empty name when it cannot be made. g_writtenLock is held.
+static cinema::Filename GetSessionFolder()
+{
+	if (!g_session)
+	{
+		iferr (g_session = NewObj(VolumeSession))
+		{
+			g_session = nullptr;
+			return cinema::Filename();
+		}
+	}
+	if (g_session->folder.IsPopulated())
+		return g_session->folder;
+	const maxon::String name = maxon::String(SESSION_PREFIX) + FormatString("@-@", maxon::Int64(platform::CurrentProcessId()),
+		maxon::String::HexToString(maxon::UInt64(platform::UnixTime() * 1000.0), false));
+	const cinema::Filename folder = VolumeFolder() + cinema::Filename(name);
+	// Twice: a process starting at the same moment may take the empty folder for one left behind.
+	for (maxon::Int attempt = 0; attempt < 2 && !g_session->lock; ++attempt)
+	{
+		if (!cinema::GeFExist(folder, true) && !cinema::GeFCreateDirRec(folder))
+			continue;
+		maxon::BaseArray<maxon::Char> path;
+		iferr (ToCString((folder + cinema::Filename(maxon::String(LOCK_FILE))).GetString(), path))
+			break;
+		g_session->lock = platform::HoldFileLock(path.GetFirst(), true);
+	}
+	// (Without the lock the folder is used all the same: no other process takes files from a folder without a lock file.)
+	if (!cinema::GeFExist(folder, true))
+		return cinema::Filename();
+	g_session->folder = folder;
+	return folder;
+}
+
+// Deletes the replaced files whose deletion failed before. g_writtenLock is held.
+static void DeleteReplacedFiles(VolumeSession& session)
+{
+	for (maxon::Int i = session.undeleted.GetCount() - 1; i >= 0; --i)
+	{
+		cinema::GeFKill(session.undeleted[i]);
+		if (!cinema::GeFExist(session.undeleted[i]))
+		{
+			session.undeleted.Erase(i) iferr_ignore("Erasing an element that exists does not fail.");
+		}
+	}
+}
+
 void FreeVolumeFiles()
 {
 	maxon::ScopedLock lock(g_writtenLock);
 	for (const auto& entry : g_written)
 		cinema::GeFKill(entry.GetValue().file);
 	g_written.Reset();
+	if (!g_session)
+		return;
+	DeleteReplacedFiles(*g_session);
+	if (g_session->lock)
+	{
+		platform::ReleaseFileLock(g_session->lock);
+		// The lock goes only with the last file: one that could not be deleted is then left to the next start's clean-up.
+		if (g_session->undeleted.IsEmpty())
+			cinema::GeFKill(g_session->folder + cinema::Filename(maxon::String(LOCK_FILE)));
+	}
+	// (Without GE_FKILL_RECURSIVE an empty folder only.)
+	if (g_session->folder.IsPopulated())
+		cinema::GeFKill(g_session->folder, GE_FKILL_DIRECTORY);
+	DeleteObj(g_session);
 }
 
+// --- what earlier sessions left --------------------------------------------------------------------------
+
+static maxon::Bool IsHexDigit(maxon::Utf32Char c)
+{
+	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+// A name this module gives to a file: the id of a volume item ("volume_", "fog_" or "octanevolume_" and hex digits), then
+// hex digits, "_" and "-", then ".vdb" or ".writing.vdb". Nothing else is ever taken for one of ours.
+static maxon::Bool IsVolumeFileName(const maxon::String& name)
+{
+	maxon::Int position = 0;
+	if (name.StartsWith("volume_"_s))
+		position = 7;
+	else if (name.StartsWith("fog_"_s))
+		position = 4;
+	else if (name.StartsWith("octanevolume_"_s))
+		position = 13;
+	else
+		return false;
+	const maxon::Int end = name.GetLength() - (name.EndsWith(".writing.vdb"_s) ? 12 : 4);
+	if (!name.EndsWith(".vdb"_s) || end <= position)
+		return false;
+	for (maxon::Int i = position; i < end; ++i)
+	{
+		if (!IsHexDigit(name[i]) && name[i] != '_' && name[i] != '-')
+			return false;
+	}
+	return true;
+}
+
+// "session-<process id>-<hex time>".
+static maxon::Bool IsSessionFolderName(const maxon::String& name)
+{
+	const maxon::Int start = 8;   // the length of SESSION_PREFIX
+	if (!name.StartsWith(maxon::String(SESSION_PREFIX)))
+		return false;
+	maxon::Int digits = 0;
+	while (start + digits < name.GetLength() && name[start + digits] >= '0' && name[start + digits] <= '9')
+		++digits;
+	const maxon::Int time = start + digits + 1;
+	if (digits < 1 || time >= name.GetLength() || name[time - 1] != '-')
+		return false;
+	for (maxon::Int i = time; i < name.GetLength(); ++i)
+	{
+		if (!IsHexDigit(name[i]))
+			return false;
+	}
+	return true;
+}
+
+// The names of the entries of @p folder: files, or folders.
+static maxon::Result<maxon::BaseArray<maxon::String>> ListFolder(const cinema::Filename& folder, maxon::Bool folders)
+{
+	iferr_scope;
+	maxon::BaseArray<maxon::String> names;
+	cinema::AutoAlloc<cinema::BrowseFiles> browse;
+	if (!browse)
+		return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
+	browse->Init(folder, 0);
+	while (browse->GetNext())
+	{
+		if (browse->IsDir() == folders)
+		{
+			names.Append(browse->GetFilename().GetString()) iferr_return;
+		}
+	}
+	return names;
+}
+
+// Empties one session folder of another process if that process is not running any more: then its lock file can be opened.
+// Files are deleted only by the names this module gives; the folder goes only when that left it empty.
+static maxon::Result<void> RemoveSessionFolder(const cinema::Filename& folder)
+{
+	iferr_scope;
+	const cinema::Filename lockFile = folder + cinema::Filename(maxon::String(LOCK_FILE));
+	if (cinema::GeFExist(lockFile))
+	{
+		maxon::BaseArray<maxon::Char> path;
+		ToCString(lockFile.GetString(), path) iferr_return;
+		void* const lock = platform::HoldFileLock(path.GetFirst(), false);
+		if (!lock)
+			return maxon::OK;   // that session is still running
+		finally
+		{
+			platform::ReleaseFileLock(lock);
+		};
+		const maxon::BaseArray<maxon::String> files = ListFolder(folder, false) iferr_return;
+		maxon::Bool left = false;
+		for (const maxon::String& name : files)
+		{
+			if (name == maxon::String(LOCK_FILE))
+				continue;
+			const cinema::Filename file = folder + cinema::Filename(name);
+			if (IsVolumeFileName(name))
+				cinema::GeFKill(file);
+			left = left || cinema::GeFExist(file);
+		}
+		if (left)
+			return maxon::OK;   // not ours, or open in a program: the folder and its lock stay for the next start
+	}
+	// Without its lock file (now, or because its session is just being set up or ended half-way) the folder goes only when it
+	// is empty: GE_FKILL_DIRECTORY without GE_FKILL_RECURSIVE.
+	cinema::GeFKill(lockFile);
+	const maxon::BaseArray<maxon::String> files = ListFolder(folder, false) iferr_return;
+	const maxon::BaseArray<maxon::String> folders = ListFolder(folder, true) iferr_return;
+	if (files.IsEmpty() && folders.IsEmpty())
+		cinema::GeFKill(folder, GE_FKILL_DIRECTORY);
+	return maxon::OK;
+}
+
+// RemoveVolumeFilesOfEarlierSessions(), with the error for its caller to print.
+static maxon::Result<void> RemoveEarlierSessions()
+{
+	iferr_scope;
+	const cinema::Filename root = VolumeFolder();
+	if (!cinema::GeFExist(root, true))
+		return maxon::OK;
+	maxon::String own;
+	{
+		maxon::ScopedLock lock(g_writtenLock);
+		if (g_session && g_session->folder.IsPopulated())
+			own = g_session->folder.GetFileString();
+	}
+	const maxon::BaseArray<maxon::String> folders = ListFolder(root, true) iferr_return;
+	for (const maxon::String& name : folders)
+	{
+		if (IsSessionFolderName(name) && name != own)
+		{
+			RemoveSessionFolder(root + cinema::Filename(name)) iferr_return;
+		}
+	}
+	// Before there were session folders the files lay in the folder itself, and stayed there after a crash. (One that is open
+	// in a program cannot be deleted and stays.)
+	const maxon::BaseArray<maxon::String> files = ListFolder(root, false) iferr_return;
+	for (const maxon::String& name : files)
+	{
+		if (IsVolumeFileName(name))
+			cinema::GeFKill(root + cinema::Filename(name));
+	}
+	return maxon::OK;
+}
+
+void RemoveVolumeFilesOfEarlierSessions()
+{
+	iferr (RemoveEarlierSessions())
+	{
+		ApplicationOutput("Cycles Render: volume files of earlier sessions could not be removed: @", err);
+	}
+}
+
+// --- the grids' file -------------------------------------------------------------------------------------
+
 // The .vdb file a Volume Loader read these grids from, or an empty name.
-static cinema::Filename FindLoadedFile(const VolumeSource& source)
+static cinema::Filename FindLoadedFile(const VolumeSource& source, const cinema::BaseDocument* doc)
 {
 	if (!source.set)
 		return cinema::Filename();
@@ -63,8 +303,15 @@ static cinema::Filename FindLoadedFile(const VolumeSource& source)
 		if (text.IsPopulated())
 			file = cinema::Filename(text);
 	}
-	if (file.IsPopulated() && cinema::GeFExist(file))
-		return file;
+	if (file.IsPopulated())
+	{
+		if (cinema::GeFExist(file))
+			return file;
+		// A name relative to the document's folder.
+		const cinema::Filename beside = doc ? doc->GetDocumentPath() + file : cinema::Filename();
+		if (beside.IsPopulated() && cinema::GeFExist(beside))
+			return beside;
+	}
 
 	// A loader names the frame's Volume Set after its file.
 	if (source.owner && source.owner->GetType() == Ovolumeloader)
@@ -78,6 +325,9 @@ static cinema::Filename FindLoadedFile(const VolumeSource& source)
 			file = first.GetDirectory() + cinema::Filename(name);
 			if (cinema::GeFExist(file))
 				return file;
+			const cinema::Filename beside = doc ? doc->GetDocumentPath() + file : cinema::Filename();
+			if (beside.IsPopulated() && cinema::GeFExist(beside))
+				return beside;
 		}
 	}
 	return cinema::Filename();
@@ -127,7 +377,7 @@ static maxon::Result<maxon::UInt64> HashFile(const cinema::Filename& file)
 	{
 		const maxon::Int count = maxon::Int(maxon::Min(remaining, maxon::Int64(buffer.GetCount())));
 		if (handle->ReadBytes(buffer.GetFirst(), count, true) != count)
-			break;
+			return maxon::IoError(MAXON_SOURCE_LOCATION, maxon::Url(), "The volume file could not be read back."_s);
 		hash = HashBytes(buffer.GetFirst(), count, hash);
 		remaining -= count;
 	}
@@ -137,36 +387,66 @@ static maxon::Result<maxon::UInt64> HashFile(const cinema::Filename& file)
 
 cinema::Filename FindVolumeFile(const maxon::String& id, maxon::UInt64 sourceKey)
 {
-	maxon::ScopedLock lock(g_writtenLock);
-	const auto* const known = g_written.Find(id);
-	if (known && known->GetValue().source == sourceKey && cinema::GeFExist(known->GetValue().file))
-		return known->GetValue().file;
-	return cinema::Filename();
+	cinema::Filename file;
+	{
+		maxon::ScopedLock lock(g_writtenLock);
+		const auto* const known = g_written.Find(id);
+		if (known && known->GetValue().source == sourceKey)
+			file = known->GetValue().file;
+	}
+	return file.IsPopulated() && cinema::GeFExist(file) ? file : cinema::Filename();
 }
 
 maxon::Result<cinema::Filename> SaveVolumeFile(const maxon::String& id, maxon::BaseArray<maxon::Volume>& volumes, maxon::UInt64 sourceKey)
 {
 	iferr_scope;
 
-	const cinema::Filename folder = VolumeFolder();
-	if (!cinema::GeFExist(folder, true) && !cinema::GeFCreateDirRec(folder))
+	cinema::Filename folder;
+	maxon::Int number = 0;
+	{
+		maxon::ScopedLock lock(g_writtenLock);
+		folder = GetSessionFolder();
+		if (g_session)
+			number = g_session->nextNumber++;
+	}
+	if (!folder.IsPopulated())
 		return maxon::IoError(MAXON_SOURCE_LOCATION, maxon::Url(), "The folder for volume files could not be created."_s);
 
-	const cinema::Filename temporary = folder + cinema::Filename(id + ".writing.vdb"_s);
+	// (Numbered: the IPR and a final frame may save the same volume at the same time.)
+	const cinema::Filename temporary = folder + cinema::Filename(id + "-"_s + maxon::String::IntToString(number) + ".writing.vdb"_s);
+	finally
+	{
+		if (cinema::GeFExist(temporary))
+			cinema::GeFKill(temporary);
+	};
 	const maxon::Url url = cinema::MaxonConvert(temporary, cinema::MAXONCONVERTMODE::WRITE);
 	maxon::VolumeToolsInterface::SaveVDBFile(url, 1.0, volumes) iferr_return;
 
 	const maxon::UInt64 hash = HashFile(temporary) iferr_return;
 	const cinema::Filename file = folder + cinema::Filename(id + "_"_s + maxon::String::HexToString(hash, false) + ".vdb"_s);
-	if (cinema::GeFExist(file))
-		cinema::GeFKill(temporary);
-	else if (!cinema::GeFMove(temporary, file))
+	// (It is there already when the same content was saved before; also when another export has just renamed its own to it.)
+	if (!cinema::GeFExist(file) && !cinema::GeFMove(temporary, file) && !cinema::GeFExist(file))
 		return maxon::IoError(MAXON_SOURCE_LOCATION, maxon::Url(), "The volume file could not be renamed."_s);
 
 	maxon::ScopedLock lock(g_writtenLock);
-	const auto* const known = g_written.Find(id);
-	if (known && known->GetValue().file != file)
-		cinema::GeFKill(known->GetValue().file);   // may fail while Blender reads it; the file is then left behind
+	if (g_session)
+	{
+		const auto* const known = g_written.Find(id);
+		if (known && known->GetValue().file != file)
+		{
+			// The deletion may fail while Blender reads the file: then it is tried again at the next one and at the end.
+			g_session->undeleted.Append(known->GetValue().file) iferr_ignore("The file is then left to the next start's clean-up.");
+		}
+		// (The file just saved is in use again if it had been replaced before.)
+		for (maxon::Int i = g_session->undeleted.GetCount() - 1; i >= 0; --i)
+		{
+			if (g_session->undeleted[i] == file)
+			{
+				g_session->undeleted.Erase(i) iferr_ignore("Erasing an element that exists does not fail.");
+			}
+		}
+		DeleteReplacedFiles(*g_session);
+	}
 	WrittenVolume written;
 	written.source = sourceKey;
 	written.file = file;
@@ -292,6 +572,7 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	maxon::BaseArray<maxon::String> names;
 	maxon::String firstFog;
 	maxon::Bool renamed = false;
+	maxon::Bool distanceField = false;
 	maxon::UInt64 sourceKey = maxon::UInt64(reinterpret_cast<maxon::UInt>(doc));
 	for (const cinema::VolumeObject* grid : source.grids)
 	{
@@ -300,10 +581,13 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 			continue;
 		const maxon::GRIDCLASS gridClass = volume->GetGridClass();
 		if (gridClass == maxon::GRIDCLASS::SDF)
+		{
+			distanceField = true;
 			continue;
+		}
 		maxon::String name = volume->GetGridName();
 		// The grid of a Volume Builder has no name in Cinema 4D 2024.5 (2027: the object's name,
-		// measured 2026-11-16), and Blender reads grids by name: one without gets one here.
+		// measured), and Blender reads grids by name: one without gets one here.
 		renamed = renamed || name.IsEmpty();
 		if (name.IsEmpty())
 			name = names.IsEmpty() && gridClass == maxon::GRIDCLASS::FOG ? "density"_s : FormatString("grid_@", names.GetCount());
@@ -315,7 +599,14 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	}
 	const maxon::Bool named = source.file.IsPopulated();
 	if (grids.IsEmpty() && !named)
+	{
+		if (distanceField)
+		{
+			writer.Warn(FormatString("Volume \"@\": it holds only signed distance fields, which are surfaces for a Volume Mesher and no fog; it renders nothing.",
+				source.owner ? source.owner->GetName() : maxon::String()));
+		}
 		return false;
+	}
 	// Files of other programs (EmberGen) leave the class of their grids unset: any grid that is
 	// no distance field can be fog. Of a file named directly the names are not known here.
 	if (firstFog.IsEmpty())
@@ -324,7 +615,7 @@ maxon::Result<maxon::Bool> ExportVolume(SceneWriter& writer, const Coords& coord
 	// The file.
 	maxon::Float64 unitScale = 1.0;
 	// A file with a grid that had to be named (above) is written anew, with the names Blender is told.
-	cinema::Filename file = named ? source.file : renamed ? cinema::Filename() : FindLoadedFile(source);
+	cinema::Filename file = named ? source.file : renamed ? cinema::Filename() : FindLoadedFile(source, doc);
 	const maxon::Bool loaded = file.IsPopulated();
 	if (loaded)
 	{

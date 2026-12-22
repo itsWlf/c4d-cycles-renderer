@@ -58,6 +58,22 @@ def free_view_lens(lens, sensor_width, width, height):
 FREE_VIEW_LENS_RANGE = (1.0, 250.0)
 
 
+def _is_picture_only(depsgraph):
+    """True when an evaluation reports nothing but what a changed compositor tree brings along: the
+    tree, the scene, and objects whose shape and place stayed (Blender names every object of the
+    scene with it; measured with 5.3.1), and the scene's collection when a tree was removed (Blender
+    then builds the scene's relations anew). Anything else, a mesh, a material, a light or the
+    world, is the engine's to know."""
+    for update in depsgraph.updates:
+        data = update.id
+        if isinstance(data, (bpy.types.Scene, bpy.types.NodeTree, bpy.types.Collection)):
+            continue
+        if isinstance(data, bpy.types.Object) and not update.is_updated_geometry and not update.is_updated_transform:
+            continue
+        return False
+    return True
+
+
 class Viewport:
     """Blender's one window as the IPR's live renderer: its 3D viewport, the frame block it fills, and
     the state of the render for the progress the plugin reads.
@@ -105,6 +121,9 @@ class Viewport:
         self.error = None                  # traceback of a failed draw callback, sent with the next reply
         self._composited = False           # the scene has a compositor tree (scene/compositor.py)
         self._combined_pass = True         # the pass shown is the combined picture
+        self._picture_only = False         # what changes right now is the compositor's alone (picture_only)
+        self._updates_passed = 0           # scene updates Cycles was told of
+        self.updates_held = 0              # and those it was not, the compositor's alone (for tests)
 
     # --- set-up: two steps, because the screen is swapped between them -----------------
 
@@ -348,6 +367,32 @@ class Viewport:
             self._composited = composited
             self._apply_compositor()
 
+    def picture_only(self, change):
+        """Run `change`, which touches nothing but the compositor's tree and where it is attached, so
+        that Cycles keeps its samples. Returns True when it did, False when the render starts over as
+        after any other change (Eevee, or nothing renders).
+
+        Blender reports a changed compositor tree as a change of the scene and of every object in it
+        (measured with 5.3.1: a value set on one node), and Cycles starts over on any reported object.
+        The compositor reads the tree by itself, after the engine has drawn, so here the report is
+        kept from Cycles (_wrap_cycles). What changed before is evaluated first and reaches Cycles
+        as always; the evaluation after `change` then holds nothing else. Eevee is told by Blender
+        itself and cannot be left out."""
+        if not self.rendering or bpy.context.scene.render.engine != 'CYCLES':
+            change()
+            return False
+        layer = bpy.context.view_layer
+        layer.update()
+        passed = self._updates_passed
+        self._picture_only = True
+        try:
+            change()
+            layer.update()
+        finally:
+            self._picture_only = False
+        # (Passed on after all: the evaluation held something that is Cycles' to know, _is_picture_only.)
+        return self._updates_passed == passed
+
     def redraw(self):
         """The picture changed without the render starting over (a value of the compositor): draw
         it again, which publishes it; the progress stays what it is."""
@@ -411,7 +456,8 @@ class Viewport:
         """The reply fields of every `view_*` request (protocol/protocol.md)."""
         fields = {"state_block": self.block.state_name, "rendering": self.rendering or self._starting, "paused": self.paused,
                   "width": self.region.width if self.region else 0, "height": self.region.height if self.region else 0,
-                  "redrawn": self.redrawn, "published": self.published, "pending": self._publish_pending}
+                  "redrawn": self.redrawn, "published": self.published, "pending": self._publish_pending,
+                  "updates_held": self.updates_held}
         if self.error:
             fields["draw_error"], self.error = self.error, None
         # For tests: what Line Art's last computation took, and whether a change waits for the rest.
@@ -436,10 +482,25 @@ class Viewport:
     # --- draw callbacks: read scene data, never write it ---------------------------------
 
     def _wrap_cycles(self):
-        """Wrap Cycles' view_draw to read its progress text after every draw (_cycles_status)."""
+        """Wrap Cycles' view_draw to read its progress text after every draw (_cycles_status), and its
+        view_update to keep from it what only the compositor reads (picture_only)."""
         import cycles
         original = cycles.CyclesRender.view_draw
+        original_update = cycles.CyclesRender.view_update
         viewport = self
+
+        def view_update(engine, context, depsgraph):
+            if viewport._picture_only and _is_picture_only(depsgraph):
+                viewport.updates_held += 1
+                # Blender counts this call as the one Cycles may have asked for again (a synchronisation
+                # it had to put off): asked for anew, it comes with the next draw, when the evaluation's
+                # report is over, and finds nothing to start over for.
+                engine.tag_update()
+                return
+            viewport._updates_passed += 1
+            original_update(engine, context, depsgraph)
+
+        cycles.CyclesRender.view_update = view_update
 
         def view_draw(engine, context, depsgraph):
             original(engine, context, depsgraph)

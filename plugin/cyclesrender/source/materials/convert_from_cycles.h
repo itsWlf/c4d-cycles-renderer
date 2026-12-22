@@ -82,6 +82,14 @@ private:
 	ConvertReport& _report;
 };
 
+/// True when Blender leaves the surface where it is and shows a displacement as a bump alone: the material's setting
+/// "Displacement" at "Bump Only", Blender's default.
+maxon::Bool IsBumpOnlyDisplacement(const CyclesGraphView& view);
+
+/// For a writer that made a displacement of the target's: says so when Blender only bumps by it (IsBumpOnlyDisplacement), as the
+/// converted material then moves the surface where the original does not. @p target in words, for "a Redshift material".
+maxon::Result<void> SayDisplacementMethod(const CyclesGraphView& view, const maxon::String& target, ConvertNotes& notes);
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_CONVERT_FROM_CYCLES_H__

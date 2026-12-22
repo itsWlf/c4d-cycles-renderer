@@ -86,12 +86,17 @@ static maxon::Bool IsAbsolutePath(const maxon::String& path)
 	return path.GetLength() >= 1 && (path[0] == '\\' || path[0] == '/');
 }
 
-// True when the job renders more than one frame (the Output page's Frame Range: anything but
-// "Current Frame" whose first and last frame differ; Cinema 4D keeps them for every choice).
+// True when the job renders more than one frame, by the Output page's Frame Range: never for "Current Frame"; for the
+// ranges with a first and a last frame when those differ (that Cinema 4D keeps the two for each of these choices is inferred
+// from the SDK, not measured). A choice this list does not know (2027 has one whose frames are a text, "1,5,9") counts as a
+// sequence: a number too many in a name does no harm, one too few lets each frame replace the one before.
 static maxon::Bool RendersSequence(const cinema::BaseContainer& renderData, maxon::Int32 fps)
 {
-	if (renderData.GetInt32(RDATA_FRAMESEQUENCE, RDATA_FRAMESEQUENCE_CURRENTFRAME) == RDATA_FRAMESEQUENCE_CURRENTFRAME)
+	const maxon::Int32 range = renderData.GetInt32(RDATA_FRAMESEQUENCE, RDATA_FRAMESEQUENCE_CURRENTFRAME);
+	if (range == RDATA_FRAMESEQUENCE_CURRENTFRAME)
 		return false;
+	if (range != RDATA_FRAMESEQUENCE_MANUAL && range != RDATA_FRAMESEQUENCE_ALLFRAMES && range != RDATA_FRAMESEQUENCE_PREVIEWRANGE)
+		return true;
 	return renderData.GetTime(RDATA_FRAMEFROM).GetFrame(fps) != renderData.GetTime(RDATA_FRAMETO).GetFrame(fps);
 }
 
@@ -150,6 +155,11 @@ maxon::String GetBlenderFilePath(const cinema::BaseContainer& settings, const ci
 	maxon::Int length = path.GetLength();
 	if (length >= 4 && path.GetPart(length - 4, 4).ToLower() == ".exr"_s)
 		path = path.GetPart(0, length - 4);
+	if (path.EndsWith("\\"_s) || path.EndsWith("/"_s))
+	{
+		problem = FormatString("The Output tab's file \"@\" names a folder but no file: nothing is written.", raw);
+		return maxon::String();
+	}
 	maxon::Int position = 0;
 	if (RendersSequence(renderValues, fps) && !raw.ToLower().Find("$frame"_s, &position))
 		path += FrameSuffix(frame, renderValues.GetInt32(RDATA_NAMEFORMAT, RDATA_NAMEFORMAT_0));

@@ -16,6 +16,7 @@
 #include "maxon/url.h"
 
 #include "../nodespace/node_place.h"
+#include "../scene/coords.h"
 #include "../sdk_compat.h"
 #include "redshift_writer.h"
 
@@ -52,10 +53,11 @@ struct Term
 	maxon::GraphNode out;
 	maxon::Int made = NOTOK;
 	cinema::Vector value;
+	maxon::Bool given = false;    ///< a value, constant or not; false: nothing (what should have given it has no Redshift node)
 
 	maxon::Bool IsConstant() const { return !out.IsValid(); }
-	static Term Number(maxon::Float64 x) { Term term; term.value = cinema::Vector(x); return term; }
-	static Term Of(const cinema::Vector& v) { Term term; term.value = v; return term; }
+	static Term Number(maxon::Float64 x) { Term term; term.value = cinema::Vector(x); term.given = true; return term; }
+	static Term Of(const cinema::Vector& v) { Term term; term.value = v; term.given = true; return term; }
 };
 
 // A closure as a Redshift material node's output.
@@ -96,6 +98,8 @@ private:
 	};
 
 	maxon::String Words(maxon::Int node) const { return _view.Words(node); }
+	/// A length of the Cycles graph (metres) in the document's units, which Redshift's lengths are in (forward: Coords::Length).
+	maxon::Float64 ToDocumentUnits(maxon::Float64 metres) const { return metres / Coords::FromDocument(_exporter.GetDocument()).GetScale(); }
 	maxon::Result<maxon::Int> Add(const maxon::Char* name, maxon::Int cyclesNode, const maxon::String& comment = maxon::String());
 	maxon::Result<maxon::GraphNode> InPort(maxon::Int made, const maxon::Char* port);
 	maxon::Result<Term> Out(maxon::Int made, const maxon::Char* port);
@@ -143,6 +147,7 @@ private:
 	maxon::Int _output = NOTOK;
 	maxon::HashMap<maxon::String, Term> _values;
 	maxon::HashMap<maxon::String, Surface> _surfaces;
+	maxon::HashMap<maxon::String, maxon::String> _reasons;   ///< why an output kept in _values or _surfaces gave nothing
 	maxon::HashMap<maxon::Int, maxon::Int> _splitters;   ///< a Separate node -> the splitter made for it
 	maxon::String _problem;                              ///< why the last Value or Shader gave nothing; empty: already said
 };
@@ -211,6 +216,7 @@ maxon::Result<Term> RedshiftWriter::Out(maxon::Int made, const maxon::Char* port
 	Term term;
 	term.out = outputs.FindChild(id) iferr_return;
 	term.made = made;
+	term.given = true;
 	if (!term.out.IsValid())
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("no output @ on @", maxon::String(port), _made[made].asset));
 	return term;
@@ -290,7 +296,7 @@ maxon::Result<Term> RedshiftWriter::Input(maxon::Int node, const maxon::Char* in
 	if (!wire.IsValid())
 		return constant;
 	const Term wired = Value(wire, depth + 1) iferr_return;
-	if (!wired.IsConstant())
+	if (wired.given)
 		return wired;
 	if (_problem.IsPopulated())
 	{
@@ -304,19 +310,28 @@ maxon::Result<Term> RedshiftWriter::Value(const NodeOutput& from, maxon::Int dep
 {
 	iferr_scope;
 	const maxon::String key = FormatString("@|", from.node) + from.socket;
-	if (const Term* const known = _values.FindValue(key))
-		return *known;
 	_problem = maxon::String();
+	if (const Term* const known = _values.FindValue(key))
+	{
+		if (!known->given)
+		{
+			if (const maxon::String* const why = _reasons.FindValue(key))
+				_problem = *why;
+		}
+		return *known;
+	}
 	if (depth > MAX_DEPTH)
 	{
 		_problem = "the nodes are nested too deeply (or in a loop)"_s;
 		return Term();
 	}
 	const Term term = MakeValue(from, depth) iferr_return;
-	if (!term.IsConstant())
+	// What gave nothing is kept too, with its reason: the nodes in front of it are not walked again for every input it feeds.
+	if (!term.given)
 	{
-		_values.Insert(key, term) iferr_return;
+		_reasons.Insert(key, _problem) iferr_return;
 	}
+	_values.Insert(key, term) iferr_return;
 	return term;
 }
 
@@ -372,26 +387,32 @@ maxon::Result<Term> RedshiftWriter::ColorMix(const Term& a, const Term& b, const
 maxon::Result<Surface> RedshiftWriter::Shader(const NodeOutput& from, maxon::Int depth)
 {
 	iferr_scope;
+	_problem = maxon::String();
+	if (!from.IsValid())
+		return Surface();
 	const maxon::String key = FormatString("@|", from.node) + from.socket;
 	if (const Surface* const known = _surfaces.FindValue(key))
 	{
+		if (!known->IsValid())
+		{
+			if (const maxon::String* const why = _reasons.FindValue(key))
+				_problem = *why;
+		}
 		Surface shared = *known;
 		shared.opacityFree = false;   // used twice: not changed for one of its uses
 		return shared;
 	}
-	_problem = maxon::String();
-	if (!from.IsValid())
-		return Surface();
 	if (depth > MAX_DEPTH)
 	{
 		_problem = "the shaders are nested too deeply (or in a loop)"_s;
 		return Surface();
 	}
 	const Surface surface = MakeShader(from, depth) iferr_return;
-	if (surface.IsValid())
+	if (!surface.IsValid())
 	{
-		_surfaces.Insert(key, surface) iferr_return;
+		_reasons.Insert(key, _problem) iferr_return;
 	}
+	_surfaces.Insert(key, surface) iferr_return;
 	return surface;
 }
 
@@ -453,10 +474,10 @@ maxon::Result<Surface> RedshiftWriter::Standard(maxon::Int node, maxon::Int dept
 	Feed(made, "ms_color", PORT::COLOR, base) iferr_return;
 	const Term radius = in("Subsurface Radius") iferr_return;
 	Feed(made, "ms_radius", PORT::COLOR, radius) iferr_return;
-	// Blender's Scale in metres, Redshift's in scene units taken as centimetres (forward: x 0.01).
+	// Blender's Scale in metres, Redshift's in the document's units.
 	const Term scale = in("Subsurface Scale") iferr_return;
-	const Term scaleCm = Scaled(scale, 100.0, 0.0) iferr_return;
-	Feed(made, "ms_radius_scale", PORT::FLOAT, scaleCm) iferr_return;
+	const Term scaleUnits = Scaled(scale, ToDocumentUnits(1.0), 0.0) iferr_return;
+	Feed(made, "ms_radius_scale", PORT::FLOAT, scaleUnits) iferr_return;
 	const Term phase = in("Subsurface Anisotropy") iferr_return;
 	Feed(made, "ms_phase", PORT::FLOAT, phase) iferr_return;
 	const Term sheen = in("Sheen Weight") iferr_return;
@@ -597,9 +618,21 @@ maxon::Result<Surface> RedshiftWriter::Lobe(maxon::Int node, maxon::Int depth)
 	}
 	else if (_view.Is(node, "ShaderNodeBsdfGlass") || _view.Is(node, "ShaderNodeBsdfRefraction"))
 	{
+		// The Glass BSDF tints by its colour at every crossing of its surface, the Principled BSDF by the square root of its base colour
+		// (docs/reference/c4d-sdk.md, "Converting to an Octane material"); the transmission colour is a Principled base colour (forward:
+		// BuildStandardSurface), so it is the colour squared.
 		const Term color = in("Color") iferr_return;
 		Feed(made, "base_color", PORT::COLOR, color) iferr_return;
-		Feed(made, "refr_color", PORT::COLOR, color) iferr_return;
+		Term squared = color;
+		if (color.IsConstant())
+		{
+			squared.value = cinema::Vector(color.value.x * color.value.x, color.value.y * color.value.y, color.value.z * color.value.z);
+		}
+		else
+		{
+			squared = Binary("rsmathmulvector", color, color, PORT::VECTOR) iferr_return;
+		}
+		Feed(made, "refr_color", PORT::COLOR, squared) iferr_return;
 		Feed(made, "refr_weight", PORT::FLOAT, one) iferr_return;
 		Feed(made, "refl_weight", PORT::FLOAT, one) iferr_return;
 		const Term roughness = in("Roughness") iferr_return;
@@ -642,6 +675,43 @@ maxon::Result<Surface> RedshiftWriter::Lobe(maxon::Int node, maxon::Int depth)
 			Connect(inverse, made, "opacity_color") iferr_return;
 		}
 		opacityFree = false;
+	}
+
+	// The thin film and single scattering GGX as the Principled BSDF's (Standard); what is left has no port.
+	auto used = [&](const maxon::Char* input) { return _view.GetWire(node, input).IsValid() || maxon::Abs(_view.GetFloat(node, input)) > 1e-6; };
+	if (used("Thin Film Thickness"))
+	{
+		const Term film = in("Thin Film Thickness") iferr_return;
+		Feed(made, "thinfilm_thickness", PORT::FLOAT, film) iferr_return;
+		const Term filmIor = in("Thin Film IOR") iferr_return;
+		Feed(made, "thinfilm_ior", PORT::FLOAT, filmIor) iferr_return;
+	}
+	maxon::String left;
+	auto leftOut = [&left](const maxon::Char* what) { left += (left.IsPopulated() ? ", "_s : maxon::String()) + maxon::String(what); };
+	const maxon::Bool glass = _view.Is(node, "ShaderNodeBsdfGlass");
+	const maxon::String distribution = _view.GetOption(node, "distribution");
+	if (glass || _view.Is(node, "ShaderNodeBsdfAnisotropic") || _view.Is(node, "ShaderNodeBsdfMetallic"))
+	{
+		if (distribution == "GGX"_s)
+		{
+			SetConstant(made, "refl_enablemultiscattercomp", PORT::BOOL, cinema::Vector(0.0)) iferr_return;
+		}
+		else if (distribution != "MULTI_GGX"_s)
+		{
+			leftOut("Distribution");
+		}
+	}
+	else if (_view.Is(node, "ShaderNodeBsdfSheen") && distribution == "ASHIKHMIN"_s)
+	{
+		leftOut("Distribution");
+	}
+	if (glass && used("Anisotropy"))
+		leftOut("Anisotropy");
+	if (_view.GetWire(node, "Tangent").IsValid())
+		leftOut("Tangent");
+	if (left.IsPopulated())
+	{
+		_notes.Say(FormatString("the @ of @ @ no counterpart in Redshift's Standard Material; left out.", left, Words(node), left.Find(", "_s, nullptr) ? "have"_s : "has"_s)) iferr_return;
 	}
 	if (_view.GetWire(node, "Normal").IsValid())
 	{
@@ -1207,8 +1277,6 @@ maxon::Result<Term> RedshiftWriter::MathNode(const NodeOutput& from, maxon::Int 
 	iferr_scope;
 	const maxon::Int node = from.node;
 	const maxon::String op = _view.GetOption(node, "operation");
-	const Term a = Input(node, "Value", depth) iferr_return;
-	const Term b = Input(node, "Value_001", depth) iferr_return;
 	struct Pair
 	{
 		const maxon::Char* operation;
@@ -1226,6 +1294,21 @@ maxon::Result<Term> RedshiftWriter::MathNode(const NodeOutput& from, maxon::Int 
 		{ "SQRT", "rsmathsqrt", nullptr, nullptr }, { "EXPONENT", "rsmathexp", nullptr, nullptr }, { "SIGN", "rsmathsign", nullptr, nullptr },
 		{ "SINE", "rsmathsin", nullptr, nullptr }, { "COSINE", "rsmathcos", nullptr, nullptr }, { "TANGENT", "rsmathtan", nullptr, nullptr },
 		{ "ARCSINE", "rsmathasin", nullptr, nullptr }, { "ARCCOSINE", "rsmathacos", nullptr, nullptr }, { "ARCTANGENT", "rsmathatan", nullptr, nullptr } };
+	// Refused before its inputs are converted, whose nodes would stand in the material unconnected.
+	maxon::Bool known = false;
+	for (const Pair& pair : PAIRS)
+		known = known || op == maxon::String(pair.operation);
+	for (const Pair& single : SINGLES)
+		known = known || op == maxon::String(single.operation);
+	for (const maxon::Char* composed : { "MULTIPLY_ADD", "RADIANS", "DEGREES", "INVERSE_SQRT", "LESS_THAN", "GREATER_THAN", "CEIL", "ROUND" })
+		known = known || op == maxon::String(composed);
+	if (!known)
+	{
+		_problem = FormatString("@ (@) has no Redshift node", Words(node), op);
+		return Term();
+	}
+	const Term a = Input(node, "Value", depth) iferr_return;
+	const Term b = Input(node, "Value_001", depth) iferr_return;
 	Term result;
 	maxon::Bool done = false;
 	for (const Pair& pair : PAIRS)
@@ -1250,7 +1333,6 @@ maxon::Result<Term> RedshiftWriter::MathNode(const NodeOutput& from, maxon::Int 
 	}
 	if (!done)
 	{
-		done = true;
 		if (op == "MULTIPLY_ADD"_s)
 		{
 			const Term c = Input(node, "Value_002", depth) iferr_return;
@@ -1280,20 +1362,12 @@ maxon::Result<Term> RedshiftWriter::MathNode(const NodeOutput& from, maxon::Int 
 			const Term floor = Unary("rsmathfloor", negative, PORT::FLOAT) iferr_return;
 			result = Unary("rsmathneg", floor, PORT::FLOAT, "out", node) iferr_return;
 		}
-		else if (op == "ROUND"_s)
+		else
 		{
+			// ROUND: floor(x + 0.5)
 			const Term half = Binary("rsmathadd", a, Term::Number(0.5), PORT::FLOAT) iferr_return;
 			result = Unary("rsmathfloor", half, PORT::FLOAT, "out", node) iferr_return;
 		}
-		else
-		{
-			done = false;
-		}
-	}
-	if (!done)
-	{
-		_problem = FormatString("@ (@) has no Redshift node", Words(node), op);
-		return Term();
 	}
 	if (_view.GetSwitch(node, "use_clamp"))
 	{
@@ -1308,8 +1382,6 @@ maxon::Result<Term> RedshiftWriter::VectorMathNode(const NodeOutput& from, maxon
 	iferr_scope;
 	const maxon::Int node = from.node;
 	const maxon::String op = _view.GetOption(node, "operation");
-	const Term a = Input(node, "Vector", depth) iferr_return;
-	const Term b = Input(node, "Vector_001", depth) iferr_return;
 	struct Pair
 	{
 		const maxon::Char* operation;
@@ -1321,6 +1393,17 @@ maxon::Result<Term> RedshiftWriter::VectorMathNode(const NodeOutput& from, maxon
 		{ "DIVIDE", "rsmathdivvector", true }, { "MINIMUM", "rsmathminvector", true }, { "MAXIMUM", "rsmathmaxvector", true },
 		{ "CROSS_PRODUCT", "rsmathcrossvector", true }, { "DOT_PRODUCT", "rsmathdotvector", true }, { "ABSOLUTE", "rsmathabsvector", false },
 		{ "LENGTH", "rsmathlengthvector", false }, { "NORMALIZE", "rsmathnormalizevector", false } };
+	// Refused before its inputs are converted (as MathNode does).
+	maxon::Bool known = op == "SCALE"_s || op == "MULTIPLY_ADD"_s || op == "DISTANCE"_s;
+	for (const Pair& pair : PAIRS)
+		known = known || op == maxon::String(pair.operation);
+	if (!known)
+	{
+		_problem = FormatString("@ (@) has no Redshift node", Words(node), op);
+		return Term();
+	}
+	const Term a = Input(node, "Vector", depth) iferr_return;
+	const Term b = Input(node, "Vector_001", depth) iferr_return;
 	for (const Pair& pair : PAIRS)
 	{
 		if (op != maxon::String(pair.operation))
@@ -1340,13 +1423,9 @@ maxon::Result<Term> RedshiftWriter::VectorMathNode(const NodeOutput& from, maxon
 		const Term product = Binary("rsmathmulvector", a, b, PORT::VECTOR) iferr_return;
 		return Binary("rsmathaddvector", product, c, PORT::VECTOR, node);
 	}
-	if (op == "DISTANCE"_s)
-	{
-		const Term difference = Binary("rsmathsubvector", a, b, PORT::VECTOR) iferr_return;
-		return Unary("rsmathlengthvector", difference, PORT::VECTOR, "out", node);
-	}
-	_problem = FormatString("@ (@) has no Redshift node", Words(node), op);
-	return Term();
+	// DISTANCE: the length of the difference.
+	const Term difference = Binary("rsmathsubvector", a, b, PORT::VECTOR) iferr_return;
+	return Unary("rsmathlengthvector", difference, PORT::VECTOR, "out", node);
 }
 
 // The colour nodes: Invert, Hue/Saturation/Value, Brightness/Contrast, Gamma, Separate and Combine (Color, XYZ), Map Range,
@@ -1520,7 +1599,7 @@ maxon::Result<Term> RedshiftWriter::ColorNode(const NodeOutput& from, maxon::Int
 }
 
 // Normal Map and Bump as Redshift's Bump Map (forward: RedshiftReader::BumpOf): a tangent-space (or object-space) normal map at
-// its strength; a height field whose scale is Blender's Distance in centimetres times the strength.
+// its strength; a height field whose scale is Blender's Distance in the document's units times the strength.
 maxon::Result<Term> RedshiftWriter::BumpNode(const NodeOutput& from, maxon::Int depth, maxon::Bool& handled)
 {
 	iferr_scope;
@@ -1571,7 +1650,7 @@ maxon::Result<Term> RedshiftWriter::BumpNode(const NodeOutput& from, maxon::Int 
 		{
 			_notes.Say(FormatString("the normal wired into @ is left out (Redshift's Bump Map bumps the surface's own).", Words(node))) iferr_return;
 		}
-		const maxon::Float64 scale = _view.GetFloat(node, "Distance") * 100.0 * _view.GetFloat(node, "Strength") * (_view.GetSwitch(node, "invert") ? -1.0 : 1.0);
+		const maxon::Float64 scale = ToDocumentUnits(_view.GetFloat(node, "Distance")) * _view.GetFloat(node, "Strength") * (_view.GetSwitch(node, "invert") ? -1.0 : 1.0);
 		const maxon::Int made = Add("bumpmap", node) iferr_return;
 		SetConstant(made, "inputtype", PORT::INT, cinema::Vector(0.0)) iferr_return;
 		Connect(height, made, "input") iferr_return;
@@ -1641,8 +1720,8 @@ maxon::Result<Term> RedshiftWriter::Noise(const NodeOutput& from)
 }
 
 // The Displacement node into the Output's Displacement: Redshift's Displacement node, its height range moved so that the
-// midlevel is 0, its scale in centimetres. Not compared: the forward translation leaves Redshift's displacement out, and Redshift
-// displaces only where a Redshift Object tag turns displacement on.
+// midlevel is 0, its scale in the document's units (forward: RedshiftNodes::Displacement, redshift_displacement.cpp, which has what
+// was measured of Redshift's; the two were not compared there and back).
 maxon::Result<void> RedshiftWriter::Displacement(const NodeOutput& from)
 {
 	iferr_scope;
@@ -1653,17 +1732,38 @@ maxon::Result<void> RedshiftWriter::Displacement(const NodeOutput& from)
 	}
 	const maxon::Int node = from.node;
 	const Term height = Input(node, "Height", 0) iferr_return;
+	const maxon::Float64 midlevel = _view.GetFloat(node, "Midlevel");
+	const maxon::Float64 scale = _view.GetFloat(node, "Scale");
 	if (height.IsConstant())
+	{
+		if ((height.value.x - midlevel) * scale != 0.0 && !IsBumpOnlyDisplacement(_view))
+		{
+			_notes.Say(FormatString("the height of @ is the same everywhere; Redshift displaces by a texture only, so the surface is not moved.", Words(node))) iferr_return;
+		}
 		return maxon::OK;
+	}
 	const maxon::Int made = Add("displacement", node) iferr_return;
 	Connect(height, made, "texmap") iferr_return;
-	const maxon::Float64 midlevel = _view.GetFloat(node, "Midlevel");
 	SetConstant(made, "newrange_min", PORT::FLOAT, cinema::Vector(-midlevel)) iferr_return;
 	SetConstant(made, "newrange_max", PORT::FLOAT, cinema::Vector(1.0 - midlevel)) iferr_return;
-	SetConstant(made, "scale", PORT::FLOAT, cinema::Vector(_view.GetFloat(node, "Scale") * 100.0)) iferr_return;
+	SetConstant(made, "scale", PORT::FLOAT, cinema::Vector(ToDocumentUnits(scale))) iferr_return;
 	const Term out = Out(made, "out") iferr_return;
 	Connect(out, _output, "displacement") iferr_return;
-	_notes.Say("its displacement is a Redshift Displacement node at the Output; Redshift displaces only where a Redshift Object tag turns displacement on."_s) iferr_return;
+	if (_view.GetWire(node, "Midlevel").IsValid() || _view.GetWire(node, "Scale").IsValid())
+	{
+		_notes.Say(FormatString("the Midlevel and Scale wired into @ are left out; their values are used.", Words(node))) iferr_return;
+	}
+	if (_view.GetWire(node, "Normal").IsValid())
+	{
+		_notes.Say(FormatString("the normal wired into @ is left out (Redshift displaces along the surface's own).", Words(node))) iferr_return;
+	}
+	if (_view.GetOption(node, "space") == "WORLD"_s)
+	{
+		_notes.Say(FormatString("@ displaces in world space; Redshift displaces in the object's.", Words(node))) iferr_return;
+	}
+	_notes.Say("its displacement is a Redshift Displacement node at the Output: Redshift moves the points the mesh has, and displaces finer where a Redshift Object tag "
+		"tessellates the object."_s) iferr_return;
+	SayDisplacementMethod(_view, "Redshift"_s, _notes) iferr_return;
 	return maxon::OK;
 }
 
@@ -1683,7 +1783,8 @@ maxon::Result<cinema::BaseMaterial*> RedshiftWriter::Write()
 	cinema::NodeMaterial* const nodes = static_cast<cinema::NodeMaterial*>(material);
 	const maxon::Id space(RS_SPACE);
 	// From Redshift's default graph (its Output and a Standard Material): the default Standard Material is taken out with its wire,
-	// as an input holds one wire and a second makes Redshift render plain red (c4d-sdk.md, "Redshift nodes added with F19").
+	// as an input holds one wire and a second makes Redshift render plain red (docs/reference/c4d-sdk.md,
+	// "Converting to a Redshift material").
 	nodes->CreateDefaultGraph(space) iferr_return;
 	_model = nodes->GetGraph(space) iferr_return;
 	if (!_model)

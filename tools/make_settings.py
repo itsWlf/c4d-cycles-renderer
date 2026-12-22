@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Writes the Render Settings page of Cycles Render from the one definition below.
 
-    python tools\\make_settings.py
+    python tools\\make_settings.py             write the four files
+    python tools\\make_settings.py --check     write nothing; name the files that differ from this definition, and end with 1
+    python tools\\make_settings.py --renamed   write them although a symbol or an option of the last run has another name
 
 Generated (do not edit by hand; edit PAGE below and run this again):
     plugin/cyclesrender/res/description/vpcyclesrender.h       parameter ids
@@ -20,7 +22,12 @@ differ from 5.2's (sampling pattern Tabulated Sobol, volume indirect clamp 1e-8,
 thickness 0.2, fast GI thickness near 0.25): the page has 5.2's, and since every value is sent, a
 scene renders with them in every version. 5.3's are 5.2's. The shadow pool's 1536 and 2048 MB
 came with 5.2; an older Blender keeps its own choice and the bridge's warning says so.
-Retired: 1900 (a test colour), 2003 (the old Eevee tab), 2190 to 2192 (the Color Settings tab).
+Retired: 1900 (a test colour), 2003 (the old Eevee tab), 2190 to 2192 (the Color Settings tab); in RETIRED below.
+
+What scene files hold stays: the script compares the page with the vpcyclesrender.h of the last run and stops
+when a setting's number changed, when a setting is gone and its number is not in RETIRED, or when an option of a
+choice moved (an option is stored as its position: new ones go to the end). Everything is checked before the
+first file is written.
 
 The one default that is not Blender's: the Device (1001), which new render settings start with as
 "Automatic" (2: the GPU when Blender has one, else the CPU; the maintainer's decision of
@@ -47,8 +54,21 @@ Options:
 """
 
 import os
+import re
+import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugin", "cyclesrender")
+
+
+# Numbers no setting may have: those the script gives out itself, and retired ones, which old scenes still hold.
+# (A new retired number also goes into the comment of vpcyclesrender.h below, for who reads that file.)
+FIXED = {1000: "CYCLES_ENGINE", 1001: "CYCLES_DEVICE", 1002: "CYCLES_LAYOUT", 1003: "CYCLES_PRESET"}
+RETIRED = {1900: "a test colour", 2003: "the old Eevee tab", 2190: "the Color Settings tab", 2191: "the Color Settings tab",
+           2192: "the Color Settings tab"}
+
+
+def stop(reason):
+    raise SystemExit("make_settings: " + reason + "\nNothing was written.")
 
 
 def _entry(kind, id, symbol, label, default, path=None, **options):
@@ -56,7 +76,8 @@ def _entry(kind, id, symbol, label, default, path=None, **options):
              "path2": None, "engine": None, "enable": None, "min": None, "max": None, "step": None, "unit": None, "advanced": False,
              "since": "5.0"}
     unknown = set(options) - set(entry) - {"options"}
-    assert not unknown, unknown
+    if unknown:
+        stop(f"{symbol}: unknown option {', '.join(sorted(unknown))}")
     entry.update(options)
     return entry
 
@@ -681,9 +702,52 @@ def check_presets(presets):
     return checked
 
 
-def write(path, content):
-    with open(os.path.join(ROOT, path), "w", encoding="utf-8", newline="\n") as file:
-        file.write(content)
+def stored_numbers(header):
+    """What a vpcyclesrender.h says: {setting: (number, {option: position})}."""
+    settings = {}
+    current = None
+    for tabs, symbol, value in re.findall(r"^(\t+)(\w+) = (\d+),", header, re.MULTILINE):
+        if len(tabs) == 1:
+            current = settings[symbol] = (int(value), {})
+        elif current:
+            current[1][symbol] = int(value)
+    return settings
+
+
+def check_stored(old, new, renamed):
+    """Stops when the new page would read a scene saved with the old one differently (see the docstring)."""
+    taken = {number: symbol for symbol, (number, _options) in new.items()}
+    for symbol, (number, options) in old.items():
+        now = symbol
+        if symbol not in new:
+            if number in RETIRED:
+                continue
+            if number not in taken:
+                stop(f"{symbol} ({number}) is gone from the page. Scenes still hold its number: add {number} to RETIRED")
+            now = taken[number]
+            if not renamed:
+                stop(f"{symbol} ({number}) is gone and {now} has its number. If that is the same setting under a new name, "
+                     f"run again with --renamed; if not, give {now} a number of its own and add {number} to RETIRED")
+        elif new[symbol][0] != number:
+            stop(f"{symbol} had the number {number} and now has {new[symbol][0]}: scenes hold it under {number}")
+        if number == 1003:
+            continue        # a preset is never stored
+        positions = {position: option for option, position in new[now][1].items()}
+        for option, position in options.items():
+            if position not in positions:
+                stop(f"{option} was option {position} of {now}, which now ends before: scenes hold the position")
+            if positions[position] != option and (option in new[now][1] or not renamed):
+                stop(f"{option} was option {position} of {now}, which now is {positions[position]}: scenes hold the position, so new options "
+                     "go to the end. If only the name changed, run again with --renamed")
+
+
+def on_disk(path):
+    """A generated file as it is now, with the line ends the script writes, or None."""
+    try:
+        with open(os.path.join(ROOT, path), encoding="utf-8") as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
 
 
 def number(value):
@@ -715,7 +779,8 @@ def group_body(children, depth):
         cells = ""
         for child in run:
             if child["kind"] == "ROW":
-                assert len(child["children"]) == 2, "a row has two settings"
+                if len(child["children"]) != 2:
+                    stop("a row has two settings, not " + ", ".join(cell["symbol"] for cell in child["children"]))
                 cells += "".join(res_entry(cell, depth + 1) for cell in child["children"])
             else:
                 cells += res_entry(child, depth + 1) + f"{tab}\tSTATICTEXT {{ JOINENDSCALE; }}\n"
@@ -788,16 +853,30 @@ def res_entry(entry, depth):
 
 
 def main():
+    arguments = sys.argv[1:]
+    if {"-h", "--help"} & set(arguments):
+        print(__doc__)
+        return
+    if set(arguments) - {"--check", "--renamed"}:
+        stop("what is " + " ".join(arguments) + "? --help lists the options")
+    files = {}      # path -> content: all four are made before the first is written
     entries = [entry for entry in walk(PAGE) if entry["kind"] not in ("ROW", "ENGINE", "DEVICE", "PRESET", "LAYOUT")]
     presets = check_presets(PRESETS)
     ids = {}
     symbols = {}
     for entry in entries:
-        assert entry["id"] not in ids, ("id used twice", entry["id"], entry["symbol"], ids[entry["id"]])
-        assert entry["symbol"] not in symbols, ("symbol used twice", entry["symbol"])
-        assert entry["id"] not in (1000, 1001, 1002, 1003, 1900, 2003, 2190, 2191, 2192), entry["id"]
+        if entry["id"] in ids:
+            stop(f"{entry['symbol']} and {ids[entry['id']]} have the same number {entry['id']}")
+        if entry["symbol"] in symbols:
+            stop(f"two settings are called {entry['symbol']}")
+        if entry["id"] in FIXED or entry["id"] in RETIRED:
+            stop(f"{entry['symbol']}: the number {entry['id']} is taken ({FIXED.get(entry['id'])})" if entry["id"] in FIXED else
+                 f"{entry['symbol']}: the number {entry['id']} is retired ({RETIRED[entry['id']]}); scenes may still hold it")
         ids[entry["id"]] = entry["symbol"]
         symbols[entry["symbol"]] = entry
+    for entry in entries:
+        if entry["enable"] and entry["enable"][0] not in symbols:
+            stop(f"{entry['symbol']} is greyed out by {entry['enable'][0]}, which is not a setting of the page")
     generated = "// Generated by tools/make_settings.py. Do not edit: change the definition there and run it again.\n"
     # The licence line every source file starts with (the generated ones too; Cinema 4D's resource
     # parser takes a leading comment line in a .h, a .res and a .str).
@@ -822,12 +901,16 @@ def main():
             for index, (suffix, _label, _name) in enumerate(entry["options"]):
                 lines.append(f"\t\t{entry['symbol']}_{suffix} = {index},")
     lines += ["", "\tCYCLES_SETTINGS_END_", "};", "", "#endif // VPCYCLESRENDER_H__", ""]
-    write("res/description/vpcyclesrender.h", "\n".join(lines))
+    header = "res/description/vpcyclesrender.h"
+    files[header] = "\n".join(lines)
+    before = on_disk(header)
+    if before is not None:
+        check_stored(stored_numbers(before), stored_numbers(files[header]), "--renamed" in arguments)
 
     # --- layout. The renderer's own first group stays empty, so that its tab does not show.
     body = "".join(res_entry(entry, 1) for entry in PAGE)   # the tabs; each lays out its own settings (group_body)
-    write("res/description/vpcyclesrender.res",
-          spdx + generated + "CONTAINER VPcyclesrender\n{\n\tNAME VPcyclesrender;\n\tINCLUDE VPbase;\n" + body + "}\n")
+    files["res/description/vpcyclesrender.res"] = (
+        spdx + generated + "CONTAINER VPcyclesrender\n{\n\tNAME VPcyclesrender;\n\tINCLUDE VPbase;\n" + body + "}\n")
 
     # --- strings
     lines = ["STRINGTABLE VPcyclesrender", "{", '\tVPcyclesrender "Cycles Render";', "",
@@ -844,7 +927,7 @@ def main():
             for suffix, label, _name in entry["options"]:
                 lines.append(f"\t{entry['symbol']}_{suffix} \"{label}\";")
     lines += ["}", ""]
-    write("res/strings_en-US/description/vpcyclesrender.str", spdx + "// Generated by tools/make_settings.py.\n" + "\n".join(lines))
+    files["res/strings_en-US/description/vpcyclesrender.str"] = spdx + "// Generated by tools/make_settings.py.\n" + "\n".join(lines)
 
     # --- the table for the plugin
     def text_or_null(value):
@@ -885,7 +968,6 @@ def main():
     for entry in entries:
         if entry["enable"]:
             other, value = entry["enable"]
-            assert other in symbols, other
             lines.append(f"\t{{ {entry['symbol']}, {other}, {value} }},")
     lines += ["};", "", "// The render presets (the menu CYCLES_PRESET): per preset the settings it names and its value for each",
               "// (a choice's value is the option's position)."]
@@ -897,7 +979,17 @@ def main():
     lines += [f"\t{{ CYCLES_PRESET_{item['suffix']}, PRESET_VALUES_{item['suffix']}, SIZEOF(PRESET_VALUES_{item['suffix']}) / SIZEOF(PresetValue) }},"
               for item, _values in presets]
     lines += ["};", "", "#endif // RENDER_SETTINGS_TABLE_H__", ""]
-    write("source/videopost/render_settings_table.h", "\n".join(lines))
+    files["source/videopost/render_settings_table.h"] = "\n".join(lines)
+
+    if "--check" in arguments:
+        stale = [path for path, content in files.items() if on_disk(path) != content]
+        if stale:
+            raise SystemExit("make_settings: not what this definition gives: " + ", ".join(stale))
+        print(f"{len(entries)} entries, the {len(files)} files are current")
+        return
+    for path, content in files.items():
+        with open(os.path.join(ROOT, path), "w", encoding="utf-8", newline="\n") as file:
+            file.write(content)
     print(f"{len(entries)} entries written")
 
 

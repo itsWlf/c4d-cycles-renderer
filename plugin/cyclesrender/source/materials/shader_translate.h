@@ -18,6 +18,16 @@ namespace cyclesrender
 
 class MaterialExporter;
 
+/// The amount from which the blend mode Levr counts as full strength, the only one it is translated at (shader_blend.cpp).
+static constexpr maxon::Float64 LEVR_FULL_AMOUNT = 0.999;
+
+//----------------------------------------------------------------------------------------
+/// True when the setting @p id of @p node is another than on @p fresh, a node of the same type as Cinema 4D makes it:
+/// for a line in the console about a setting that is not translated, which is to come only when the user changed it.
+/// False without @p fresh (out of memory: the line is then left out).
+//----------------------------------------------------------------------------------------
+maxon::Bool DiffersFromNew(const cinema::BaseList2D* node, const cinema::BaseList2D* fresh, maxon::Int32 id);
+
 //----------------------------------------------------------------------------------------
 /// Three ways, tried in this order:
 ///
@@ -31,7 +41,7 @@ class MaterialExporter;
 ///    again only when it changes (MaterialExporter::GetBakedImageId).
 /// 3. Neither: the caller falls back to the channel's plain value, and the user is told.
 ///
-/// The ways are tried per shader of a tree, not per channel (0.4.0): a Fusion, Layer or Colorizer
+/// The ways are tried per shader of a tree, not per channel: a Fusion, Layer or Colorizer
 /// stays nodes, and only the shader inside it that has no counterpart is baked, where it stands.
 /// A translator that cannot do what a shader's settings ask returns an invalid output; what it built
 /// is taken away again and way 2 is tried for that shader, with everything inside it (the nodes and links are taken
@@ -53,14 +63,20 @@ public:
 	/// @param[in] box   The output is a point in a unit cube instead, and images are put on the
 	///                  cube's six sides (Cinema 4D's cubic projection).
 	/// @param[in] clip  Images are not repeated outside the UV square (the tag's "Tile" is off).
-	void SetCoordinates(const NodeOutput& uv, maxon::Bool box = false, maxon::Bool clip = false)
+	/// @param[in] tiled The coordinates run past 0..1 because the tag has tiles or an offset (a gradient's line in the
+	///                  console asks for it).
+	void SetCoordinates(const NodeOutput& uv, maxon::Bool box = false, maxon::Bool clip = false, maxon::Bool tiled = false)
 	{
 		_uv = uv;
 		_box = box;
 		_clip = clip;
+		_tiled = tiled;
 	}
 	/// SetCoordinates()'s output; invalid for the mesh's UV map.
 	const NodeOutput& GetCoordinates() const { return _uv; }
+	/// SetCoordinates()'s @p box and @p clip.
+	maxon::Bool IsBoxMapped() const { return _box; }
+	maxon::Bool IsClipped() const { return _clip; }
 
 	/// The axes of the texture tag the material sits on, in the object's space (TextureMapping::ml), for a tag with a
 	/// projection other than UVW: a Noise shader in Texture space lies in them (shader_noise.cpp). Not set: the object's
@@ -75,6 +91,10 @@ public:
 	/// second case a warning naming @p channel has been issued.
 	/// @param[in] colorData  False for data such as heights and masks: files are read without colour conversion.
 	maxon::Result<NodeOutput> Translate(cinema::BaseShader* shader, maxon::Bool colorData, const maxon::Char* channel);
+
+	/// True for a bitmap shader whose file can be used as it is: no exposure, gamma, black or white point set, which change
+	/// the pixels (baking applies them exactly).
+	static maxon::Bool IsPlainBitmap(cinema::BaseShader* shader);
 
 	/// The alpha channel of a bitmap shader's file. Invalid for anything else.
 	maxon::Result<NodeOutput> ImageAlpha(cinema::BaseShader* shader);
@@ -169,6 +189,7 @@ private:
 	NodeOutput _uv;                        ///< SetCoordinates()
 	maxon::Bool _box = false;
 	maxon::Bool _clip = false;
+	maxon::Bool _tiled = false;
 	cinema::Matrix _textureAxes;           ///< SetTextureAxes()
 	maxon::Bool _hasTextureAxes = false;
 };

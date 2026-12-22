@@ -17,15 +17,41 @@ namespace cyclesrender
 namespace platform
 {
 
+// How long one wait lasts before the caller is asked whether to go on.
+static const long WAIT_MICROSECONDS = 100000;
+
+// The most bytes handed to one call: the calls take an int, a mesh can be larger.
+static const int MAX_CHUNK = 1 << 24;
+
+static bool StartWinsock()
+{
+	WSADATA data;
+	return ::WSAStartup(MAKEWORD(2, 2), &data) == 0;
+}
+
+// Once per process. Several threads may open a connection at the same moment: a local static is initialised once.
 static bool EnsureWinsock()
 {
-	static bool started = false;
-	if (!started)
-	{
-		WSADATA data;
-		started = WSAStartup(MAKEWORD(2, 2), &data) == 0;
-	}
+	static const bool started = StartWinsock();
 	return started;
+}
+
+// Waits until the socket can send (or receive). False when the caller gives up. An error of the wait counts as
+// "can": the call that follows reports it.
+static bool WaitUntilReady(SOCKET handle, bool toSend, SocketGoOn goOn, const void* context)
+{
+	while (!goOn || goOn(context))
+	{
+		fd_set handles;
+		FD_ZERO(&handles);
+		FD_SET(handle, &handles);
+		timeval timeout;
+		timeout.tv_sec = 0;
+		timeout.tv_usec = WAIT_MICROSECONDS;
+		if (::select(0, toSend ? nullptr : &handles, toSend ? &handles : nullptr, nullptr, &timeout) != 0)
+			return true;
+	}
+	return false;
 }
 
 SocketHandle SocketConnectLocal(unsigned short port)
@@ -50,49 +76,59 @@ SocketHandle SocketConnectLocal(unsigned short port)
 	// Requests are small and latency matters more than packet count.
 	const BOOL noDelay = TRUE;
 	::setsockopt(handle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+
+	// From here on no call blocks: what has to wait does so in WaitUntilReady(), where the caller can give up. A
+	// blocking send() to a Blender that hangs would not return.
+	u_long nonBlocking = 1;
+	if (::ioctlsocket(handle, FIONBIO, &nonBlocking) != 0)
+	{
+		::closesocket(handle);
+		return NO_SOCKET;
+	}
 	return static_cast<SocketHandle>(handle);
 }
 
-bool SocketSend(SocketHandle socket, const void* data, long long size)
+bool SocketSend(SocketHandle socket, const void* data, long long size, SocketGoOn goOn, const void* context)
 {
+	const SOCKET handle = static_cast<SOCKET>(socket);
 	const char* position = static_cast<const char*>(data);
 	while (size > 0)
 	{
-		const int chunk = size > (1 << 24) ? (1 << 24) : static_cast<int>(size);
-		const int sent = ::send(static_cast<SOCKET>(socket), position, chunk, 0);
-		if (sent <= 0)
+		const int chunk = size > MAX_CHUNK ? MAX_CHUNK : static_cast<int>(size);
+		const int sent = ::send(handle, position, chunk, 0);
+		if (sent > 0)
+		{
+			position += sent;
+			size -= sent;
+		}
+		else if (sent == 0 || ::WSAGetLastError() != WSAEWOULDBLOCK || !WaitUntilReady(handle, true, goOn, context))
+		{
 			return false;
-		position += sent;
-		size -= sent;
+		}
 	}
 	return true;
 }
 
-bool SocketReceive(SocketHandle socket, void* data, long long size)
+bool SocketReceive(SocketHandle socket, void* data, long long size, SocketGoOn goOn, const void* context)
 {
+	const SOCKET handle = static_cast<SOCKET>(socket);
 	char* position = static_cast<char*>(data);
 	while (size > 0)
 	{
-		const int chunk = size > (1 << 24) ? (1 << 24) : static_cast<int>(size);
-		const int received = ::recv(static_cast<SOCKET>(socket), position, chunk, 0);
-		if (received <= 0)
+		const int chunk = size > MAX_CHUNK ? MAX_CHUNK : static_cast<int>(size);
+		const int received = ::recv(handle, position, chunk, 0);
+		if (received > 0)
+		{
+			position += received;
+			size -= received;
+		}
+		else if (received == 0 || ::WSAGetLastError() != WSAEWOULDBLOCK || !WaitUntilReady(handle, false, goOn, context))
+		{
+			// (0: the other side closed the connection.)
 			return false;
-		position += received;
-		size -= received;
+		}
 	}
 	return true;
-}
-
-bool SocketWaitReadable(SocketHandle socket, int timeoutMilliseconds)
-{
-	fd_set readable;
-	FD_ZERO(&readable);
-	FD_SET(static_cast<SOCKET>(socket), &readable);
-	timeval timeout;
-	timeout.tv_sec = timeoutMilliseconds / 1000;
-	timeout.tv_usec = (timeoutMilliseconds % 1000) * 1000;
-	// An error also counts as "will not block": the following receive reports it.
-	return ::select(0, &readable, nullptr, nullptr, &timeout) != 0;
 }
 
 void SocketClose(SocketHandle socket)

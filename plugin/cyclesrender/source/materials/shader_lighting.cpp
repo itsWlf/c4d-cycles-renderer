@@ -3,8 +3,8 @@
 // (its diffuse part) and Ambient Occlusion; and the light list they read (MaterialExporter::GetShadingLights).
 //
 // Measured with the Standard renderer of Cinema 4D 2027.0.0 (docs/reference/c4d-sdk.md, "Materials and shaders", "The Cel
-// shader" and "The Lumas shader"; docs/reference/blender.md, "Shader to RGB and the lighting inside a material": a ball under a parallel
-// camera, luminance only, one or two infinite lights):
+// shader" and "The Lumas shader"; docs/reference/blender.md, "Shader to RGB and the lighting inside a material": a ball
+// under a parallel camera, luminance only, one or two infinite lights):
 //   Cel    the Diffuse gradient at max over the lights of max(0, N . L), whatever their brightness (a light of 0.5
 //          gave the same as one of 1) and colour, within 0.026; two lights: the larger of the two (0.027; their
 //          sum is off by 0.21); no light: the gradient's left end. Shadows only with its "Shadows" on (a box between
@@ -13,13 +13,13 @@
 //          Multiply colour it otherwise (not followed). Camera on: about the view direction (0.15; not followed).
 //   Lumas  diffuse, algorithm Internal, contrast 0: colour x illumination x B N . L (0.8 x 0.6 x 0.98 = 0.47 at
 //          0.98; half the brightness, half the value); contrast 1 is a step at 0.5 (a Lumas with contrast is not translated).
-// The maintainer's choice (2026-11-25): the Cel shader exact in Eevee through Shader to RGB, a look-alike in
-// Cycles, which has no Shader to RGB. Measured since: without its "Shadows" the Cel shader is exactly the largest
-// light direction, which both engines then compute from the lights' directions (Shader to RGB would add the shadows
-// the Cel shader leaves out); with "Shadows" on Eevee goes through Shader to RGB (the shadows exact for one light)
-// and Cycles keeps the directions, without the shadows.
+// Without its "Shadows" the Cel shader is exactly the largest light direction (measured), which both engines compute from
+// the lights' directions: Shader to RGB would add the shadows the Cel shader leaves out. With "Shadows" on, Eevee goes
+// through Shader to RGB (the shadows exact for one light) and Cycles, which has no Shader to RGB, keeps the directions,
+// without the shadows.
 
 #include "c4d.h"
+#include "customgui_inexclude.h"
 #include "olight.h"
 #include "xambientocclusion.h"
 #include "xcelshader.h"
@@ -35,19 +35,26 @@
 namespace cyclesrender
 {
 
-// More lights than this are not followed by the Cycles look-alike (a node chain per light).
+// More lights than this are not followed by the Cycles look-alike: each adds a chain of three to six nodes, which is
+// evaluated at every shading point.
 static const maxon::Int MAX_SHADING_LIGHTS = 16;
 
 // Appends to @p lights every standard light at and below @p op and its siblings that is switched on, visible in the
-// renderer by its own switch, and neither ambient nor without light radiation. Lights a generator makes (clones) are
-// not found: the document's objects are walked, not their caches.
-static maxon::Result<void> CollectShadingLights(cinema::BaseObject* op, const Coords& coords, const DocumentColors& colors,
-	maxon::BaseArray<ShadingLight>& lights)
+// renderer, and neither ambient nor without light radiation. Visible is what the scene export sends
+// (scene/scene_exporter.cpp): the render dot, which a light without one of its own takes from the objects above it
+// (@p visible), and the render switch of its layer and of the layers above (@p layerVisible). Lights a generator makes
+// (clones) are not found: the document's objects are walked, not their caches.
+static maxon::Result<void> CollectShadingLights(cinema::BaseObject* op, const cinema::BaseDocument* doc, maxon::Bool visible, maxon::Bool layerVisible,
+	const Coords& coords, const DocumentColors& colors, maxon::BaseArray<ShadingLight>& lights)
 {
 	iferr_scope;
 	for (; op; op = op->GetNext())
 	{
-		if (op->GetType() == Olight && IsLightSwitchedOn(op) && op->GetRenderMode() != MODE_OFF && !GetBoolParameter(op, LIGHT_NOLIGHTRADIATION, false) &&
+		const maxon::Int32 mode = op->GetRenderMode();
+		const maxon::Bool shown = mode == MODE_ON || (mode != MODE_OFF && visible);
+		const cinema::LayerData* const layer = op->GetLayerData(doc);
+		const maxon::Bool layerShown = layerVisible && (!layer || layer->render);
+		if (op->GetType() == Olight && IsLightSwitchedOn(op) && shown && layerShown && !GetBoolParameter(op, LIGHT_NOLIGHTRADIATION, false) &&
 			!GetBoolParameter(op, LIGHT_DETAILS_AMBIENT, false))
 		{
 			ShadingLight light;
@@ -65,7 +72,7 @@ static maxon::Result<void> CollectShadingLights(cinema::BaseObject* op, const Co
 			light.position = cinema::Vector(place[0], place[1], place[2]);
 			lights.Append(light) iferr_return;
 		}
-		CollectShadingLights(op->GetDown(), coords, colors, lights) iferr_return;
+		CollectShadingLights(op->GetDown(), doc, shown, layerShown, coords, colors, lights) iferr_return;
 	}
 	return maxon::OK;
 }
@@ -76,7 +83,7 @@ maxon::Result<const maxon::BaseArray<ShadingLight>*> MaterialExporter::GetShadin
 	if (!_shadingLightsRead && _doc)
 	{
 		_shadingLightsRead = true;
-		CollectShadingLights(_doc->GetFirstObject(), Coords::FromDocument(_doc), _colors, _shadingLights) iferr_return;
+		CollectShadingLights(_doc->GetFirstObject(), _doc, true, true, Coords::FromDocument(_doc), _colors, _shadingLights) iferr_return;
 	}
 	return &_shadingLights;
 }
@@ -230,6 +237,13 @@ maxon::Result<NodeOutput> ShaderTranslator::Cel(cinema::BaseShader* shader)
 	const maxon::Bool shadows = GetBoolParameter(shader, CELSHADER_SHADOWS, false);
 	if (lights)
 	{
+		const cinema::GeData listed = GetParameterData(shader, CELSHADER_INCEXC_LIGHTS);
+		const cinema::InExcludeData* const list = listed.GetCustomDataType<cinema::InExcludeData>();
+		if (list && list->GetObjectCount() > 0)
+			_exporter.Warn(FormatString("Material \"@\": the Cel shader's list of lights is not translated; every light of the scene draws its bands.", _materialName));
+		cinema::AutoAlloc<cinema::BaseShader> fresh(Xcel);
+		if (DiffersFromNew(shader, fresh.GetPointer(), CELSHADER_LIGHTSCOL) || DiffersFromNew(shader, fresh.GetPointer(), CELSHADER_ILLUMINATION))
+			_exporter.Warn(FormatString("Material \"@\": the Cel shader's \"Use Light Color\" and \"Illumination\" are not translated.", _materialName));
 		position = LightTerm(true, shadows) iferr_return;
 		if (shadows && !_exporter.IsEevee())
 		{
@@ -317,6 +331,28 @@ maxon::Result<NodeOutput> ShaderTranslator::AmbientOcclusion(cinema::BaseShader*
 	// gradient from there. Cinema 4D's own sampling, dispersion and contrast are not Blender's (not measured).
 	if (GetBoolParameter(shader, AMBIENTOCCLUSIONSHADER_REVERSE, false) || GetBoolParameter(shader, AMBIENTOCCLUSIONSHADER_ENVIRONMENT, false))
 		return NodeOutput();
+	{
+		cinema::AutoAlloc<cinema::BaseShader> fresh(Xambientocclusion);
+		struct Setting
+		{
+			maxon::Int32 id;
+			const maxon::Char* name;
+		};
+		static const Setting SETTINGS[] = { { AMBIENTOCCLUSIONSHADER_MINLENGTH, "Minimum Ray Length" }, { AMBIENTOCCLUSIONSHADER_DISPERSION, "Dispersion" },
+			{ AMBIENTOCCLUSIONSHADER_CONTRAST, "Contrast" }, { AMBIENTOCCLUSIONSHADER_TRANSPARENCY, "Evaluate Transparency" },
+			{ AMBIENTOCCLUSIONSHADER_SELFTEST, "Self Shadowing Only" } };
+		maxon::String names;
+		for (const Setting& setting : SETTINGS)
+		{
+			if (DiffersFromNew(shader, fresh.GetPointer(), setting.id))
+				names += (names.IsEmpty() ? ""_s : ", "_s) + maxon::String(setting.name);
+		}
+		if (names.IsPopulated())
+		{
+			_exporter.Warn(FormatString("Material \"@\": of the Ambient Occlusion shader in the @ channel, @ is not translated; Blender's Ambient Occlusion node has no such setting.",
+				_materialName, _channel, names));
+		}
+	}
 	const Coords coords = Coords::FromDocument(_exporter.GetDocument());
 	const maxon::Int node = _graph.Add("ShaderNodeAmbientOcclusion") iferr_return;
 	_graph.SetInput(node, "Distance", coords.Length(GetFloatParameter(shader, AMBIENTOCCLUSIONSHADER_MAXLENGTH, 100.0)));

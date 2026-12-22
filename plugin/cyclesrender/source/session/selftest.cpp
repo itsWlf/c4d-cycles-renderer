@@ -54,12 +54,23 @@ static maxon::Result<void> CheckFrameBlock(BridgeClient& client)
 	return maxon::OK;
 }
 
-static maxon::Result<void> RunOneCycle(BRIDGEMODE mode)
+// What one cycle's parts took, in milliseconds: a slow one is then seen at a glance.
+struct CycleTimes
+{
+	cinema::Int32 open = 0;			// Blender started, connected and greeted
+	cinema::Int32 exchange = 0;	// the ping, and in the viewport mode the frame block
+	cinema::Int32 quit = 0;			// asked to quit, until the process had ended
+};
+
+static maxon::Result<void> RunOneCycle(BRIDGEMODE mode, CycleTimes& times)
 {
 	iferr_scope;
 
+	cinema::Int32 mark = cinema::GeGetTimer();
 	BridgeClient client;
 	client.Open(mode) iferr_return;
+	times.open = cinema::GeGetTimer() - mark;
+	mark = cinema::GeGetTimer();
 
 	Blob payload;
 	payload.Resize(1 << 20) iferr_return;
@@ -88,7 +99,10 @@ static maxon::Result<void> RunOneCycle(BRIDGEMODE mode)
 		CheckFrameBlock(client) iferr_return;
 	}
 
+	times.exchange = cinema::GeGetTimer() - mark;
+	mark = cinema::GeGetTimer();
 	const maxon::Int exitCode = client.Shutdown() iferr_return;
+	times.quit = cinema::GeGetTimer() - mark;
 	if (exitCode != 0)
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, FormatString("Blender exited with code @.", exitCode));
 	return maxon::OK;
@@ -107,13 +121,15 @@ maxon::Bool RunSessionSelfTest()
 		const maxon::String modeName = (i % 2) ? "viewport"_s : "final"_s;
 		const cinema::Int32 start = cinema::GeGetTimer();
 
-		iferr (RunOneCycle(mode))
+		CycleTimes times;
+		iferr (RunOneCycle(mode, times))
 		{
 			allPassed = false;
 			ApplicationOutput("Cycles Render self-test: cycle @ (@) FAILED: @", i + 1, modeName, err);
 			continue;
 		}
-		ApplicationOutput("Cycles Render self-test: cycle @ (@) ok in @ ms", i + 1, modeName, cinema::GeGetTimer() - start);
+		ApplicationOutput("Cycles Render self-test: cycle @ (@) ok in @ ms (start @, exchange @, quit @)", i + 1, modeName, cinema::GeGetTimer() - start,
+			times.open, times.exchange, times.quit);
 	}
 	ApplicationOutput("Cycles Render self-test: @ of @ cycles", allPassed ? "PASSED all"_s : "FAILED some"_s, cycles);
 	return allPassed;

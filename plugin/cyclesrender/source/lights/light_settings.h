@@ -39,13 +39,15 @@ void InitLightSettings(cinema::BaseContainer& data);
 /// Color as Blender's panel does for them ("Strength" for a sun, "Tint" with a temperature):
 /// Blender's Light, Beam Shape, Settings and Eevee panels (properties_data_light.py and the
 /// Cycles add-on's ui.py of Blender 5.2.3).
+/// @param[in] ownType  The type in @p data is the light's. False (a Cycles Light tag whose Light tab is off: the light
+///                     keeps a type of its own): the Settings and Eevee tabs then hide nothing by it.
 //----------------------------------------------------------------------------------------
-void ShowLightSettings(const cinema::BaseContainer& data, cinema::Description* description);
+void ShowLightSettings(const cinema::BaseContainer& data, cinema::Description* description, maxon::Bool ownType = true);
 
 /// False for a setting that does not count with the other values of @p data, which Blender's
 /// panel greys out: the temperature without "Temperature", Overblur without Jitter, the
-/// distance without "Custom Distance", the settings a portal does not use.
-maxon::Bool IsLightSettingActive(const cinema::BaseContainer& data, maxon::Int32 id);
+/// distance without "Custom Distance", the settings a portal does not use (@p ownType as for ShowLightSettings()).
+maxon::Bool IsLightSettingActive(const cinema::BaseContainer& data, maxon::Int32 id, maxon::Bool ownType = true);
 
 //----------------------------------------------------------------------------------------
 /// Reads the Light tab (type, temperature and colour, power, exposure, normalize and the size and

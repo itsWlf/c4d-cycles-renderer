@@ -77,6 +77,7 @@ static void KeepBlender(BridgeClient* client)
 	{
 		iferr (previous->Shutdown())
 		{
+			// Destroying the client below stops Blender in any case.
 		}
 		DeleteObj(previous);
 	}
@@ -138,7 +139,7 @@ void CyclesVideoPost::AllocateBuffers(cinema::BaseVideoPost* node, cinema::Rende
 }
 
 // What Cinema 4D expects in the picture's buffer; measured against the Standard renderer with
-// a colour chart (the test `colour` of the local suite).
+// a colour chart.
 enum class OUTPUTCOLORS
 {
 	RENDER_SPACE,   ///< the values as rendered: OCIO documents, where Cinema 4D shows and saves them through the view transform itself, and "Basic" ones without the curve
@@ -388,7 +389,8 @@ maxon::Result<void> CyclesVideoPost::OpenSession(const cinema::BaseContainer& se
 	else
 	{
 		_client = NewObj(BridgeClient) iferr_return;
-		_client->Open(BRIDGEMODE::FINAL) iferr_return;
+		// With the render's thread, so that Stop is seen while Blender starts too.
+		_client->Open(BRIDGEMODE::FINAL, vps->thread) iferr_return;
 		if (g_cyclesRenderLogCalls)
 			ApplicationOutput("Cycles Render job: Blender started");
 	}
@@ -489,6 +491,8 @@ maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSetti
 		{
 			doc->SetTime(frame + FramesAsTime(centre + (i == 0 ? -half : half), fps));
 			doc->ExecutePasses(thread, true, true, true, cinema::BUILDFLAGS::EXTERNALRENDERER);
+			if (thread && thread->TestBreak())
+				return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
 			SceneExporter moment(doc, exportSettings);
 			moment.Collect() iferr_return;
 			moment.GetMotionSample(*samples[i]) iferr_return;
@@ -643,7 +647,13 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 	if (colors == OUTPUTCOLORS::VIEW)
 	{
 		iferr (converter = InitOcioConverter(vps->doc, nullptr))
+		{
 			converter = nullptr;
+			maxon::BaseArray<maxon::String> problems;
+			problems.Append(FormatString("The document's view transform could not be prepared, so the picture is written without it and looks different from "
+				"the document's view: @", err.GetMessage())) iferr_ignore("A lost warning is not worth failing the render.");
+			Report(problems);
+		}
 	}
 	// Redshift's view in a Basic document set up for Redshift (redshift_view.h): the picture's linear values become
 	// the view's display values sRGB-decoded, which then go into the buffer as any Basic picture's linear values do

@@ -4,9 +4,9 @@
 // converts the selected materials of Cycles nodes the other way (materials/convert_from_cycles.h). Each has the option "Replace
 // on Objects" (the command's options dialog, the cog beside its menu entry), which points the texture tags of each original at
 // its conversion, remembered for each command apart. Pictures a conversion made (baked shaders) are copied into the "tex"
-// folder beside the document, or a folder the user chooses for a document never saved. The commands that convert to Octane and
-// the Standard node space slot into the same frame and menus: the menus list every id of GetConvertCommandIds() that is
-// registered.
+// folder beside the document, or a folder the user chooses for a document never saved. "Convert to Octane Material" and the
+// command that converts to the Standard node space work as the one to Redshift does. The menus list every id of
+// GetConvertCommandIds() that is registered.
 
 #ifndef CYCLESRENDER_CONVERT_COMMAND_H__
 #define CYCLESRENDER_CONVERT_COMMAND_H__

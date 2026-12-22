@@ -31,6 +31,29 @@ maxon::Result<void> JsonTree::Parse(const maxon::String& text)
 	return maxon::OK;
 }
 
+// The number the four hexadecimal digits at @p at write, or NOTOK where there are none.
+static maxon::Int HexNumber(const maxon::String& source, maxon::Int at)
+{
+	if (at + 4 > source.GetLength())
+		return NOTOK;
+	maxon::Int number = 0;
+	for (maxon::Int i = at; i < at + 4; ++i)
+	{
+		const maxon::Utf32Char c = source[i];
+		maxon::Int digit = 0;
+		if (c >= '0' && c <= '9')
+			digit = maxon::Int(c - '0');
+		else if (c >= 'a' && c <= 'f')
+			digit = maxon::Int(c - 'a') + 10;
+		else if (c >= 'A' && c <= 'F')
+			digit = maxon::Int(c - 'A') + 10;
+		else
+			return NOTOK;
+		number = number * 16 + digit;
+	}
+	return number;
+}
+
 void JsonTree::SkipSpace(maxon::Int& at) const
 {
 	const maxon::Int length = _source.GetLength();
@@ -78,9 +101,25 @@ maxon::Result<maxon::String> JsonTree::ParseText(maxon::Int& at)
 			case 'f': text += "\f"_s; break;
 			case 'u':
 			{
-				// JsonQuoted writes no \u (it replaces control characters by a space); one from elsewhere is read as "?".
-				at = maxon::Min(length, at + 4);
-				text += "?"_s;
+				// The plugin and the bridge write none, other tools do (Python's json for every letter beyond ASCII). A
+				// character beyond 16 bits is written as two, a high and a low surrogate.
+				maxon::Int number = HexNumber(_source, at);
+				if (number == NOTOK)
+					return Malformed(at);
+				at += 4;
+				if (number >= 0xD800 && number <= 0xDBFF && _source.GetPart(at, 2) == "\\u"_s)
+				{
+					const maxon::Int low = HexNumber(_source, at + 2);
+					if (low >= 0xDC00 && low <= 0xDFFF)
+					{
+						number = 0x10000 + (number - 0xD800) * 0x400 + (low - 0xDC00);
+						at += 6;
+					}
+				}
+				// Half of a pair is no character, and a 0 would end the text for whoever reads it: the replacement character.
+				if (number == 0 || (number >= 0xD800 && number <= 0xDFFF))
+					number = 0xFFFD;
+				text.AppendChar(maxon::Utf32Char(number)) iferr_return;
 				break;
 			}
 			default: text += _source.GetPart(at - 1, 1); break;   // \" \\ \/

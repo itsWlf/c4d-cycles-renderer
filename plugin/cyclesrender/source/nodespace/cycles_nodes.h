@@ -22,7 +22,8 @@ struct CyclesSocket
 	maxon::Float64 value[4];        ///< default of an input
 	const maxon::Char* text;        ///< default of a text input
 	/// For which settings of the node Blender shows the socket: "" always, "!" never, or
-	/// "prop.data_type=RGBA|ROTATION&prop.clamp=1" (each named setting has one of the listed values).
+	/// "prop.data_type=RGBA|ROTATION&prop.clamp=1" (each named setting has one of the listed values). Alternatives
+	/// are joined by "/": "prop.sky_type=PREETHAM|HOSEK_WILKIE/prop.sun_disc=0" shows it when either holds.
 	const maxon::Char* show;
 	maxon::Int32 since;             ///< the first Blender that has it, as a BlenderVersionCode() (503 for 5.3)
 };

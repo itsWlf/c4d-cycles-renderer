@@ -213,8 +213,12 @@ maxon::Result<maxon::String> FindDevices()
 		}
 		found.Append(std::move(device)) iferr_return;
 	}
+	// Blender lists the CPU at least: an empty list is a failure to look (the bridge's cycles_devices), and what was found
+	// before, with its ticks, is worth more.
+	if (found.IsEmpty())
+		return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "it listed no device, not even the processor. The devices found before are kept."_s);
 	settings.devices = std::move(found);
-	settings.found = FormatString("@ device(s), Blender @.", settings.devices.GetCount(), GetJsonString(hello, "blender"_s));
+	settings.found = FormatString(settings.devices.GetCount() == 1 ? "@ device, Blender @."_s : "@ devices, Blender @."_s, settings.devices.GetCount(), GetJsonString(hello, "blender"_s));
 	StoreDevices(settings);
 	return settings.found;
 }
@@ -248,12 +252,10 @@ maxon::String DescribeDeviceSettings()
 	}
 	json.EndArray();
 	json.BeginArray("shown");
-	iferr (const maxon::BaseArray<CyclesDevice> shown = DevicesOfType(settings, settings.type))
+	const maxon::Result<maxon::BaseArray<CyclesDevice>> shown = DevicesOfType(settings, settings.type);
+	if (shown == maxon::OK)
 	{
-	}
-	else
-	{
-		for (const CyclesDevice& device : shown)
+		for (const CyclesDevice& device : shown.GetValue())
 			json.String(nullptr, device.id);
 	}
 	json.EndArray();
@@ -272,7 +274,8 @@ void WriteDeviceSettings(JsonWriter& request)
 		request.String("device_type", DeviceTypeName(settings.type));
 	if (settings.devices.IsEmpty() || settings.type == DEVICETYPE::NONE)
 		return;
-	// The ticked devices of the type that is used; the bridge ticks exactly these.
+	// The ticked devices of the type that is used; the bridge ticks exactly these. None ticked: an empty list, with which
+	// the CPU renders.
 	iferr (const maxon::BaseArray<CyclesDevice> shown = DevicesOfType(settings, settings.type))
 		return;
 	// A type this computer's list has no device of: the bridge says so and picks another.

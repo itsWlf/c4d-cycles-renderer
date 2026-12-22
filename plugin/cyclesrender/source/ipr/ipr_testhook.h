@@ -12,7 +12,7 @@ namespace cyclesrender
 //----------------------------------------------------------------------------------------
 /// Runs the IPR command a test left in the plugin's preferences container and stores the
 /// answer there. Only active with g_cyclesRenderIprTest=true. Returns false when there was
-/// no command. Protocol, from Python (the function ipr() of the local test suite's library):
+/// no command. Protocol, from Python:
 ///
 ///   bc = c4d.BaseContainer(); bc[9000] = "start"
 ///   c4d.plugins.SetWorldPluginData(1073816, bc)
@@ -30,7 +30,8 @@ namespace cyclesrender
 /// view (state in Blender), sample, samples, width, height, elapsed, scenes_sent, requests_sent, changes,
 /// engine, pass, pass_count, ram, ram_total, vram, vram_total, mean (RGB of the newest frame), and
 /// for the window zoom and zoom_field (the picture's zoom and what its zoom field holds, 1 = 100 %),
-/// and bakes (shaders baked by this process). Two commands answer otherwise: bakes [check|cleanup]
+/// and bakes (shaders baked by this process). The commands whose answer is given below
+/// answer with that instead: bakes [check|cleanup]
 /// gives {"bakes": n, "store": the baked files (materials/baked_files.h, DescribeBakedFiles)}, and
 /// curve <node> <port> [<knots> [<range>]] works on a curve setting (kind 'k') of the Cycles node
 /// with that id in a material of the active document, because Python cannot make a
@@ -40,7 +41,7 @@ namespace cyclesrender
 /// "area" (Blender's, nodespace/cycles_nodes.h), "tension", "knots" ([x, y, interpolation,
 /// tangents, flags], sorted), "c4d" (SplineMapper::GetPoint at 1001 even positions across the
 /// range and knots, in the control's coordinates), "sent" (the points the exporter sends, in
-/// Blender's), "problems"}. Three more answer {"material", ...} for the first material of Cycles
+/// Blender's), "problems"}. Three answer {"material", ...} for the first material of Cycles
 /// nodes of the active document: imagedrop <file> (what a drop of an image on the Node Editor
 /// does with what the node space names: a node of NODESPACE::IMAGENODEASSETID with the file in
 /// its IMAGENODEPORTS; "asset", "ports", "ports_found", "node"), pathcommand relative|absolute
@@ -92,7 +93,7 @@ namespace cyclesrender
 /// scene hook has the window do while Cinema 4D is in a modal loop (only the lights, without a walk
 /// of the document); the status's changes then counts the light items sent or removed, lights_ms
 /// says how long writing and comparing them took, and lights_followed how many lights it writes.
-/// Navigating from the picture: navigate orbit|pan|dolly <x> <y> <dx> <dy> [steps] [ctrl]
+/// Navigating from the picture: navigate orbit|pan|dolly <x> <y> <dx> <dy> [steps, at most 1000] [ctrl]
 /// [cancel] runs a navigating drag as the window's picture does (ipr_navigation.h: the same checks,
 /// Begin, a Step per step and End or, with "cancel", Cancel as on Escape), without the window: it
 /// begins at the image point (x, y) of the size the IPR renders at, with the picture at 100 %, and

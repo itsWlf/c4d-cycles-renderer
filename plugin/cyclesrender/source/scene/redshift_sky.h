@@ -41,19 +41,21 @@ RedshiftSkyFit GetRedshiftSkyFit(maxon::Int32 redshiftModel, maxon::Float64 elev
 /// Rec.709), by the elevation it shines from; measured as GetRedshiftSkyFit's sun.
 cinema::Vector GetRedshiftLoneSunIrradiance(maxon::Float64 elevationDegrees);
 
-/// The Physical Sun light linked to a Sun & Sky (REDSHIFT_SKY_SUN) while it is switched on, else nullptr.
+/// The Physical Sun joined to a Sun & Sky, while it is switched on, else nullptr. Joined is what Redshift's "Create Physical
+/// Sun" leaves: the sky links the light (REDSHIFT_SKY_SUN) and the light names the sky (REDSHIFT_LIGHT_PARENT). A link one way
+/// joins nothing (measured on a pair made by a script): the sky keeps its own position and the light shines by itself.
 const cinema::BaseObject* GetRedshiftSkySun(const cinema::BaseObject* sky, const cinema::BaseDocument* doc);
 
-/// Whether @p light is a Physical Sun that a Sun & Sky renders as its own sun: linked from a sky that renders (its green
-/// check on, its render dot not off), so that it is not a light by itself (measured: such a sun's own intensity changes
-/// nothing; it lights by itself only when its sky is switched off).
+/// Whether @p light is a Physical Sun that a Sun & Sky renders as its own sun: joined to a sky (GetRedshiftSkySun) that
+/// renders (its green check, its render dot and those above it, its layer), so that it is not a light by itself (measured:
+/// such a sun's own intensity changes nothing; it lights by itself only when its sky is switched off).
 maxon::Bool IsSunOfRedshiftSky(const cinema::BaseObject* light, const cinema::BaseDocument* doc);
 
 //----------------------------------------------------------------------------------------
-/// Where the sky's sun stands, a unit vector in Cinema 4D's world axes: against its linked sun light's +Z (where that
-/// shines from; measured: Redshift's sky follows a linked sun's turn), else from the sky's Altitude and Azimuth in its
+/// Where the sky's sun stands, a unit vector in Cinema 4D's world axes: against its joined sun light's +Z (where that
+/// shines from; measured: Redshift's sky follows a joined sun's turn), else from the sky's Altitude and Azimuth in its
 /// own axes (azimuth 0 towards +Z, 180 towards -Z, measured; which way 90 turns is assumed: towards +X).
-/// @param[out] linked  Whether a linked sun gave it.
+/// @param[out] linked  Whether a joined sun (GetRedshiftSkySun) gave it.
 //----------------------------------------------------------------------------------------
 cinema::Vector GetRedshiftSkySunDirection(const cinema::BaseObject* sky, const cinema::Matrix& skyMg, const cinema::BaseDocument* doc, maxon::Bool& linked);
 

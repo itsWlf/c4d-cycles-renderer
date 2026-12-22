@@ -90,7 +90,7 @@ static cinema::BaseObject* FindCameraByName(cinema::BaseObject* first, const max
 }
 
 // The newest frame as "CRF1", width, height, then RGB float32 with the top row first: the
-// format the local test suite's Python library reads.
+// format the test scripts read.
 static maxon::Result<void> SaveFrame(const Frame& frame, const maxon::String& path)
 {
 	iferr_scope;
@@ -501,7 +501,11 @@ static maxon::Result<maxon::String> HandleCommand(const maxon::String& argument)
 			return true;
 		}) iferr_return;
 	cinema::BaseObject* const op = doc && !parts.IsEmpty() ? doc->SearchObject(parts[0]) : nullptr;
-	cinema::ObjectData* const data = op ? op->GetNodeData<cinema::ObjectData>() : nullptr;
+	// Only the plugin's own objects: another module's ObjectData must not be called from this one (GetNodeData, c4d_baselist.h).
+	const maxon::Int32 type = op ? op->GetType() : 0;
+	const maxon::Bool own = type == ID_LIGHT_OBJECT || type == ID_FOG_OBJECT || type == ID_ENVIRONMENT_OBJECT || type == ID_SCATTER_OBJECT ||
+		type == ID_PROXY_OBJECT || type == ID_SPLAT_OBJECT;
+	cinema::ObjectData* const data = own ? op->GetNodeData<cinema::ObjectData>() : nullptr;
 	if (!data)
 		return "{\"problem\":\"handle <object> [<index> <x> <y> <z>]: no such object of a plugin\"}"_s;
 	maxon::Bool moved = false;
@@ -702,7 +706,7 @@ static void WriteDeviceStatus(JsonWriter& json, IprController& ipr, const Frame*
 	json.Int("blender_priority", ipr.GetBlenderPriority());
 	json.Int("blender_priority_now", platform::GetProcessPriorityRank(ipr.GetBlenderProcessId()));
 	json.Int("blender_pid", ipr.GetBlenderProcessId());
-	// For tests that read the newest published frame themselves (the bridge test `frames` of the local suite), and the one
+	// For tests that read the newest published frame themselves (without a window), and the one
 	// the window shows.
 	json.String("state_block", ipr.GetSessionToken().IsEmpty() ? maxon::String() : "cyclesrender_"_s + ipr.GetSessionToken() + "_state"_s);
 	json.Int("shown_frame", shown ? maxon::Int64(shown->frameId) : 0);
@@ -1029,7 +1033,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 		maxon::Float64 numbers[4] = { 0.0, 0.0, 0.0, 0.0 };
 		for (maxon::Int i = 0; i < 4; ++i)
 			numbers[i] = ResultOr(parts[i + 1].ToFloat(), 0.0);
-		const maxon::Int steps = parts.GetCount() > 5 ? maxon::Max(maxon::Int(1), ResultOr(parts[5].ToInt(), maxon::Int64(1))) : 1;
+		const maxon::Int steps = parts.GetCount() > 5 ? maxon::ClampValue(maxon::Int(ResultOr(parts[5].ToInt(), maxon::Int64(1))), maxon::Int(1), maxon::Int(1000)) : 1;
 		maxon::Bool ctrl = false;
 		maxon::Bool cancel = false;
 		for (maxon::Int i = 6; i < parts.GetCount(); ++i)
@@ -1186,7 +1190,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 	{
 		// The active document exported whole against what Blender holds (IprController::VerifySync).
 		iferr (const maxon::String answer = ipr.VerifySync())
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		return answer;
 	}
 	else if (command == "versioned"_s)
@@ -1206,9 +1210,9 @@ static maxon::String Execute(const maxon::String& commandLine)
 		SceneExporter exporter(doc, settings);
 		SceneWriter writer(true);
 		iferr (exporter.Collect())
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		iferr (exporter.Write(writer))
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		JsonWriter answer;
 		answer.BeginObject();
 		answer.Raw("materials", writer.GetItemsJson("material"));
@@ -1227,9 +1231,9 @@ static maxon::String Execute(const maxon::String& commandLine)
 			return "{\"problem\":\"no document\"}"_s;
 		SceneExporter exporter(doc, ExportSettings());
 		iferr (exporter.Collect())
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		iferr (const maxon::String listing = exporter.GetSourceListing())
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		return listing;
 	}
 	else if (command == "trace"_s)
@@ -1246,7 +1250,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 	else if (command == "curve"_s || command == "objectlink"_s || command == "handle"_s)
 	{
 		iferr (const maxon::String answer = (command == "curve"_s ? CurveCommand(argument) : command == "handle"_s ? HandleCommand(argument) : ObjectLinkCommand(argument)))
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		return answer;
 	}
 	else if (command == "add"_s)
@@ -1276,7 +1280,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 	else if (command == "imagedrop"_s || command == "pathcommand"_s || command == "path"_s)
 	{
 		iferr (const maxon::String answer = ImageNodeCommand(command, argument))
-			return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		return answer;
 	}
 	else if (command == "devices"_s)
@@ -1287,7 +1291,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 		if (argument == "find"_s)
 		{
 			iferr (FindDevices())
-				return FormatString("{\"problem\":\"@\"}", err.GetMessage());
+				return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
 		}
 		else if (argument.StartsWith("type "_s))
 		{

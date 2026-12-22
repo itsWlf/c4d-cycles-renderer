@@ -3,8 +3,8 @@
 // each shader layer blended onto what is below it (shader_blend.cpp), each effect layer applied to it.
 //
 // Measured with the Standard renderer of Cinema 4D 2027.0.0 (docs/reference/c4d-sdk.md, "Materials and shaders",
-// "The Layer shader's layers": a base gradient
-// with one effect layer on top, render-space values of an OCIO document, the antialiased border left out):
+// "The Layer shader's layers": a base gradient with one effect layer on top, render-space values of an OCIO document,
+// the antialiased border left out):
 //   Brightness/Contrast  brightness b: a + b, held at 0 below but not at 1 above; contrast c: (a - 0.5)(1 + c) + 0.5,
 //                        held at 0 below; gamma g: a^(1/g) (each alone, exact)
 //   HSL                  hue h degrees: HSV's hue turned by h/360; saturation s: HSV's saturation plus s, held to
@@ -144,7 +144,12 @@ maxon::Result<NodeOutput> ShaderTranslator::EffectLayer(cinema::LayerShaderLayer
 		case cinema::TypePosterize:
 		{
 			const maxon::Int32 levels = LayerInt(layer, LAYER_S_PARAM_POSTER_LEVELS, 0);
-			if (levels < 1 || maxon::Abs(LayerFloat(layer, LAYER_S_PARAM_POSTER_WIDTH, 1.0) - 1.0) > 1e-6)
+			if (levels < 1)
+			{
+				what = "a Posterize layer without levels is not translated"_s;
+				return NodeOutput();
+			}
+			if (maxon::Abs(LayerFloat(layer, LAYER_S_PARAM_POSTER_WIDTH, 1.0) - 1.0) > 1e-6)
 			{
 				what = "a Posterize layer's width other than 1 is not translated"_s;
 				return NodeOutput();
@@ -187,8 +192,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 {
 	iferr_scope;
 
-	// A stack that can be baked is built as nodes only when every layer of it can be (0.4.0: before, it was always one
-	// picture); with a layer that cannot, the one picture covers every layer type and blend mode exactly, where nodes would
+	// A stack that can be baked is built as nodes only when every layer of it can be; with a layer that cannot, the one picture covers every layer type and blend mode exactly, where nodes would
 	// leave the layer out (the caller takes away what was built, ShaderTranslator::Any). A stack that cannot be baked is
 	// built as far as it goes, and what is left out is named.
 	const maxon::Bool whole = CanBake(shader);
@@ -219,7 +223,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 				if (!applied.IsValid())
 					return NodeOutput();
 			}
-			else if (LayerInt(layer, LAYER_S_PARAM_SHADER_MODE, cinema::BlendNormal) == cinema::BlendLevr && LayerFloat(layer, LAYER_S_PARAM_SHADER_BLEND, 1.0) < 1.0)
+			else if (LayerInt(layer, LAYER_S_PARAM_SHADER_MODE, cinema::BlendNormal) == cinema::BlendLevr && LayerFloat(layer, LAYER_S_PARAM_SHADER_BLEND, 1.0) < LEVR_FULL_AMOUNT)
 			{
 				return NodeOutput();
 			}
@@ -276,7 +280,7 @@ maxon::Result<NodeOutput> ShaderTranslator::Layer(cinema::BaseShader* shader, ma
 		{
 			if (whole)
 				return NodeOutput();
-			NoteLayer(FormatString("the blend mode of the layer \"@\" (Levr below 100 %) is not translated", name));
+			NoteLayer(FormatString("the blend mode of the layer \"@\"@ is not translated", name, mode == cinema::BlendLevr ? " (Levr below 100 %)"_s : ""_s));
 			continue;
 		}
 		result = blended;

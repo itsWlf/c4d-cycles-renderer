@@ -9,10 +9,10 @@
 namespace cyclesrender
 {
 
-/// Registers the tag with Cinema 4D. Called once from PluginStart(). Its four tabs each start
+/// Registers the tag with Cinema 4D. Called once from PluginStart(). Its five tabs each start
 /// with a switch (res/description/tcycleslight.h): Light replaces what the light emits with
 /// Blender's settings; Settings, Visibility and Eevee add Blender's settings that Cinema 4D's
-/// lights do not have. The exporter applies it in scene/light_export.cpp (ExportLight).
+/// lights do not have; Light Linking replaces the light's own list of objects. The exporter applies it in scene/light_export.cpp (ExportLight).
 cinema::Bool RegisterLightTag();
 
 /// True for the lights a Cycles Light tag works on: Cinema 4D's standard light and Redshift's.

@@ -18,7 +18,8 @@ cinema::Filename GetBlenderPath();
 /// is looked for and used for this session. May be called from any thread.
 cinema::Filename GetBlenderPathOrDetect();
 
-/// The line describing whether that executable can be used (see DescribeBlender()).
+/// The line describing whether that executable can be used (see DescribeBlender()): as stored when it was chosen, or
+/// looked at again when the file is gone or was replaced since (which may block for about a second, once). Main thread.
 cinema::String GetBlenderStatus();
 
 /// Where the user chooses the Blender, for messages: "Preferences > Renderer > Cycles Render".
@@ -39,7 +40,8 @@ maxon::String GetBlenderProblem();
 /// The Blender that renders (GetBlenderPathOrDetect()) and its version, for what depends on the
 /// version: nodes, sockets and settings a version lacks are left out of what is sent, and the
 /// Node Editor marks nodes it lacks. Learned by running the executable once per path and session
-/// (about a second; SetBlenderPath() and detection fill it at once), then kept in memory. May be
+/// (about a second; SetBlenderPath() and detection fill it at once, and store it with the file's date, which saves the
+/// run while the file is the same), then kept in memory. May be
 /// called from any thread. found is false when there is no Blender; Code() is 0 when its version
 /// could not be learned.
 //----------------------------------------------------------------------------------------

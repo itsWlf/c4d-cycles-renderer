@@ -22,6 +22,8 @@ namespace cyclesrender
 // Helpers
 //----------------------------------------------------------------------------------------
 
+namespace
+{
 // A number Octane reads as a factor: a float, or the texture linked beside it, which replaces the float (measured on the Mix
 // material's amount and the Composite's mask).
 struct Factor
@@ -31,6 +33,7 @@ struct Factor
 
 	maxon::Bool IsTextured() const { return out.IsValid(); }
 };
+}
 
 // The factor of @p node's float @p valueId and link @p linkId. A colour texture counts by its red channel (measured: a Mix
 // material's amount and a Composite's mask of (0.6, 0.2, 0.1) mix by 0.6, of (0.1, 0.3, 0.6) by 0.1; not the luminance).
@@ -169,7 +172,18 @@ maxon::Result<NodeOutput> ApplyOctaneMaterialLayer(OctaneShaders& shaders, cinem
 	}
 	if (depth > OCTANE_MATERIAL_DEPTH)
 	{
-		shaders.NotTranslated("its layer groups are nested too deeply (a loop?); the deeper layers are left out."_s);
+		shaders.NotTranslated("its layer groups are nested too deeply; the deeper layers are left out."_s);
+		return base;
+	}
+	const OctaneShaders::Visit visit(shaders, layer);
+	if (visit.IsLoop())
+	{
+		shaders.NotTranslated(FormatString("its layer groups form a loop at \"@\"; the link that closes the loop is left out.", layer->GetName()));
+		return base;
+	}
+	if (visit.IsSpent())
+	{
+		shaders.NameSpent();
 		return base;
 	}
 	if (!GetBoolParameter(layer, LAYER_ENABLED, true))
@@ -342,7 +356,7 @@ static maxon::Result<NodeOutput> PartMaterial(OctaneShaders& shaders, cinema::Ba
 		return OctaneDefaultSurface(shaders);
 	if (depth > OCTANE_MATERIAL_DEPTH)
 	{
-		shaders.NotTranslated(FormatString("its materials are nested more than @ deep (a loop?); \"@\" renders in Octane's default grey.", OCTANE_MATERIAL_DEPTH,
+		shaders.NotTranslated(FormatString("its materials are nested more than @ deep; \"@\" renders in Octane's default grey.", OCTANE_MATERIAL_DEPTH,
 			part->GetName()));
 		return OctaneDefaultSurface(shaders);
 	}
@@ -352,23 +366,31 @@ static maxon::Result<NodeOutput> PartMaterial(OctaneShaders& shaders, cinema::Ba
 			maxon::String(slot), part->GetName(), part->GetTypeName()));
 		return OctaneDefaultSurface(shaders);
 	}
+	const OctaneShaders::Visit visit(shaders, part);
+	if (visit.IsLoop())
+	{
+		shaders.NotTranslated(FormatString("its materials form a loop at \"@\", which holds itself; there it renders in Octane's default grey.", part->GetName()));
+		return OctaneDefaultSurface(shaders);
+	}
+	if (visit.IsSpent())
+	{
+		shaders.NameSpent();
+		return OctaneDefaultSurface(shaders);
+	}
 	OctaneShaders own(shaders.GetExporter(), shaders.GetGraph(), part);
 	own.SetWorn(shaders.GetWorn());   // its volume and displacement are not the Material Output's
+	own.ShareWork(shaders);
 	return BuildOctaneMaterialSurface(own, part, depth);
 }
 
 // What a Composite's or a Layered material's slot holds: a Sub Material, a Material Link (measured: a Composite renders the material
-// it links); anything else transparent, named (measured for a RefShader and an Octane Material). Invalid for an empty slot.
+// it links); anything else transparent, named (measured for a RefShader and an Octane Material). Invalid for an empty slot. @p depth is
+// the holding material's: only the material a link leads to is one deeper (PartMaterial).
 static maxon::Result<NodeOutput> PartShader(OctaneShaders& shaders, cinema::BaseList2D* part, maxon::Int depth, const maxon::String& slot)
 {
 	iferr_scope;
 	if (!part)
 		return NodeOutput();
-	if (depth > OCTANE_MATERIAL_DEPTH)
-	{
-		shaders.NotTranslated(FormatString("its parts are nested more than @ deep (a loop?); @ is left out.", OCTANE_MATERIAL_DEPTH, slot));
-		return NodeOutput();
-	}
 	cinema::BaseDocument* const doc = shaders.GetExporter().GetDocument();
 	const maxon::Int32 type = part->GetType();
 	if (type == OCTANE_SUB_MATERIAL)
@@ -398,15 +420,18 @@ static maxon::Result<NodeOutput> BuildMix(OctaneShaders& shaders, cinema::BaseMa
 {
 	iferr_scope;
 	cinema::BaseDocument* const doc = shaders.GetExporter().GetDocument();
-	const auto linked = [doc, material](maxon::Int32 id) -> cinema::BaseMaterial*
+	const auto linked = [&shaders, doc, material](maxon::Int32 id, const maxon::Char* slot) -> cinema::BaseMaterial*
 	{
-		const cinema::BaseList2D* const link = GetParameterData(material, id).GetLink(doc);
+		const cinema::GeData data = GetParameterData(material, id);
+		const cinema::BaseList2D* const link = data.GetType() == cinema::DA_ALIASLINK ? data.GetLink(doc) : nullptr;
+		if (link && !link->IsInstanceOf(Mbase))
+			shaders.NotTranslated(FormatString("@ holds a \"@\", which is no material; it renders in Octane's default grey.", maxon::String(slot), link->GetTypeName()));
 		return link && link->IsInstanceOf(Mbase) ? static_cast<cinema::BaseMaterial*>(const_cast<cinema::BaseList2D*>(link)) : nullptr;
 	};
 	// Measured: amount 1 renders Material1, 0 Material2, 0.25 a quarter of Material1; nested Mix materials mix linearly; an empty slot
 	// is Octane's default grey (0.7).
-	const NodeOutput first = PartMaterial(shaders, linked(MIXMAT_MATERIAL1), depth + 1, "Material1") iferr_return;
-	const NodeOutput second = PartMaterial(shaders, linked(MIXMAT_MATERIAL2), depth + 1, "Material2") iferr_return;
+	const NodeOutput first = PartMaterial(shaders, linked(MIXMAT_MATERIAL1, "Material1"), depth + 1, "Material1") iferr_return;
+	const NodeOutput second = PartMaterial(shaders, linked(MIXMAT_MATERIAL2, "Material2"), depth + 1, "Material2") iferr_return;
 	const Factor amount = ReadFactor(shaders, material, MIXMAT_AMOUNT, MIXMAT_AMOUNT_LINK, 0.5, "Amount") iferr_return;
 	OctaneDisplacementOf(shaders, material, GetShaderParameter(material, MIXMAT_DISPLACEMENT, doc)) iferr_return;
 	return Over(shaders.GetGraph(), second, first, amount);
@@ -425,7 +450,7 @@ static maxon::Result<NodeOutput> BuildComposite(OctaneShaders& shaders, cinema::
 		if (!GetBoolParameter(material, COMPOSITE_ENABLE + i, true))
 			continue;
 		const maxon::String slot = FormatString("its slot @", i + 1);
-		const NodeOutput part = PartShader(shaders, GetShaderParameter(material, COMPOSITE_SLOT + i, doc), depth + 1, slot) iferr_return;
+		const NodeOutput part = PartShader(shaders, GetShaderParameter(material, COMPOSITE_SLOT + i, doc), depth, slot) iferr_return;
 		if (!part.IsValid())
 			continue;
 		if (!result.IsValid())
@@ -448,7 +473,7 @@ static maxon::Result<NodeOutput> BuildLayered(OctaneShaders& shaders, cinema::Ba
 	cinema::BaseDocument* const doc = shaders.GetExporter().GetDocument();
 	const maxon::Int32 count = maxon::ClampValue(GetIntParameter(material, LAYERED_COUNT, 2), maxon::Int32(1), LAYERED_SLOTS);
 	// The base with its own Material Layer (BuildOctaneChannels); empty, Octane's default grey (measured).
-	NodeOutput result = PartShader(shaders, GetShaderParameter(material, LAYERED_BASE, doc), depth + 1, "its base"_s) iferr_return;
+	NodeOutput result = PartShader(shaders, GetShaderParameter(material, LAYERED_BASE, doc), depth, "its base"_s) iferr_return;
 	if (!result.IsValid())
 	{
 		result = OctaneDefaultSurface(shaders) iferr_return;

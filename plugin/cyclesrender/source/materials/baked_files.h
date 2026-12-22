@@ -22,7 +22,7 @@ class SceneWriter;
 /// asks for a known id gets the file again instead of a new bake: within a session, across
 /// final renders and the IPR.
 ///
-/// A file is deleted (SweepBakedFiles) once all of this holds:
+/// A file is deleted once all of this holds (looked at whenever one of them may have changed):
 /// - Every document it was made for has been closed: it was in Cinema 4D's document list and
 ///   is not any more (CheckOpenDocuments). A document is known by its MAXON_CREATOR_ID, which
 ///   the copy a render works on shares. A document that was never in the list (made by a
@@ -35,9 +35,13 @@ class SceneWriter;
 ///   client is destroyed.
 /// At the end of the session every file goes, with the folder (FreeBakedFiles). Folders of
 /// sessions that ended without that (a crash) are emptied at the next start: a running
-/// session holds a lock file in its folder that no other process can open meanwhile. (That
-/// clean-up deletes by name, "image_baked_..." and "image_pixels_..." with the suffix .exr: an
-/// asset's copy, "image_copy_..." with the asset's suffix, is not among them and keeps its folder.)
+/// session holds a lock file in its folder that no other process can open meanwhile. That
+/// clean-up deletes by name, "image_baked_...", "image_pixels_..." and "image_copy_..." as this
+/// module makes them; a folder with any other file in it stays.
+///
+/// A shader that changes over time by itself is baked once per frame, each time under an id of its
+/// own, so a long animation keeps one file per frame until its document is closed: up to about 12 MB
+/// each before compression at the bake resolution of 1024.
 ///
 /// Nothing else is ever deleted: only files this module named, in the plugin's own folder.
 /// Thread-safe; exports run on the main thread (IPR) and on render threads.
@@ -74,7 +78,8 @@ void NoteBakedFilesSent(const BridgeClient* client, const maxon::BaseArray<maxon
 void ForgetBakedFileClient(const BridgeClient* client);
 
 /// Main thread only: compares the documents the files were made for with Cinema 4D's document
-/// list, then deletes what may go. Called by a message hook on every change and once a second.
+/// list, then deletes what may go. The message hook (RegisterBakedFilesWatch) does the same on every change and once a
+/// second; without a message loop (a test) it is called by hand.
 void CheckOpenDocuments();
 
 /// At start-up: empties the folders of sessions that are not running any more, and removes the
@@ -91,7 +96,7 @@ cinema::Filename GetBakedFilesRoot();
 /// The bookkeeping as JSON, for tests (the IPR test hook's command "bakes").
 maxon::String DescribeBakedFiles();
 
-/// Registers the message hook that calls CheckOpenDocuments(), follows the added cameras (ipr/ipr_add.h) and, while the IPR
+/// Registers the message hook that watches the document list as CheckOpenDocuments() does, follows the added cameras (ipr/ipr_add.h) and, while the IPR
 /// shows in a view, drives it (ipr/viewport_ipr.h): the one message plugin registered under the renderer's id (ids.h).
 cinema::Bool RegisterBakedFilesWatch();
 

@@ -103,6 +103,12 @@ static void SetConvertReplaceOnObjects(cinema::Int32 command, maxon::Bool replac
 	cinema::SetWorldPluginData(SettingsId(command), data, true);
 }
 
+static void Say(ConvertRun& run, const maxon::String& line)
+{
+	ApplicationOutput("Cycles Render: @", line);
+	run.console.Append(line) iferr_ignore("The console has it already.");
+}
+
 //----------------------------------------------------------------------------------------
 // Where the pictures of a conversion go (0.4.0): "tex" beside a saved document, which Cinema 4D searches for textures
 // by itself and the converted material names relatively; for a document never saved a folder the user chooses, asked once per
@@ -122,8 +128,8 @@ public:
 			return maxon::String();
 		if (!cinema::GeFExist(_folder, true) && !cinema::GeFCreateDirRec(_folder))
 		{
-			_run.console.Append(FormatString("The folder \"@\" for the converted materials' pictures could not be made; they name files of this session.",
-				_folder.GetString())) iferr_ignore("Said once more by the writer's line per picture.");
+			Say(_run, FormatString("The folder \"@\" for the pictures the conversion made could not be created: the converted materials name files of this session, which "
+				"are deleted when the document is closed.", _folder.GetString()));
 			_folder = cinema::Filename();
 			return maxon::String();
 		}
@@ -139,8 +145,8 @@ public:
 		return target.GetString();
 	}
 
-	/// True when a document never saved was given no folder (the dialog cancelled).
-	maxon::Bool IsRefused() const { return _decided && !_folder.IsPopulated(); }
+	/// True when a document never saved was given no folder (the dialog cancelled); not when a folder could not be made.
+	maxon::Bool IsRefused() const { return _refused; }
 
 private:
 	void Decide()
@@ -165,6 +171,7 @@ private:
 					"The document was never saved: a folder for the pictures of the converted materials"_s))
 					_folder = chosen;
 			}
+			_refused = !_folder.IsPopulated();
 		}
 		_run.folder = _folder.GetString();
 	}
@@ -172,6 +179,7 @@ private:
 	cinema::BaseDocument* _doc;
 	ConvertRun& _run;
 	maxon::Bool _decided = false;
+	maxon::Bool _refused = false;
 	cinema::Filename _folder;
 };
 
@@ -183,15 +191,11 @@ struct Converted
 	maxon::Bool part = false;   ///< a material the conversion of the one before needs (an Octane Mix's); inserted after it, not on the objects
 };
 
-static void Say(ConvertRun& run, const maxon::String& line)
-{
-	ApplicationOutput("Cycles Render: @", line);
-	run.console.Append(line) iferr_ignore("The console has it already.");
-}
-
 // The texture tags of @p op and of everything below it that wear @p original, pointed at @p made (undo recorded by the caller's
-// step); what the converted material cannot keep of a tag said in the console.
-static void ReplaceOnObjects(cinema::BaseDocument* doc, cinema::BaseObject* op, cinema::BaseMaterial* original, cinema::BaseMaterial* made, ConvertRun& run)
+// step); what the converted material cannot keep of a tag said in the console. The tag's placement: a material of Cycles nodes
+// ignores it; the other renderers place their materials by it (docs/reference/c4d-sdk.md, "A texture tag on a Redshift material").
+static void ReplaceOnObjects(cinema::BaseDocument* doc, cinema::BaseObject* op, cinema::BaseMaterial* original, cinema::BaseMaterial* made, const ConvertKind& kind,
+	ConvertRun& run)
 {
 	for (; op; op = op->GetNext())
 	{
@@ -206,10 +210,18 @@ static void ReplaceOnObjects(cinema::BaseDocument* doc, cinema::BaseObject* op, 
 				doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, texture);
 				texture->SetMaterial(made);
 				++run.tags;
-				if (!TextureMapping::Read(texture).IsPlain())
+				const maxon::Bool plain = TextureMapping::Read(texture).IsPlain();
+				if (!plain && kind.toCycles)
 				{
 					Say(run, FormatString("Material \"@\": the texture tag on \"@\" places it with a projection, offset or tiles that a converted material does not "
 						"hold (a conversion is made as on UVW mapping); with \"@\" the tag's placement is not used.", original->GetName(), op->GetName(), made->GetName()));
+				}
+				else if (!plain)
+				{
+					const maxon::String renderer = kind.target == CONVERT_TARGET::STANDARD_NODES ? "Cinema 4D's Standard renderer"_s : maxon::String(kind.word);
+					Say(run, FormatString("Material \"@\": the texture tag on \"@\" has a projection, offset or tiles, which a material of Cycles nodes ignores; @ places \"@\" by "
+						"them, so its pictures may lie differently than before. Set the tag to UVW Mapping without offset and tiles to keep the look.", original->GetName(),
+						op->GetName(), renderer, made->GetName()));
 				}
 				if (below && MaterialExporter::HasAlpha(original))
 				{
@@ -219,7 +231,7 @@ static void ReplaceOnObjects(cinema::BaseDocument* doc, cinema::BaseObject* op, 
 			}
 			below = true;
 		}
-		ReplaceOnObjects(doc, op->GetDown(), original, made, run);
+		ReplaceOnObjects(doc, op->GetDown(), original, made, kind, run);
 	}
 }
 
@@ -247,7 +259,7 @@ static maxon::String StatusLine(const ConvertRun& run, const ConvertKind& kind)
 		if (run.passedNotCycles > 0)
 			why += FormatString("@ not of Cycles nodes", run.passedNotCycles);
 		if (run.passedWorld > 0)
-			why += (why.IsPopulated() ? ", "_s : maxon::String()) + FormatString("@ a world material", run.passedWorld);
+			why += (why.IsPopulated() ? ", "_s : maxon::String()) + Count(run.passedWorld, "world material");
 		if (run.passedCycles > 0)
 			why += FormatString("@ already of Cycles nodes", run.passedCycles);
 		if (run.passedNotLoaded > 0)
@@ -256,7 +268,7 @@ static maxon::String StatusLine(const ConvertRun& run, const ConvertKind& kind)
 			why += (why.IsPopulated() ? ", "_s : maxon::String()) + FormatString("@ of a kind that cannot be converted", run.passedOther);
 		line += FormatString("; @ passed over (@)", passed, why);
 	}
-	if (run.replace)
+	if (run.replace && run.converted > 0)
 		line += FormatString("; @ texture tag@ now use@ them", run.tags, run.tags == 1 ? maxon::String() : "s"_s, run.tags == 1 ? "s"_s : maxon::String());
 	return line;
 }
@@ -361,7 +373,7 @@ static void ConvertSelected(cinema::BaseDocument* doc, maxon::Bool replace, cons
 			previous = one.made;
 			doc->AddUndo(cinema::UNDOTYPE::NEWOBJ, one.made);
 			if (replace && !one.part)
-				ReplaceOnObjects(doc, doc->GetFirstObject(), one.original, one.made, run);
+				ReplaceOnObjects(doc, doc->GetFirstObject(), one.original, one.made, kind, run);
 			doc->SetActiveMaterial(one.made, i == 0 ? SELECTION_NEW : SELECTION_ADD);
 			one.made = nullptr;   // the document's now
 		}
@@ -397,6 +409,8 @@ static cinema::BaseMaterial* ConvertOne(cinema::BaseDocument* doc, cinema::BaseM
 		iferr (cinema::BaseMaterial* material = ConvertToCyclesMaterial(doc, original, options, report))
 		{
 			++run.failed;
+			for (const maxon::String& line : report.lines)
+				Say(run, line);
 			Say(run, FormatString("\"@\" could not be converted to a Cycles material: @", original->GetName(), err.GetMessage()));
 			return nullptr;
 		}
@@ -417,8 +431,9 @@ static cinema::BaseMaterial* ConvertOne(cinema::BaseDocument* doc, cinema::BaseM
 			++run.passedWorld;
 		else
 			++run.passedNotCycles;
-		const maxon::String why = refusal == CONVERT_FROM_REFUSAL::WORLD ? "a world material"_s : DescribeConvertibleKind(GetConvertibleKind(original));
-		Say(run, FormatString("\"@\" is not converted to ", original->GetName()) + WithArticle(word) + FormatString(" material: it is @, not a material of Cycles nodes.", why));
+		const maxon::String why = refusal == CONVERT_FROM_REFUSAL::WORLD ? "a world material, which has no surface to convert"_s
+			: DescribeConvertibleKind(GetConvertibleKind(original)) + ", not a material of Cycles nodes"_s;
+		Say(run, FormatString("\"@\" is not converted to ", original->GetName()) + WithArticle(word) + FormatString(" material: it is @.", why));
 		return nullptr;
 	}
 	described = "a material of Cycles nodes"_s;
@@ -434,6 +449,8 @@ static cinema::BaseMaterial* ConvertOne(cinema::BaseDocument* doc, cinema::BaseM
 		for (cinema::BaseMaterial* material : made)
 			cinema::BaseMaterial::Free(material);
 		++run.failed;
+		for (const maxon::String& line : report.lines)
+			Say(run, line);
 		Say(run, FormatString("\"@\" could not be converted to ", original->GetName()) + WithArticle(word) + FormatString(" material: @", err.GetMessage()));
 		return nullptr;
 	}
@@ -475,7 +492,9 @@ public:
 		GroupSpace(4, 4);
 		AddCheckbox(ID_OPTION_REPLACE, cinema::BFH_LEFT, 0, 0, "Replace on Objects"_s);
 		AddStaticText(ID_OPTION_TEXT_1, cinema::BFH_LEFT, 0, 0, "Points the texture tags of each material at its conversion; undo takes it back."_s, 0);
-		AddStaticText(ID_OPTION_TEXT_2, cinema::BFH_LEFT, 0, 0, "A tag's projection, offset and tiles are not converted."_s, 0);
+		AddStaticText(ID_OPTION_TEXT_2, cinema::BFH_LEFT, 0, 0, KindOf(_command).toCycles
+			? "A tag's projection, offset and tiles are not converted."_s
+			: "A tag's projection, offset and tiles, which Cycles nodes ignore, place the converted material."_s, 0);
 		GroupEnd();
 		AddDlgGroup(cinema::DLG_OK | cinema::DLG_CANCEL);
 		return true;

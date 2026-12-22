@@ -228,7 +228,22 @@ class Bridge:
     def handle_scene(self, header, blobs):
         if self.viewport is not None:
             lines.before_request(self.scene, header)
-        count, warnings = self.scene.apply(header, blobs)
+        viewport = self.viewport if self.viewport is not None and self.viewport.ready else None
+        applied = []
+
+        def apply():
+            applied.append(self.scene.apply(header, blobs))
+            if viewport is not None:
+                viewport.set_compositor(compositor.active(self.scene))
+
+        # A request that changes the compositor alone changes the picture, not what is rendered: Cycles
+        # keeps its samples, whether values were set or a tree was built, attached or removed.
+        kept = False
+        if viewport is not None and compositor.is_alone(self.scene, header):
+            kept = viewport.picture_only(apply)
+        else:
+            apply()
+        count, warnings = applied[0]
         action = self.scene.compositor_action
         reply = {"count": count, "warnings": warnings, "libraries": len(bpy.data.libraries),
                  "node_groups": len(bpy.data.node_groups)}
@@ -236,16 +251,15 @@ class Bridge:
             reply["compositor"] = action
         if self.scene.splat_results:
             reply["splats"] = self.scene.splat_results
-        if self.viewport is not None and self.viewport.ready:
-            self.viewport.set_compositor(compositor.active(self.scene))
-            if action == "updated" and count == 1 and not header.get("clear") and not header.get("remove"):
-                # Only values of the compositor changed: Blender shows them at the next redraw and the
-                # render's samples stay (measured). The picture is published, the progress is left alone.
-                self.viewport.redraw()
+        if viewport is not None:
+            if kept or (action == "updated" and count == 1 and not header.get("clear") and not header.get("remove")):
+                # Cycles was not told, or (Eevee) only values of the compositor changed: the picture is
+                # drawn again, which publishes it; the progress is left alone.
+                viewport.redraw()
                 return reply, ()
             if action in ("built", "removed"):
-                # Another tree does not always start the render over, and Eevee's samples are counted
-                # by its redraws: make it start over, so that the progress is the new picture's.
+                # Eevee: another tree does not always start the render over, and Eevee's samples are
+                # counted by its redraws: make it start over, so that the progress is the new picture's.
                 bpy.context.scene.update_tag()
         self._scene_changed()
         return reply, ()

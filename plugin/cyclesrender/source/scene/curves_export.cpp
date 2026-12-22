@@ -196,7 +196,7 @@ maxon::Result<maxon::Bool> ExportHair(SceneWriter& writer, const Coords& coords,
 	}
 
 	// The hairs as Cinema 4D renders them: with the hair material's shape (bend, curl, frizz, kink and the
-	// rest change the points; measured: the test hair, of the local suite).
+	// rest change the points; measured).
 	cinema::HairObject* const hair = static_cast<cinema::HairObject*>(op);
 	const maxon::Bool locked = hair->Lock(doc, nullptr, false, 0);
 	cinema::HairGuides* guides = hair->GenerateHair(HAIR_GENERATE_FLAGS_NONE);

@@ -1,0 +1,28 @@
+# What the files of this repository look like today, for editors that read it (editorconfig.org).
+root = true
+
+[*]
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# The plugin, its resources and the shared style of the Cinema 4D SDK: tabs.
+[*.{cpp,h,res,str}]
+indent_style = tab
+indent_size = 4
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.{ps1,txt,toml,yml}]
+indent_style = space
+indent_size = 2
+
+# Two spaces at the end of a line are a line break in Markdown.
+[*.md]
+trim_trailing_whitespace = false
+
+# Written by tools/make_nodes.py, each a single line without an end.
+[plugin/cyclesrender/res/nodes/*.json]
+insert_final_newline = false

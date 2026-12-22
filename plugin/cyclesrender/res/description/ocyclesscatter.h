@@ -53,7 +53,7 @@ enum
 	CYCLESSCATTER_DENSITY_SHADER = 1102,         // lighter: more copies
 	CYCLESSCATTER_DENSITY_MIN = 1103,            // 0..1: the share of copies kept where the shader is black
 	CYCLESSCATTER_DENSITY_MAX = 1104,            // 0..1: the share kept where it is white
-	CYCLESSCATTER_NORMAL_THRESHOLD = 1105,       // degrees: copies only where the normal is this close to the up vector
+	CYCLESSCATTER_NORMAL_THRESHOLD = 1105,       // radians: copies only where the normal is this close to the up vector
 
 	// The copies varied by shaders (sampled where each copy sits)
 	// Each value goes from its Min at black to its Max at white (one sample of the shader for all of them).

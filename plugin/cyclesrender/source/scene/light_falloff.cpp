@@ -53,7 +53,8 @@ maxon::Float64 PhotometricFactor(const cinema::BaseObject* light, maxon::Bool& p
 		const maxon::Int32 type = GetIntParameter(light, LIGHT_TYPE, LIGHT_TYPE_OMNI);
 		if (type == LIGHT_TYPE_SPOT || type == LIGHT_TYPE_SPOTRECT)
 		{
-			const maxon::Float64 outer = maxon::ClampValue(GetFloatParameter(light, LIGHT_DETAILS_OUTERANGLE, maxon::PI / 6.0), 1e-4, maxon::PI);
+			// Held to the cone Blender renders (1 to 180 degrees, light_export.cpp), so that the lumens stay the light's.
+			const maxon::Float64 outer = maxon::ClampValue(GetFloatParameter(light, LIGHT_DETAILS_OUTERANGLE, maxon::PI / 6.0), maxon::PI / 180.0, maxon::PI);
 			solidAngle = 2.0 * maxon::PI * (1.0 - maxon::Cos(outer * 0.5));
 		}
 		candela = intensity / solidAngle;
@@ -129,14 +130,20 @@ void FalloffForEevee(const cinema::BaseObject* light, BlenderLight& values, Scen
 		case LIGHTFALLOFF::STEP:
 		case LIGHTFALLOFF::LINEAR:
 		{
-			const maxon::Bool ramp = values.falloff == LIGHTFALLOFF::LINEAR && values.falloffInner < r;
-			const maxon::Float64 middle = ramp ? 0.5 * (values.falloffInner + r) : 0.5 * r;
-			const maxon::Float64 level = ramp ? 0.5 : 1.0;
+			// Matched at half the radius, at the level the falloff has there: 1 for Step and within a linear ramp's inner
+			// distance, else the ramp's. Never farther out: the custom distance's window, which the energy makes up for, goes
+			// to 0 at the radius (matched halfway along a ramp from 0.9 r it made the light 46 times too bright at half the
+			// radius), and so a ramp whose inner distance nears the radius becomes the Step it nearly is.
+			const maxon::Float64 inner = values.falloff == LIGHTFALLOFF::LINEAR ? maxon::Min(values.falloffInner, r) : r;
+			const maxon::Float64 middle = 0.5 * r;
+			const maxon::Float64 level = middle <= inner ? 1.0 : (r - middle) / (r - inner);
+			// A custom distance of the Cycles Light tag's Eevee tab is sent in place of this one: nothing to make up for then.
+			const maxon::Bool ownDistance = values.eeveeSettings && values.useCustomDistance;
 			// The energy matches B (r/d)^2 at r; at the middle it is to give B times the level.
-			values.energy *= (middle / r) * (middle / r) * level / EeveeWindow(middle, r);
+			values.energy *= (middle / r) * (middle / r) * level / (ownDistance ? 1.0 : EeveeWindow(middle, r));
 			values.eeveeCutoff = r;
-			writer.Warn(FormatString("Light \"@\": Eevee's lights fall off with the square of the distance; Cinema 4D's @ falloff is matched halfway to its Radius/Decay and ends there (Cycles follows it exactly).",
-				name, values.falloff == LIGHTFALLOFF::LINEAR ? "linear"_s : "Step"_s));
+			writer.Warn(FormatString("Light \"@\": Eevee's lights fall off with the square of the distance; Cinema 4D's @ falloff is matched halfway to its Radius/Decay and ends @ (Cycles follows it exactly).",
+				name, values.falloff == LIGHTFALLOFF::LINEAR ? "linear"_s : "Step"_s, ownDistance ? "at the Custom Distance of its Cycles Light tag"_s : "at the radius"_s));
 			break;
 		}
 		case LIGHTFALLOFF::NONE:
@@ -146,8 +153,14 @@ void FalloffForEevee(const cinema::BaseObject* light, BlenderLight& values, Scen
 		case LIGHTFALLOFF::INVERSE_SQUARE_CLAMPED:
 		case LIGHTFALLOFF::INVERSE:
 		case LIGHTFALLOFF::INVERSE_CLAMPED:
-			writer.Warn(FormatString("Light \"@\": Eevee's lights fall off with the square of the distance; this falloff is matched at its Radius/Decay (Cycles follows it exactly).", name));
+		{
+			// A photometric inverse square is matched at 1 m (ReadStandardFalloff).
+			maxon::Bool photometric = false;
+			PhotometricFactor(light, photometric, nullptr);
+			writer.Warn(FormatString("Light \"@\": Eevee's lights fall off with the square of the distance; this falloff is matched @ (Cycles follows it exactly).", name,
+				photometric && values.falloff == LIGHTFALLOFF::INVERSE_SQUARE_CLAMPED ? "1 m from the light"_s : "at its Radius/Decay"_s));
 			break;
+		}
 		case LIGHTFALLOFF::INVERSE_SQUARE:
 		case LIGHTFALLOFF::PHYSICAL:
 			break;
@@ -241,9 +254,9 @@ static maxon::Bool HasBeam(const BlenderLight& light)
 }
 
 // The beam's share of the light shining towards the point lit (BlenderLight::beamOuter): smoothstep(outer, inner, a) of the angle a
-// between the direction the light shines in there and the beam's axis. Measured in Cycles of Blender 5.2.3 (the test octane_lights
-// of the local suite, group "spot"): in an area light's tree the Geometry node's Incoming is the direction from the point of the
-// light towards the point lit, its Normal the light's own direction and its Position the point of the light.
+// between the direction the light shines in there and the beam's axis. Measured in Cycles of Blender 5.2.3: in an area light's tree
+// the Geometry node's Incoming is the direction from the point of the light towards the point lit, its Normal the light's own
+// direction and its Position the point of the light.
 static maxon::Result<NodeOutput> BeamShare(NodeGraph& graph, const BlenderLight& light)
 {
 	iferr_scope;

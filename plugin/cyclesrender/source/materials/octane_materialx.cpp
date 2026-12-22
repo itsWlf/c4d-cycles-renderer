@@ -3,7 +3,7 @@
 // linear Rec.709, as Octane computes), the roughness (a MaterialX roughness is the microfacet's alpha), the normal, the lobes, the
 // combining nodes (layer, mix, add, multiply), the collapse of the common stack onto one Principled BSDF, the look-alike of a graph
 // that cannot be followed, the surface's own pins. Every rule and fitted number is measured against Octane's render:
-// docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface" (the test `octane_materialx` of the local suite).
+// docs/reference/c4d-sdk.md, "Octane", "MaterialX Surface".
 
 #include "c4d.h"
 
@@ -22,8 +22,16 @@ namespace cyclesrender
 namespace
 {
 
-// BSDF nodes nested deeper than this are taken for a loop and not followed.
+// BSDF nodes nested deeper than this are not followed (a loop is found before, by the chain of nodes above).
 const maxon::Int MX_DEPTH = 24;
+
+// How many BSDF nodes one graph is built from, a shared one counted each time it is used: a chain in which each node reads the one
+// before through two pins would otherwise double with every node.
+const maxon::Int MX_BUDGET = 256;
+
+// The first Blender whose Glass BSDF has the inputs Anisotropy, Rotation and Tangent (docs/reference/cycles-nodes.md), as
+// MaterialExporter::GetBlenderVersion() gives it.
+const maxon::Int32 GLASS_ANISOTROPY_VERSION = 503;
 
 // A colour or a number as the builder calculates with it: in linear Rec.709 (Octane's own space: a multiply of two colours is the
 // product there), a constant or a node's output with the constant beside it. A number is a grey.
@@ -43,16 +51,15 @@ struct MxColor
 struct MxRoughness
 {
 	PinInput roughness;
-	PinInput anisotropy;
+	maxon::Float64 anisotropy = 0.0;           // as the Principled BSDF counts it (FromAlpha), always a constant
 	maxon::Float64 rotation = 0.0;
-	cinema::Vector alpha;                      // the constant (alpha x, alpha y), for comparing two lobes
-	cinema::BaseShader* link = nullptr;        // what is linked into the pin, for the same
-	maxon::Bool IsAnisotropic() const { return anisotropy.IsTextured() || anisotropy.Mean() > 0.0; }
+	maxon::Bool IsAnisotropic() const { return anisotropy > 0.0; }
 };
 
-// Which sockets a node has for the roughness: the Principled BSDF's, a Glossy, Metallic or Glass BSDF's, or the Roughness alone.
+// Which sockets a node has for the roughness, and by which rule it reads the anisotropy (SetRoughness): the Principled BSDF's, the
+// Metallic BSDF's, a Glossy or a Glass BSDF's, or the Roughness alone.
 using RoughnessSockets = maxon::Int;
-const RoughnessSockets SOCKETS_PRINCIPLED = 0, SOCKETS_GLOSSY = 1, SOCKETS_PLAIN = 2;
+const RoughnessSockets SOCKETS_PRINCIPLED = 0, SOCKETS_METALLIC = 1, SOCKETS_GLOSSY = 2, SOCKETS_GLASS = 3, SOCKETS_PLAIN = 4;
 
 // The common stack read from a graph (Collapse): each part the node that holds it, or nullptr.
 struct MxStack
@@ -115,6 +122,7 @@ private:
 	maxon::Result<PinInput> Rendered(const MxColor& color);
 	static PinInput Number(const MxColor& number);
 	maxon::Result<NodeOutput> Dimmed(const NodeOutput& shader, const MxColor& factor, const maxon::Char* lobe);
+	maxon::Result<NodeOutput> Scaled(const NodeOutput& number, const MxColor& factor);
 	maxon::Result<void> ColorTimes(maxon::Int node, const maxon::Char* socket, const MxColor& color, const MxColor& factor);
 
 	// --- roughness and normal
@@ -133,12 +141,13 @@ private:
 	maxon::Result<NodeOutput> Subsurface(const Pins& pins, const MxColor& factor, const NodeOutput& normal);
 	maxon::Result<NodeOutput> Conductor(const Pins& pins, const MxColor& factor, const NodeOutput& normal);
 	maxon::Result<NodeOutput> Schlick(const Pins& pins, const MxColor& weight, const NodeOutput& normal);
-	maxon::Result<NodeOutput> Dielectric(const Pins& pins, const MxColor& factor, const NodeOutput& normal);
+	maxon::Result<NodeOutput> Dielectric(const Pins& pins, const MxColor& weight, const MxColor& carry, const NodeOutput& normal);
 	maxon::Result<NodeOutput> Glossy(const MxColor& color, const MxRoughness& roughness, const maxon::Char* distribution, const NodeOutput& normal);
 	maxon::Result<NodeOutput> SchlickFactor(const Pins& pins, const MxColor& factor, const NodeOutput& normal, MxColor& tint);
 
 	// --- the combining nodes
 	maxon::Result<NodeOutput> Build(cinema::BaseShader* shader, const MxColor& carry, maxon::Int depth);
+	void NameSheenTexture();
 	maxon::Result<NodeOutput> Layer(cinema::BaseShader* shader, const MxColor& carry, maxon::Int depth);
 	maxon::Result<NodeOutput> Mix(cinema::BaseShader* shader, const MxColor& carry, maxon::Int depth);
 	maxon::Result<NodeOutput> Add(cinema::BaseShader* shader, const MxColor& carry, maxon::Int depth);
@@ -147,11 +156,14 @@ private:
 	// --- the collapse
 	maxon::Bool ReadStack(cinema::BaseShader* root, MxStack& stack) const;
 	maxon::Bool SameInput(const Pins& a, maxon::Int32 pinA, const Pins& b, maxon::Int32 pinB, const cinema::Vector& fallback) const;
+	static maxon::Bool SameNormal(const Pins& a, const Pins& b);
 	maxon::Bool Collapses(const MxStack& stack, const MxColor& carry);
 	maxon::Result<NodeOutput> Collapse(cinema::BaseShader* root, const MxColor& carry);
+	maxon::Result<MxColor> MetalKeeps(const MxColor& metallic, const MxRoughness& roughness);
 
 	// --- the look-alike
-	void Find(cinema::BaseShader* shader, maxon::Int depth, cinema::BaseShader*& diffuse, cinema::BaseShader*& reflecting) const;
+	void Find(cinema::BaseShader* shader, maxon::Int depth, maxon::BaseArray<cinema::BaseShader*>& seen, cinema::BaseShader*& diffuse,
+		cinema::BaseShader*& reflecting) const;
 	maxon::Result<NodeOutput> LookAlike(cinema::BaseShader* root);
 
 	OctaneShaders& _shaders;
@@ -159,6 +171,8 @@ private:
 	cinema::BaseMaterial* _material;
 	cinema::BaseShader* _roundEdges = nullptr;   // the surface's Round Edges shader, on every lobe's normal
 	maxon::Int _lobes = 0;                        // the lobes written
+	maxon::Int _built = 0;                        // the BSDF nodes Build() took, up to MX_BUDGET
+	cinema::BaseShader* _chain[MX_DEPTH + 1] = {};   // the BSDF nodes being built, by their depth
 };
 
 //----------------------------------------------------------------------------------------
@@ -255,13 +269,31 @@ maxon::Result<NodeOutput> MxBuilder::Dimmed(const NodeOutput& shader, const MxCo
 	return MixShaders(_shaders, NodeOutput(), shader, Number(factor));
 }
 
+// A number (a Fresnel term) times @p factor; a colour counts as a Mix Shader's amount does: a constant by its mean, a texture by
+// its grey.
+maxon::Result<NodeOutput> MxBuilder::Scaled(const NodeOutput& number, const MxColor& factor)
+{
+	iferr_scope;
+	if (factor.Is(1.0))
+		return number;
+	if (!factor.IsTextured())
+		return _shaders.Math("MULTIPLY", number, factor.Mean());
+	const NodeOutput grey = _shaders.Gray(factor.out) iferr_return;
+	const maxon::Int multiply = _graph.Add("ShaderNodeMath") iferr_return;
+	_graph.SetProperty(multiply, "operation", "MULTIPLY"_s);
+	_graph.Link(number, multiply, "Value") iferr_return;
+	_graph.Link(grey, multiply, "Value_001") iferr_return;
+	return NodeOutput { multiply, "Value"_s };
+}
+
 //----------------------------------------------------------------------------------------
 // Roughness and normal
 //----------------------------------------------------------------------------------------
 
 // A constant (alpha x, alpha y) as Blender's Roughness, Anisotropy and Rotation. MaterialX defines alpha x = r^2 / aspect and
-// alpha y = r^2 aspect with aspect = sqrt(1 - 0.9 anisotropy), which is Blender's own rule: so Roughness = (alpha x alpha y)^(1/4)
-// and Anisotropy = (1 - alpha y / alpha x) / 0.9, the pair swapped and the Rotation a quarter turn when alpha y is the larger.
+// alpha y = r^2 aspect with aspect = sqrt(1 - 0.9 anisotropy), which is the rule of Blender's Principled and Metallic BSDF: so
+// Roughness = (alpha x alpha y)^(1/4) and Anisotropy = (1 - alpha y / alpha x) / 0.9, the pair swapped and the Rotation a quarter
+// turn when alpha y is the larger. The Glossy and the Glass BSDF have another rule: SetRoughness turns the number into theirs.
 // Measured isotropic (mirror balls over a black floor: Blender's Roughness = sqrt(alpha)).
 void MxBuilder::FromAlpha(maxon::Float64 x, maxon::Float64 y, MxRoughness& made)
 {
@@ -272,9 +304,8 @@ void MxBuilder::FromAlpha(maxon::Float64 x, maxon::Float64 y, MxRoughness& made)
 		anisotropy = maxon::Clamp01((1.0 - low / high) / 0.9);
 	const maxon::Float64 aspect = maxon::Sqrt(1.0 - 0.9 * anisotropy);
 	made.roughness.value = cinema::Vector(maxon::Clamp01(maxon::Sqrt(high * aspect)));
-	made.anisotropy.value = cinema::Vector(anisotropy);
+	made.anisotropy = anisotropy;
 	made.rotation = (anisotropy > 0.0 && y > x) ? 0.25 : 0.0;
-	made.alpha = cinema::Vector(x, y, 0.0);
 }
 
 // The roughness pin of a reflecting lobe (a vector: alpha x, alpha y). A roughness_anisotropy node linked into it is read through:
@@ -287,7 +318,6 @@ maxon::Result<MxRoughness> MxBuilder::Alpha(const Pins& pins)
 	iferr_scope;
 	MxRoughness made;
 	cinema::BaseShader* const linked = pins.Link(MXB_P_ROUGHNESS);
-	made.link = linked;
 	if (!linked)
 	{
 		const cinema::Vector alpha = pins.VectorValue(MXB_P_ROUGHNESS, cinema::Vector(0.05, 0.05, 0.0));
@@ -316,7 +346,6 @@ maxon::Result<MxRoughness> MxBuilder::Alpha(const Pins& pins)
 			_shaders.NotTranslated("the anisotropy of a roughness_anisotropy or glossiness_anisotropy node is not translated (Octane rendered none from it when "
 				"measured); the lobe is isotropic."_s);
 		made.roughness = Number(amount);
-		made.alpha = cinema::Vector(-1.0);
 		return made;
 	}
 	if (type == MXT_ROUGHNESS_DUAL && !helper.Link(MXB_P_ROUGHNESS))
@@ -345,18 +374,36 @@ maxon::Result<MxRoughness> MxBuilder::Alpha(const Pins& pins)
 	_graph.Link(NodeOutput { separate, "X"_s }, root, "Value") iferr_return;
 	made.roughness.value = cinema::Vector(0.5);
 	made.roughness.texture = NodeOutput { root, "Value"_s };
-	made.alpha = cinema::Vector(-1.0);
 	return made;
 }
 
+// The roughness into a node's sockets. The Glossy and the Glass BSDF read a negative Anisotropy a as alpha x = r^2 / (1 + a) and
+// alpha y = r^2 (1 + a) (Cycles' source), so a = aspect - 1 gives the two alphas of FromAlpha at the same Roughness and Rotation:
+// alpha (0.4, 0.1) is Roughness 0.447 and an aspect of 0.5, so -0.5: 0.2 / 0.5 and 0.2 x 0.5.
 maxon::Result<void> MxBuilder::SetRoughness(maxon::Int node, const MxRoughness& roughness, RoughnessSockets sockets)
 {
 	iferr_scope;
 	SetNumber(_shaders, node, "Roughness", roughness.roughness) iferr_return;
-	if (sockets == SOCKETS_PLAIN || !roughness.IsAnisotropic())
+	if (!roughness.IsAnisotropic())
 		return maxon::OK;
+	if (sockets == SOCKETS_PLAIN)
+	{
+		_shaders.NotTranslated("the anisotropy of a MaterialX BSDF node that only transmits is not translated (Blender's Refraction BSDF has none); it is equally "
+			"rough in both directions."_s);
+		return maxon::OK;
+	}
+	const maxon::Int32 blender = _shaders.GetExporter().GetBlenderVersion();
+	if (sockets == SOCKETS_GLASS && blender != 0 && blender < GLASS_ANISOTROPY_VERSION)
+	{
+		_shaders.NotTranslated("the anisotropy of a MaterialX dielectric in mode \"RT\" is not translated (Blender's Glass BSDF has none before Blender 5.3); it is "
+			"equally rough in both directions."_s);
+		return maxon::OK;
+	}
 	const maxon::Bool principled = sockets == SOCKETS_PRINCIPLED;
-	SetNumber(_shaders, node, principled ? "Anisotropic" : "Anisotropy", roughness.anisotropy) iferr_return;
+	maxon::Float64 anisotropy = roughness.anisotropy;
+	if (sockets == SOCKETS_GLOSSY || sockets == SOCKETS_GLASS)
+		anisotropy = maxon::Sqrt(1.0 - 0.9 * roughness.anisotropy) - 1.0;
+	_graph.SetInput(node, principled ? "Anisotropic" : "Anisotropy", anisotropy);
 	_graph.SetInput(node, principled ? "Anisotropic Rotation" : "Rotation", roughness.rotation);
 	// Alpha x blurs along U (measured in Octane): the tangent of the UV map.
 	const maxon::Int tangent = _graph.Add("ShaderNodeTangent") iferr_return;
@@ -514,9 +561,11 @@ maxon::Result<NodeOutput> MxBuilder::Lobe(cinema::BaseShader* shader, maxon::Int
 	NameLobe(pins, type);
 	// The layer weight scales the lobe (measured: 0.5 halves a diffuse, a translucent, a sheen, a dielectric's reflection, a conductor).
 	const MxColor weight = Read(pins, MXB_P_WEIGHT, "Layer weight", cinema::Vector(1.0)) iferr_return;
-	const MxColor factor = Times(weight, carry) iferr_return;
 	const NodeOutput normal = Normal(pins) iferr_return;
 	++_lobes;
+	if (type == MXB_DIELECTRIC)
+		return Dielectric(pins, weight, carry, normal);
+	const MxColor factor = Times(weight, carry) iferr_return;
 	switch (type)
 	{
 		case MXB_OREN_NAYAR:
@@ -524,7 +573,6 @@ maxon::Result<NodeOutput> MxBuilder::Lobe(cinema::BaseShader* shader, maxon::Int
 		case MXB_SUBSURFACE: return Subsurface(pins, factor, normal);
 		case MXB_CONDUCTOR: return Conductor(pins, factor, normal);
 		case MXB_SCHLICK: return Schlick(pins, factor, normal);
-		case MXB_DIELECTRIC: return Dielectric(pins, factor, normal);
 		default: break;
 	}
 	// Translucent (exact: white 0.0003, a colour on a ball 0.017) and sheen: Blender's Microfiber for both modes ("zeltner" exact,
@@ -658,7 +706,7 @@ maxon::Result<NodeOutput> MxBuilder::Conductor(const Pins& pins, const MxColor& 
 		_graph.SetInput(node, "Edge Tint", _shaders.Color(tint));
 	}
 	const MxRoughness roughness = Alpha(pins) iferr_return;
-	SetRoughness(node, roughness, SOCKETS_GLOSSY) iferr_return;
+	SetRoughness(node, roughness, SOCKETS_METALLIC) iferr_return;
 	LinkNormal(node, normal) iferr_return;
 	return Dimmed(NodeOutput { node, "BSDF"_s }, factor, "a conductor BSDF");
 }
@@ -748,7 +796,7 @@ maxon::Result<NodeOutput> MxBuilder::Schlick(const Pins& pins, const MxColor& we
 		const maxon::Bool dim = factor.IsGrey();
 		ColorTimes(node, "Base Color", color0, dim ? MxColor() : factor) iferr_return;
 		ColorTimes(node, "Edge Tint", color82, dim ? MxColor() : factor) iferr_return;
-		SetRoughness(node, roughness, SOCKETS_GLOSSY) iferr_return;
+		SetRoughness(node, roughness, SOCKETS_METALLIC) iferr_return;
 		LinkNormal(node, normal) iferr_return;
 		const NodeOutput out { node, "BSDF"_s };
 		if (dim)
@@ -783,14 +831,21 @@ maxon::Result<NodeOutput> MxBuilder::Schlick(const Pins& pins, const MxColor& we
 
 // The dielectric BSDF by its scatter mode:
 // - "R" (the default), alone: a Principled BSDF with a black base, its IOR, tint and roughness, the Specular IOR Level 0.5 times
-//   the weight (exact: smooth 0.0001, RMS 0.008; alpha 0.3 RMS 0.010; a Glossy BSDF mixed by the Fresnel node is 0.041 off there);
+//   the weight (exact: smooth 0.0001, RMS 0.008; alpha 0.3 RMS 0.010; a Glossy BSDF mixed by the Fresnel node is 0.041 off there); a
+//   texture in the weight goes into the level too, since a black Specular Tint keeps the reflection at grazing angles (Cycles' source);
 // - "RT": a Glass BSDF (Multiscatter GGX), the tint its colour (each crossing tints by the tint itself, as Blender's glass: a grey of
 //   0.5 lets 0.265 through a ball, Blender 0.254; a saturated tint differs, Octane being spectral);
 // - "T": a Refraction BSDF of the tint.
-maxon::Result<NodeOutput> MxBuilder::Dielectric(const Pins& pins, const MxColor& factor, const NodeOutput& normal)
+maxon::Result<NodeOutput> MxBuilder::Dielectric(const Pins& pins, const MxColor& weight, const MxColor& carry, const NodeOutput& normal)
 {
 	iferr_scope;
 	const maxon::String mode = pins.Text(MXB_P_SCATTER_MODE, "R"_s);
+	const maxon::Bool masked = mode == "R"_s && weight.IsTextured();
+	MxColor factor = carry;
+	if (!masked)
+	{
+		factor = Times(weight, carry) iferr_return;
+	}
 	const MxColor tint = Read(pins, MXB_P_TINT, "Tint", cinema::Vector(1.0)) iferr_return;
 	const MxColor ior = Read(pins, MXB_P_IOR, "IOR", cinema::Vector(1.5)) iferr_return;
 	const MxRoughness roughness = Alpha(pins) iferr_return;
@@ -801,7 +856,15 @@ maxon::Result<NodeOutput> MxBuilder::Dielectric(const Pins& pins, const MxColor&
 		SetNumber(_shaders, node, "IOR", Number(ior)) iferr_return;
 		SetRoughness(node, roughness, SOCKETS_PRINCIPLED) iferr_return;
 		const maxon::Bool dim = factor.IsGrey();
-		_graph.SetInput(node, "Specular IOR Level", 0.5 * (dim ? maxon::Clamp01(factor.value.x) : 1.0));
+		const maxon::Float64 level = 0.5 * (dim ? maxon::Clamp01(factor.value.x) : 1.0);
+		if (masked)
+		{
+			SetNumber(_shaders, node, "Specular IOR Level", Number(weight), level) iferr_return;
+		}
+		else
+		{
+			_graph.SetInput(node, "Specular IOR Level", level);
+		}
 		ColorTimes(node, "Specular Tint", tint, dim ? MxColor() : factor) iferr_return;
 		LinkNormal(node, normal) iferr_return;
 		return NodeOutput { node, "BSDF"_s };
@@ -811,7 +874,7 @@ maxon::Result<NodeOutput> MxBuilder::Dielectric(const Pins& pins, const MxColor&
 	_graph.SetProperty(node, "distribution", glass ? "MULTI_GGX"_s : "GGX"_s);
 	ColorTimes(node, "Color", tint, factor) iferr_return;
 	SetNumber(_shaders, node, "IOR", Number(ior)) iferr_return;
-	SetRoughness(node, roughness, glass ? SOCKETS_GLOSSY : SOCKETS_PLAIN) iferr_return;
+	SetRoughness(node, roughness, glass ? SOCKETS_GLASS : SOCKETS_PLAIN) iferr_return;
 	LinkNormal(node, normal) iferr_return;
 	return NodeOutput { node, "BSDF"_s };
 }
@@ -838,9 +901,25 @@ maxon::Result<NodeOutput> MxBuilder::Build(cinema::BaseShader* shader, const MxC
 		return NodeOutput();
 	if (depth > MX_DEPTH)
 	{
-		_shaders.NotTranslated("its MaterialX BSDF nodes are nested too deeply (a loop?); the deeper ones are left out."_s);
+		_shaders.NotTranslated("its MaterialX BSDF nodes are nested too deeply; the deeper ones are left out."_s);
 		return NodeOutput();
 	}
+	for (maxon::Int above = 0; above < depth; ++above)
+	{
+		if (_chain[above] == shader)
+		{
+			_shaders.NotTranslated("its MaterialX BSDF nodes form a loop (a node is linked into one of the nodes below it); the link that closes the loop is left out."_s);
+			return NodeOutput();
+		}
+	}
+	if (_built >= MX_BUDGET)
+	{
+		_shaders.NotTranslated(FormatString("its MaterialX BSDF graph uses more than @ nodes (a shared one counts each time it is used); the rest are left out.",
+			MX_BUDGET));
+		return NodeOutput();
+	}
+	++_built;
+	_chain[depth] = shader;
 	const maxon::Int32 type = Pins::GenericType(shader);
 	NodeGraph::LabelScope scope(_graph, shader->GetName());
 	switch (type)
@@ -875,9 +954,20 @@ maxon::Result<NodeOutput> MxBuilder::Build(cinema::BaseShader* shader, const MxC
 	return NodeOutput();
 }
 
+// What a sheen takes of its base is one number for the surface.
+void MxBuilder::NameSheenTexture()
+{
+	_shaders.NotTranslated("a texture in the colour, the roughness or the weight of a sheen BSDF over a base does not count for how much the sheen darkens the base; "
+		"their values do."_s);
+}
+
 // layer(top, base): the top plus the base times what the top lets through (measured: a dielectric over red 0.808 = 0.042 + 0.958 x
 // 0.8). Only a dielectric, a generalized Schlick or a sheen is a top: any other top renders alone, hiding the base (measured: blue
-// over red renders blue). A dielectric top in mode RT counts as R. An empty input is nothing.
+// over red renders blue), so the base is not built and nothing is said: it is Octane's own picture. A dielectric top in mode RT
+// counts as R. An empty input is nothing.
+//
+// With the layer weight w, the top's Fresnel term F and what is carried c, the layer is c (w F tint + (1 - w F) base). The base was
+// built with c already, so the mix's amount is w F alone, and c goes into the reflection's colour.
 maxon::Result<NodeOutput> MxBuilder::Layer(cinema::BaseShader* shader, const MxColor& carry, maxon::Int depth)
 {
 	iferr_scope;
@@ -892,9 +982,6 @@ maxon::Result<NodeOutput> MxBuilder::Layer(cinema::BaseShader* shader, const MxC
 	const maxon::Int32 type = Pins::GenericType(top);
 	if (type != MXB_DIELECTRIC && type != MXB_SCHLICK && type != MXB_SHEEN)
 	{
-		const maxon::Char* const name = OctaneMaterialXNodeName(type);
-		_shaders.NotTranslated(FormatString("a \"@\" as the top of a MaterialX layer hides the layer's base, as in Octane (only a dielectric, a generalized "
-			"Schlick or a sheen BSDF lets a base through).", name ? maxon::String(name) : top->GetTypeName()));
 		return Build(top, carry, depth + 1);
 	}
 	const NodeOutput below = Build(base, carry, depth + 1) iferr_return;
@@ -906,6 +993,8 @@ maxon::Result<NodeOutput> MxBuilder::Layer(cinema::BaseShader* shader, const MxC
 		const NodeOutput sheen = Lobe(top, type, carry) iferr_return;
 		const cinema::Vector color = lobe.VectorValue(MXB_P_COLOR, cinema::Vector(1.0));
 		const maxon::Float64 keeps = SheenKeeps(lobe.Number(MXB_P_ROUGHNESS, 0.3), lobe.Number(MXB_P_WEIGHT, 1.0), (color.x + color.y + color.z) / 3.0);
+		if (below.IsValid() && (lobe.Link(MXB_P_COLOR) || lobe.Link(MXB_P_ROUGHNESS) || lobe.Link(MXB_P_WEIGHT)))
+			NameSheenTexture();
 		PinInput kept;
 		kept.value = cinema::Vector(keeps);
 		NodeOutput under = below;
@@ -923,47 +1012,34 @@ maxon::Result<NodeOutput> MxBuilder::Layer(cinema::BaseShader* shader, const MxC
 	NameLobe(lobe, type);
 	++_lobes;
 	const MxColor weight = Read(lobe, MXB_P_WEIGHT, "Layer weight", cinema::Vector(1.0)) iferr_return;
-	const MxColor factor = Times(weight, carry) iferr_return;
 	const NodeOutput normal = Normal(lobe) iferr_return;
 	const MxRoughness roughness = Alpha(lobe) iferr_return;
-	NodeOutput by;
-	NodeOutput glossy;
+	NodeOutput fresnelTerm;
+	MxColor share = weight;
+	MxColor tint;
 	if (type == MXB_SCHLICK)
 	{
-		// Mixed by Schlick's term (Color0 0.04 over red: 0.0012, RMS 0.005; exponent 2: 0.0007).
-		MxColor tint;
+		// Mixed by Schlick's term times what the rough lobe keeps (Color0 0.04 over red: 0.0012, RMS 0.005; exponent 2: 0.0007).
 		const MxColor energy = SchlickEnergy(roughness) iferr_return;
-		const MxColor dimmed = Times(factor, energy) iferr_return;
-		by = SchlickFactor(lobe, dimmed, normal, tint) iferr_return;
-		glossy = Glossy(tint, roughness, "MULTI_GGX", normal) iferr_return;
+		share = Times(weight, energy) iferr_return;
+		fresnelTerm = SchlickFactor(lobe, MxColor(), normal, tint) iferr_return;
 	}
 	else
 	{
 		// A dielectric over anything that did not collapse: mixed by the Fresnel node of its IOR times the weight, a Glossy BSDF of its
 		// tint (over a diffuse, to compare: smooth 0.0004, RMS 0.008; alpha 0.3 RMS 0.031; over a conductor RMS 0.023).
 		const MxColor ior = Read(lobe, MXB_P_IOR, "IOR", cinema::Vector(1.5)) iferr_return;
-		const MxColor tint = Read(lobe, MXB_P_TINT, "Tint", cinema::Vector(1.0)) iferr_return;
+		tint = Read(lobe, MXB_P_TINT, "Tint", cinema::Vector(1.0)) iferr_return;
 		const maxon::Int fresnel = _graph.Add("ShaderNodeFresnel") iferr_return;
 		SetNumber(_shaders, fresnel, "IOR", Number(ior)) iferr_return;
 		LinkNormal(fresnel, normal) iferr_return;
-		by = NodeOutput { fresnel, "Fac"_s };
-		MxColor color = tint;
-		if (factor.IsGrey())
-		{
-			if (!factor.Is(1.0))
-			{
-				by = _shaders.Math("MULTIPLY", by, factor.value.x) iferr_return;
-			}
-		}
-		else
-		{
-			color = Times(tint, factor) iferr_return;
-		}
-		glossy = Glossy(color, roughness, "MULTI_GGX", normal) iferr_return;
+		fresnelTerm = NodeOutput { fresnel, "Fac"_s };
 	}
+	const MxColor color = Times(tint, carry) iferr_return;
+	const NodeOutput glossy = Glossy(color, roughness, "MULTI_GGX", normal) iferr_return;
 	PinInput amount;
 	amount.value = cinema::Vector(0.5);
-	amount.texture = by;
+	amount.texture = Scaled(fresnelTerm, share) iferr_return;
 	return MixShaders(_shaders, below, glossy, amount);
 }
 
@@ -1093,9 +1169,18 @@ maxon::Bool MxBuilder::SameInput(const Pins& a, maxon::Int32 pinA, const Pins& b
 	return maxon::Abs(difference.x) < 1e-4 && maxon::Abs(difference.y) < 1e-4 && maxon::Abs(difference.z) < 1e-4;
 }
 
+// True when two lobes have the same normal: the same shader or none in both Normal pins and in both Bump pins, a bump of one height.
+maxon::Bool MxBuilder::SameNormal(const Pins& a, const Pins& b)
+{
+	if (a.Link(MXB_P_NORMAL) != b.Link(MXB_P_NORMAL) || a.Link(MXB_P_BUMP) != b.Link(MXB_P_BUMP))
+		return false;
+	return !a.Link(MXB_P_BUMP) || maxon::Abs(a.Number(MXB_P_BUMP_HEIGHT, 0.001) - b.Number(MXB_P_BUMP_HEIGHT, 0.001)) < 1e-9;
+}
+
 // True when the stack's values fit one Principled BSDF: what is carried is a plain grey, the weights are plain numbers, the
-// specular layer reflects (mode R, or RT which counts as R on a top), and a metal has the diffuse's own colour, the specular
-// layer's roughness, a white Color82 and Color90, the exponent 5 and the weight 1, mixed in by a plain number.
+// specular layer reflects (mode R, or RT which counts as R on a top), every lobe but the coat has one normal (the Principled BSDF
+// has one Normal, and a Coat Normal), and a metal has the diffuse's own colour, the specular layer's roughness, a white Color82 and
+// Color90, the exponent 5 and the weight 1, mixed in by a plain number.
 maxon::Bool MxBuilder::Collapses(const MxStack& stack, const MxColor& carry)
 {
 	if (!carry.IsGrey())
@@ -1103,6 +1188,8 @@ maxon::Bool MxBuilder::Collapses(const MxStack& stack, const MxColor& carry)
 	const Pins diffuse(_shaders, stack.diffuse);
 	const Pins specular(_shaders, stack.specular);
 	if (diffuse.Link(MXB_P_WEIGHT) || specular.Link(MXB_P_WEIGHT) || specular.Text(MXB_P_SCATTER_MODE, "R"_s) == "T"_s)
+		return false;
+	if (!SameNormal(diffuse, specular))
 		return false;
 	if (stack.coat)
 	{
@@ -1113,13 +1200,15 @@ maxon::Bool MxBuilder::Collapses(const MxStack& stack, const MxColor& carry)
 	if (stack.sheen)
 	{
 		const Pins sheen(_shaders, stack.sheen);
-		if (sheen.Link(MXB_P_WEIGHT) || sheen.Link(MXB_P_ROUGHNESS))
+		if (sheen.Link(MXB_P_WEIGHT) || sheen.Link(MXB_P_ROUGHNESS) || !SameNormal(sheen, specular))
 			return false;
 	}
 	if (!stack.metal)
 		return true;
 	const Pins metal(_shaders, stack.metal);
 	const Pins mix(_shaders, stack.mix);
+	if (!SameNormal(metal, specular))
+		return false;
 	const maxon::Bool rough = Pins::GenericType(stack.diffuse) == MXB_OREN_NAYAR && !diffuse.Switch(MXB_P_ENERGY_COMPENSATION, false) &&
 		(diffuse.Number(MXB_P_ROUGHNESS, 0.0) > 0.0 || diffuse.Link(MXB_P_ROUGHNESS));
 	return metal.Text(MXB_P_SCATTER_MODE, "R"_s) == "R"_s && !metal.Link(MXB_P_WEIGHT) && metal.Number(MXB_P_WEIGHT, 1.0) == 1.0 &&
@@ -1128,6 +1217,36 @@ maxon::Bool MxBuilder::Collapses(const MxStack& stack, const MxColor& carry)
 		!metal.Link(MXB_P_EXPONENT) && maxon::Abs(metal.Number(MXB_P_EXPONENT, 5.0) - 5.0) < 1e-6 &&
 		SameInput(metal, MXB_P_COLOR0, diffuse, MXB_P_COLOR, cinema::Vector(1.0)) && diffuse.Number(MXB_P_WEIGHT, 1.0) == 1.0 && !rough && !stack.sheen &&
 		SameInput(metal, MXB_P_ROUGHNESS, specular, MXB_P_ROUGHNESS, cinema::Vector(0.05, 0.05, 0.0)) && (stack.metalIsForeground || !mix.Link(MXB_P_MIX));
+}
+
+// What the base colour of a stack with a metal is multiplied by for the light a rough generalized Schlick loses (SchlickEnergy): the
+// Base Color is the diffuse's and the metal's, so it is 1 - metallic x (1 - energy), exact for no metal and for all metal.
+maxon::Result<MxColor> MxBuilder::MetalKeeps(const MxColor& metallic, const MxRoughness& roughness)
+{
+	iferr_scope;
+	const MxColor energy = SchlickEnergy(roughness) iferr_return;
+	if (energy.Is(1.0))
+		return energy;
+	const maxon::Float64 amount = maxon::Clamp01(metallic.Mean());
+	MxColor keeps = MxColor::Of(1.0 - amount * (1.0 - energy.value.x));
+	if (!metallic.IsTextured() && !energy.IsTextured())
+		return keeps;
+	const maxon::Int node = _graph.Add("ShaderNodeMath") iferr_return;
+	_graph.SetProperty(node, "operation", "MULTIPLY_ADD"_s);
+	_graph.SetInput(node, "Value", amount);
+	_graph.SetInput(node, "Value_001", energy.value.x - 1.0);
+	_graph.SetInput(node, "Value_002", 1.0);
+	if (metallic.IsTextured())
+	{
+		_graph.Link(metallic.out, node, "Value") iferr_return;
+	}
+	if (energy.IsTextured())
+	{
+		const NodeOutput lost = _shaders.Math("SUBTRACT", energy.out, 1.0) iferr_return;
+		_graph.Link(lost, node, "Value_001") iferr_return;
+	}
+	keeps.out = NodeOutput { node, "Value"_s };
+	return keeps;
 }
 
 // The common stack as one Principled BSDF (the better match for a rough dielectric over a diffuse, RMS 0.007 against the tree's
@@ -1174,14 +1293,14 @@ maxon::Result<NodeOutput> MxBuilder::Collapse(cinema::BaseShader* root, const Mx
 		const maxon::Float64 weight = sheen.Number(MXB_P_WEIGHT, 1.0);
 		const maxon::Float64 roughness = sheen.Number(MXB_P_ROUGHNESS, 0.3);
 		const MxColor color = Read(sheen, MXB_P_COLOR, "Color", cinema::Vector(1.0)) iferr_return;
+		if (color.IsTextured())
+			NameSheenTexture();
 		baseScale *= SheenKeeps(roughness, weight, color.Mean());
 		_graph.SetInput(node, "Sheen Weight", maxon::Clamp01(weight * grey));
 		_graph.SetInput(node, "Sheen Roughness", maxon::Clamp01(roughness));
 		const PinInput tint = Rendered(color) iferr_return;
 		SetColor(_graph, node, "Sheen Tint", tint) iferr_return;
 	}
-	const MxColor base = Read(diffuse, MXB_P_COLOR, "Color", cinema::Vector(0.18)) iferr_return;
-	ColorTimes(node, "Base Color", base, MxColor::Of(baseScale)) iferr_return;
 
 	// --- the dielectric
 	const MxColor ior = Read(specular, MXB_P_IOR, "IOR", cinema::Vector(1.5)) iferr_return;
@@ -1192,14 +1311,11 @@ maxon::Result<NodeOutput> MxBuilder::Collapse(cinema::BaseShader* root, const Mx
 	const MxColor tint = Read(specular, MXB_P_TINT, "Tint", cinema::Vector(1.0)) iferr_return;
 	const PinInput specularTint = Rendered(tint) iferr_return;
 	SetColor(_graph, node, "Specular Tint", specularTint) iferr_return;
-	NodeOutput normal = Normal(specular) iferr_return;
-	if (!normal.IsValid())
-	{
-		normal = Normal(diffuse) iferr_return;
-	}
+	const NodeOutput normal = Normal(specular) iferr_return;   // every lobe's but the coat's (Collapses)
 	LinkNormal(node, normal) iferr_return;
 
 	// --- the metal
+	MxColor baseFactor = MxColor::Of(baseScale);
 	if (stack.metal)
 	{
 		const Pins metal(_shaders, stack.metal);
@@ -1209,7 +1325,11 @@ maxon::Result<NodeOutput> MxBuilder::Collapse(cinema::BaseShader* root, const Mx
 		if (!stack.metalIsForeground)
 			amount.value = cinema::Vector(1.0) - amount.value;
 		SetNumber(_shaders, node, "Metallic", Number(amount)) iferr_return;
+		const MxColor keeps = MetalKeeps(amount, roughness) iferr_return;
+		baseFactor = Times(baseFactor, keeps) iferr_return;
 	}
+	const MxColor base = Read(diffuse, MXB_P_COLOR, "Color", cinema::Vector(0.18)) iferr_return;
+	ColorTimes(node, "Base Color", base, baseFactor) iferr_return;
 	// --- the coat
 	if (stack.coat)
 	{
@@ -1220,6 +1340,9 @@ maxon::Result<NodeOutput> MxBuilder::Collapse(cinema::BaseShader* root, const Mx
 		const MxColor coatIor = Read(coat, MXB_P_IOR, "IOR", cinema::Vector(1.5)) iferr_return;
 		SetNumber(_shaders, node, "Coat IOR", Number(coatIor)) iferr_return;
 		const MxRoughness coatRoughness = Alpha(coat) iferr_return;
+		if (coatRoughness.IsAnisotropic())
+			_shaders.NotTranslated("the anisotropy of a dielectric BSDF that becomes the Coat is not translated (Blender's Coat has none); it is equally rough in both "
+				"directions."_s);
 		SetNumber(_shaders, node, "Coat Roughness", coatRoughness.roughness) iferr_return;
 		const MxColor coatTint = Read(coat, MXB_P_TINT, "Tint", cinema::Vector(1.0)) iferr_return;
 		const PinInput coatColor = Rendered(coatTint) iferr_return;
@@ -1234,10 +1357,18 @@ maxon::Result<NodeOutput> MxBuilder::Collapse(cinema::BaseShader* root, const Mx
 // The look-alike of a graph that cannot be followed
 //----------------------------------------------------------------------------------------
 
-// The first diffuse and the first reflecting lobe anywhere below @p shader (through every link of every node).
-void MxBuilder::Find(cinema::BaseShader* shader, maxon::Int depth, cinema::BaseShader*& diffuse, cinema::BaseShader*& reflecting) const
+// The first diffuse and the first reflecting lobe anywhere below @p shader (through every link of every node, each node once: @p seen).
+void MxBuilder::Find(cinema::BaseShader* shader, maxon::Int depth, maxon::BaseArray<cinema::BaseShader*>& seen, cinema::BaseShader*& diffuse,
+	cinema::BaseShader*& reflecting) const
 {
 	if (!shader || depth > MX_DEPTH || (diffuse && reflecting))
+		return;
+	for (const cinema::BaseShader* const before : seen)
+	{
+		if (before == shader)
+			return;
+	}
+	iferr (seen.Append(shader))
 		return;
 	const maxon::Int32 type = Pins::GenericType(shader);
 	if (!diffuse && (type == MXB_OREN_NAYAR || type == MXB_BURLEY))
@@ -1255,7 +1386,7 @@ void MxBuilder::Find(cinema::BaseShader* shader, maxon::Int depth, cinema::BaseS
 			break;
 		cinema::BaseList2D* const linked = const_cast<cinema::BaseList2D*>(links->GetLink(id, doc));
 		if (linked && linked->IsInstanceOf(Xbase))
-			Find(static_cast<cinema::BaseShader*>(linked), depth + 1, diffuse, reflecting);
+			Find(static_cast<cinema::BaseShader*>(linked), depth + 1, seen, diffuse, reflecting);
 	}
 }
 
@@ -1266,7 +1397,8 @@ maxon::Result<NodeOutput> MxBuilder::LookAlike(cinema::BaseShader* root)
 	iferr_scope;
 	cinema::BaseShader* diffuse = nullptr;
 	cinema::BaseShader* reflecting = nullptr;
-	Find(root, 0, diffuse, reflecting);
+	maxon::BaseArray<cinema::BaseShader*> seen;
+	Find(root, 0, seen, diffuse, reflecting);
 	const maxon::Int node = _graph.Add("ShaderNodeBsdfPrincipled") iferr_return;
 	_graph.SetInput(node, "Base Color", cinema::Vector(0.5));
 	_graph.SetInput(node, "Roughness", 0.5);

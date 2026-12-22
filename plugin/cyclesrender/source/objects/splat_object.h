@@ -37,6 +37,12 @@ namespace cyclesrender
 /// Attribute Manager says why; Blender may still render it. The object builds no cache and shows nothing in Cinema
 /// 4D's own renderers. It has the green "enabled" check in the Object Manager. The file is reported as an asset of the
 /// scene (Save Project with Assets, Team Render), of a sequence every file of the range that is there.
+///
+/// Threads: Cinema 4D draws the object on a drawing thread while the main thread asks for its status lines. What the
+/// object shows (the sample's points, the box, the lines) is made aside and published whole, and never changed
+/// afterwards: a reader on any thread holds its own reference. One thread at a time reads the file, under a lock nobody
+/// waits for: who asks meanwhile gets what was published last (before the first, nothing is drawn and the status line
+/// says that the file is being read).
 cinema::Bool RegisterSplatObject();
 
 /// For tests: what the Cycles Splat @p op holds of its file and draws, as JSON: {"status" (the Attribute Manager's

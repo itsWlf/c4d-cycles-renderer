@@ -11,9 +11,9 @@ cyclesrender/
   res/                     descriptions, strings, icons and the node database Cinema 4D loads at run time
 ```
 
-- **Build:** `..\tools\build_plugin.ps1` from the repository root; see [`../docs/development.md`](../docs/development.md).
+- **Build:** `.\tools\build_plugin.ps1` from the repository root; see [`../docs/development.md`](../docs/development.md).
 - **Find your way around:** every header starts with what its unit is for, and [`../docs/architecture.md`](../docs/architecture.md) has a map of all source files.
 - **Facts about the SDK** that this code relies on, with how each was established: [`../docs/reference/c4d-sdk.md`](../docs/reference/c4d-sdk.md).
-- **Generated files** (never edit by hand): `res/description/vpcyclesrender.*`, `res/strings_en-US/description/vpcyclesrender.str`, `source/videopost/render_settings_table.h`, `source/nodespace/cycles_nodes_table.h`, `res/nodes/*.json`, `res/icons/*.png`, `res/native_default.preview`.
+- **Generated files** (never edit by hand): `res/description/vpcyclesrender.*`, `res/strings_en-US/description/vpcyclesrender.str`, `source/videopost/render_settings_table.h`, `source/nodespace/cycles_nodes_table.h`, `source/tags/imager_effects_table.h`, `res/nodes/*.json`, `res/icons/*.png`, `res/native_default.preview`.
 
 The plugin ids in `source/ids.h` and the module id in `project/CMakeLists.txt` are issued for this project. A fork published under another name needs its own.

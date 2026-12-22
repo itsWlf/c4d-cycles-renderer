@@ -88,16 +88,16 @@ public:
 		// The Particles tab: the multiplier counts while the particles render as spheres.
 		if (item && parameter == CYCLESOBJECT_PARTICLES_SIZE)
 			return ParticlesAsSpheres(static_cast<const cinema::BaseTag*>(node));
-		// Within the Line Art tab: the one width that counts, the angle of creases, the custom camera.
+		// Within the Line Art tab (a value the tag does not hold counts as the exporter counts it): the one width that counts, the angle of creases, the custom camera.
 		if (item && enable == CYCLESOBJECT_LINEART_ENABLE)
 		{
 			const cinema::BaseContainer& values = item->GetDataInstanceRef();
 			if (parameter == CYCLESOBJECT_LINEART_PIXELS)
-				return values.GetBool(CYCLESOBJECT_LINEART_USE_PIXELS);
+				return values.GetBool(CYCLESOBJECT_LINEART_USE_PIXELS, true);
 			if (parameter == CYCLESOBJECT_LINEART_WIDTH)
-				return !values.GetBool(CYCLESOBJECT_LINEART_USE_PIXELS);
+				return !values.GetBool(CYCLESOBJECT_LINEART_USE_PIXELS, true);
 			if (parameter == CYCLESOBJECT_LINEART_CREASE_ANGLE)
-				return values.GetBool(CYCLESOBJECT_LINEART_CREASE);
+				return values.GetBool(CYCLESOBJECT_LINEART_CREASE, true);
 			if (parameter == CYCLESOBJECT_LINEART_CAMERA)
 				return values.GetInt32(CYCLESOBJECT_LINEART_CAMERA_MODE) == CYCLESOBJECT_LINEART_CAMERA_CUSTOM;
 		}

@@ -30,8 +30,10 @@ public:
 	~BlenderProcess();
 
 	/// Starts the Blender chosen in the Preferences with the bridge and waits until the bridge
-	/// has published its port. Fails with a message for the user when it does not come up.
-	maxon::Result<void> Start(BRIDGEMODE mode);
+	/// has published its port, usually a second or two, 60 s at most. Fails with a message for the user when it
+	/// does not come up. @p cancel, when given, is tested while waiting: a cancelled start ends that Blender and
+	/// returns maxon::OperationCancelledError.
+	maxon::Result<void> Start(BRIDGEMODE mode, cinema::BaseThread* cancel = nullptr);
 
 	/// True while the started Blender runs.
 	maxon::Bool IsRunning() const;
@@ -41,14 +43,18 @@ public:
 	const maxon::String& GetToken() const { return _token; }
 	maxon::Int GetProcessId() const { return _pid; }
 
+	/// The Blender that Start() started; the Preferences may name another by now.
+	const cinema::Filename& GetExecutable() const { return _blender; }
+
 	/// Waits for Blender to exit and returns its exit code. Kills it when the time is up.
 	maxon::Result<maxon::Int> WaitForExit(maxon::Float64 seconds);
 
-	/// Kills Blender if it is running.
+	/// Kills Blender if it is running, and waits a moment (two seconds at most) until it is gone.
 	void Kill();
 
 private:
 	maxon::SystemProcessObjectRef _process;
+	cinema::Filename _blender;
 	maxon::Url _handshakeFile;
 	maxon::String _token;
 	maxon::Int32 _port = 0;

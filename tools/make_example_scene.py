@@ -14,7 +14,8 @@ Ten stations stand in two rows on a floor, each a group named after what it show
 The scene renders with Cycles Render (Render Settings), through the camera "Overview", lit by
 a Redshift area light and the plain world of the render settings. With the test library at
 hand (tests/c4d/lib) the script also renders examples/cycles_render_examples.png.
-Needs Redshift for the Redshift station (it is skipped with a note otherwise).
+Needs Redshift for the Redshift station. When a station could not be built, the report names it with
+the reason and nothing is saved: the scene and picture in examples/ stay as they are.
 """
 
 import math
@@ -394,12 +395,15 @@ videopost[1503] = 1.0
 doc.SetDocumentName(os.path.basename(OUTPUT))
 doc.ExecutePasses(None, True, True, True, c4d.BUILDFLAGS_EXTERNALRENDERER)
 os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
-saved = c4d.documents.SaveDocument(doc, OUTPUT, c4d.SAVEDOCUMENTFLAGS_DONTADDTORECENTLIST, c4d.FORMAT_C4DEXPORT)
+# A scene with a station missing would replace the whole one.
+saved = not skipped and c4d.documents.SaveDocument(doc, OUTPUT, c4d.SAVEDOCUMENTFLAGS_DONTADDTORECENTLIST, c4d.FORMAT_C4DEXPORT)
 
 report = {"built": built, "skipped": skipped, "saved": bool(saved), "file": OUTPUT}
 
 # --- a preview picture, when the test library is at hand ---------------------------------------------------
 try:
+    if not saved:
+        raise RuntimeError("the scene was not saved, so its picture stays as it is")
     import sys
     sys.path.insert(0, os.path.join(ROOT, "tests", "c4d", "lib"))
     import crtest

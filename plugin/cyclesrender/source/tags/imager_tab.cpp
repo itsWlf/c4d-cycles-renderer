@@ -105,7 +105,7 @@ static maxon::Int32 SelectedEntry(cinema::ItemTreeData* tree)
 
 // The layers into the list: the list is a view, the layers are what counts. An entry stays the entry
 // it is (the Attribute Manager knows an entry by a number the list gave it: a list made anew loses
-// the click that is under way, measured 2026-11-24); only what differs is set, moved, added or freed.
+// the click that is under way, measured); only what differs is set, moved, added or freed.
 // @param[in] selection  True: the list's selected entry becomes the selected layer's. False (while
 //                       the tab is only described): only a list with no entry selected gets one. A
 //                       click selects in the list first and tells the tag afterwards
@@ -189,7 +189,7 @@ enum class PULL
 // What the user did in the list, into the layers: the switches, and the order (when the list holds
 // exactly the tag's layers), as far as @p what asks. The selected entry, a typed name, a moved
 // opacity slider and a removal each arrive as a message of their own (HandleImagerList): the list
-// does not hold them yet when it is written or when its message comes (measured 2026-11-24).
+// does not hold them yet when it is written or when its message comes (measured).
 // @return  True when a layer changed.
 static maxon::Bool PullImagerList(cinema::BaseList2D* tag, cinema::ItemTreeData* tree, PULL what)
 {
@@ -404,8 +404,8 @@ static maxon::Bool AddLayerDescription(const cinema::BaseContainer& data, cinema
 	if (!description->SetParameter(ParameterId(ImagerLayerId(layer, IMAGERLAYER_OPACITY), cinema::DTYPE_REAL), bc, group))
 		return false;
 
-	// Which of Blender's engines the layer applies in (the maintainer, 2026-11-25: "an option per filter to have
-	// it only apply in Cycles or Eevee"); a layer for the other engine is left out of the tree.
+	// Which of Blender's engines the layer applies in (some effects are wanted in one engine
+	// only); a layer for the other engine is left out of the tree.
 	bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_LONG);
 	bc.SetString(cinema::DESC_NAME, "Engine"_s);
 	bc.SetString(cinema::DESC_SHORT_NAME, "Engine"_s);
@@ -665,6 +665,12 @@ maxon::Bool HandleImagerList(cinema::BaseList2D* tag, void* message)
 			if (!callback->nodedata || !callback->data || callback->id != OPACITY_COLUMN)
 				return false;
 			const maxon::Int32 layer = callback->nodedata->m_ID;
+			// (An entry whose layer is gone: the list is behind. A value stored for it would belong to no layer.)
+			maxon::BaseArray<maxon::Int32> layers;
+			iferr (GetImagerLayers(data, layers))
+				return false;
+			if (!layers.Contains(layer))
+				return false;
 			const maxon::Float opacity = maxon::Clamp01(callback->data->GetFloat(ITEMTREE_VALUECHANGED_VALUE, 1.0));
 			if (maxon::Abs(opacity - data.GetFloat(ImagerLayerId(layer, IMAGERLAYER_OPACITY), 1.0)) > 1e-6)
 			{

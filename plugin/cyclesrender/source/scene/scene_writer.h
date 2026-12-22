@@ -88,7 +88,8 @@ private:
 ///   writer.EndItem();
 ///   writer.Send(client, thread) iferr_return;
 ///
-/// Not thread-safe: one thread fills a writer and sends it.
+/// Not thread-safe: one thread at a time. In the IPR the main thread fills a writer and hands it to the worker thread,
+/// which sends it.
 //----------------------------------------------------------------------------------------
 class SceneWriter
 {
@@ -185,8 +186,10 @@ public:
 	/// The items of one kind as a JSON array of their headers, as they would be sent. For tests.
 	maxon::String GetItemsJson(const maxon::Char* kind) const;
 
-	/// Sends the request and waits for the reply. The writer cannot be used afterwards.
-	maxon::Result<void> Send(BridgeClient& client, cinema::BaseThread* cancel);
+	/// Sends the request and waits for the reply. The writer cannot be used afterwards. @p cancel and @p patience are
+	/// BridgeClient::Request's: a thread whose break ends the wait, and the seconds after which it ends with an error
+	/// (0: without a limit); the connection is of no more use after either.
+	maxon::Result<void> Send(BridgeClient& client, cinema::BaseThread* cancel, maxon::Float64 patience = 0.0);
 
 private:
 	struct Item
@@ -218,6 +221,7 @@ private:
 	maxon::Bool _itemOpen = false;
 	maxon::Bool _missingKept = false;
 	JsonWriter _discarded;           ///< receives the fields of an item that could not be stored
+	maxon::Bool _itemDiscarded = false;   ///< the item opened last is that one: the last of _items is another
 };
 
 } // namespace cyclesrender

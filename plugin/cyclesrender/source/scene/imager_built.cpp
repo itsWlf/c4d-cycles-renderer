@@ -83,7 +83,9 @@ static maxon::Result<NodeOutput> Filter(NodeGraph& graph, const maxon::String& t
 // distance: so a far edge counts as a near one), of the normals (a crease of 30 degrees: the normals
 // differ by 2 sin 15 degrees), or of the logarithm of the picture's brightness (a step of 25 %). The
 // largest of them, through a ramp from 0.75 to 1.25 times the threshold (the lines' edges anti-aliased),
-// widened by Width pixels, mixed in by Strength. Measured: docs/reference/blender.md, "Edges".
+// widened by Width pixels, mixed in by Strength. Measured: docs/reference/blender.md, "Edges". The units
+// below are Sobel's; the other filters weigh a step otherwise, so the same threshold draws more lines or
+// fewer with them (their weights were not measured).
 //----------------------------------------------------------------------------------------
 static const maxon::Float64 EDGE_DEPTH_UNIT = 4.0 * 0.0953;		// 4 ln(1.1)
 static const maxon::Float64 EDGE_NORMAL_UNIT = 4.0 * 0.5176;	// 4 * 2 sin(15 degrees)
@@ -196,11 +198,11 @@ static maxon::Result<maxon::Int> MixColours(NodeGraph& graph, const maxon::Char*
 	return mix;
 }
 
-// Redshift's luminance (measured: the Rec.709 weights on the render-space values, docs/reference/c4d-sdk.md) of the
-// channels of @p separated (a Separate Color node in RGB).
+// Redshift's weights for a luminance (measured: Rec.709's, on the render-space values; docs/reference/c4d-sdk.md).
 static const maxon::Float64 LUMINANCE[3] = { 0.2126, 0.7152, 0.0722 };
 
-// The luminance of the channels of @p separated with the weights @p weights (LUMINANCE, or the working space's).
+// The luminance of the channels of @p separated (a Separate Color node in RGB) with the weights @p weights (LUMINANCE, or
+// the working space's).
 static maxon::Result<NodeOutput> Luminance(NodeGraph& graph, maxon::Int separated, const maxon::Float64 (&weights)[3] = LUMINANCE)
 {
 	iferr_scope;
@@ -247,7 +249,8 @@ static maxon::Result<NodeOutput> Saturate(NodeGraph& graph, const NodeOutput& pi
 // "Tone Mapping": Redshift's camera tone mapping, measured exact in Redshift 2027.0 (an OCIO document, 17 grey values
 // from 0.01 to 16 at four Highlights, coloured with and without Desaturate Highlights): y = H x + (1 - H) x / (1 + x),
 // per channel with Desaturate Highlights, else the colour times y(L) / L of its luminance L. Then the saturation s:
-// every channel L' + (c - L') (1 + s), at least 0, L' the luminance after the compression.
+// every channel L' + (c - L') (1 + s), at least 0, L' the luminance after the compression. Below 0 (a layer that sharpens
+// makes such pixels) the curve goes on as its tangent: 1 + x is held at 1, or it would turn bright below x = -1.
 //----------------------------------------------------------------------------------------
 static maxon::Result<NodeOutput> BuildToneMapping(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
 	const NodeOutput& picture)
@@ -261,7 +264,9 @@ static maxon::Result<NodeOutput> BuildToneMapping(ImagerBuildContext& context, c
 	NodeOutput compressed;
 	if (perChannel)
 	{
-		const maxon::Int plusOne = MixColours(graph, "ADD", picture, NodeOutput(), cinema::Vector(1.0), 1.0) iferr_return;
+		// ("Lighten" with black: the larger of each channel and 0.)
+		const maxon::Int positive = MixColours(graph, "LIGHTEN", picture, NodeOutput(), cinema::Vector(0.0), 1.0) iferr_return;
+		const maxon::Int plusOne = MixColours(graph, "ADD", { positive, "Result_Color"_s }, NodeOutput(), cinema::Vector(1.0), 1.0) iferr_return;
 		const maxon::Int ratio = MixColours(graph, "DIVIDE", picture, { plusOne, "Result_Color"_s }, cinema::Vector(), 1.0) iferr_return;
 		const maxon::Int kept = MixColours(graph, "MIX", { ratio, "Result_Color"_s }, picture, cinema::Vector(), highlights) iferr_return;
 		compressed = { kept, "Result_Color"_s };
@@ -272,7 +277,8 @@ static maxon::Result<NodeOutput> BuildToneMapping(ImagerBuildContext& context, c
 		const maxon::Int separate = graph.Add("CompositorNodeSeparateColor") iferr_return;
 		graph.Link(picture, separate, "Image") iferr_return;
 		const NodeOutput luminance = Luminance(graph, separate) iferr_return;
-		const NodeOutput onePlus = Math(graph, "ADD", luminance, 1.0) iferr_return;
+		const NodeOutput positive = Math(graph, "MAXIMUM", luminance, 0.0) iferr_return;
+		const NodeOutput onePlus = Math(graph, "ADD", positive, 1.0) iferr_return;
 		const maxon::Int share = graph.Add("ShaderNodeMath") iferr_return;
 		graph.SetProperty(share, "operation", "DIVIDE"_s);
 		graph.SetInput(share, "Value", 1.0 - highlights);
@@ -358,9 +364,10 @@ static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, con
 	graph.SetInput(glare, "Size", maxon::Clamp01(Number(effect, values, "Size", 0.5)));
 	graph.SetInput(glare, "Saturation", maxon::Clamp01(Number(effect, values, "Saturation", 1.0)));
 	graph.SetInput(glare, "Tint", context.colors.Input(Colour(effect, values, "Tint", cinema::Vector(1.0))));
-	graph.SetInputJson(glare, "Streaks", maxon::String::IntToString(maxon::Int64(Number(effect, values, "Streaks", 4.0))));
+	// (Held to the ranges of tags/imager_effects_table.h, the node's own: Redshift's count and a value set by a script come as they are.)
+	graph.SetInputJson(glare, "Streaks", maxon::String::IntToString(maxon::Int64(maxon::ClampValue(Number(effect, values, "Streaks", 4.0), 1.0, 16.0))));
 	graph.SetInput(glare, "Streaks Angle", Number(effect, values, "Streaks Angle", 0.0));
-	graph.SetInputJson(glare, "Iterations", maxon::String::IntToString(maxon::Int64(Number(effect, values, "Iterations", 3.0))));
+	graph.SetInputJson(glare, "Iterations", maxon::String::IntToString(maxon::Int64(maxon::ClampValue(Number(effect, values, "Iterations", 3.0), 2.0, 5.0))));
 	graph.SetInput(glare, "Fade", maxon::ClampValue(Number(effect, values, "Fade", 0.9), 0.75, 1.0));
 	graph.Link({ down, "Result_Color"_s }, glare, "Image") iferr_return;
 	const maxon::Int up = MixColours(graph, "MULTIPLY", { glare, "Image"_s }, NodeOutput(), cinema::Vector(1.0 / scale), 1.0) iferr_return;
@@ -701,12 +708,11 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 		compressed[i] = Calculate(graph, "MULTIPLY_ADD", { change, compressing, saturated[i] }) iferr_return;
 	}
 	const NodeOutput luminance = ChannelLuminance(graph, compressed) iferr_return;
-	const NodeOutput (&saturatedChannels)[3] = compressed;
 
 	// Clip to white, below: a colour with a channel under 0 moves towards L by w of the way that brings that channel to 0
 	// (the factor of c - L becomes 1 + w (q - 1), q = L / (L - n) held to 0..1, where n < 0). It keeps L.
-	const NodeOutput lowerTwo = Calculate(graph, "MINIMUM", { saturatedChannels[0], saturatedChannels[1] }) iferr_return;
-	const NodeOutput lowest = Calculate(graph, "MINIMUM", { lowerTwo, saturatedChannels[2] }) iferr_return;
+	const NodeOutput lowerTwo = Calculate(graph, "MINIMUM", { compressed[0], compressed[1] }) iferr_return;
+	const NodeOutput lowest = Calculate(graph, "MINIMUM", { lowerTwo, compressed[2] }) iferr_return;
 	const NodeOutput spread = Calculate(graph, "SUBTRACT", { luminance, lowest }) iferr_return;
 	const NodeOutput spreadSafe = Calculate(graph, "MAXIMUM", { spread, TINY }) iferr_return;
 	const NodeOutput ratio = Calculate(graph, "DIVIDE", { luminance, spreadSafe }) iferr_return;
@@ -719,7 +725,7 @@ maxon::Result<NodeOutput> BuildOctaneImager(NodeGraph& graph, const OctaneImager
 	NodeOutput lifted[3];
 	for (maxon::Int i = 0; i < 3; ++i)
 	{
-		const NodeOutput chroma = Calculate(graph, "SUBTRACT", { saturatedChannels[i], luminance }) iferr_return;
+		const NodeOutput chroma = Calculate(graph, "SUBTRACT", { compressed[i], luminance }) iferr_return;
 		lifted[i] = Calculate(graph, "MULTIPLY_ADD", { chroma, lowerFactor, luminance }) iferr_return;
 	}
 

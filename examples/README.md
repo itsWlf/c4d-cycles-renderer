@@ -26,4 +26,4 @@ The light is a Redshift area light and a classic point light; the camera is a Re
 
 Not in the scene: particles (they need the simulation to run first), a Volume Loader with a .vdb file, a Redshift dome light with a map, and textures from files. All four work; they need files or frames this scene does not carry.
 
-The scene is built by a script: `tools/make_example_scene.py` (its first comment says how to run it). Change the script and run it again instead of editing the file by hand. Redshift must be installed for the Redshift materials.
+The scene is built by a script: `tools/make_example_scene.py` (its first comment says how to run it). Change the script and run it again instead of editing the file by hand. Redshift must be installed: when one of the ten groups cannot be built, the script says why and leaves the scene as it is. The picture is rendered by the same script, with a helper of the project's test library, which is not part of the repository; without it only the scene is written.

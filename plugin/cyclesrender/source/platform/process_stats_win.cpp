@@ -36,7 +36,7 @@ static long long TotalVideoMemory()
 	if (FAILED(::CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory)
 		return cached;
 	IDXGIAdapter1* adapter = nullptr;
-	for (UINT index = 0; factory->EnumAdapters1(index, &adapter) != DXGI_ERROR_NOT_FOUND; ++index)
+	for (UINT index = 0; SUCCEEDED(factory->EnumAdapters1(index, &adapter)); ++index)
 	{
 		DXGI_ADAPTER_DESC1 description = {};
 		if (SUCCEEDED(adapter->GetDesc1(&description)) && !(description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))

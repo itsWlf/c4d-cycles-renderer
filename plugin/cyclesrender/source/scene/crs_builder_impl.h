@@ -65,7 +65,8 @@ class CrsBuilder
 	MAXON_DISALLOW_COPY_AND_ASSIGN(CrsBuilder);
 
 public:
-	CrsBuilder(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors);
+	/// The parameters are BuildCrsDocument's.
+	CrsBuilder(cinema::BaseDocument* doc, const CrsFile& file, CrsBuildResult& result, ColorStore* nodeColors, maxon::Bool ownDocument, cinema::BaseThread* cancel);
 	~CrsBuilder();
 
 	maxon::Result<void> Build();
@@ -77,6 +78,9 @@ private:
 	maxon::String Text(maxon::Int item, const maxon::Char* key) const { return _tree.Text(Member(item, key)); }
 	maxon::Float64 Number(maxon::Int item, const maxon::Char* key, maxon::Float64 fallback = 0.0) const;
 	maxon::Bool Switch(maxon::Int item, const maxon::Char* key, maxon::Bool fallback) const;
+	/// A number as a whole one, held to @p low .. @p high: a damaged file may hold any number, and one that does not fit an
+	/// Int32 must not be cast to it.
+	maxon::Int32 IntIn(maxon::Int item, const maxon::Char* key, maxon::Int32 low, maxon::Int32 high, maxon::Int32 fallback) const;
 	/// What the user calls the item: its `name`, else its id.
 	maxon::String NameOf(maxon::Int item) const;
 	/// A blob of @p item by the item-relative index in @p value (a number of the header); nullptr when it is not there.
@@ -114,7 +118,13 @@ private:
 	/// Inserts @p op (owned by the document from then on) below the item's `parent` after what was inserted there before,
 	/// gives it its name and its world matrix, and notes it under the item's id.
 	maxon::Result<void> Place(cinema::BaseObject* op, maxon::Int item, const cinema::Matrix& mg);
+	/// The item's `materials` as texture tags. A slot without a material gets Blender's default one where an object above
+	/// @p op would hand it its own (Blender inherits no material, Cinema 4D does).
 	maxon::Result<void> AssignMaterials(cinema::BaseObject* op, maxon::Int item, maxon::Int slots);
+	/// What Blender renders for a slot without a material, made when first asked for; nullptr when it could not be made.
+	maxon::Result<cinema::BaseMaterial*> DefaultMaterial();
+	/// The item's `visibility` as a Cycles Object tag; for an item without one, a tag at its defaults where an object above
+	/// @p op would hand it another (the tag counts for everything below it, Blender's visibility for one object).
 	maxon::Result<void> ObjectTag(cinema::BaseObject* op, maxon::Int item);
 	maxon::Result<void> UserData(cinema::BaseObject* op, maxon::Int item);
 
@@ -148,6 +158,8 @@ private:
 	const CrsFile& _file;
 	CrsBuildResult& _result;
 	ColorStore* _nodeColors;         ///< for the graph writer (BuildCrsDocument)
+	maxon::Bool _ownDocument;        ///< the document's own settings are the file's to set (BuildCrsDocument)
+	cinema::BaseThread* _cancel;     ///< tested between the items, or nullptr
 	JsonTree _tree;
 	SceneWriter _writer;             ///< never sent: the material exporter wants one
 	MaterialExporter* _exporter = nullptr;   ///< made once the document's colours are set; its image table is what the graph writer reads a picture's file from
@@ -165,6 +177,9 @@ private:
 	maxon::BaseArray<CrsPendingLinking> _linking;
 	cinema::BaseObject* _lastTop = nullptr;
 	cinema::BaseMaterial* _lastMaterial = nullptr;
+	cinema::BaseMaterial* _defaultMaterial = nullptr;                  ///< DefaultMaterial(), in the document
+	maxon::Bool _defaultTried = false;
+	maxon::HashSet<maxon::String> _said;                               ///< the sentences of CrsBuildResult::leftOut, to say each once
 	maxon::Bool _hasWorld = false;
 	maxon::BaseArray<maxon::String> _unknownKinds;
 };

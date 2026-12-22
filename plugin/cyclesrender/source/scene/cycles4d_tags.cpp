@@ -3,6 +3,7 @@
 // field), then the object tag.
 
 #include "c4d.h"
+#include "ocamera.h"
 
 #include "camera_export.h"
 #include "cycles4d_ids.h"
@@ -34,9 +35,13 @@ void ReadCycles4DDepthOfField(const cinema::BaseObject* camera, CameraValues& va
 	const maxon::Float64 size = GetFloatParameter(tag, CYCLES4D_CAMERATAG_SIZE, 0.0);
 	if (size <= 0.0)
 		return;
+	// Redshift's or Octane's depth of field read before is replaced, and what it named with it.
+	values.notes &= ~(CAMERANOTE::BOKEH_IMAGE | CAMERANOTE::BOKEH_ABERRATION | CAMERANOTE::BOKEH_AUTO_FOCUS | CAMERANOTE::BOKEH_BLADES |
+		CAMERANOTE::BOKEH_POWER | CAMERANOTE::OCTANE_ROUNDNESS | CAMERANOTE::OCTANE_EDGE | CAMERANOTE::OCTANE_SIDES);
 	values.dof = CAMERADOF::ON;
 	values.autoFocus = false;
-	// The focus stays the camera's own (CameraValues::Read set it): Cycles 4D focuses there (measured at 200 and 400).
+	// The focus is the camera's own, as CameraValues::Read takes it: Cycles 4D focuses there (measured at 200 and 400).
+	values.focusDistance = GetFloatParameter(camera, CAMERAOBJECT_TARGETDISTANCE, 2000.0);
 	if (GetIntParameter(tag, CYCLES4D_CAMERATAG_APERTURE, 0) == 1)
 		values.fStop = size;
 	else

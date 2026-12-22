@@ -16,6 +16,9 @@ namespace cyclesrender
 static const maxon::Int32 QUAD_ORDER[4] = { 0, 3, 2, 1 };
 static const maxon::Int32 TRIANGLE_ORDER[3] = { 0, 2, 1 };
 
+// Blender keeps at most this many UV maps in a mesh (its MAX_MTFACE); one more fails the whole request.
+static const maxon::Int UV_MAPS_MAXIMUM = 8;
+
 static inline const maxon::Int32* CornerOrder(const cinema::CPolygon& polygon, maxon::Int32& count)
 {
 	if (polygon.IsTriangle())
@@ -125,6 +128,15 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 	maxon::BaseArray<NamedBlob> floatMaps;
 	maxon::BaseArray<NamedBlob> colorMaps;
 	maxon::Int renderUv = NOTOK;
+	maxon::Int uvSetsLeftOut = 0;
+	// A tag that cannot be sent is named: what reads it (a texture, a Vertex Map shader, an attribute) misses it.
+	const auto warnTag = [&writer, op](const maxon::Char* kind, const maxon::String& tagName, const maxon::Char* why)
+	{
+		writer.Warn(FormatString("Object \"@\": its @ tag \"@\" is not sent to Blender: @.", op->GetName(), maxon::String(kind), tagName, maxon::String(why)));
+	};
+	static const maxon::Char* const WRONG_COUNT = "it has no data, or not for as many points or polygons as the object has";
+	static const maxon::Char* const NO_NAME = "it has no name, and materials find it by its name";
+	static const maxon::Char* const NAME_TAKEN = "another tag of the object has the same name";
 	for (const cinema::BaseTag* tag = op->GetFirstTag(); tag; tag = tag->GetNext())
 	{
 		maxon::String name = tag->GetName();
@@ -132,8 +144,19 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 		{
 			// Cinema 4D's V runs down from the top of the image, Blender's up from the bottom.
 			const cinema::UVWTag* const uvwTag = static_cast<const cinema::UVWTag*>(tag);
-			if (uvwTag->GetDataCount() != polygonCount)
+			cinema::ConstUVWHandle handle = uvwTag->GetDataAddressR();
+			if (!handle || uvwTag->GetDataCount() != polygonCount)
+			{
+				warnTag("UVW", name, WRONG_COUNT);
 				continue;
+			}
+			// The last place is kept for the set the textures use, while that is still to come.
+			const maxon::Bool renderToCome = materials.renderUv && materials.renderUv != uvwTag && renderUv == NOTOK;
+			if (uvSets.GetCount() >= UV_MAPS_MAXIMUM - (renderToCome ? 1 : 0))
+			{
+				++uvSetsLeftOut;
+				continue;
+			}
 			// Several UVW tags usually carry the same name; each still becomes a set of its own.
 			if (name.IsEmpty())
 				name = "UVW"_s;
@@ -144,7 +167,6 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 			NamedBlob entry;
 			entry.name = name;
 			maxon::Float32* const outUvs = writer.AllocFloats(cornerCount * 2, entry.blob) iferr_return;
-			cinema::ConstUVWHandle handle = uvwTag->GetDataAddressR();
 			corner = 0;
 			for (maxon::Int32 i = 0; i < polygonCount; ++i)
 			{
@@ -169,8 +191,12 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 			// two tags with one name the first is the one found.
 			const cinema::VertexMapTag* const mapTag = static_cast<const cinema::VertexMapTag*>(tag);
 			const maxon::Float32* const weights = mapTag->GetDataAddressR();
-			if (!weights || mapTag->GetDataCount() != pointCount || name.IsEmpty() || !IsNameFree(name, uvSets, floatMaps, colorMaps))
+			const maxon::Bool counts = weights && mapTag->GetDataCount() == pointCount;
+			if (!counts || name.IsEmpty() || !IsNameFree(name, uvSets, floatMaps, colorMaps))
+			{
+				warnTag("Vertex Map", name, !counts ? WRONG_COUNT : name.IsEmpty() ? NO_NAME : NAME_TAKEN);
 				continue;
+			}
 			NamedBlob entry;
 			entry.name = name;
 			maxon::Float32* const out = writer.AllocFloats(pointCount, entry.blob) iferr_return;
@@ -182,8 +208,12 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 			const cinema::VertexColorTag* const colorTag = static_cast<const cinema::VertexColorTag*>(tag);
 			cinema::ConstVertexColorHandle handle = colorTag->GetDataAddressR();
 			const maxon::Bool perPoint = colorTag->IsPerPointColor();
-			if (!handle || colorTag->GetDataCount() != (perPoint ? pointCount : polygonCount) || name.IsEmpty() || !IsNameFree(name, uvSets, floatMaps, colorMaps))
+			const maxon::Bool counts = handle && colorTag->GetDataCount() == (perPoint ? pointCount : polygonCount);
+			if (!counts || name.IsEmpty() || !IsNameFree(name, uvSets, floatMaps, colorMaps))
+			{
+				warnTag("Vertex Color", name, !counts ? WRONG_COUNT : name.IsEmpty() ? NO_NAME : NAME_TAKEN);
 				continue;
+			}
 			NamedBlob entry;
 			entry.name = name;
 			entry.perCorner = !perPoint;
@@ -223,6 +253,11 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 			colorMaps.Append(std::move(entry)) iferr_return;
 		}
 	}
+	if (uvSetsLeftOut > 0)
+	{
+		writer.Warn(FormatString("Object \"@\": it has more UVW tags than the @ UV maps a mesh can have in Blender; @ of them are left out (not the one its textures use).",
+			op->GetName(), UV_MAPS_MAXIMUM, uvSetsLeftOut));
+	}
 
 	{
 		JsonWriter& json = writer.BeginItem("mesh", meshId);
@@ -251,15 +286,17 @@ maxon::Result<maxon::Bool> ExportMesh(SceneWriter& writer, const Coords& coords,
 	// Shading normals, one per face corner
 	maxon::Int normalsBlob = NOTOK;
 	const cinema::NormalTag* const normalTag = static_cast<const cinema::NormalTag*>(op->GetTag(Tnormal));
-	if (normalTag && normalTag->GetDataCount() == polygonCount)
+	const cinema::ConstNormalHandle normalData = normalTag && normalTag->GetDataCount() == polygonCount ? normalTag->GetDataAddressR() : nullptr;
+	if (normalTag && !normalData)
+		warnTag("Normal", normalTag->GetName(), "it has no data, or not for as many polygons as the object has; the Phong tag's normals are used");
+	if (normalData)
 	{
 		maxon::Float32* const outNormals = writer.AllocFloats(cornerCount * 3, normalsBlob) iferr_return;
-		cinema::ConstNormalHandle handle = normalTag->GetDataAddressR();
 		corner = 0;
 		for (maxon::Int32 i = 0; i < polygonCount; ++i)
 		{
 			cinema::NormalStruct normals;
-			cinema::NormalTag::Get(handle, i, normals);
+			cinema::NormalTag::Get(normalData, i, normals);
 			const cinema::Vector* const perCorner[4] = { &normals.a, &normals.b, &normals.c, &normals.d };
 			maxon::Int32 count = 0;
 			const maxon::Int32* const order = CornerOrder(polygons[i], count);
@@ -327,7 +364,7 @@ static maxon::UInt64 HashVariableTag(const cinema::VariableTag* tag, MESHHASH ho
 	return hash;
 }
 
-// HashMeshSource(), with the arrays read as @p how says.
+// The arrays and tags of HashMeshContent(), the arrays read as @p how says.
 static maxon::UInt64 HashSource(const cinema::PolygonObject* op, MESHHASH how)
 {
 	const maxon::Int32 pointCount = op->GetPointCount();
@@ -392,12 +429,7 @@ static maxon::UInt64 HashSource(const cinema::PolygonObject* op, MESHHASH how)
 	return hash;
 }
 
-maxon::UInt64 HashMeshSource(const cinema::PolygonObject* op)
-{
-	return HashSource(op, MESHHASH::BYTES);
-}
-
-// A selection by its ranges, as HashMeshSource hashes the polygon selections.
+// A selection by its ranges, as HashSource hashes the polygon selections.
 static maxon::UInt64 HashSelection(const cinema::BaseSelect* selection, maxon::Int32 maxElements, maxon::UInt64 hash)
 {
 	hash = hash * 31 + maxon::UInt64(selection ? selection->GetCount() : -1);

@@ -66,6 +66,7 @@ enum
 	CYCLESLIGHTTAG_SIZE_Y = 1012,
 	CYCLESLIGHTTAG_SPOT_SIZE = 1013,
 	CYCLESLIGHTTAG_SPOT_BLEND = 1014,
+	// (1015 is not free: the object's Show Cone, which InitLightSettings() stores in a tag too.)
 	CYCLESLIGHTTAG_SPREAD = 1016,
 
 	// Settings (Cycles)

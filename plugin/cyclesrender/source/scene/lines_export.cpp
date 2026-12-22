@@ -59,9 +59,9 @@ maxon::UInt64 LineArtValues::Hash() const
 {
 	const maxon::Float64 numbers[] = { color.x, color.y, color.z, opacity, usePixels ? pixels : -width, creaseAngle,
 		maxon::Float64(contour) + 2.0 * crease + 4.0 * intersection + 8.0 * material + 16.0 * custom, maxon::Float64(hidden) };
-	maxon::UInt64 hash = HashBytes(reinterpret_cast<const maxon::Char*>(numbers), sizeof(numbers), 0x6C696E6573ull);
+	maxon::UInt64 hash = HashBytes(reinterpret_cast<const maxon::Char*>(numbers), SIZEOF(numbers), 0x6C696E6573ull);
 	const maxon::UInt64 cameraKey = camera ? camera->GetGUID() : 0;
-	return HashBytes(reinterpret_cast<const maxon::Char*>(&cameraKey), sizeof(cameraKey), hash);
+	return HashBytes(reinterpret_cast<const maxon::Char*>(&cameraKey), SIZEOF(cameraKey), hash);
 }
 
 maxon::Result<void> ExportLines(SceneWriter& writer, const Coords& coords, const DocumentColors& colors, const maxon::String& id,

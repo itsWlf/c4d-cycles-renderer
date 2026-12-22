@@ -30,7 +30,7 @@ static const maxon::Float64 VORONOI_FREQUENCY = 8.3, CIRCULAR_FREQUENCY = 9.5, C
 static const maxon::Float64 MARBLE_FREQUENCY = 10.0;
 // How far the marble's turbulence moves its bands' phase per unit of variance (radians per unit of turbulence), fitted.
 static const maxon::Float64 MARBLE_TURBULENCE = 10.0;
-// Manual octave sums stop here (an octave of omega 0.5 to the 8th weighs 0.4 %).
+// Manual octave sums stop here (an octave of omega 0.5 to the 8th weighs 0.4 %, of a higher omega more: said in the console).
 static const maxon::Int MAX_OCTAVES = 8;
 
 // Octane's Noise contrast as the S-curve of SCurve: k at contrast c, fitted to the transfer of every pixel of a noise (contrast
@@ -152,6 +152,8 @@ maxon::Result<OctaneValue> OctaneShaders::OctaveSum(maxon::Int32 kind, const Nod
 	// Octane's octaves are a sum weighted by omega^i at twice the frequency each, divided by the weights' sum (measured: one octave of
 	// turbulence spreads 0.208, two 0.155, three 0.137, as computed for independent octaves; the mean stays 0.195).
 	const maxon::Int count = maxon::ClampValue(octaves, maxon::Int(1), MAX_OCTAVES);
+	if (octaves > MAX_OCTAVES)
+		NotTranslated(FormatString("a noise of @ octaves is translated with its first @; the finest detail is left out.", octaves, MAX_OCTAVES));
 	OctaneValue sum;
 	maxon::Float64 weight = 1.0;
 	maxon::Float64 total = 0.0;
@@ -204,7 +206,7 @@ maxon::Result<OctaneValue> OctaneShaders::NoiseOutput(const OctaneValue& value, 
 	}
 	if (!power.IsConstant() || power.value != cinema::Vector(1.0))
 	{
-		if (power.IsConstant())
+		if (power.IsConstant() && power.value.x == power.value.y && power.value.y == power.value.z)
 		{
 			result = ScalarMath("MULTIPLY", result, OctaneValue::Of(power.value.x)) iferr_return;
 		}
@@ -486,13 +488,9 @@ maxon::Result<OctaneValue> OctaneShaders::SineWave(cinema::BaseShader* shader, c
 	const NodeOutput u = first.out;
 	const OctaneValue offset = Pin(shader, SINEWAVE_OFFSET, walk, cinema::Vector(0.0)) iferr_return;
 	OctaneValue phase = OctaneValue::Of(u);
-	if (!offset.IsConstant() || offset.value.x != 0.0)
+	if (!offset.IsConstant() || offset.value != cinema::Vector(0.0))
 	{
-		OctaneValue gray = offset;
-		if (!offset.IsConstant())
-		{
-			gray = Dot(offset, Luminance()) iferr_return;
-		}
+		const OctaneValue gray = Dot(offset, Luminance()) iferr_return;
 		phase = ScalarMath("ADD", phase, gray) iferr_return;
 	}
 	if (type == 0)

@@ -40,14 +40,14 @@ static maxon::String DevicesStatus()
 	if (settings.type == DEVICETYPE::AUTOMATIC)
 	{
 		const DEVICETYPE resolved = ResolveDeviceType(settings);
-		text += resolved == DEVICETYPE::NONE ? " No GPU: the CPU renders."_s : FormatString(" Automatic: @.", DeviceTypeName(resolved));
+		text += resolved == DEVICETYPE::NONE ? " No GPU: the CPU renders."_s : FormatString(" Automatic: @.", BackendLabel(DeviceTypeName(resolved)));
 	}
 	else if (settings.type != DEVICETYPE::NONE)
 	{
 		iferr (const maxon::BaseArray<CyclesDevice> shown = DevicesOfType(settings, settings.type))
 			return text;
 		if (shown.IsEmpty())
-			text += FormatString(" No @ device: Automatic is used.", DeviceTypeName(settings.type));
+			text += FormatString(" No @ device: Automatic is used.", BackendLabel(DeviceTypeName(settings.type)));
 	}
 	return text;
 }
@@ -82,7 +82,7 @@ public:
 		for (maxon::Int i = 0; i < shown.GetCount() && PREF_CYCLES_DEVICE_FIRST + i <= PREF_CYCLES_DEVICE_LAST; ++i)
 		{
 			cinema::BaseContainer parameter = cinema::GetCustomDataTypeDefault(cinema::DTYPE_BOOL);
-			const maxon::String name = shown[i].type == "CPU"_s ? shown[i].name : FormatString("@ (@)", shown[i].name, shown[i].type);
+			const maxon::String name = shown[i].type == "CPU"_s ? shown[i].name : FormatString("@ (@)", shown[i].name, BackendLabel(shown[i].type));
 			parameter.SetString(cinema::DESC_NAME, name);
 			parameter.SetString(cinema::DESC_SHORT_NAME, name);
 			parameter.SetInt32(cinema::DESC_ANIMATE, cinema::DESC_ANIMATE_OFF);
@@ -294,8 +294,11 @@ public:
 			if (command->_descId[0].id == PREF_CYCLES_FIND_DEVICES)
 			{
 				// Asks a Blender in the background (about 2 s on the main thread: a button press).
-				iferr (FindDevices())
-					cinema::MessageDialog(FormatString("Cycles Render could not ask Blender for its devices: @", err.GetMessage()));
+				cinema::StatusSetText("Cycles Render: asking Blender for its devices..."_s);
+				const maxon::Result<maxon::String> found = FindDevices();
+				cinema::StatusClear();
+				if (found == maxon::FAILED)
+					cinema::MessageDialog(FormatString("Cycles Render could not ask Blender for its devices: @", found.GetError().GetMessage()));
 				cinema::GeUpdateUI();
 				return true;
 			}

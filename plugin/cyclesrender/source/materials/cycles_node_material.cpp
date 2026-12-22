@@ -16,6 +16,7 @@
 
 #include "../nodespace/cycles_nodes.h"
 #include "../session/blender_install.h"
+#include "../session/json_writer.h"
 #include "../sdk_compat.h"
 #include "cycles_curves.h"
 #include "cycles_node_material.h"
@@ -123,8 +124,8 @@ static maxon::Result<maxon::Bool> IsReroute(const maxon::GraphNode& node)
 // keep their ids, and GetInnerNodes of the graph's root yields them too, with paths like "group/node";
 // docs/reference/c4d-sdk.md, "Node space"). Nothing of Blender's graph stands for it: its inner nodes are
 // written as if they stood in the graph, and the wires across its border are followed (ThroughBorders).
-// A group may hold no node at all and only pass its inputs to its outputs (measured in 0.3.0 in a Redshift scene of
-// the maintainer's: five of seven groups there): a node without an asset id counts as a group too.
+// A group may hold no node at all and only pass its inputs to its outputs (measured in a production scene of Redshift
+// materials: five of its seven groups): a node without an asset id counts as a group too.
 static maxon::Result<maxon::Bool> IsGroup(const maxon::GraphNode& node)
 {
 	iferr_scope;
@@ -219,20 +220,20 @@ static maxon::Result<maxon::String> PropertyJson(const maxon::GraphNode& port, c
 		case 'f':
 		{
 			const maxon::Float value = port.GetEffectivePortValue<maxon::Float>().GetValueOr(maxon::Float(property.number)) iferr_return;
-			return maxon::String::FloatToString(value, -1, 6);
+			return JsonNumber(value);
 		}
 		case 'c':
 		{
 			const maxon::Vector fallback = GetCyclesPropertyVector(property);
 			const maxon::Color value = port.GetEffectivePortValue<maxon::Color>().GetValueOr(maxon::Color(fallback.x, fallback.y, fallback.z)) iferr_return;
-			return FormatString("[@, @, @]", maxon::String::FloatToString(value.r, -1, 6), maxon::String::FloatToString(value.g, -1, 6),
-				maxon::String::FloatToString(value.b, -1, 6));
+			return FormatString("[@, @, @]", JsonNumber(value.r), JsonNumber(value.g),
+				JsonNumber(value.b));
 		}
 		case 'v':
 		{
 			const maxon::Vector value = port.GetEffectivePortValue<maxon::Vector>().GetValueOr(GetCyclesPropertyVector(property)) iferr_return;
-			return FormatString("[@, @, @]", maxon::String::FloatToString(value.x, -1, 6), maxon::String::FloatToString(value.y, -1, 6),
-				maxon::String::FloatToString(value.z, -1, 6));
+			return FormatString("[@, @, @]", JsonNumber(value.x), JsonNumber(value.y),
+				JsonNumber(value.z));
 		}
 		default:
 		{
@@ -251,13 +252,13 @@ static maxon::String DefaultPropertyJson(const CyclesProperty& property)
 		case 'e': return "\""_s + maxon::String(property.text) + "\""_s;
 		case 'b': return property.number != 0.0 ? "true"_s : "false"_s;
 		case 'i': return maxon::String::IntToString(maxon::Int(property.number));
-		case 'f': return maxon::String::FloatToString(maxon::Float(property.number), -1, 6);
+		case 'f': return JsonNumber(maxon::Float(property.number));
 		case 'c':
 		case 'v':
 		{
 			const maxon::Vector value = GetCyclesPropertyVector(property);
-			return FormatString("[@, @, @]", maxon::String::FloatToString(value.x, -1, 6), maxon::String::FloatToString(value.y, -1, 6),
-				maxon::String::FloatToString(value.z, -1, 6));
+			return FormatString("[@, @, @]", JsonNumber(value.x), JsonNumber(value.y),
+				JsonNumber(value.z));
 		}
 		default: return "\""_s + maxon::String(property.text) + "\""_s;
 	}
@@ -376,9 +377,9 @@ static maxon::Result<maxon::String> ColorRampJson(const maxon::GraphNode& inputs
 	for (maxon::Int i = 0; i < count; ++i)
 	{
 		const Stop& stop = stops[i];
-		json += FormatString("@[@, @, @, @, @]", i > 0 ? ", "_s : ""_s, maxon::String::FloatToString(stop.position, -1, 6),
-			maxon::String::FloatToString(stop.color.r, -1, 6), maxon::String::FloatToString(stop.color.g, -1, 6),
-			maxon::String::FloatToString(stop.color.b, -1, 6), maxon::String::FloatToString(stop.alpha, -1, 6));
+		json += FormatString("@[@, @, @, @, @]", i > 0 ? ", "_s : ""_s, JsonNumber(stop.position),
+			JsonNumber(stop.color.r), JsonNumber(stop.color.g),
+			JsonNumber(stop.color.b), JsonNumber(stop.alpha));
 	}
 	return json + "]}"_s;
 }
@@ -683,11 +684,38 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 			{
 				surface = source(surfacePort) iferr_return;
 				surfaceDropped = versionDropped;
+				if (!surface.IsValid() && !surfaceDropped)
+				{
+					// Something is wired in that is no Cycles node: named where the nodes were collected, so not also
+					// "nothing is wired".
+					const maxon::GraphNode wired = WiredOutput(surfacePort) iferr_return;
+					const maxon::GraphNode from = ThroughBorders(wired) iferr_return;
+					surfaceDropped = from.IsValid();
+				}
 			}
 			const maxon::GraphNode displacementPort = inputs.FindChild(maxon::Id("in.displacement")) iferr_return;
 			if (displacementPort.IsValid())
 			{
 				displacement = source(displacementPort) iferr_return;
+			}
+			// The Thickness input, which Eevee alone reads: the bridge is sent no such link.
+			if (exporter.IsEevee())
+			{
+				for (maxon::Int i = 0; i < definition.inputCount; ++i)
+				{
+					if (maxon::CString(definition.inputs[i].port) != "in.thickness"_cs)
+						continue;
+					const maxon::GraphNode thicknessPort = inputs.FindChild(maxon::Id("in.thickness")) iferr_return;
+					if (!thicknessPort.IsValid())
+						continue;
+					const maxon::GraphNode wired = WiredOutput(thicknessPort) iferr_return;
+					const maxon::Bool atDefault = SocketAtDefault(thicknessPort, definition.inputs[i]) iferr_return;
+					if (wired.IsValid() || !atDefault)
+					{
+						exporter.Warn(FormatString("Material \"@\": the Thickness input of the Material Output is not translated; Eevee renders the material with "
+							"the thickness it works out itself.", materialName));
+					}
+				}
 			}
 			// Blender's settings of the material itself are settings of this node here.
 			for (maxon::Int i = 0; i < definition.propertyCount; ++i)
