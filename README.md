@@ -4,16 +4,16 @@ Render your Cinema 4D scene with Blender's **Cycles** and **Eevee**. The plugin 
 
 ![The example scene rendered with Cycles Render](examples/cycles_render_examples.png)
 
-> **Pre-release (version 0.4.0), Windows only.** Final frames and the live render window work. Some features are approximate and a few are missing: see [docs/roadmap.md](docs/roadmap.md).
+> **Pre-release (version 0.5.0), Windows only.** Final frames and the live render window work. Some features are approximate and a few are missing: see [docs/roadmap.md](docs/roadmap.md).
 
 ## What it does
 
-- **A renderer in the Render Settings:** stills and animations with Cycles or Eevee, render passes, motion blur, denoising.
+- **Adds a new renderer in the Render Settings:** Render stills and animations with Cycles or Eevee.
 - **A live render window (IPR)** that follows the scene while you work, with Cinema 4D's navigation keys in its picture.
-- **Your scene as it is:** meshes, instances and Cloners, deformers, cameras, lights, skies, volumes, hair and particles.
-- **Scenes made for Redshift, OctaneRender, X-Particles and Cycles 4D** are read as those renderers render them. None of them needs to be installed.
+- **Scene translation to render with Blender:** meshes, instances and Cloners, deformers, cameras, lights, skies, volumes, hair and particles.
+- **Render scenes made for Redshift and OctaneRender with X-Particles support**
 - **Materials:** Cinema 4D's classic and node materials, Redshift and Octane materials are translated. A "Cycles" node space gives you Blender's shader nodes in the Node Editor, and commands convert materials between the renderers.
-- **Objects and tags of its own:** Cycles Light, Environment, Fog, Scatter, Proxy and Splat (Gaussian splats), and tags for cameras, lights and objects with Blender's settings.
+- **New objects and tags:** Cycles Light, Environment, Fog, Scatter, Proxy and Splat (Gaussian splats), and tags for cameras, lights and objects with Blender's settings.
 - **Blender files both ways:** export the scene as a .blend, or open a scene exported from Blender.
 
 Whatever cannot be translated is named in Cinema 4D's console, never dropped silently. The full list is in [docs/features.md](docs/features.md).
@@ -24,10 +24,10 @@ Whatever cannot be translated is named in Cinema 4D's console, never dropped sil
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit.
-- Cinema 4D 2024, 2025, 2026 or 2027, at the latest update of its year. (2025 is the least tested.)
+- Windows 10 or 11, 64-bit. (not tested on Mac)
+- Cinema 4D 2024, 2025, 2026 or 2027, at the latest update of its year. 
 - Blender 5.0 to 5.3, installed normally. It is free: <https://www.blender.org/download/>.
-- A graphics card that Cycles supports is recommended; the CPU works too.
+- A graphics card that Cycles supports is recommended; CPU rendering works too.
 
 ## Install
 
