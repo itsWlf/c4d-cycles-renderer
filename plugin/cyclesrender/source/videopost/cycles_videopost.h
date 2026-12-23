@@ -70,6 +70,10 @@ private:
 	/// Renders the current frame of vps->doc in Blender and writes it into @p rgba.
 	maxon::Result<void> RenderFrame(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba);
 
+	/// Writes RGBA float pixels, top row first, as the frame's picture into @p rgba: with the colours Cinema 4D expects there.
+	maxon::Result<void> WritePicture(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba,
+		const maxon::Block<const maxon::Char>& pixels);
+
 	/// Starts Blender for this render job and sends the render settings.
 	maxon::Result<void> OpenSession(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps);
 

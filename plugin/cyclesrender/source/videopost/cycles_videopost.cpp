@@ -28,6 +28,7 @@
 #include "../sdk_compat.h"
 #include "cycles_videopost.h"
 #include "file_output.h"
+#include "looks_pass.h"
 #include "output_settings.h"
 #include "render_settings_map.h"
 
@@ -160,7 +161,7 @@ static OUTPUTCOLORS GetOutputColors(const cinema::BaseDocument* doc, const cinem
 
 // Writes RGBA float pixels, top row first, into one of Cinema 4D's buffers.
 // @param[in] converter  For OUTPUTCOLORS::VIEW: the document's OCIO converter.
-static maxon::Result<void> FillBuffer(cinema::VPBuffer* buffer, const Blob& pixels, maxon::Int32 width, maxon::Int32 height,
+static maxon::Result<void> FillBuffer(cinema::VPBuffer* buffer, const maxon::Block<const maxon::Char>& pixels, maxon::Int32 width, maxon::Int32 height,
 	OUTPUTCOLORS colors = OUTPUTCOLORS::RENDER_SPACE, cinema::OcioConverter* converter = nullptr)
 {
 	iferr_scope;
@@ -522,6 +523,71 @@ maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSetti
 	return maxon::OK;
 }
 
+maxon::Result<void> CyclesVideoPost::WritePicture(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba, const maxon::Block<const maxon::Char>& pixels)
+{
+	iferr_scope;
+
+	const maxon::Int32 width = rgba->GetBw();
+	const maxon::Int32 height = rgba->GetBh();
+	const cinema::BaseContainer renderData = vps->render->GetRenderData();
+	// The rows run top to bottom, like Cinema 4D's buffer.
+	// Only the picture itself is converted; the passes stay as rendered. With "Basic" colour
+	// management that is what the Standard renderer's own layers hold too: linear values with
+	// Linear Workflow (measured: Multi-Pass on makes even its picture linear), the sRGB numbers
+	// calculated with without it.
+	const OUTPUTCOLORS colors = GetOutputColors(vps->doc, renderData);
+	cinema::OcioConverter* converter = nullptr;
+	finally
+	{
+		if (converter)
+			DeleteObj(converter);
+	};
+	if (colors == OUTPUTCOLORS::VIEW)
+	{
+		iferr (converter = InitOcioConverter(vps->doc, nullptr))
+		{
+			converter = nullptr;
+			maxon::BaseArray<maxon::String> problems;
+			problems.Append(FormatString("The document's view transform could not be prepared, so the picture is written without it and looks different from "
+				"the document's view: @", err.GetMessage())) iferr_ignore("A lost warning is not worth failing the render.");
+			Report(problems);
+		}
+	}
+	// Redshift's view in a Basic document set up for Redshift (redshift_view.h): the picture's linear values become
+	// the view's display values sRGB-decoded, which then go into the buffer as any Basic picture's linear values do
+	// (with the curve while Multi-Pass is off: the display value itself, as Redshift writes it then).
+	Blob viewed;
+	const RedshiftViewChoice viewChoice = GetRedshiftView(vps->doc, settings);
+	if (viewChoice.acts)
+	{
+		maxon::String line = RedshiftView::Announcement(viewChoice);
+		iferr (_redshiftView.Prepare(viewChoice))
+			line = err.GetMessage();
+		maxon::BaseArray<maxon::String> said;
+		said.Append(line) iferr_ignore("A lost warning is not worth failing the render.");
+		Report(said);
+		const maxon::Int pixelCount = maxon::Int(width) * height;
+		if (_redshiftView.IsReady() && pixels.GetCount() == pixelCount * 4 * SIZEOF(maxon::Float32))
+		{
+			viewed.CopyFrom(pixels) iferr_return;
+			maxon::Float32* const values = reinterpret_cast<maxon::Float32*>(viewed.GetFirst());
+			maxon::BaseArray<cinema::Vector32> rgb;
+			rgb.Resize(pixelCount, maxon::COLLECTION_RESIZE_FLAGS::POD_UNINITIALIZED) iferr_return;
+			for (maxon::Int i = 0; i < pixelCount; ++i)
+				rgb[i] = cinema::Vector32(values[i * 4], values[i * 4 + 1], values[i * 4 + 2]);
+			_redshiftView.Apply(rgb.GetFirst(), pixelCount);
+			for (maxon::Int i = 0; i < pixelCount; ++i)
+			{
+				values[i * 4] = rgb[i].x;
+				values[i * 4 + 1] = rgb[i].y;
+				values[i * 4 + 2] = rgb[i].z;
+			}
+		}
+	}
+	FillBuffer(rgba, viewed.IsEmpty() ? pixels : maxon::Block<const maxon::Char>(viewed.GetFirst(), viewed.GetCount()), width, height, colors, converter) iferr_return;
+	return maxon::OK;
+}
+
 maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba)
 {
 	iferr_scope;
@@ -632,62 +698,7 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 	if (blobIndex < 0 || blobIndex >= reply.blobs.GetCount())
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, "Blender's reply holds no pixels."_s);
 
-	// The reply's rows run top to bottom, like Cinema 4D's buffer.
-	// Only the picture itself is converted; the passes stay as rendered. With "Basic" colour
-	// management that is what the Standard renderer's own layers hold too: linear values with
-	// Linear Workflow (measured: Multi-Pass on makes even its picture linear), the sRGB numbers
-	// calculated with without it.
-	const OUTPUTCOLORS colors = GetOutputColors(vps->doc, renderData);
-	cinema::OcioConverter* converter = nullptr;
-	finally
-	{
-		if (converter)
-			DeleteObj(converter);
-	};
-	if (colors == OUTPUTCOLORS::VIEW)
-	{
-		iferr (converter = InitOcioConverter(vps->doc, nullptr))
-		{
-			converter = nullptr;
-			maxon::BaseArray<maxon::String> problems;
-			problems.Append(FormatString("The document's view transform could not be prepared, so the picture is written without it and looks different from "
-				"the document's view: @", err.GetMessage())) iferr_ignore("A lost warning is not worth failing the render.");
-			Report(problems);
-		}
-	}
-	// Redshift's view in a Basic document set up for Redshift (redshift_view.h): the picture's linear values become
-	// the view's display values sRGB-decoded, which then go into the buffer as any Basic picture's linear values do
-	// (with the curve while Multi-Pass is off: the display value itself, as Redshift writes it then).
-	Blob viewed;
-	const RedshiftViewChoice viewChoice = GetRedshiftView(vps->doc, settings);
-	if (viewChoice.acts)
-	{
-		maxon::String line = RedshiftView::Announcement(viewChoice);
-		iferr (_redshiftView.Prepare(viewChoice))
-			line = err.GetMessage();
-		maxon::BaseArray<maxon::String> said;
-		said.Append(line) iferr_ignore("A lost warning is not worth failing the render.");
-		Report(said);
-		const Blob& source = reply.blobs[blobIndex];
-		const maxon::Int pixelCount = maxon::Int(width) * height;
-		if (_redshiftView.IsReady() && source.GetCount() == pixelCount * 4 * SIZEOF(maxon::Float32))
-		{
-			viewed.CopyFrom(source) iferr_return;
-			maxon::Float32* const values = reinterpret_cast<maxon::Float32*>(viewed.GetFirst());
-			maxon::BaseArray<cinema::Vector32> rgb;
-			rgb.Resize(pixelCount, maxon::COLLECTION_RESIZE_FLAGS::POD_UNINITIALIZED) iferr_return;
-			for (maxon::Int i = 0; i < pixelCount; ++i)
-				rgb[i] = cinema::Vector32(values[i * 4], values[i * 4 + 1], values[i * 4 + 2]);
-			_redshiftView.Apply(rgb.GetFirst(), pixelCount);
-			for (maxon::Int i = 0; i < pixelCount; ++i)
-			{
-				values[i * 4] = rgb[i].x;
-				values[i * 4 + 1] = rgb[i].y;
-				values[i * 4 + 2] = rgb[i].z;
-			}
-		}
-	}
-	FillBuffer(rgba, viewed.IsEmpty() ? reply.blobs[blobIndex] : viewed, width, height, colors, converter) iferr_return;
+	WritePicture(settings, vps, rgba, reply.blobs[blobIndex]) iferr_return;
 
 	// The passes follow the picture, one blob each, in the order of the reply's list.
 	const maxon::BaseArray<maxon::String> delivered = GetJsonStrings(reply.header, "passes"_s);
@@ -756,6 +767,15 @@ cinema::RENDERRESULT CyclesVideoPost::Execute(cinema::BaseVideoPost* node, cinem
 
 	if (!rgba)
 		return cinema::RENDERRESULT::FAILED;
+
+	// The picture is there already: the IPR's, which gets its look from the effects after this one (looks_pass.h).
+	if (const maxon::BaseArray<maxon::Float32>* const picture = GetPictureOfPass(node->GetDataInstanceRef()))
+	{
+		const maxon::Block<const maxon::Char> pixels(reinterpret_cast<const maxon::Char*>(picture->GetFirst()), picture->GetCount() * SIZEOF(maxon::Float32));
+		iferr (WritePicture(node->GetDataInstanceRef(), vps, rgba, pixels))
+			return cinema::RENDERRESULT::FAILED;
+		return cinema::RENDERRESULT::OK;
+	}
 
 	// No Blender that can be started: said in the words that name where to choose one,
 	// without the place in the source that a failure further on is printed with.

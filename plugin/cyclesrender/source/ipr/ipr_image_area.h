@@ -76,6 +76,13 @@ private:
 	maxon::String _reportedView;							///< the view's key last written to the console
 };
 
+/// The camera's picture of @p cameraAspect (0: all of it) inside a frame of @p width x @p height, in frame pixels: left, top, right,
+/// bottom (right and bottom exclusive).
+void GetCameraRect(maxon::Int32 width, maxon::Int32 height, maxon::Float64 cameraAspect, maxon::Int32& x0, maxon::Int32& y0, maxon::Int32& x1, maxon::Int32& y1);
+
+/// The colour settings of @p doc the display depends on, as one text: a different one is a different display.
+maxon::String GetDisplayKey(cinema::BaseDocument* doc);
+
 //----------------------------------------------------------------------------------------
 /// A float bitmap of the part [x0, x1) x [y0, y1) of @p frame, for the Picture Viewer and for
 /// saving; the caller owns it, null when the part is empty or outside. With OCIO it holds the
@@ -126,6 +133,8 @@ public:
 	void FollowColours(cinema::BaseDocument* doc);
 	/// The camera's picture inside the frame, in frame pixels: left, top, right, bottom (right and bottom exclusive).
 	void GetCameraRect(maxon::Int32& x0, maxon::Int32& y0, maxon::Int32& x1, maxon::Int32& y1) const;
+	/// The @p cameraAspect of the last SetFrame().
+	maxon::Float64 GetCameraAspect() const { return _cameraAspect; }
 	/// While framed, a picture smaller than the area is enlarged to fill it. For "Fit Window",
 	/// where the picture is about to be rendered again at the area's size.
 	void SetFill(maxon::Bool fill);

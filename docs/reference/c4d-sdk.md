@@ -2068,6 +2068,38 @@ A canvas written against a small data interface of the plugin's own lets the sec
 
 How other render engines built their editors is not known first-hand: Arnold's old editor and Redshift's old Shader Graph were XPresso-based by their own documentation; that Octane's is a `GeUserArea` is a forum user's remark.
 
+## Magic Bullet Looks (in progress: researched and first built 2026-12-23)
+
+How Cinema 4D's Magic Bullet Looks grades a render, and how the plugin puts the same look on the IPR's picture. **Magic Bullet Looks itself is not installed on the machine this was found on**: what follows marked [T] was measured in 2024.5.1 (`c4dpy` and the application) with a throw-away post effect of the same priority in its place, [S] stands in the SDK's headers, [D] in Maxon's help. No real look has been rendered yet.
+
+**What it is.** A static post effect (`VideoPostData`), id `VPMagicBulletLooks` 1054755 (`CF/c4d_videopostdata.h`), description `vpmagicbulletlooks`. It is in the render data of every new document, switched off (`BIT_VPDISABLED`) [T]. Cinema 4D brings only the connection (`corelibs/magicbulletlooks.module.xdl64`); the engine is a separate installation by the Maxon App since 2023.2 [D], a library the module loads (its name in the module's texts: `MBLooksUI_5_0.dll`). Without it a render with the effect switched on ends with `RENDERRESULT::OK`, the picture as without it, and no dialog [T: `c4dpy` with the Standard renderer and Cycles Render, the 8-bit pictures identical; the application with a Cycles Render frame and the IPR]. The IPR then says in the console that the effect left the picture as it is (this line was built after the runs, not seen).
+
+**What is stored.** Parameters: Mix `VP_MAGICBULLETLOOKS_STRENGTH` 10004, Save Preview 10009; the rest are buttons, texts and pictures [S]. In the container of a new effect are only those two [T]. The chosen look is no documented parameter: the plugin never reads it, it copies the whole effect (`GetClone`).
+
+**Order.** Post effects run by priority, the higher first, at every stage: Looks has `VPPRIORITY_MAGICBULLETLOOKS` -100 ("should be applied as the last post effect") [S], Cycles Render is registered with 0. Measured with the RGBA buffer read at every call [T]:
+
+| Effect at the close of `VIDEOPOSTCALL::RENDER` | Buffer it sees with Cycles Render | Reaches the output |
+|---|---|---|
+| priority -100 (Looks' own), and Watermark (-1000) | the finished picture | yes, the same grade as on a Standard render |
+| priority 100 | still empty; the plugin writes its picture over it afterwards | no |
+
+- So a look that Cinema 4D applies at the close of `RENDER` or later grades a final frame of Cycles Render with no change to the plugin. At the close of `INNER` the buffer is still empty with this renderer (the Standard renderer's is full there): an effect that works there would be lost. Which stage Looks uses is unknown until it is tried.
+- **Color Correction, Sharpen, Soft Filter and Median Filter do nothing on a Cycles Render frame** (picture identical to the one without, all four; each changes a Standard render) [T]. Registering the renderer with a priority above 600 would let them act; it would also change scenes that have one switched on.
+- What the buffer holds is what "Renderer (VideoPostData)" and "Colour management" say: the render space's values (not view transformed) for a Picture Viewer render of an OCIO document, values with the sRGB curve in a "Basic" one with Linear Workflow. With Multi-Pass on a "Basic" document's values are linear, and the effect reaches the picture as well [T]. The same for both renderers, so an effect gets the same kind of numbers from either.
+
+**Messages to the effect** [S]: `MSG_VIDEOPOST_APPLY` 1056195 (since R24) "to apply the Look on the image provided in the message data", `MSG_VIDEOPOST_CHECK_MBL` 1056197 (since 2023.2) for whether it is installed, `MSG_VIDEOPOST_OPENEDITOR` 1056194, `MSG_VIDEOPOST_SETPREVIEW` 1055287, `MSG_VIDEOPOST_UPDATE_WORKFLOW` 1056196; the same in the 2024 and 2025 SDKs. Neither header nor documentation says what type the message data has, so the plugin sends none of them. Asked of Maxon and answered, `APPLY` may be a shorter way than the one below. (`BASEDRAW_DATA_HQ_MAGICBULLETLOOKS` is the viewport's own switch.) `VPBUFFER_MAGICBULLETLOOKSRAW` 206 is the picture before the look, a Multi-Pass entry.
+
+**The IPR** (`videopost/looks_pass`, `ipr/ipr_looks`). A frame gets its look from a render of its own: a small document holds a clone of the effect, the document's colour settings (`BaseDocument::CopyLinearWorkflow`, `UpdateOcioColorSpaces`) and Cycles Render as the renderer, which writes the frame instead of rendering (`GetPictureOfPass`); `RenderDocument` on a thread then runs the effect as in a final frame. No Blender is involved. Measured in the application at 1920 x 1080 [T]:
+
+- The result equals the effect's arithmetic on the frame's own values: largest difference 0.000000 in an OCIO document, 0.000001 in a "Basic" one (there through the sRGB curve and back). Against a final frame of the scene with the same effect: means of blocks of 40 pixels within 0.0032, 0.0002 on average (noise).
+- One frame took 171 to 225 ms (seven frames, the machine shared with other renders; up to 4.9 s while they took every core), without Magic Bullet Looks' own time, on a thread of its own: the window's timer took at most 9 ms meanwhile. Frames that come faster are skipped, the newest counts.
+- Switching the effect on, six changes of its container and switching it off sent Blender nothing: the same frame, 1024 of 1024 samples before and after, one scene sent in all. Off, the picture is bit for bit the one before.
+- With "Fit Window" only the camera's picture gets the look, since a vignette belongs to it [T: 946 x 474, columns 51 to 893; inside the grade to 0.000000, outside untouched].
+
+**Not done:** a document that gets Redshift's view (the look would have to work on that view's display values; the console says so), the viewport IPR, render passes in the IPR (a final frame's passes have no look either).
+
+**Why not a LUT.** A .cube file holds a function of one pixel's colour: everything of a look that depends on the place or the neighbours is lost: of Looks' tools [D] Optical Diffusion, Star Filter, Chromatic Aberration, Lens Vignette, Lens Distortion, Edge Softness, Swing Tilt, Haze/Flare, Anamorphic Flare, Shutter Streak, Halation, Renoiser's grain, gradients and spot exposures. A way to export a LUT from Looks was not found in Maxon's help. Reading the look's file (.MBLook) would mean taking apart an undocumented format and rebuilding the tools.
+
 ## Unknown until tested
 
 - Progressive output into C4D's own interactive render region. (Both render: "Render Viewport" 12163 and the Interactive Render Region 430000021. For the region Cinema 4D hands over a document whose generators are not built: call `ExecutePasses` when `RENDERFLAGS::IRR` is set. Progressive refinement is not built.) The IPR's picture drawn into a view by the plugin itself is measured: "Drawing into a view (0.4.0, V1)".

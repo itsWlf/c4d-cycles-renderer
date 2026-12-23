@@ -78,15 +78,20 @@ void IprImageArea::NotifyParent(cinema::Int32 what)
 
 // --- frames ---------------------------------------------------------------------------------
 
+void GetCameraRect(maxon::Int32 width, maxon::Int32 height, maxon::Float64 cameraAspect, maxon::Int32& x0, maxon::Int32& y0, maxon::Int32& x1, maxon::Int32& y1)
+{
+	const CameraFraming framing = CameraFraming::Fit(width, height, cameraAspect);
+	const maxon::Int32 cameraWidth = maxon::ClampValue(maxon::Int32(framing.frameWidth + 0.5), 1, maxon::Max(maxon::Int32(1), width));
+	const maxon::Int32 cameraHeight = maxon::ClampValue(maxon::Int32(framing.frameHeight + 0.5), 1, maxon::Max(maxon::Int32(1), height));
+	x0 = (width - cameraWidth) / 2;
+	y0 = (height - cameraHeight) / 2;
+	x1 = x0 + cameraWidth;
+	y1 = y0 + cameraHeight;
+}
+
 void IprImageArea::GetCameraRect(maxon::Int32& x0, maxon::Int32& y0, maxon::Int32& x1, maxon::Int32& y1) const
 {
-	const CameraFraming framing = CameraFraming::Fit(_frame.width, _frame.height, _cameraAspect);
-	const maxon::Int32 width = maxon::ClampValue(maxon::Int32(framing.frameWidth + 0.5), 1, maxon::Max(maxon::Int32(1), _frame.width));
-	const maxon::Int32 height = maxon::ClampValue(maxon::Int32(framing.frameHeight + 0.5), 1, maxon::Max(maxon::Int32(1), _frame.height));
-	x0 = (_frame.width - width) / 2;
-	y0 = (_frame.height - height) / 2;
-	x1 = x0 + width;
-	y1 = y0 + height;
+	cyclesrender::GetCameraRect(_frame.width, _frame.height, _cameraAspect, x0, y0, x1, y1);
 }
 
 void IprImageArea::SetFill(maxon::Bool fill)
@@ -196,6 +201,11 @@ static DisplaySettings ReadDisplaySettings(cinema::BaseDocument* doc)
 		settings.key = "redshift|"_s + settings.redshift.Key();
 	}
 	return settings;
+}
+
+maxon::String GetDisplayKey(cinema::BaseDocument* doc)
+{
+	return ReadDisplaySettings(doc).key;
 }
 
 maxon::Bool DisplayTransform::IsCurrent(cinema::BaseDocument* doc) const

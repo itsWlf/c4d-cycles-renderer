@@ -93,6 +93,8 @@ plugin/cyclesrender/            the Cinema 4D module
                                 writes Cinema 4D's own Output values; the pixel aspect every render uses
       file_output               the Output tab's file Blender writes itself: which renders write it, its
                                 path per frame (tokens, folder, frame number), what the bridge is told
+      looks_pass                Magic Bullet Looks on a finished picture (in progress): a small render in which Cycles Render
+                                writes that picture and Cinema 4D runs the effect on it
     scene/
       scene_exporter            walks the document, decides what renders, writes all scene items
       scene_writer              one `scene` request under construction: items, blobs, warnings; reduces it
@@ -489,6 +491,7 @@ plugin/cyclesrender/            the Cinema 4D module
                                 preferences, one drag's orbit, pan or dolly of the IPR's camera with its undo
       ipr_image_area            the picture: view transform (DisplayTransform), zoom, pan, the drag loop that
                                 navigates; the float bitmap for snapshots and saving
+      ipr_looks                 the thread that gives the window's frames the look of the Render Settings (Magic Bullet Looks, in progress)
       ipr_testhook              lets test scripts drive the IPR (and set curves of Cycles nodes, which
                                 Python cannot make); ipr_testhook_convert: a material translated, written as
                                 Cycles nodes and translated again ("roundtrip"), the places of nodes ("places"),

@@ -26,6 +26,7 @@
 #include "ipr_dialog.h"
 #include "ipr_follow.h"
 #include "ipr_image_area.h"
+#include "ipr_looks.h"
 #include "ipr_navigation.h"
 #include "ipr_trace.h"
 #include "viewport_ipr.h"
@@ -387,7 +388,11 @@ private:
 	cinema::BitmapButtonCustomGui* _pauseButton = nullptr;
 	cinema::BitmapButtonCustomGui* _lockButton = nullptr;
 
+	/// Takes up a look that was switched on, off or changed in the Render Settings (ipr_looks.h).
+	void FollowLooks();
+
 	Frame _incoming;
+	IprLooks _looks;						///< Magic Bullet Looks on the frames, while the Render Settings have it
 	maxon::BaseArray<maxon::UInt64> _cameraIds;	///< GUIDs of the cameras in the dropdown, in its order
 	maxon::String _cameraNames;									///< their names joined, to notice a changed list
 	maxon::Int32 _shownEngine = NOTOK;
@@ -780,6 +785,15 @@ void IprDialog::ShowNewFrame()
 		return;
 	const maxon::TimeValue started = maxon::TimeValue::GetTime();
 	IprController& ipr = IprController::Get();
+	FollowLooks();
+	// A frame that has its look now (submitted below).
+	maxon::Float64 gradedAspect = 0.0;
+	if (_looks.Take(_incoming, gradedAspect) && ipr.GetState() != IPRSTATE::STOPPED)
+	{
+		_image.SetFrame(_incoming, cinema::GetActiveDocument(), gradedAspect);
+		ipr.NoteFrame(_image.GetFrame());
+		TraceIpr("shown_look", maxon::Float64(_image.GetFrame().frameId));
+	}
 	if (!ipr.ReadFrame(_incoming, IPR_FRAME_SECONDS))
 		return;
 	finally { TraceIpr("show_ms", MillisecondsSince(started)); };
@@ -789,8 +803,8 @@ void IprDialog::ShowNewFrame()
 	// A frame equal to the one on screen (Blender drew again without anything new) is not converted and
 	// drawn again.
 	const Frame& onScreen = _image.GetFrame();
-	if (_incoming.contentHash != 0 && _incoming.contentHash == onScreen.contentHash && _incoming.width == onScreen.width &&
-		_incoming.height == onScreen.height)
+	if (_looks.IsOn() ? _looks.HasContent(_incoming) : _incoming.contentHash != 0 && _incoming.contentHash == onScreen.contentHash &&
+		_incoming.width == onScreen.width && _incoming.height == onScreen.height)
 	{
 		TraceIpr("same", maxon::Float64(_incoming.frameId));
 		return;
@@ -798,9 +812,55 @@ void IprDialog::ShowNewFrame()
 	// With "Fit Window" the frame shows more than the camera's picture.
 	const CameraFraming& framing = ipr.GetFraming();
 	const maxon::Bool wider = framing.frameWidth < maxon::Float64(framing.width) - 0.5 || framing.frameHeight < maxon::Float64(framing.height) - 0.5;
-	_image.SetFrame(_incoming, cinema::GetActiveDocument(), wider ? ipr.GetFrameAspect() : 0.0);
+	const maxon::Float64 cameraAspect = wider ? ipr.GetFrameAspect() : 0.0;
+	if (_looks.IsOn())
+	{
+		// Shown when it has its look: Take() above, on the thread's core message.
+		maxon::Int32 x0, y0, x1, y1;
+		GetCameraRect(_incoming.width, _incoming.height, cameraAspect, x0, y0, x1, y1);
+		_looks.Submit(_incoming, x0, y0, x1, y1, cameraAspect);
+		return;
+	}
+	_image.SetFrame(_incoming, cinema::GetActiveDocument(), cameraAspect);
 	ipr.NoteFrame(_image.GetFrame());
 	TraceIpr("shown", maxon::Float64(_image.GetFrame().frameId));
+}
+
+void IprDialog::FollowLooks()
+{
+	IprController& ipr = IprController::Get();
+	const maxon::Bool wasOn = _looks.IsOn();
+	// Pass 0 is the picture itself.
+	if (!_looks.Follow(cinema::GetActiveDocument(), ipr.GetPass() == 0))
+		return;
+	// The frame on screen again, with the look as it is now. Blender is not asked for anything.
+	if (!wasOn)
+	{
+		const Frame& shown = _image.GetFrame();
+		if (_looks.IsOn() && shown.width > 0 && !shown.pixels.IsEmpty())
+		{
+			Frame frame;
+			iferr (frame.pixels.CopyFrom(shown.pixels))
+				return;
+			frame.width = shown.width;
+			frame.height = shown.height;
+			frame.frameId = shown.frameId;
+			frame.contentHash = shown.contentHash;
+			maxon::Int32 x0, y0, x1, y1;
+			_image.GetCameraRect(x0, y0, x1, y1);
+			_looks.Submit(frame, x0, y0, x1, y1, _image.GetCameraAspect());
+		}
+	}
+	else if (_looks.IsOn())
+	{
+		_looks.SubmitAgain();
+	}
+	else
+	{
+		maxon::Float64 cameraAspect = 0.0;
+		if (_looks.TakeUngraded(_incoming, cameraAspect))
+			_image.SetFrame(_incoming, cinema::GetActiveDocument(), cameraAspect);
+	}
 }
 
 void IprDialog::Timer(const cinema::BaseContainer& msg)
@@ -830,7 +890,10 @@ void IprDialog::Timer(const cinema::BaseContainer& msg)
 	{
 		RefreshCameras(false);
 		if (!IsIprInView())
+		{
 			_image.FollowColours(cinema::GetActiveDocument());
+			FollowLooks();
+		}
 	}
 }
 
