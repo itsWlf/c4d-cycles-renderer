@@ -38,10 +38,6 @@ static const maxon::Float64 SHUTDOWN_REPLY_SECONDS = 5.0;
 // How long Blender may take to end after it said it will: it frees the scene and the graphics card's memory first.
 static const maxon::Float64 EXIT_SECONDS = 20.0;
 
-// How long the hello may take. The bridge listens before Blender's own loop runs, and a windowed Blender makes its window
-// and asks for the render devices before it answers.
-static const maxon::Float64 HELLO_SECONDS = 30.0;
-
 BridgeClient::~BridgeClient()
 {
 	platform::SocketClose(_socket);
@@ -85,7 +81,16 @@ maxon::Result<void> BridgeClient::Connect(BRIDGEMODE mode, cinema::BaseThread* c
 	const maxon::Int64 id = _nextId++;
 	hello.Set("id"_s, id) iferr_return;
 	const maxon::String text = WriteJson(hello) iferr_return;
-	BridgeMessage reply = Exchange(id, text, BlobViews(), ExchangeLimit(cancel, HELLO_SECONDS), false) iferr_return;
+	// The bridge listens before Blender's own loop runs, and a windowed Blender makes its window and asks for the render devices
+	// before it answers: half as long again as the start may take (30 s by default).
+	const ExchangeLimit limit(cancel, maxon::Max(maxon::Float64(GetBlenderStartLimit()) * 0.5, maxon::Float64(BLENDER_START_LIMIT_MIN)));
+	BridgeMessage reply;
+	iferr (reply = Exchange(id, text, BlobViews(), limit, false))
+	{
+		if (!limit.IsCancelled() && limit.IsOver())
+			return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, BlenderTooSlowText());
+		return err;
+	}
 	_hello = reply.header;
 	NoteBridgeVersion(_hello);
 
@@ -119,7 +124,7 @@ maxon::Result<BridgeMessage> BridgeClient::Request(maxon::DataDictionary header,
 }
 
 maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const BlobViews& blobs, cinema::BaseThread* cancel, maxon::Bool errorReplies,
-	maxon::Float64 patience)
+	maxon::Float64 patience, ExchangeWatcher* watcher)
 {
 	iferr_scope;
 
@@ -133,7 +138,9 @@ maxon::Result<BridgeMessage> BridgeClient::Request(JsonWriter& header, const Blo
 			lengths += (lengths.IsEmpty() ? ""_s : ","_s) + maxon::String::IntToString(blob.GetCount());
 		Capture("request", header.GetText() + " blobs=["_s + lengths + "]"_s);
 	}
-	BridgeMessage reply = Exchange(id, header.GetText(), blobs, ExchangeLimit(cancel, patience), errorReplies) iferr_return;
+	ExchangeLimit limit(cancel, patience);
+	limit.watcher = watcher;
+	BridgeMessage reply = Exchange(id, header.GetText(), blobs, limit, errorReplies) iferr_return;
 	if (IsCapturing())
 	{
 		const maxon::Result<maxon::String> text = WriteJson(reply.header);

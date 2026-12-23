@@ -23,7 +23,7 @@ _OUTPUTS = {"ShaderNodeOutputMaterial", "ShaderNodeOutputWorld", "ShaderNodeOutp
 # Nodes the items cannot carry: left out with a sentence (wires from them are dropped, so what they fed keeps
 # its own value).
 _NOT_CARRIED = {
-    "ShaderNodeScript": "OSL Script nodes are not written (the script is not part of the description)",
+    "ShaderNodeScript": "OSL Script nodes are not written (a Cycles Render Scene does not carry scripts yet)",
     "ShaderNodeOutputAOV": "AOV Output nodes are not written (render passes of a material's own are not described)",
     "ShaderNodeTexPointDensity": "Point Density textures are not written (they read another object's points)",
 }

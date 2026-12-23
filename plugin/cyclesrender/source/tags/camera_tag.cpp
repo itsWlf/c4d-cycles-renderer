@@ -13,7 +13,9 @@
 
 #include "../ids.h"
 #include "../nodespace/path_commands.h"
+#include "../scene/camera_export.h"
 #include "camera_tag.h"
+#include "focus_picker.h"
 #include "imager_tab.h"
 
 // MSG_ITEMTREE_CALLBACK of customgui_itemtree.h, the message a list of the Attribute Manager sends
@@ -51,6 +53,67 @@ static const PanoramaSetting PANORAMA_SETTINGS[] =
 	{ CYCLESCAMERA_LENS_CYLINDER_U_MAX, { CYCLESCAMERA_PANORAMA_CENTRAL_CYLINDRICAL, NOTOK, NOTOK } },
 	{ CYCLESCAMERA_LENS_CYLINDER_RADIUS, { CYCLESCAMERA_PANORAMA_CENTRAL_CYLINDRICAL, NOTOK, NOTOK } },
 };
+
+// The settings under "Override" and the lens types whose picture they change in Blender (measured with 5.3.1:
+// docs/reference/blender.md, "Cameras").
+static const maxon::UInt32 LENS_PERSPECTIVE = 1, LENS_ORTHOGRAPHIC = 2, LENS_PANORAMA = 4, LENS_FISHEYE_SENSOR = 8, LENS_CUSTOM = 16;
+
+struct OverrideSetting
+{
+	maxon::Int32 id;
+	maxon::UInt32 lenses;
+	maxon::Float64 value;	///< its default
+};
+
+static const OverrideSetting OVERRIDE_SETTINGS[] =
+{
+	{ CYCLESCAMERA_LENS_UNIT, LENS_PERSPECTIVE, 0.0 },
+	{ CYCLESCAMERA_LENS_FOCAL_LENGTH, LENS_PERSPECTIVE, CAMERATAG_DEFAULT::FOCAL_LENGTH },
+	{ CYCLESCAMERA_LENS_FIELD_OF_VIEW, LENS_PERSPECTIVE, CAMERATAG_DEFAULT::FIELD_OF_VIEW },
+	{ CYCLESCAMERA_LENS_SENSOR_FIT, LENS_PERSPECTIVE | LENS_ORTHOGRAPHIC | LENS_FISHEYE_SENSOR | LENS_CUSTOM, maxon::Float64(CAMERATAG_DEFAULT::SENSOR_FIT) },
+	{ CYCLESCAMERA_LENS_SENSOR_WIDTH, LENS_PERSPECTIVE | LENS_FISHEYE_SENSOR | LENS_CUSTOM, CAMERATAG_DEFAULT::SENSOR_WIDTH },
+	{ CYCLESCAMERA_LENS_SENSOR_HEIGHT, LENS_PERSPECTIVE | LENS_FISHEYE_SENSOR | LENS_CUSTOM, CAMERATAG_DEFAULT::SENSOR_HEIGHT },
+	{ CYCLESCAMERA_LENS_SHIFT_X, LENS_PERSPECTIVE | LENS_ORTHOGRAPHIC | LENS_PANORAMA | LENS_CUSTOM, 0.0 },
+	{ CYCLESCAMERA_LENS_SHIFT_Y, LENS_PERSPECTIVE | LENS_ORTHOGRAPHIC | LENS_PANORAMA | LENS_CUSTOM, 0.0 },
+	{ CYCLESCAMERA_LENS_CLIP_START, LENS_PERSPECTIVE | LENS_ORTHOGRAPHIC | LENS_PANORAMA | LENS_CUSTOM, CAMERATAG_DEFAULT::CLIP_START },
+	{ CYCLESCAMERA_LENS_CLIP_END, LENS_PERSPECTIVE | LENS_ORTHOGRAPHIC | LENS_PANORAMA | LENS_CUSTOM, CAMERATAG_DEFAULT::CLIP_END },
+};
+
+static maxon::Bool IsWholeSetting(maxon::Int32 id)
+{
+	return id == CYCLESCAMERA_LENS_UNIT || id == CYCLESCAMERA_LENS_SENSOR_FIT;
+}
+
+static const OverrideSetting* FindOverrideSetting(maxon::Int32 id)
+{
+	for (const OverrideSetting& setting : OVERRIDE_SETTINGS)
+	{
+		if (setting.id == id)
+			return &setting;
+	}
+	return nullptr;
+}
+
+static cinema::GeData DefaultOf(const OverrideSetting& setting)
+{
+	return IsWholeSetting(setting.id) ? cinema::GeData(cinema::Int32(setting.value)) : cinema::GeData(setting.value);
+}
+
+// The length of the sensor's side the field of view spans, in millimetres.
+static maxon::Float64 FieldOfViewSensor(const cinema::BaseContainer& data)
+{
+	const maxon::Bool upright = data.GetInt32(CYCLESCAMERA_LENS_SENSOR_FIT, CAMERATAG_DEFAULT::SENSOR_FIT) == CYCLESCAMERA_SENSOR_FIT_VERTICAL;
+	return upright ? data.GetFloat(CYCLESCAMERA_LENS_SENSOR_HEIGHT, CAMERATAG_DEFAULT::SENSOR_HEIGHT) :
+		data.GetFloat(CYCLESCAMERA_LENS_SENSOR_WIDTH, CAMERATAG_DEFAULT::SENSOR_WIDTH);
+}
+
+maxon::Float64 TagFocalLength(const cinema::BaseContainer& data)
+{
+	if (data.GetInt32(CYCLESCAMERA_LENS_UNIT, CYCLESCAMERA_LENS_UNIT_MILLIMETERS) != CYCLESCAMERA_LENS_UNIT_FOV)
+		return data.GetFloat(CYCLESCAMERA_LENS_FOCAL_LENGTH, CAMERATAG_DEFAULT::FOCAL_LENGTH);
+	const maxon::Float64 angle = maxon::ClampValue(data.GetFloat(CYCLESCAMERA_LENS_FIELD_OF_VIEW, CAMERATAG_DEFAULT::FIELD_OF_VIEW), 1e-3, 3.1);
+	return FieldOfViewSensor(data) * 0.5 / maxon::Tan(angle * 0.5);
+}
 
 static void SetHidden(cinema::Description* description, maxon::Int32 id, maxon::Bool hidden)
 {
@@ -102,6 +165,10 @@ public:
 		data.SetFloat(CYCLESCAMERA_LENS_CYLINDER_RADIUS, CAMERATAG_DEFAULT::CYLINDER_RADIUS);
 		// The custom lens (0.5.0): a script typed in, as Blender's "Internal", until a file is chosen.
 		data.SetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT);
+		// What the camera supplies (0.5.0): from the camera, until "Override" is ticked.
+		data.SetBool(CYCLESCAMERA_LENS_OVERRIDE, false);
+		for (const OverrideSetting& setting : OVERRIDE_SETTINGS)
+			data.SetData(setting.id, DefaultOf(setting));
 		data.SetFloat(CYCLESCAMERA_COLOR_EXPOSURE, CAMERATAG_DEFAULT::EXPOSURE);
 		data.SetFloat(CYCLESCAMERA_COLOR_HIGHLIGHT_COMPRESSION, CAMERATAG_DEFAULT::HIGHLIGHT_COMPRESSION);
 		data.SetFloat(CYCLESCAMERA_COLOR_GAMMA, CAMERATAG_DEFAULT::GAMMA);
@@ -121,7 +188,16 @@ public:
 		const cinema::BaseContainer& data = static_cast<const cinema::BaseList2D*>(node)->GetDataInstanceRef();
 		const maxon::Int32 lens = data.GetInt32(CYCLESCAMERA_LENS_TYPE, CYCLESCAMERA_LENS_TYPE_CAMERA);
 		const maxon::Int32 panorama = data.GetInt32(CYCLESCAMERA_LENS_PANORAMA_TYPE, CYCLESCAMERA_PANORAMA_FISHEYE_EQUISOLID);
-		SetHidden(description, CYCLESCAMERA_LENS_ORTHO_SCALE, lens != CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC);
+		// With the camera's own projection the settings of the kind of lens that is (0.5.0).
+		CAMERAKIND own = CAMERAKIND::PERSPECTIVE;
+		if (lens == CYCLESCAMERA_LENS_TYPE_CAMERA)
+		{
+			const cinema::BaseObject* const camera = static_cast<const cinema::BaseTag*>(node)->GetObject();
+			if (camera)
+				own = CameraValues::Read(camera).kind;
+		}
+		const maxon::Bool parallel = lens == CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC || own == CAMERAKIND::ORTHOGRAPHIC;
+		SetHidden(description, CYCLESCAMERA_LENS_ORTHO_SCALE, !parallel);
 		SetHidden(description, CYCLESCAMERA_GROUP_PANORAMA, lens != CYCLESCAMERA_LENS_TYPE_PANORAMIC);
 		// The custom lens (0.5.0): its file or its code, as the source says.
 		const maxon::Int32 source = data.GetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT);
@@ -132,6 +208,16 @@ public:
 		{
 			const maxon::Bool used = setting.types[0] == panorama || setting.types[1] == panorama || setting.types[2] == panorama;
 			SetHidden(description, setting.id, !used);
+		}
+		// What the camera supplies: the settings the type reads; focal length or field of view, as the unit says.
+		const maxon::Bool ofSensor = panorama == CYCLESCAMERA_PANORAMA_FISHEYE_EQUISOLID || panorama == CYCLESCAMERA_PANORAMA_FISHEYE_LENS_POLYNOMIAL;
+		const maxon::UInt32 now = parallel ? LENS_ORTHOGRAPHIC : own == CAMERAKIND::PANORAMIC ? LENS_PANORAMA : lens == CYCLESCAMERA_LENS_TYPE_CUSTOM ? LENS_CUSTOM :
+			lens == CYCLESCAMERA_LENS_TYPE_PANORAMIC ? (ofSensor ? LENS_PANORAMA | LENS_FISHEYE_SENSOR : LENS_PANORAMA) : LENS_PERSPECTIVE;
+		const maxon::Bool byAngle = data.GetInt32(CYCLESCAMERA_LENS_UNIT, CYCLESCAMERA_LENS_UNIT_MILLIMETERS) == CYCLESCAMERA_LENS_UNIT_FOV;
+		for (const OverrideSetting& setting : OVERRIDE_SETTINGS)
+		{
+			const maxon::Bool other = setting.id == (byAngle ? CYCLESCAMERA_LENS_FOCAL_LENGTH : CYCLESCAMERA_LENS_FIELD_OF_VIEW);
+			SetHidden(description, setting.id, other || (setting.lenses & now) == 0);
 		}
 		// The Imager tab: its menus and every layer's settings come from the table of Blender's effects.
 		if (!BuildImagerDescription(static_cast<const cinema::BaseList2D*>(node), description))
@@ -146,14 +232,30 @@ public:
 	{
 		const cinema::BaseList2D* const item = static_cast<const cinema::BaseList2D*>(node);
 		const maxon::Int32 parameter = id.GetDepth() > 0 ? id[0].id : 0;
-		if (item && parameter > CYCLESCAMERA_DOF_ENABLE && parameter <= CYCLESCAMERA_DOF_TAKE_FOCUS)
+		if (item && parameter > CYCLESCAMERA_DOF_ENABLE && parameter <= CYCLESCAMERA_DOF_PICK_FOCUS)
 		{
 			const cinema::BaseContainer& values = item->GetDataInstanceRef();
 			if (!values.GetBool(CYCLESCAMERA_DOF_ENABLE, false))
 				return false;
-			// The button writes the distance, so it is greyed out where the distance is.
-			if ((parameter == CYCLESCAMERA_DOF_FOCUS_DISTANCE || parameter == CYCLESCAMERA_DOF_TAKE_FOCUS)
+			// The buttons write the distance, so they are greyed out where the distance is.
+			if ((parameter == CYCLESCAMERA_DOF_FOCUS_DISTANCE || parameter == CYCLESCAMERA_DOF_TAKE_FOCUS || parameter == CYCLESCAMERA_DOF_PICK_FOCUS)
 				&& values.GetObjectLink(CYCLESCAMERA_DOF_FOCUS_OBJECT, item->GetDocument()))
+				return false;
+		}
+		// What the camera supplies: the tag's own values with "Override" only, and of the sensor the side its fit names.
+		if (item && parameter == CYCLESCAMERA_LENS_ORTHO_SCALE)
+		{
+			// The camera's zoom gives the width of its own parallel projection.
+			const cinema::BaseContainer& values = item->GetDataInstanceRef();
+			if (values.GetInt32(CYCLESCAMERA_LENS_TYPE, CYCLESCAMERA_LENS_TYPE_CAMERA) == CYCLESCAMERA_LENS_TYPE_CAMERA && !values.GetBool(CYCLESCAMERA_LENS_OVERRIDE, false))
+				return false;
+		}
+		if (item && FindOverrideSetting(parameter))
+		{
+			const cinema::BaseContainer& values = item->GetDataInstanceRef();
+			const maxon::Bool upright = values.GetInt32(CYCLESCAMERA_LENS_SENSOR_FIT, CAMERATAG_DEFAULT::SENSOR_FIT) == CYCLESCAMERA_SENSOR_FIT_VERTICAL;
+			if (!values.GetBool(CYCLESCAMERA_LENS_OVERRIDE, false) || (parameter == CYCLESCAMERA_LENS_SENSOR_WIDTH && upright) ||
+				(parameter == CYCLESCAMERA_LENS_SENSOR_HEIGHT && !upright))
 				return false;
 		}
 		if (item && !IsImagerParameterEnabled(item->GetDataInstanceRef(), parameter))
@@ -188,6 +290,78 @@ public:
 		cinema::EventAdd();
 	}
 
+	// Writes what the camera supplies to the tag's lens into the settings under "Override". False when the tag is on no camera.
+	static maxon::Bool StoreCameraLens(cinema::BaseTag* tag)
+	{
+		cinema::BaseObject* const camera = tag->GetObject();
+		maxon::Float64 distance = 0.0;
+		if (!CameraFocusDistance(camera, distance))
+			return false;
+		const CameraLens lens = CameraLens::Of(camera);
+		cinema::BaseContainer& data = tag->GetDataInstanceRef();
+		data.SetInt32(CYCLESCAMERA_LENS_SENSOR_FIT, CYCLESCAMERA_SENSOR_FIT_HORIZONTAL);
+		data.SetFloat(CYCLESCAMERA_LENS_SENSOR_WIDTH, lens.sensorWidth);
+		data.SetFloat(CYCLESCAMERA_LENS_SENSOR_HEIGHT, lens.sensorHeight);
+		data.SetFloat(CYCLESCAMERA_LENS_FOCAL_LENGTH, lens.focalLength);
+		data.SetFloat(CYCLESCAMERA_LENS_FIELD_OF_VIEW, 2.0 * maxon::ATan(lens.sensorWidth * 0.5 / maxon::Max(lens.focalLength, 1e-3)));
+		data.SetFloat(CYCLESCAMERA_LENS_SHIFT_X, lens.shiftX);
+		data.SetFloat(CYCLESCAMERA_LENS_SHIFT_Y, lens.shiftY);
+		data.SetFloat(CYCLESCAMERA_LENS_CLIP_START, lens.clipStart);
+		data.SetFloat(CYCLESCAMERA_LENS_CLIP_END, lens.clipEnd);
+		// The width of a parallel view is the tag's own with the lens type Orthographic, the camera's with its own projection.
+		if (data.GetInt32(CYCLESCAMERA_LENS_TYPE, CYCLESCAMERA_LENS_TYPE_CAMERA) == CYCLESCAMERA_LENS_TYPE_CAMERA && CameraValues::Read(camera, true, false).kind == CAMERAKIND::ORTHOGRAPHIC)
+			data.SetFloat(CYCLESCAMERA_LENS_ORTHO_SCALE, lens.parallelWidth);
+		tag->SetDirty(cinema::DIRTYFLAGS::DATA);
+		return true;
+	}
+
+	// The Lens tab's "Take from Camera", in one undo step.
+	static void TakeLensFromCamera(cinema::BaseTag* tag)
+	{
+		cinema::BaseDocument* const doc = tag->GetDocument();
+		if (doc)
+		{
+			doc->StartUndo();
+			doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, tag);
+		}
+		const maxon::Bool taken = StoreCameraLens(tag);
+		if (doc)
+			doc->EndUndo();
+		if (!taken)
+			ApplicationOutput("Cycles Render: the Cycles Camera tag is on no camera, so there is no lens to take.");
+		cinema::EventAdd();
+	}
+
+	// After "Override" was ticked: while none of its values was ever changed they become the camera's, so that the picture stays
+	// as it is until one is. After the unit was changed: the other of focal length and field of view says the same lens.
+	static void LensParameterWasSet(cinema::BaseTag* tag, maxon::Int32 id)
+	{
+		cinema::BaseContainer& data = tag->GetDataInstanceRef();
+		if (id == CYCLESCAMERA_LENS_OVERRIDE && data.GetBool(CYCLESCAMERA_LENS_OVERRIDE, false))
+		{
+			for (const OverrideSetting& setting : OVERRIDE_SETTINGS)
+			{
+				const maxon::Float64 value = IsWholeSetting(setting.id) ? maxon::Float64(data.GetInt32(setting.id, cinema::Int32(setting.value))) : data.GetFloat(setting.id, setting.value);
+				if (maxon::Abs(value - setting.value) > 1e-9)
+					return;
+			}
+			StoreCameraLens(tag);
+		}
+		else if (id == CYCLESCAMERA_LENS_UNIT)
+		{
+			if (data.GetInt32(CYCLESCAMERA_LENS_UNIT) == CYCLESCAMERA_LENS_UNIT_FOV)
+			{
+				const maxon::Float64 focal = maxon::Max(data.GetFloat(CYCLESCAMERA_LENS_FOCAL_LENGTH, CAMERATAG_DEFAULT::FOCAL_LENGTH), 1e-3);
+				data.SetFloat(CYCLESCAMERA_LENS_FIELD_OF_VIEW, 2.0 * maxon::ATan(FieldOfViewSensor(data) * 0.5 / focal));
+			}
+			else
+			{
+				const maxon::Float64 angle = maxon::ClampValue(data.GetFloat(CYCLESCAMERA_LENS_FIELD_OF_VIEW, CAMERATAG_DEFAULT::FIELD_OF_VIEW), 1e-3, 3.1);
+				data.SetFloat(CYCLESCAMERA_LENS_FOCAL_LENGTH, FieldOfViewSensor(data) * 0.5 / maxon::Tan(angle * 0.5));
+			}
+		}
+	}
+
 	// The list of the Imager tab reads the layers' description, a Custom layer's menu what the layer is; everything else
 	// is read from the container.
 	virtual cinema::Bool GetDParameter(const cinema::GeListNode* node, const cinema::DescID& id, cinema::GeData& data, cinema::DESCFLAGS_GET& flags) const override
@@ -195,6 +369,14 @@ public:
 		const cinema::BaseList2D* const item = static_cast<const cinema::BaseList2D*>(node);
 		if (item && id.GetDepth() > 0 && (GetImagerWidget(item, id[0].id, data) || GetImagerMenu(item, id[0].id, data)))
 		{
+			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+			return true;
+		}
+		// A tag saved before the settings under "Override" existed: their defaults.
+		const OverrideSetting* const setting = item && id.GetDepth() > 0 ? FindOverrideSetting(id[0].id) : nullptr;
+		if (setting && item->GetDataInstanceRef().GetType(setting->id) == cinema::DA_NIL)
+		{
+			data = DefaultOf(*setting);
 			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 			return true;
 		}
@@ -229,6 +411,16 @@ public:
 				TakeFocusFromCamera(static_cast<cinema::BaseTag*>(item));
 				return true;
 			}
+			if (command->_descId.GetDepth() > 0 && command->_descId[0].id == CYCLESCAMERA_DOF_PICK_FOCUS)
+			{
+				StartFocusPick(static_cast<cinema::BaseTag*>(item));
+				return true;
+			}
+			if (command->_descId.GetDepth() > 0 && command->_descId[0].id == CYCLESCAMERA_LENS_TAKE_CAMERA)
+			{
+				TakeLensFromCamera(static_cast<cinema::BaseTag*>(item));
+				return true;
+			}
 			if (command->_descId.GetDepth() > 0 && RunImagerCommand(item, command->_descId[0].id))
 				return true;
 		}
@@ -248,7 +440,10 @@ public:
 		{
 			const cinema::DescriptionPostSetValue* const set = static_cast<const cinema::DescriptionPostSetValue*>(data);
 			if (set->descid && set->descid->GetDepth() > 0)
+			{
 				ImagerParameterWasSet(item, (*set->descid)[0].id);
+				LensParameterWasSet(static_cast<cinema::BaseTag*>(item), (*set->descid)[0].id);
+			}
 		}
 		else if (item && (type == MSG_GETALLASSETS || type == MSG_MULTI_CLEARSUGGESTEDFOLDER))
 		{

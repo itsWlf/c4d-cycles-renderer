@@ -17,22 +17,29 @@
 namespace cyclesrender
 {
 
-// The list is as high as its rows, within these limits; beyond, it scrolls. An empty one has room for its hint.
-static const cinema::Int32 MINIMUM_ROWS = 3;
-static const cinema::Int32 MAXIMUM_ROWS = 8;
+// The list has a height of its own, whatever number of layers there are: with more than fit it scrolls. The bar at its
+// lower edge changes the height, between these limits.
+static const cinema::Int32 DEFAULT_ROWS = 5;
+static const cinema::Int32 MINIMUM_ROWS = 2;
+static const cinema::Int32 MAXIMUM_ROWS = 40;
+
+// Where Cinema 4D's preferences keep the height (GetWorldPluginData of ID_IMAGER_LIST_GUI): a key of its container, in pixels.
+static const cinema::Int32 PREFERENCE_HEIGHT = 1;
 
 // Pixels.
 static const cinema::Int32 MINIMUM_WIDTH = 160;
 static const cinema::Int32 BORDER = 1;						// the frame around the list
 static const cinema::Int32 MARGIN = 4;						// between the parts of a row
 static const cinema::Int32 ROW_PADDING = 8;				// what a row is higher than its text
-static const cinema::Int32 SCROLLBAR_WIDTH = 5;
 static const cinema::Int32 SLIDER_MINIMUM = 56;
 static const cinema::Int32 SLIDER_MAXIMUM = 150;
 static const cinema::Int32 DRAG_THRESHOLD = 4;		// a press that moves less is a click
 
-// What the wheel gives per notch.
-static const maxon::Float WHEEL_NOTCH = 120.0;
+// A dragged row held this near the list's upper or lower edge, or beyond it, scrolls the list: every EDGE_TICK
+// milliseconds by a share of how far in it is, at most EDGE_STEP pixels.
+static const cinema::Int32 EDGE_ZONE = 14;
+static const cinema::Int32 EDGE_TICK = 15;
+static const cinema::Int32 EDGE_STEP = 8;
 
 // Entries of the context menu.
 enum
@@ -47,7 +54,7 @@ enum
 // What SaveState() keeps.
 enum
 {
-	STATE_FIRST = 1,
+	STATE_OFFSET = 1,
 	STATE_SELECTED = 2
 };
 
@@ -60,13 +67,15 @@ public:
 	ImagerListArea() { }
 
 	virtual maxon::Bool SetValue(const maxon::String& text, maxon::Bool several) override;
-	virtual void ReadSettings(const cinema::BaseContainer& settings) override;
 	virtual void SaveState(cinema::BaseContainer& state) const override;
 	virtual void LoadState(const cinema::BaseContainer& state) override;
 
 	virtual cinema::Bool GetMinSize(cinema::Int32& w, cinema::Int32& h) override;
 	virtual void DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, cinema::Int32 y2, const cinema::BaseContainer& msg) override;
 	virtual cinema::Bool InputEvent(const cinema::BaseContainer& msg) override;
+
+protected:
+	virtual cinema::Int32 GetCursor(cinema::Int32 x, cinema::Int32 y) const override;
 
 private:
 	/// Where the parts of a row lie.
@@ -80,10 +89,18 @@ private:
 
 	cinema::Int32 GetCount() const { return cinema::Int32(_list.rows.GetCount()); }
 	cinema::Int32 GetRowHeight() const { return GetLineHeight() + ROW_PADDING; }
-	/// The height the list wants for its number of rows.
+	/// The height of an area that shows @p rows rows.
+	cinema::Int32 HeightOfRows(cinema::Int32 rows) const { return rows * GetRowHeight() + 2 * BORDER + GRIP_HEIGHT; }
+	/// The height the list is to have: the one it was dragged to last, else the default's.
 	cinema::Int32 GetWantedHeight() const;
-	/// How many whole rows the area shows at its present height, at least one.
-	cinema::Int32 GetVisibleRows() const { return maxon::Max((GetHeight() - 2 * BORDER) / GetRowHeight(), cinema::Int32(1)); }
+	/// Where the rows show: all of the area but its frame, the scrollbar when there is one, and the grip bar.
+	WidgetRect GetView() const;
+	/// Where the scrollbar lies, while the rows do not all fit.
+	WidgetRect GetBar() const;
+	/// The bar at the lower edge.
+	WidgetRect GetGrip() const;
+	/// Tells the scrolling how high the rows and their view are now.
+	void UpdateScroll() { _scroll.SetExtent((_several ? 0 : GetCount()) * GetRowHeight(), GetHeight() - 2 * BORDER - GRIP_HEIGHT); }
 	/// The place in the list of layer @p layer, or NOTOK.
 	cinema::Int32 IndexOf(maxon::Int32 layer) const;
 	/// The row at the height @p y, or NOTOK.
@@ -92,9 +109,7 @@ private:
 	cinema::Int32 GapAt(cinema::Int32 y) const;
 	/// Where row @p index lies.
 	RowPlace PlaceOf(cinema::Int32 index) const;
-	/// Keeps the scrolling within the rows there are.
-	void LimitScroll();
-	/// Scrolls so far that row @p index is seen.
+	/// Scrolls so far that all of row @p index is seen.
 	void ShowRow(cinema::Int32 index);
 
 	void DrawRow(cinema::Int32 index);
@@ -103,6 +118,8 @@ private:
 	maxon::Bool PressKey(cinema::Int32 key);
 	/// A press on the slider of the row @p index, and the drag that may follow.
 	void DragSlider(cinema::Int32 index, cinema::Int32 x, cinema::Int32 y);
+	/// A press on the grip bar: the list follows the mouse, and its height is kept.
+	void DragHeight(cinema::Int32 x, cinema::Int32 y);
 	/// A press on the rest of a row: a click selects it, a drag moves it.
 	void DragRow(cinema::Int32 index, cinema::Int32 x, cinema::Int32 y);
 	void OpenMenu(cinema::Int32 index);
@@ -115,11 +132,9 @@ private:
 
 	ImagerListValue _list;										///< what is shown
 	maxon::Bool _several = false;							///< tags with different layers are selected: nothing to show
-	cinema::Int32 _expectedRows = 0;					///< the rows there are or, before the first value, will be
-	cinema::Int32 _askedHeight = 0;						///< the height GetMinSize() gave last; 0 before the first time
-	cinema::Int32 _first = 0;									///< the row at the top: the scrolling
+	ScrollState _scroll;											///< how far the rows are scrolled
+	cinema::Int32 _restoredOffset = NOTOK;		///< the scrolling LoadState() gave, until the area has its height
 	maxon::Bool _showSelected = false;				///< the next drawing scrolls to the selected row
-	maxon::Float _wheel = 0.0;								///< notches of the wheel not used yet
 	maxon::Int32 _sliding = 0;								///< the layer whose slider is being dragged, or 0
 	maxon::Float _slidingValue = 0.0;					///< its opacity under the mouse
 	cinema::Int32 _gap = NOTOK;								///< the gap a dragged row would land in, or NOTOK
@@ -136,45 +151,38 @@ maxon::Bool ImagerListArea::SetValue(const maxon::String& text, maxon::Bool seve
 	const maxon::Bool selectionMoved = list.selected != _list.selected;
 	_list = std::move(list);
 	_several = several;
-	_expectedRows = several ? 0 : GetCount();
 	if (selectionMoved)
 		_showSelected = true;
 	// A value on its way while the slider moves is older than the mouse.
 	if (_sliding != 0)
 		ShowOpacity(_sliding, _slidingValue);
-	if (_askedHeight > 0 && GetWantedHeight() != _askedHeight)
-		LayoutChanged();
 	Redraw();
 	return true;
 }
 
-void ImagerListArea::ReadSettings(const cinema::BaseContainer& settings)
-{
-	_expectedRows = settings.GetInt32(IMAGERLIST_ROWS, 0);
-}
-
 void ImagerListArea::SaveState(cinema::BaseContainer& state) const
 {
-	state.SetInt32(STATE_FIRST, _first);
+	state.SetInt32(STATE_OFFSET, _restoredOffset != NOTOK ? _restoredOffset : _scroll.GetOffset());
 	state.SetInt32(STATE_SELECTED, _list.selected);
 }
 
 void ImagerListArea::LoadState(const cinema::BaseContainer& state)
 {
-	_first = maxon::Max(state.GetInt32(STATE_FIRST, 0), cinema::Int32(0));
+	_restoredOffset = state.GetInt32(STATE_OFFSET, 0);
 	_list.selected = state.GetInt32(STATE_SELECTED, 0);
 }
 
 cinema::Int32 ImagerListArea::GetWantedHeight() const
 {
-	return maxon::ClampValue(_expectedRows, MINIMUM_ROWS, MAXIMUM_ROWS) * GetRowHeight() + 2 * BORDER;
+	const cinema::BaseContainer* const stored = cinema::GetWorldPluginData(ID_IMAGER_LIST_GUI);
+	const cinema::Int32 height = stored ? stored->GetInt32(PREFERENCE_HEIGHT, 0) : 0;
+	return height > 0 ? maxon::ClampValue(height, HeightOfRows(MINIMUM_ROWS), HeightOfRows(MAXIMUM_ROWS)) : HeightOfRows(DEFAULT_ROWS);
 }
 
 cinema::Bool ImagerListArea::GetMinSize(cinema::Int32& w, cinema::Int32& h)
 {
-	_askedHeight = GetWantedHeight();
 	w = MINIMUM_WIDTH;
-	h = _askedHeight;
+	h = GetWantedHeight();
 	return true;
 }
 
@@ -190,30 +198,47 @@ cinema::Int32 ImagerListArea::IndexOf(maxon::Int32 layer) const
 	return NOTOK;
 }
 
+WidgetRect ImagerListArea::GetView() const
+{
+	return { BORDER, BORDER, GetWidth() - BORDER - (_scroll.IsNeeded() ? SCROLLBAR_WIDTH : 0), GetHeight() - BORDER - GRIP_HEIGHT };
+}
+
+WidgetRect ImagerListArea::GetBar() const
+{
+	return { GetWidth() - BORDER - SCROLLBAR_WIDTH, BORDER, GetWidth() - BORDER, GetHeight() - BORDER - GRIP_HEIGHT };
+}
+
+WidgetRect ImagerListArea::GetGrip() const
+{
+	return { BORDER, GetHeight() - BORDER - GRIP_HEIGHT, GetWidth() - BORDER, GetHeight() - BORDER };
+}
+
 cinema::Int32 ImagerListArea::RowAt(cinema::Int32 y) const
 {
-	if (y < BORDER || y >= GetHeight() - BORDER)
+	const WidgetRect view = GetView();
+	if (y < view.y1 || y >= view.y2)
 		return NOTOK;
-	const cinema::Int32 index = _first + (y - BORDER) / GetRowHeight();
+	const cinema::Int32 index = (y - view.y1 + _scroll.GetOffset()) / GetRowHeight();
 	return index < GetCount() ? index : cinema::Int32(NOTOK);
 }
 
 cinema::Int32 ImagerListArea::GapAt(cinema::Int32 y) const
 {
 	const cinema::Int32 height = GetRowHeight();
-	const cinema::Int32 gap = _first + maxon::Max(y - BORDER + height / 2, cinema::Int32(0)) / height;
-	return maxon::ClampValue(gap, _first, maxon::Min(_first + GetVisibleRows(), GetCount()));
+	// Beyond the edges the gap nearest to them counts: the one the user sees.
+	const WidgetRect view = GetView();
+	const cinema::Int32 inside = maxon::ClampValue(y, view.y1, view.y2 - 1) - view.y1 + _scroll.GetOffset();
+	return maxon::ClampValue((inside + height / 2) / height, cinema::Int32(0), GetCount());
 }
 
 ImagerListArea::RowPlace ImagerListArea::PlaceOf(cinema::Int32 index) const
 {
 	const cinema::Int32 height = GetRowHeight();
 	RowPlace place;
-	place.row.x1 = BORDER;
-	place.row.x2 = GetWidth() - BORDER;
-	if (GetCount() > GetVisibleRows())
-		place.row.x2 -= SCROLLBAR_WIDTH;
-	place.row.y1 = BORDER + (index - _first) * height;
+	const WidgetRect view = GetView();
+	place.row.x1 = view.x1;
+	place.row.x2 = view.x2;
+	place.row.y1 = view.y1 + index * height - _scroll.GetOffset();
 	place.row.y2 = place.row.y1 + height;
 
 	const cinema::Int32 box = height - 2 * MARGIN;
@@ -234,19 +259,10 @@ ImagerListArea::RowPlace ImagerListArea::PlaceOf(cinema::Int32 index) const
 	return place;
 }
 
-void ImagerListArea::LimitScroll()
-{
-	_first = maxon::ClampValue(_first, cinema::Int32(0), maxon::Max(GetCount() - GetVisibleRows(), cinema::Int32(0)));
-}
-
 void ImagerListArea::ShowRow(cinema::Int32 index)
 {
-	if (index == NOTOK)
-		return;
-	if (index < _first)
-		_first = index;
-	else if (index >= _first + GetVisibleRows())
-		_first = index - GetVisibleRows() + 1;
+	if (index != NOTOK)
+		_scroll.Show(index * GetRowHeight(), (index + 1) * GetRowHeight());
 }
 
 // --- drawing --------------------------------------------------------------------------------
@@ -254,42 +270,48 @@ void ImagerListArea::ShowRow(cinema::Int32 index)
 void ImagerListArea::DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, cinema::Int32 y2, const cinema::BaseContainer& msg)
 {
 	OffScreenOn();
+	UpdateScroll();
 	const WidgetRect all = { 0, 0, GetWidth(), GetHeight() };
 	DrawBox(all, COLOR_MANAGER_BG_TREEVIEW);
 	if (_several || GetCount() == 0)
 	{
-		const WidgetRect hint = { 2 * MARGIN, BORDER, all.x2 - 2 * MARGIN, all.y2 - BORDER };
+		const WidgetRect hint = { 2 * MARGIN, BORDER, all.x2 - 2 * MARGIN, all.y2 - BORDER - GRIP_HEIGHT };
 		DrawLabel(hint, _several ? "The selected tags have different layers."_s : "No effects: choose one from Add Effect."_s, COLOR_TEXT_DISABLED);
+		DrawGrip(GetGrip());
 		DrawOutline(all, COLOR_EDGEDK);
 		return;
+	}
+	if (_restoredOffset != NOTOK)
+	{
+		_scroll.Jump(maxon::Float(_restoredOffset));
+		_restoredOffset = NOTOK;
 	}
 	if (_showSelected)
 	{
 		_showSelected = false;
 		ShowRow(IndexOf(_list.selected));
 	}
-	LimitScroll();
 
-	const cinema::Int32 visible = GetVisibleRows();
-	const cinema::Int32 count = GetCount();
-	for (cinema::Int32 i = _first; i < maxon::Min(_first + visible, count); ++i)
+	// The rows that show, the first and the last cut where they pass the edge.
+	const WidgetRect view = GetView();
+	const cinema::Int32 height = GetRowHeight();
+	const cinema::Int32 first = _scroll.GetOffset() / height;
+	const cinema::Int32 last = maxon::Min((_scroll.GetOffset() + view.GetHeight() - 1) / height, GetCount() - 1);
+	BeginClip(view);
+	for (cinema::Int32 i = first; i <= last; ++i)
 		DrawRow(i);
 
 	// Where a dragged row would land.
 	if (_gap != NOTOK)
 	{
 		const WidgetRect row = PlaceOf(_gap).row;
-		const cinema::Int32 y = maxon::ClampValue(row.y1 - 1, cinema::Int32(BORDER), maxon::Max(all.y2 - BORDER - 2, cinema::Int32(BORDER)));
+		const cinema::Int32 y = maxon::ClampValue(row.y1 - 1, view.y1, maxon::Max(view.y2 - 2, view.y1));
 		DrawBox({ row.x1, y, row.x2, y + 2 }, COLOR_TEXT_SELECTED);
 	}
-	// What part of the list is seen. (Only shown: the wheel scrolls.)
-	if (count > visible)
-	{
-		const cinema::Int32 height = all.y2 - 2 * BORDER;
-		const cinema::Int32 top = BORDER + height * _first / count;
-		const cinema::Int32 bottom = BORDER + height * (_first + visible) / count;
-		DrawBox({ all.x2 - BORDER - SCROLLBAR_WIDTH + 1, top, all.x2 - BORDER, bottom }, COLOR_TEXT_DISABLED);
-	}
+	EndClip();
+	if (_scroll.IsNeeded())
+		DrawScrollbar(GetBar(), _scroll);
+	DrawGrip(GetGrip());
 	DrawOutline(all, COLOR_EDGEDK);
 }
 
@@ -325,13 +347,19 @@ void ImagerListArea::ShowOpacity(maxon::Int32 layer, maxon::Float value)
 		_list.rows[index].opacity = value;
 }
 
+cinema::Int32 ImagerListArea::GetCursor(cinema::Int32 x, cinema::Int32 y) const
+{
+	return GetGrip().Contains(x, y) ? cinema::MOUSE_ARROW_V : cinema::Int32(NOTOK);
+}
+
 cinema::Bool ImagerListArea::InputEvent(const cinema::BaseContainer& msg)
 {
-	if (!IsEnabled() || _several)
-		return false;
+	// (Scrolling and the height change no layer: they work greyed out too.)
 	const cinema::Int32 device = msg.GetInt32(cinema::BFM_INPUT_DEVICE);
 	if (device == cinema::BFM_INPUT_MOUSE)
 		return PressMouse(msg);
+	if (!IsEnabled() || _several)
+		return false;
 	if (device == cinema::BFM_INPUT_KEYBOARD)
 	{
 		// A key going up, should Cinema 4D send one, is no second press.
@@ -345,25 +373,29 @@ cinema::Bool ImagerListArea::InputEvent(const cinema::BaseContainer& msg)
 maxon::Bool ImagerListArea::PressMouse(const cinema::BaseContainer& msg)
 {
 	const cinema::Int32 channel = msg.GetInt32(cinema::BFM_INPUT_CHANNEL);
+	UpdateScroll();
+	// With every row in sight the wheel is the Attribute Manager's.
 	if (channel == cinema::BFM_INPUT_MOUSEWHEEL)
-	{
-		// With every row in sight the wheel is the Attribute Manager's.
-		if (GetCount() <= GetVisibleRows())
-			return false;
-		_wheel += msg.GetFloat(cinema::BFM_INPUT_VSCROLL) / WHEEL_NOTCH;
-		const cinema::Int32 notches = cinema::Int32(_wheel);
-		_wheel -= maxon::Float(notches);
-		_first -= notches;
-		LimitScroll();
-		Redraw();
-		return true;
-	}
+		return ScrollByWheel(msg, _scroll);
 	if (channel != cinema::BFM_INPUT_MOUSELEFT && channel != cinema::BFM_INPUT_MOUSERIGHT)
 		return false;
 
-	TakeFocus();
 	cinema::Int32 x = 0, y = 0;
 	GetMouse(msg, x, y);
+	if (channel == cinema::BFM_INPUT_MOUSELEFT && GetGrip().Contains(x, y))
+	{
+		DragHeight(x, y);
+		return true;
+	}
+	if (channel == cinema::BFM_INPUT_MOUSELEFT && _scroll.IsNeeded() && GetBar().Contains(x, y))
+	{
+		// (A page is a row less than what shows, so that one row stays in sight.)
+		PressScrollbar(GetBar(), _scroll, maxon::Max(GetView().GetHeight() - GetRowHeight(), GetRowHeight()), x, y);
+		return true;
+	}
+	if (!IsEnabled() || _several)
+		return false;
+	TakeFocus();
 	const cinema::Int32 index = RowAt(y);
 	if (index == NOTOK)
 		return true;
@@ -393,6 +425,18 @@ maxon::Bool ImagerListArea::PressMouse(const cinema::BaseContainer& msg)
 		DragRow(index, x, y);
 	}
 	return true;
+}
+
+void ImagerListArea::DragHeight(cinema::Int32 x, cinema::Int32 y)
+{
+	DragGrip(x, y, HeightOfRows(MINIMUM_ROWS), HeightOfRows(MAXIMUM_ROWS), [this](cinema::Int32 height)
+		{
+			// A choice about the interface, the same for every tag, and no part of a scene: Cinema 4D's preferences keep it.
+			cinema::BaseContainer data;
+			data.SetInt32(PREFERENCE_HEIGHT, height);
+			cinema::SetWorldPluginData(ID_IMAGER_LIST_GUI, data, true);
+			LayoutChanged();
+		});
 }
 
 void ImagerListArea::DragSlider(cinema::Int32 index, cinema::Int32 x, cinema::Int32 y)
@@ -434,20 +478,31 @@ void ImagerListArea::DragRow(cinema::Int32 index, cinema::Int32 x, cinema::Int32
 	_list.selected = layer;
 	Redraw();
 	maxon::Bool moving = false;
-	const DRAGEND end = Drag(cinema::BFM_INPUT_MOUSELEFT, x, y, [this, y, &moving](cinema::Int32, cinema::Int32 mouseY)
+	cinema::Int32 scrolled = cinema::GeGetTimer();
+	const DRAGEND end = DragWithKeys(cinema::BFM_INPUT_MOUSELEFT, x, y, 0, [this, y, &moving, &scrolled](const DragStep& at)
 		{
-			if (!moving && maxon::Abs(mouseY - y) < DRAG_THRESHOLD)
+			if (!moving && maxon::Abs(at.y - y) < DRAG_THRESHOLD)
 				return;
 			moving = true;
-			// Beyond the edges the list scrolls, a row per move of the mouse.
-			if (mouseY < 0)
-				--_first;
-			else if (mouseY >= GetHeight())
-				++_first;
-			LimitScroll();
-			_gap = GapAt(mouseY);
+			// At the edges and beyond the list scrolls, the faster the further out, also while the mouse rests; not faster
+			// when it moves.
+			const WidgetRect view = GetView();
+			const cinema::Int32 above = view.y1 + EDGE_ZONE - at.y;
+			const cinema::Int32 below = at.y - (view.y2 - EDGE_ZONE);
+			const cinema::Int32 now = cinema::GeGetTimer();
+			const cinema::Int32 offset = _scroll.GetOffset();
+			if ((above > 0 || below > 0) && now - scrolled >= EDGE_TICK)
+			{
+				scrolled = now;
+				const cinema::Int32 step = maxon::ClampValue(maxon::Max(above, below) / 3, cinema::Int32(1), EDGE_STEP);
+				_scroll.Jump(maxon::Float(offset + (above > 0 ? -step : step)));
+			}
+			const cinema::Int32 gap = GapAt(at.y);
+			if (gap == _gap && _scroll.GetOffset() == offset)
+				return;
+			_gap = gap;
 			Redraw();
-		});
+		}, EDGE_TICK);
 	if (end == DRAGEND::GONE)
 		return;
 	const cinema::Int32 gap = _gap;
@@ -581,9 +636,9 @@ maxon::Bool ImagerListArea::PressKey(cinema::Int32 key)
 
 static maxon::Bool g_registered = false;
 
+// No properties of its own in a description.
 static cinema::CustomProperty g_properties[] =
 {
-	{ cinema::CUSTOMTYPE::LONG, IMAGERLIST_ROWS, "ROWS" },
 	{ cinema::CUSTOMTYPE::END, 0, "" }
 };
 

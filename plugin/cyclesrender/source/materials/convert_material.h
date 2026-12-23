@@ -21,10 +21,11 @@ enum class CONVERTIBLE
 	REDSHIFT,                 ///< a Redshift node material, or the legacy "RS Shader Graph" material (redshift_material.h, redshift_legacy.h)
 	STANDARD_NODES,           ///< a node material of Cinema 4D's Standard/Physical node space: its exchange description (exchange_material.h)
 	OCTANE,                   ///< one of OctaneRender's material plugins (octane_material.h)
+	PRESET,                   ///< a Cycles Preset Material (preset_material.h)
 	IS_CYCLES,                ///< a material of Cycles nodes already: passed over
 	REDSHIFT_NOT_LOADED,      ///< a Redshift material while Redshift is not loaded: passed over
 	OCTANE_NOT_LOADED,        ///< an Octane material while Octane is not loaded: passed over
-	OTHER                     ///< any other kind (a Cycles Native Material, another plugin's): passed over
+	OTHER                     ///< any other kind (another plugin's): passed over
 } MAXON_ENUM_LIST(CONVERTIBLE);
 
 //----------------------------------------------------------------------------------------
@@ -37,10 +38,11 @@ CONVERTIBLE GetConvertibleKind(const cinema::BaseMaterial* material);
 /// The kind in words for the console and the status line ("a Standard material", "a Redshift material", ...).
 maxon::String DescribeConvertibleKind(CONVERTIBLE kind);
 
-/// True for the kinds a conversion takes (STANDARD, REDSHIFT, STANDARD_NODES, OCTANE).
+/// True for the kinds a conversion takes (STANDARD, REDSHIFT, STANDARD_NODES, OCTANE, PRESET).
 inline maxon::Bool CanConvert(CONVERTIBLE kind)
 {
-	return kind == CONVERTIBLE::STANDARD || kind == CONVERTIBLE::REDSHIFT || kind == CONVERTIBLE::STANDARD_NODES || kind == CONVERTIBLE::OCTANE;
+	return kind == CONVERTIBLE::STANDARD || kind == CONVERTIBLE::REDSHIFT || kind == CONVERTIBLE::STANDARD_NODES || kind == CONVERTIBLE::OCTANE ||
+		kind == CONVERTIBLE::PRESET;
 }
 
 /// How ConvertToCyclesMaterial() converts.

@@ -41,12 +41,13 @@ namespace cyclesrender
 /// "area" (Blender's, nodespace/cycles_nodes.h), "tension", "knots" ([x, y, interpolation,
 /// tangents, flags], sorted), "c4d" (SplineMapper::GetPoint at 1001 even positions across the
 /// range and knots, in the control's coordinates), "sent" (the points the exporter sends, in
-/// Blender's), "problems"}. Three answer {"material", ...} for the first material of Cycles
+/// Blender's), "problems"}. Four answer {"material", ...} for the first material of Cycles
 /// nodes of the active document: imagedrop <file> (what a drop of an image on the Node Editor
 /// does with what the node space names: a node of NODESPACE::IMAGENODEASSETID with the file in
 /// its IMAGENODEPORTS; "asset", "ports", "ports_found", "node"), pathcommand relative|absolute
 /// <node id> (runs that button's command through maxon::CommandClasses: "result") and path
-/// <node id> (both also give the file's "scheme" and "path"). A setting that links an object of the scene
+/// <node id> (both also give the file's "scheme" and "path"), and since 0.5.0 oslread <node id> (runs "Read Script" of an
+/// OSL Script node, nodespace/osl_script.h: "result"). A setting that links an object of the scene
 /// (kind 'o', nodespace/object_link.h; a script can neither drop an object into the field nor convert
 /// between it and an object), always in the first material of Cycles nodes of the active document:
 /// objectlink set <node id> [<object name>] sets the "prop.object" of the node with that id as a drop of
@@ -143,6 +144,8 @@ namespace cyclesrender
 /// says of it now), export_stale, export_possible (CanExportBlendFile: the entry is not greyed), export_bytes,
 /// export_seconds (Blender's), export_round_trip (from the request to the answer), export_packed, export_files,
 /// export_warnings.
+/// The node graph panel (0.5.0): nodepanel value|cancel|solo ... edits the active material as the panel does and answers as
+/// nodegraph_panel/panel_testhook.h, NodePanelAnswer, says.
 /// "Create Cycles Proxy" (0.4.0; objects/proxy_command.h): proxyfile ask|refuse|<file> answers its file question without
 /// a dialog (CreateProxyFileAnswer), proxylast tells what its last run did (CreateProxyLastAnswer).
 /// The viewport IPR (0.4.0): viewport start [<view index>]|toggle|stop|window|scale <factor>|status|image <file>|redraw|reset
@@ -166,6 +169,7 @@ maxon::Bool RunIprTestCommand();
 //----------------------------------------------------------------------------------------
 maxon::String RoundTripAnswer(const maxon::String& argument);
 
+/// "focuspick <what>": "Pick in View" of the Cycles Camera tag, as a press or key in the active view (tags/focus_picker.h).
 /// "places <material name>": where the Node Editor keeps the place of each node of that node material of the active document
 /// (nodespace/node_place.h, DescribeNodePlace): {"nodes": [{"id", "place"}]}.
 maxon::String PlacesAnswer(const maxon::String& name);

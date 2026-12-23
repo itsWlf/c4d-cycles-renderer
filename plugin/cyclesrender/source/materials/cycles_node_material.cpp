@@ -15,12 +15,16 @@
 #include "maxon/uuid.h"
 
 #include "../nodespace/cycles_nodes.h"
+#include "../nodespace/osl_script.h"
+#include "../nodespace/picture_sequence.h"
+#include "../scene/splat_export.h"
 #include "../session/blender_install.h"
 #include "../session/json_writer.h"
 #include "../sdk_compat.h"
 #include "cycles_curves.h"
 #include "cycles_node_material.h"
 #include "material_export.h"
+#include "osl_export.h"
 
 namespace cyclesrender
 {
@@ -79,12 +83,11 @@ static maxon::Int32 OptionSince(const CyclesProperty& property, const maxon::Str
 	return since;
 }
 
-// The table's entry for @p node by its asset id (nodespace/cycles_nodes.h); nullptr for a node that is not a Cycles node.
+// The table's entry for @p node (nodespace/cycles_nodes.h), or the one its script gives an OSL Script node
+// (nodespace/osl_script.h); nullptr for a node that is not a Cycles node.
 static maxon::Result<const CyclesNode*> DefinitionOf(const maxon::GraphNode& node)
 {
-	iferr_scope;
-	const maxon::IdAndVersion asset = OptOrDefault(node.GetValue<decltype(maxon::nodes::AssetId)>()) iferr_return;
-	return FindCyclesNode(asset.Get<0>());
+	return FindCyclesNodeOf(node);
 }
 
 // A port's id from the table's text.
@@ -304,6 +307,62 @@ static maxon::Result<maxon::Bool> SocketAtDefault(const maxon::GraphNode& port, 
 	}
 }
 
+// Gives the input @p socket of the node @p node of @p graph the value of its port, with nothing wired in.
+static maxon::Result<void> WriteInputValue(MaterialExporter& exporter, NodeGraph& graph, maxon::Int node, const maxon::GraphNode& port, const CyclesSocket& socket,
+	const maxon::String& materialName)
+{
+	iferr_scope;
+	switch (socket.kind)
+	{
+		case 'f':
+		{
+			const maxon::Float value = port.GetEffectivePortValue<maxon::Float>().GetValueOr(maxon::Float(socket.value[0])) iferr_return;
+			graph.SetInput(node, socket.identifier, maxon::Float64(value));
+			break;
+		}
+		case 'i':
+		{
+			const maxon::Int value = port.GetEffectivePortValue<maxon::Int>().GetValueOr(maxon::Int(socket.value[0])) iferr_return;
+			graph.SetInput(node, socket.identifier, maxon::Float64(value));
+			break;
+		}
+		case 'b':
+		{
+			const maxon::Bool value = port.GetEffectivePortValue<maxon::Bool>().GetValueOr(socket.value[0] != 0.0) iferr_return;
+			graph.SetInputJson(node, socket.identifier, value ? "true"_s : "false"_s);
+			break;
+		}
+		case 'c':
+		{
+			const maxon::Color value = port.GetEffectivePortValue<maxon::Color>().GetValueOr(maxon::Color(socket.value[0], socket.value[1], socket.value[2])) iferr_return;
+			graph.SetInput(node, socket.identifier, cinema::Vector(value.r, value.g, value.b));
+			break;
+		}
+		case 'v':
+		{
+			const maxon::Vector value = port.GetEffectivePortValue<maxon::Vector>().GetValueOr(maxon::Vector(socket.value[0], socket.value[1], socket.value[2])) iferr_return;
+			graph.SetInput(node, socket.identifier, cinema::Vector(value.x, value.y, value.z));
+			break;
+		}
+		case 't':
+		{
+			const maxon::String value = port.GetEffectivePortValue<maxon::String>().GetValueOr(maxon::String(socket.text)) iferr_return;
+			graph.SetInputJson(node, socket.identifier, JsonQuoted(value));
+			break;
+		}
+		case 'p':
+		{
+			// A file an OSL script reads by its name.
+			const maxon::Url url = port.GetEffectivePortValue<maxon::Url>().GetValueOr(maxon::Url()) iferr_return;
+			const maxon::String path = OslFileValue(exporter, url, materialName, socket.identifier) iferr_return;
+			graph.SetInputJson(node, socket.identifier, JsonQuoted(path));
+			break;
+		}
+		default: break;   // a shader input with nothing wired in
+	}
+	return maxon::OK;
+}
+
 // The stops of a Color Ramp node as the node's `color_ramp` (protocol.md, "Node graphs").
 // Cinema 4D's node descriptions have no gradient control, so the stops are plain settings of
 // the node: "ramp:stops" says how many count ("s2" to "s32"), and each has "ramp:position_<n>",
@@ -382,6 +441,124 @@ static maxon::Result<maxon::String> ColorRampJson(const maxon::GraphNode& inputs
 			JsonNumber(stop.color.b), JsonNumber(stop.alpha));
 	}
 	return json + "]}"_s;
+}
+
+// The image of an Image or Environment Texture node: an `image` item for its file, in the colour space chosen by name (@p space) or by kind.
+static maxon::Result<void> WriteImage(MaterialExporter& exporter, NodeGraph& graph, const PlacedNode& entry, const maxon::String& materialName, const maxon::Url& imageUrl,
+	maxon::Bool imageIsColor, const maxon::String& imageSpace, maxon::Int frameStart, maxon::Int frameEnd)
+{
+	iferr_scope;
+	ImageSequence sequence = GetImageSequence(entry.node) iferr_return;
+	if (!sequence.on && frameEnd > frameStart)
+	{
+		// (Dropped on Cinema 4D's Node Editor, which stores the two numbers only, or in a scene from before 0.5.0.)
+		exporter.Warn(FormatString("Material \"@\": the file of an @ node is one of a sequence (frames @ to @), but its Source is \"Single Image\", so it is used as one image. "
+			"For the sequence set Source to \"Image Sequence\" and press \"Detect Frames\".", materialName, maxon::String(entry.definition->label), frameStart, frameEnd));
+	}
+	if (!imageUrl.IsPopulated())
+	{
+		exporter.Warn(FormatString("Material \"@\": an @ node names no file.", materialName, maxon::String(entry.definition->label)));
+	}
+	else
+	{
+		// A path relative to the document's folder, a file of the Asset Browser, or a plain one,
+		// found the way Cinema 4D finds a bitmap's (MaterialExporter::ResolveImageUrl).
+		maxon::String problem;
+		const maxon::String imagePath = exporter.ResolveImageUrl(imageUrl, problem) iferr_return;
+		if (problem.IsPopulated())
+			exporter.Warn(FormatString("Material \"@\": @ node: @", materialName, maxon::String(entry.definition->label), problem));
+		if (imagePath.IsPopulated())
+		{
+			if (sequence.on)
+			{
+				const maxon::Int32 number = sequence.GetNumber(exporter.GetFrame());
+				const cinema::Filename shown = GetSplatSequenceFile(cinema::Filename(imagePath), number);
+				if (!shown.IsPopulated())
+				{
+					sequence.on = false;
+					exporter.Warn(FormatString("Material \"@\": the Source of an @ node is \"Image Sequence\", but the name of its file has no number: @. It is used as one image.",
+						materialName, maxon::String(entry.definition->label), imagePath));
+				}
+				else if (number < 0 || !cinema::GeFExist(shown))
+				{
+					exporter.Warn(FormatString("Material \"@\": the image sequence of an @ node has no file for frame @: @ was not found. Blender shows pink there.",
+						materialName, maxon::String(entry.definition->label), exporter.GetFrame(), shown.GetString()));
+				}
+			}
+			const ImageSequence* const played = sequence.on ? &sequence : nullptr;
+			maxon::String image;
+			if (imageSpace.IsPopulated())
+			{
+				image = exporter.GetFileImageIdAs(imagePath, imageSpace, played) iferr_return;
+			}
+			else
+			{
+				image = exporter.GetFileImageId(imagePath, imageIsColor, NOTOK, played) iferr_return;
+			}
+			graph.SetProperty(entry.index, "image", image);
+		}
+	}
+	return maxon::OK;
+}
+
+// ---- Solo (0.5.0) ----------------------------------------------------------------------------------------------------
+// A node soloed in the graph, by the node graph panel or by Cinema 4D's Node Editor, is what the material shows. Only what is
+// sent changes; the graph stays as it is.
+
+// The output of the soloed node, or the output soloed itself; invalid when nothing is, when the node is gone, and for a node without an output in sight
+// (the Material Output: the whole graph).
+static maxon::Result<maxon::GraphNode> FindSoloPort(const maxon::GraphModelRef& model, const cinema::BaseMaterial* material)
+{
+	iferr_scope;
+	maxon::NodePath path;
+	static_cast<const cinema::NodeMaterial*>(material)->GetSoloNodePath(maxon::Id(CYCLES_NODESPACE_ID), path) iferr_return;
+	const maxon::GraphNode found = path.IsEmpty() ? maxon::GraphNode() : model.GetNode(path);
+	if (!found.IsValid() || found.GetKind() == maxon::NODE_KIND::OUTPORT)
+		return found;
+	if (found.GetKind() != maxon::NODE_KIND::NODE)
+		return maxon::GraphNode();
+	const CyclesNode* const definition = DefinitionOf(found) iferr_return;
+	const maxon::GraphNode outputs = found.GetOutputs() iferr_return;
+	for (maxon::Int i = 0; definition && i < definition->outputCount; ++i)
+	{
+		const maxon::Bool shown = IsCyclesSocketShown(found, *definition, definition->outputs[i]) iferr_return;
+		if (!shown)
+			continue;
+		const maxon::Id id = PortId(definition->outputs[i].port) iferr_return;
+		return outputs.FindChild(id);
+	}
+	// A folder or a rerouter: the first output it has.
+	maxon::GraphNode first;
+	if (!definition)
+	{
+		outputs.GetChildren([&first](const maxon::GraphNode& port) -> maxon::Result<maxon::Bool>
+			{
+				first = port;
+				return false;
+			}, maxon::NODE_KIND::PORT_MASK) iferr_return;
+	}
+	return first;
+}
+
+// What shows @p output, which the soloed @p port gives, as a surface (or with @p world as a world): a shader as it is, a colour,
+// number or vector as light of that value.
+static maxon::Result<NodeOutput> ShowSolo(MaterialExporter& exporter, NodeGraph& graph, const maxon::GraphNode& port, const NodeOutput& output, const maxon::String& materialName,
+	maxon::Bool world)
+{
+	iferr_scope;
+	const maxon::GraphNode owner = port.GetAncestor(maxon::NODE_KIND::NODE) iferr_return;
+	const maxon::String name = OptOrDefault(owner.GetValue<decltype(maxon::EffectiveName)>()) iferr_return;
+	exporter.Warn(FormatString("Material \"@\": its node \"@\" is soloed; the material shows this node alone until its Solo is switched off.", materialName, name));
+	const CyclesNode* const definition = FindCyclesNodeByType(graph.GetNodeType(output.node));
+	for (maxon::Int i = 0; definition && i < definition->outputCount; ++i)
+	{
+		if (output.socket == maxon::String(definition->outputs[i].identifier) && definition->outputs[i].kind == 's')
+			return output;
+	}
+	const maxon::Int light = graph.Add(world ? "ShaderNodeBackground" : "ShaderNodeEmission") iferr_return;
+	graph.Link(output, light, "Color") iferr_return;
+	graph.SetInput(light, "Strength", 1.0);
+	return NodeOutput { light, world ? "Background"_s : "Emission"_s };
 }
 
 // The output of a kind (Material Outputs, or World Outputs) that counts for the engine, as Blender chooses it
@@ -583,11 +760,10 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 	// The source of what is wired into an input, as an output of the Blender graph. A wire from a
 	// node or an output the Blender in use lacks is left out (`versionDropped` says so).
 	maxon::Bool versionDropped = false;
-	auto source = [&](const maxon::GraphNode& port) -> maxon::Result<NodeOutput>
+	auto outputOf = [&](const maxon::GraphNode& wired) -> maxon::Result<NodeOutput>
 	{
 		iferr_scope;
 		versionDropped = false;
-		const maxon::GraphNode wired = WiredOutput(port) iferr_return;
 		const maxon::GraphNode output = ThroughBorders(wired) iferr_return;
 		if (!output.IsValid())
 			return NodeOutput();
@@ -615,6 +791,12 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 			return NodeOutput { from.index, maxon::String(socket.identifier) };
 		}
 		return NodeOutput();
+	};
+	auto source = [&](const maxon::GraphNode& port) -> maxon::Result<NodeOutput>
+	{
+		iferr_scope;
+		const maxon::GraphNode wired = WiredOutput(port) iferr_return;
+		return outputOf(wired);
 	};
 	maxon::Bool surfaceDropped = false;
 	maxon::Bool worldOutputWired = false;   // on an object: a World Output with something wired in
@@ -774,46 +956,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 				graph.Link(from, entry.index, socket.identifier) iferr_return;
 				continue;
 			}
-			switch (socket.kind)
-			{
-				case 'f':
-				{
-					const maxon::Float value = port.GetEffectivePortValue<maxon::Float>().GetValueOr(maxon::Float(socket.value[0])) iferr_return;
-					graph.SetInput(entry.index, socket.identifier, maxon::Float64(value));
-					break;
-				}
-				case 'i':
-				{
-					const maxon::Int value = port.GetEffectivePortValue<maxon::Int>().GetValueOr(maxon::Int(socket.value[0])) iferr_return;
-					graph.SetInput(entry.index, socket.identifier, maxon::Float64(value));
-					break;
-				}
-				case 'b':
-				{
-					const maxon::Bool value = port.GetEffectivePortValue<maxon::Bool>().GetValueOr(socket.value[0] != 0.0) iferr_return;
-					graph.SetInputJson(entry.index, socket.identifier, value ? "true"_s : "false"_s);
-					break;
-				}
-				case 'c':
-				{
-					const maxon::Color value = port.GetEffectivePortValue<maxon::Color>().GetValueOr(maxon::Color(socket.value[0], socket.value[1], socket.value[2])) iferr_return;
-					graph.SetInput(entry.index, socket.identifier, cinema::Vector(value.r, value.g, value.b));
-					break;
-				}
-				case 'v':
-				{
-					const maxon::Vector value = port.GetEffectivePortValue<maxon::Vector>().GetValueOr(maxon::Vector(socket.value[0], socket.value[1], socket.value[2])) iferr_return;
-					graph.SetInput(entry.index, socket.identifier, cinema::Vector(value.x, value.y, value.z));
-					break;
-				}
-				case 't':
-				{
-					const maxon::String value = port.GetEffectivePortValue<maxon::String>().GetValueOr(maxon::String(socket.text)) iferr_return;
-					graph.SetInputJson(entry.index, socket.identifier, JsonQuoted(value));
-					break;
-				}
-				default: break;   // a shader input with nothing wired in
-			}
+			WriteInputValue(exporter, graph, entry.index, port, socket, materialName) iferr_return;
 		}
 
 		// The settings on the node.
@@ -823,6 +966,7 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 		maxon::Bool hasImage = false;
 		maxon::Bool hasRamp = false;
 		maxon::Bool hasCurves = false;
+		maxon::Bool hasScript = false;
 		maxon::Int frameStart = 0;
 		maxon::Int frameEnd = 0;
 		for (maxon::Int i = 0; i < definition.propertyCount; ++i)
@@ -836,7 +980,9 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 			}
 			if (name.StartsWith("image:"_s))
 			{
-				// The frames of a dropped image sequence (tools/make_nodes.py): no property of Blender's.
+				// An image sequence (GetImageSequence, read in WriteImage), and the numbers of one dropped on Cinema 4D's Node Editor.
+				if (name != "image:frame_start"_s && name != "image:frame_end"_s)
+					continue;
 				const maxon::Id frameId = PortId(property.port) iferr_return;
 				const maxon::GraphNode framePort = inputs.FindChild(frameId) iferr_return;
 				maxon::Int frame = 0;
@@ -850,6 +996,11 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 			if (name.StartsWith("curve:"_s))
 			{
 				hasCurves = true;   // all of them together, below
+				continue;
+			}
+			if (name.StartsWith("script:"_s))
+			{
+				hasScript = true;   // all of them together, below
 				continue;
 			}
 			const maxon::Id id = PortId(property.port) iferr_return;
@@ -951,39 +1102,27 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 			for (const maxon::String& problem : problems)
 				exporter.Warn(FormatString("Material \"@\": @ node, @.", materialName, maxon::String(definition.label), problem));
 		}
+		if (hasScript)
+		{
+			WriteOslScript(exporter, graph, entry.index, entry.node, materialName) iferr_return;
+		}
 		if (hasImage)
 		{
-			if (frameEnd > frameStart)
-			{
-				exporter.Warn(FormatString("Material \"@\": an @ node shows an image sequence (frames @ to @); sequences are not translated, its file is used as one image.",
-					materialName, maxon::String(definition.label), frameStart, frameEnd));
-			}
-			if (!imageUrl.IsPopulated())
-			{
-				exporter.Warn(FormatString("Material \"@\": an @ node names no file.", materialName, maxon::String(definition.label)));
-			}
-			else
-			{
-				// A path relative to the document's folder, a file of the Asset Browser, or a plain one,
-				// found the way Cinema 4D finds a bitmap's (MaterialExporter::ResolveImageUrl).
-				maxon::String problem;
-				const maxon::String imagePath = exporter.ResolveImageUrl(imageUrl, problem) iferr_return;
-				if (problem.IsPopulated())
-					exporter.Warn(FormatString("Material \"@\": @ node: @", materialName, maxon::String(definition.label), problem));
-				if (imagePath.IsPopulated())
-				{
-					maxon::String image;
-					if (imageSpace.IsPopulated())
-					{
-						image = exporter.GetFileImageIdAs(imagePath, imageSpace) iferr_return;
-					}
-					else
-					{
-						image = exporter.GetFileImageId(imagePath, imageIsColor) iferr_return;
-					}
-					graph.SetProperty(entry.index, "image", image);
-				}
-			}
+			WriteImage(exporter, graph, entry, materialName, imageUrl, imageIsColor, imageSpace, frameStart, frameEnd) iferr_return;
+		}
+	}
+	if (material && exporter.ShowsSolo() && !volume)
+	{
+		const maxon::GraphNode alone = FindSoloPort(model, material) iferr_return;
+		const NodeOutput output = (alone.IsValid() ? outputOf(alone) : maxon::Result<NodeOutput>(NodeOutput())) iferr_return;
+		if (output.IsValid())
+		{
+			const NodeOutput shown = ShowSolo(exporter, graph, alone, output, materialName, world != nullptr) iferr_return;
+			(world ? world->surface : surface) = shown;
+			displacement = NodeOutput();
+			if (inside)
+				*inside = NodeOutput();
+			return true;
 		}
 	}
 
@@ -1012,6 +1151,37 @@ maxon::Result<maxon::Bool> BuildCyclesNodeSurface(MaterialExporter& exporter, No
 		surface = NodeOutput { transparent, "BSDF"_s };
 	}
 	return true;
+}
+
+maxon::Result<void> AddSequenceAssets(cinema::BaseDocument* doc, cinema::AssetData& assets)
+{
+	iferr_scope;
+	for (cinema::BaseMaterial* material = doc->GetFirstMaterial(); material; material = material->GetNext())
+	{
+		if (!IsCyclesNodeMaterial(material))
+			continue;
+		const maxon::nodes::NodesGraphModelRef model = static_cast<cinema::NodeMaterial*>(material)->GetGraph(maxon::Id(CYCLES_NODESPACE_ID)) iferr_return;
+		model.GetViewRoot().GetInnerNodes(maxon::NODE_KIND::NODE, false, [&](const maxon::GraphNode& node) -> maxon::Result<maxon::Bool>
+			{
+				iferr_scope;
+				const ImageSequence sequence = GetImageSequence(node) iferr_return;
+				if (!sequence.on)
+					return true;
+				iferr (const maxon::Url url = FindImageFile(node, doc))
+					return true;
+				const cinema::Filename file = cinema::MaxonConvert(url);
+				maxon::BaseArray<maxon::Int32> numbers;
+				ListSplatSequence(file, doc, numbers) iferr_return;
+				for (const maxon::Int32 number : numbers)
+				{
+					const cinema::Filename other = GetSplatSequenceFile(file, number);
+					if (number > sequence.offset && number <= maxon::Int64(sequence.offset) + sequence.frames && other.IsPopulated() && !(other == file))
+						assets.Add(other, material, NOTOK);
+				}
+				return true;
+			}) iferr_return;
+	}
+	return maxon::OK;
 }
 
 } // namespace cyclesrender

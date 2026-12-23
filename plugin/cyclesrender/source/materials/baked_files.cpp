@@ -17,6 +17,7 @@
 #include "../platform/shared_memory.h"
 #include "../scene/scene_writer.h"
 #include "../session/json_writer.h"
+#include "../tags/focus_picker.h"
 #include "baked_files.h"
 
 namespace cyclesrender
@@ -754,15 +755,19 @@ maxon::String DescribeBakedFiles()
 // renderer's id allows (ids.h) also follows the render view's camera through undo and redo of the
 // IPR's "Camera with Cycles Camera Tag" (ipr/ipr_add.h), which needs the same moments. It also drives the
 // IPR while it shows in one of Cinema 4D's views (ipr/viewport_ipr.h): its timer then runs every 15 ms (Cinema 4D asks
-// GetTimer() again after each message), and the once-a-second look at the documents keeps its own clock.
+// GetTimer() again after each message), as it does every 20 ms while the Cycles Camera tag's "Pick in View" waits for a click
+// (tags/focus_picker.h), and the once-a-second look at the documents keeps its own clock.
 class BakedFilesWatch : public cinema::MessageData
 {
 public:
-	virtual cinema::Int32 GetTimer() override { return GetViewportIprTimer(1000); }
+	virtual cinema::Int32 GetTimer() override { return GetFocusPickTimer(GetViewportIprTimer(1000)); }
 	virtual cinema::Bool CoreMessage(cinema::Int32 id, const cinema::BaseContainer& bc) override
 	{
 		if (id == MSG_TIMER)
+		{
 			ViewportIprTimer();
+			FocusPickTimer();
+		}
 		const maxon::Float64 now = cinema::GeGetMilliSeconds();
 		if (id == EVMSG_CHANGE || (id == MSG_TIMER && now - _lastCheck >= 1000.0))
 		{

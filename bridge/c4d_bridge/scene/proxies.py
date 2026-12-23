@@ -333,7 +333,8 @@ def _whole(frame):
 def set_frame(scene, header):
     """Blender's scene has one frame, and what is linked plays by it. Before the items of a request
     are built: the frame the proxies ask for (`frame`), the first one's when they differ, with a
-    warning. Objects keyed around the old frame for motion blur (common.place) move along with it."""
+    warning. Objects keyed around the old frame for motion blur (common.place) move along with it.
+    Returns whether a proxy asked for one."""
     wanted = {item_id: entry["frame"] for item_id, entry in scene.proxies.items()}
     sent = False
     for item in header.get("items", ()):
@@ -342,21 +343,22 @@ def set_frame(scene, header):
             sent = True
     frames = [_whole(frame) for frame in wanted.values() if frame is not None]
     if not frames:
-        return
+        return False
     frame = frames[0]
     if sent and any(other != frame for other in frames):
         scene.warn(f"The proxies ask for different frames of their Blender files ({', '.join(str(f) for f in sorted(set(frames)))}): "
                    f"Blender's scene has one time, so every linked file is at frame {frame}.")
-    _go_to(frame)
+    go_to(frame)
+    return True
 
 
 def follow_frame(scene, frame):
     """The frame of the compositor's effects that read the scene's time. The proxies' counts before it."""
     if all(entry["frame"] is None for entry in scene.proxies.values()):
-        _go_to(_whole(frame))
+        go_to(_whole(frame))
 
 
-def _go_to(frame):
+def go_to(frame):
     """Set the scene's frame; keys made around the old one move along."""
     current = bpy.context.scene
     shift = frame - current.frame_current

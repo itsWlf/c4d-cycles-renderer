@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The made-up graph of the node graph panel (synthetic_graph.h). Reading order: the three kinds of node, the graph, the edits.
+// The made-up graph of the node graph panel (synthetic_graph.h). Reading order: the three kinds of node, the graph.
 
 #include "c4d.h"
 
@@ -178,66 +178,6 @@ maxon::Result<void> SyntheticGraph::Load(PanelGraph& graph)
 		graph.nodes.Append(std::move(copy)) iferr_return;
 	}
 	return maxon::OK;
-}
-
-maxon::Result<void> SyntheticGraph::MoveNodes(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes)
-{
-	for (const maxon::Int node : nodes)
-	{
-		_graph.nodes[node].x = graph.nodes[node].x;
-		_graph.nodes[node].y = graph.nodes[node].y;
-	}
-	return maxon::OK;
-}
-
-maxon::Result<void> SyntheticGraph::SetValue(const PanelGraph& graph, const RowRef& row)
-{
-	_graph.nodes[row.node].rows[row.row] = graph.GetRow(row);
-	return maxon::OK;
-}
-
-maxon::Result<void> SyntheticGraph::ChangeWires(const PanelGraph& graph, const maxon::BaseArray<PanelWire>& remove, const maxon::BaseArray<PanelWire>& add)
-{
-	iferr_scope;
-	maxon::BaseArray<PanelWire> wires;
-	for (const PanelWire& wire : _graph.wires)
-	{
-		maxon::Bool stays = true;
-		for (const PanelWire& gone : remove)
-			stays = stays && !(gone.from == wire.from && gone.to == wire.to);
-		for (const PanelWire& added : add)
-			stays = stays && added.to != wire.to;
-		if (stays)
-		{
-			wires.Append(wire) iferr_return;
-		}
-	}
-	for (const PanelWire& added : add)
-	{
-		wires.Append(added) iferr_return;
-	}
-	_graph.wires = std::move(wires);
-	for (PanelNode& node : _graph.nodes)
-	{
-		for (PanelRow& row : node.rows)
-			row.wired = false;
-	}
-	for (const PanelWire& wire : _graph.wires)
-	{
-		_graph.nodes[wire.from.node].rows[wire.from.row].wired = true;
-		_graph.nodes[wire.to.node].rows[wire.to.row].wired = true;
-	}
-	return maxon::OK;
-}
-
-maxon::Result<void> SyntheticGraph::GetAddable(const SOCKET* match, ROWSIDE side, maxon::BaseArray<AddableNode>& nodes) const
-{
-	return maxon::OK;
-}
-
-maxon::Result<void> SyntheticGraph::AddNode(const PanelGraph& graph, const maxon::String& id, maxon::Float x, maxon::Float y, const RowRef& wireFrom, const maxon::BaseArray<PanelWire>& remove)
-{
-	return maxon::IllegalArgumentError(MAXON_SOURCE_LOCATION, "nothing can be added to a made-up graph"_s);
 }
 
 } // namespace cyclesrender

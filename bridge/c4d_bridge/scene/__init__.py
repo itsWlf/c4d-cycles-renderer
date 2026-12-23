@@ -30,6 +30,10 @@ class Scene:
         self.pointclouds = {}
         self.light_links = {}
         self.node_objects = {}      # material or world id -> (its node tree, {node name: item id}): objects nodes name (materials.py)
+        self.osl_trees = {}         # material, light or world id -> its node tree, where it was built with a Script node (osl.py)
+        self.osl_before = None      # the Open Shading Language setting before the bridge switched it on for them, None while it has not
+        self.sequences = {}         # image item id -> its image sequence and frame (sequences.py)
+        self.sequence_nodes = {}    # material, light or world id -> (its node tree, {node name: image id}) where one shows a sequence
         self.proxies = {}           # proxy items by id (proxies.py)
         self.proxy_files = {}       # the .blend files they link
         self.compositor = None      # the compositor tree attached to the scene (compositor.py)
@@ -44,15 +48,12 @@ class Scene:
 
     def clear(self):
         """Remove everything in the file that renders, including Blender's start-up scene."""
-        # ... except what an open material editor shows (native.py).
-        keep = native.protected()
         # Linked files first: a library goes with everything linked from it (proxies.py).
         proxies.clear(self)
         # The compositor's tree is a node group like the others below: the scene lets go of it first.
         compositor.before_clear(self)
         for name in _OWNED_COLLECTIONS:
-            bpy.data.batch_remove([data for data in getattr(bpy.data, name) if data not in keep])
-        native.after_clear()
+            bpy.data.batch_remove(list(getattr(bpy.data, name)))
         compositor.detach(self, removed=True)
         self.meshes.clear()
         self.objects.clear()
@@ -64,6 +65,9 @@ class Scene:
         self.pointclouds.clear()
         self.light_links.clear()
         self.node_objects.clear()
+        self.osl_trees.clear()
+        self.sequences.clear()
+        self.sequence_nodes.clear()
         lines.clear(self)
         splats.clear(self)
 
@@ -77,7 +81,8 @@ class Scene:
         self.remove(header.get("remove", ()))
         items = header.get("items", [])
         # The scene's frame, which linked files play by, before anything is keyed around it.
-        proxies.set_frame(self, header)
+        if not proxies.set_frame(self, header):
+            sequences.set_frame(self, header)
         for item in items:
             builder = BUILDERS.get(item.get("kind"))
             if builder is None:
@@ -92,6 +97,8 @@ class Scene:
         lights.apply_links(self)
         lines.after_items(self)
         materials.resolve_objects(self)
+        osl.after_request(self)
+        sequences.after_request(self)
         proxies.after_items(self, header)
         return len(items), self.warnings
 
@@ -110,13 +117,15 @@ class Scene:
             splats.remove_splats(self, item_id)
             self._remove_object(item_id)
         for item_id in item_ids:
-            native.forget(item_id)
             self.node_objects.pop(item_id, None)
+            self.osl_trees.pop(item_id, None)
+            self.sequences.pop(item_id, None)
+            self.sequence_nodes.pop(item_id, None)
             for collection, store in ((bpy.data.meshes, self.meshes), (bpy.data.materials, self.materials),
                                       (bpy.data.images, self.images), (bpy.data.volumes, self.volumes),
                                       (bpy.data.hair_curves, self.curves)):
                 data = store.pop(item_id, None)
-                if data is not None and data not in native.protected():
+                if data is not None:
                     collection.remove(data)
             # A point cloud is a mesh in Blender 5.0 (pointclouds.py).
             data = self.pointclouds.pop(item_id, None)
@@ -153,7 +162,7 @@ class Scene:
         return obj
 
 
-from . import cameras, compositor, curves, instancers, lights, lines, materials, meshes, native, objects, pointclouds, proxies, splats, volumes, world  # noqa: E402
+from . import cameras, compositor, curves, instancers, lights, lines, materials, meshes, objects, osl, pointclouds, proxies, sequences, splats, volumes, world  # noqa: E402
 
 BUILDERS = {
     "mesh": meshes.build_mesh,

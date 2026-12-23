@@ -32,7 +32,8 @@
 #include "../sdk_compat.h"
 #include "baked_files.h"
 #include "material_export.h"
-#include "native_material.h"
+#include "preset_graph.h"
+#include "preset_material.h"
 
 namespace cyclesrender
 {
@@ -1287,7 +1288,7 @@ const maxon::Char* MaterialExporter::GetFileColorSpace(const maxon::String& path
 	return _colors.ImageColorSpace(IsLinearFile(cinema::Filename(path)), NOTOK);
 }
 
-maxon::Result<maxon::String> MaterialExporter::GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile)
+maxon::Result<maxon::String> MaterialExporter::GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile, const ImageSequence* sequence)
 {
 	iferr_scope;
 
@@ -1300,14 +1301,19 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageId(const maxon::Strin
 		_writer.Warn(FormatString("The image \"@\" holds linear values; with Linear Workflow off Cinema 4D renders them with the sRGB curve "
 			"applied, which Blender cannot do when it loads the file. Its values are used as they are, so it renders darker.", resolved.GetFileString()));
 	}
-	return GetFileImageIdAs(path, colorspace);
+	return GetFileImageIdAs(path, maxon::String(colorspace), sequence);
 }
 
-maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::String& path, const maxon::String& colorspace)
+maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::String& path, const maxon::String& colorspace, const ImageSequence* sequence)
 {
 	iferr_scope;
 
-	const maxon::String key = path + "|"_s + colorspace;
+	maxon::String key = path + "|"_s + colorspace;
+	if (sequence)
+	{
+		// (Each set of settings is an image of its own; the frame is no part of the id.)
+		key += FormatString("|sequence @ @ @ @ @", sequence->frames, sequence->start, sequence->offset, sequence->cyclic, sequence->refresh);
+	}
 	if (const auto* const known = _images.Find(key))
 		return known->GetValue();
 
@@ -1316,9 +1322,22 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::Str
 	const maxon::String id = FormatString("image_@", maxon::String::HexToString(maxon::UInt64(key.GetHashCode()), false));
 	_images.Insert(key, id) iferr_return;
 	RememberImage(id, path, colorspace, ImageInfo::ORIGIN::FILE, 0, 0, maxon::String()) iferr_return;
+	if (ImageInfo* const info = sequence ? _imageInfo.FindValue(id) : nullptr)
+		info->sequence = true;
 	JsonWriter& json = _writer.BeginItem("image", id);
 	json.String("path", path);
 	json.String("colorspace", colorspace);
+	if (sequence)
+	{
+		json.BeginObject("sequence");
+		json.Int("frames", sequence->frames);
+		json.Int("start", sequence->start);
+		json.Int("offset", sequence->offset);
+		json.Bool("cyclic", sequence->cyclic);
+		json.Bool("auto_refresh", sequence->refresh);
+		json.EndObject();
+		json.Int("frame", GetFrame());
+	}
 	_writer.EndItem();
 	return id;
 }
@@ -1789,6 +1808,8 @@ static maxon::Bool IsNodeMaterial(const cinema::BaseMaterial* material)
 
 maxon::Bool MaterialExporter::HasAlpha(cinema::BaseMaterial* material)
 {
+	if (HasPresetOpacity(material))
+		return true;
 	return material && material->GetType() == Mmaterial && !IsNodeMaterial(material) && GetBoolParameter(material, MATERIAL_USE_ALPHA, false) &&
 		GetParameterData(material, MATERIAL_ALPHA_SHADER).GetLink(material->GetDocument()) != nullptr;
 }
@@ -1866,6 +1887,22 @@ maxon::Result<void> MaterialExporter::Translate(const maxon::BaseArray<MaterialL
 				classic.ApplyAlphaToSurface() iferr_return;
 			}
 			displace(classic.GetDisplacement(), material);
+		}
+		else if (IsPresetMaterial(material))
+		{
+			_currentMapping = layers[i].mapping;
+			finally
+			{
+				_currentMapping = TextureMapping();
+			};
+			PresetSurface preset;
+			BuildPresetSurface(*this, graph, material, surface.IsValid(), preset) iferr_return;
+			layerSurface = preset.surface;
+			layerAlpha = preset.alpha;
+			settings = std::move(preset.settings);   // the topmost layer's count
+			displace(preset.displacement, material);
+			if (preset.volume.IsValid())
+				volume = preset.volume;
 		}
 		else
 		{
@@ -2191,42 +2228,6 @@ maxon::Result<maxon::String> MaterialExporter::GetMaterialId(const maxon::BaseAr
 	}
 	if (const auto* const known = _materials.Find(key))
 		return known->GetValue();
-
-	// A Cycles Native Material is a Blender material already: its bytes go as they are, under
-	// an id that stays the same from export to export, because Blender's Shader Editor may be
-	// open on that very material (bridge/c4d_bridge/scene/native.py).
-	if (layers.GetCount() == 1 && layers[0].mapping.IsPlain())
-	{
-		if (const NativeMaterial* const native = NativeMaterial::Get(layers[0].material))
-		{
-			maxon::String id = native->GetItemId();
-			// Two materials with one key (a copy that was never opened in the editor): the later one gets a name of its own.
-			for (const auto& known : _materials)
-			{
-				if (known.GetValue() == id)
-				{
-					id += FormatString("_@", _materials.GetCount());
-					break;
-				}
-			}
-			_materials.Insert(key, id) iferr_return;
-			const maxon::BaseArray<maxon::Char>& blend = native->GetBlend();
-			maxon::Int blob = NOTOK;
-			if (!blend.IsEmpty())
-			{
-				maxon::Char* const bytes = _writer.AllocBytes(blend.GetCount(), blob) iferr_return;
-				maxon::MemCopyType(bytes, blend.GetFirst(), blend.GetCount());
-			}
-			JsonWriter& json = _writer.BeginItem("material", id);
-			_writer.NameItem(layers[0].material->GetName());
-			json.Bool("native", true);
-			json.String("name", layers[0].material->GetName());
-			if (blob != NOTOK)
-				json.Int("blend", blob);
-			_writer.EndItem();
-			return id;
-		}
-	}
 
 	const maxon::String id = FormatString("material_@", _materials.GetCount());
 	_materials.Insert(key, id) iferr_return;

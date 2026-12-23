@@ -16,6 +16,7 @@
 #include "cycles_node_material.h"
 #include "material_export.h"
 #include "octane_material.h"
+#include "preset_material.h"
 #include "redshift_material.h"
 
 namespace cyclesrender
@@ -32,6 +33,8 @@ CONVERTIBLE GetConvertibleKind(const cinema::BaseMaterial* material)
 	// type 1029501 saved with Octane and opened without it keeps that type, and FindPlugin finds none).
 	if (IsOctaneMaterial(material))
 		return cinema::FindPlugin(OCTANE_MATERIAL, cinema::PLUGINTYPE::MATERIAL) ? CONVERTIBLE::OCTANE : CONVERTIBLE::OCTANE_NOT_LOADED;
+	if (IsPresetMaterial(material))
+		return CONVERTIBLE::PRESET;
 	const maxon::Bool redshiftLoaded = cinema::FindPlugin(REDSHIFT_RENDERER, cinema::PLUGINTYPE::VIDEOPOST) != nullptr;
 	if (material->GetType() == REDSHIFT_SHADER_GRAPH_MATERIAL)
 		return redshiftLoaded ? CONVERTIBLE::REDSHIFT : CONVERTIBLE::REDSHIFT_NOT_LOADED;
@@ -57,6 +60,7 @@ maxon::String DescribeConvertibleKind(CONVERTIBLE kind)
 		case CONVERTIBLE::REDSHIFT: return "a Redshift material"_s;
 		case CONVERTIBLE::STANDARD_NODES: return "a Standard node material"_s;
 		case CONVERTIBLE::OCTANE: return "an Octane material"_s;
+		case CONVERTIBLE::PRESET: return "a Cycles preset material"_s;
 		case CONVERTIBLE::IS_CYCLES: return "already a material of Cycles nodes"_s;
 		case CONVERTIBLE::REDSHIFT_NOT_LOADED: return "a Redshift material, and Redshift is not loaded"_s;
 		case CONVERTIBLE::OCTANE_NOT_LOADED: return "an Octane material, and Octane is not loaded"_s;

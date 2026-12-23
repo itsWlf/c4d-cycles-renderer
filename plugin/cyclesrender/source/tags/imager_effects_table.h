@@ -55,10 +55,11 @@ static const ImagerSetting DISTORTION_SETTINGS[] =
 	{ "Amount", 58249, "Amount", 'f', 'N', { 0.02, 0.0, 0.0, 0.0 }, 0, -10.0, 10.0, 0.001, -0.2, 0.2, "", "", "", 0, "How far the noise or the offset map moves the pixels, as a share of the picture's width. A UV map does not use it", 500 },
 	{ "Flip Vertical", 59608, "Flip Vertical", 'b', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "", "", 0, "For maps whose green counts from the top of the picture down", 500 },
 	{ "Border", 52823, "Border", 'm', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "Extend\nRepeat\nClip", "500,500,500", 0, "What shows where a pixel comes from beyond the picture's edge: the edge drawn out, the picture again, or nothing", 500 },
+	{ "Noise Type", 47563, "Noise Type", 'm', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "Noise", "Noise\nVoronoi\nWave\nMagic\nGabor", "500,500,500,500,500", 0, "The pattern, a texture of Blender's: Noise is soft and cloudy, Voronoi moves the picture in pieces as broken glass, Wave ripples it, Magic swirls it, Gabor is a noise of fine even ripples", 500 },
 	{ "Scale", 58961, "Scale", 'f', 'N', { 5.0, 0.0, 0.0, 0.0 }, 0, 0.0, 1000.0, 0.1, 0.0, 50.0, "Noise", "", "", 0, "How fine the noise is", 500 },
-	{ "Detail", 11300, "Detail", 'f', 'N', { 2.0, 0.0, 0.0, 0.0 }, 0, 0.0, 15.0, 0.1, 0.0, 15.0, "Noise", "", "", 0, "How many finer layers of noise are added", 500 },
-	{ "Roughness", 44053, "Roughness", 'f', 'F', { 0.5, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "Noise", "", "", 0, "How strong the finer layers are", 500 },
-	{ "Evolution", 45710, "Evolution", 'f', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -100000.0, 100000.0, 0.01, 0.0, 10.0, "Noise", "", "", 0, "Another value, another noise: animate it to make the noise move", 500 },
+	{ "Detail", 11300, "Detail", 'f', 'N', { 2.0, 0.0, 0.0, 0.0 }, 0, 0.0, 15.0, 0.1, 0.0, 15.0, "Noise", "", "", 0, "How many finer layers of noise are added (in a wave, to what bends it). Magic and Gabor have none", 500 },
+	{ "Roughness", 44053, "Roughness", 'f', 'F', { 0.5, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "Noise", "", "", 0, "How strong the finer layers are. Magic and Gabor have none", 500 },
+	{ "Evolution", 45710, "Evolution", 'f', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -100000.0, 100000.0, 0.01, 0.0, 10.0, "Noise", "", "", 0, "Another value, another noise: animate it to make the noise move. A wave travels, by its own length for each 1", 500 },
 };
 
 static const ImagerSetting EDGES_SETTINGS[] =
@@ -148,7 +149,7 @@ static const ImagerSetting LENSGLARE_SETTINGS[] =
 	{ "Type", 22061, "Type", 'm', 'N', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.0, 0.0, 0.0, "", "Bloom\nGhosts\nStreaks\nFog Glow\nSimple Star", "500,500,500,500,500", 0, "The kind of glare, Blender's Glare node's", 500 },
 	{ "Threshold", 44504, "Threshold", 'f', 'N', { 1.0, 0.0, 0.0, 0.0 }, 0, 0.0, 1000.0, 0.1, 0.0, 10.0, "", "", "", 0, "The brightness from which a pixel glares", 500 },
 	{ "Smoothness", 57600, "Smoothness", 'f', 'F', { 0.1, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "", "", "", 0, "How softly pixels near the threshold glare", 500 },
-	{ "Size", 17388, "Size", 'f', 'F', { 0.5, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "", "", "", 0, "The size of a bloom or fog glow relative to the picture: 1 covers it all", 500 },
+	{ "Size", 17388, "Size", 'f', 'F', { 0.5, 0.0, 0.0, 0.0 }, 0, 0.0, 1.0, 0.01, 0.0, 1.0, "", "", "", 0, "The size of a bloom or fog glow relative to the picture: 1 covers it all. Of streaks and a simple star the length of their rays: 0.5 as Iterations and Fade make them, 1 the longest, 0 the shortest. Ghosts have none", 500 },
 	{ "Intensity", 29322, "Intensity", 'f', 'N', { 1.0, 0.0, 0.0, 0.0 }, 0, 0.0, 20.0, 0.01, 0.0, 4.0, "", "", "", 0, "How much of the glare is added: 1 is the Glare node's own at full strength", 500 },
 	{ "Streaks", 24096, "Streaks", 'i', 'N', { 4.0, 0.0, 0.0, 0.0 }, 0, 1.0, 16.0, 1.0, 1.0, 16.0, "", "", "", 0, "The number of streaks", 500 },
 	{ "Streaks Angle", 21315, "Streaks Angle", 'f', 'A', { 0.0, 0.0, 0.0, 0.0 }, 0, -1e+30, 1e+30, 0.017453292519943295, 0.0, 0.0, "", "", "", 0, "The angle of the first streak to the horizontal", 500 },

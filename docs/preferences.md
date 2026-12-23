@@ -6,6 +6,10 @@
 
 On its first start the plugin looks for a supported Blender in its usual place and remembers it: of several, the one the bridge is installed into, else the newest (5.3 first, then 5.2, 5.1, 5.0). If yours is somewhere else, choose `blender.exe` in *Edit > Preferences > Renderer > Cycles Render*. Until a Blender is chosen or found, the console says so at every start, and the IPR window, a final render and the material previews say why nothing renders (none selected, the file is gone, or a version that is not supported) and where to choose one; a click on the IPR window's message opens that page.
 
+## A Blender that starts slowly
+
+**Seconds to Wait for Blender to Start** (60 by default, 15 to 600): how long the plugin waits when it starts a Blender, for a final render, the IPR, a material preview, *Find Devices*, an export or to read a .blend file. A start takes two or three seconds on an idle computer. Raise the number when the console says that Blender did not start in time: on a computer busy with other renders, with Blender on a slow or a network disk, or at the first start after an update, when Blender builds its caches and a virus scanner reads it for the first time. A higher number costs nothing while Blender starts; it only takes longer until you hear of one that never does, and Cinema 4D's window stands still meanwhile where it waits for the answer itself (*Find Devices*, reading a file). It is read at every start, so a change counts at once.
+
 ## Which device renders
 
 The Render Settings' **Device** decides: *Automatic* (what new render settings start with since 0.2.0) renders on the GPU when Blender finds one and on the CPU otherwise, *GPU Compute* on the GPU, *CPU Compute* on the CPU. The page's **Cycles Render Devices** say which GPU type (OptiX, CUDA, …) and which devices *Automatic* and *GPU Compute* use; they do nothing while the Render Settings say *CPU Compute*, and the console says so then. Scenes keep the device they were saved with: a scene of 0.1.0 renders on the CPU unless its Render Settings say otherwise. The IPR window's status line names what really renders, as Blender reports it ("Cycles on OptiX: …", "Cycles on CPU, 30 threads (Render Settings)").
@@ -13,6 +17,14 @@ The Render Settings' **Device** decides: *Automatic* (what new render settings s
 ## Default engine
 
 **Default Engine** (Cycles or Eevee) is the engine Cycles Render starts with when you choose it as the renderer of render settings that did not have it, and the engine the IPR renders a scene with that has no Cycles Render settings yet. Scenes keep the engine they were saved with, and so does a new scene made from your own template scene.
+
+## Renders to the Picture Viewer
+
+**Live Picture Viewer Render** (on by default): while Blender renders a frame you started with *Render to Picture Viewer*, the Picture Viewer shows the picture as it forms, noisy at first and cleaner every few seconds. The finished frame, and every file saved from it, is the same with the switch on or off. The live picture is Cycles' own: denoising, the Color and Imager tabs, render passes and Cinema 4D's post effects come with the finished frame. Off, the picture stays black until the frame is done.
+
+If you stop such a render, or it fails, the Picture Viewer keeps the last live picture. It is that unfinished picture and nothing more: noisy, without the Color and Imager tabs and Cinema 4D's effects, and its render passes are empty. Cinema 4D saves no file of it. Before the first live picture has come, and with the switch off, the frame is black.
+
+It has no effect on Eevee, which shows nothing before a frame is done, and none on Cinema 4D's command line, Team Render and the Render Queue: those always render without a live picture.
 
 ## The IPR
 

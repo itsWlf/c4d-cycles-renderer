@@ -34,8 +34,8 @@ namespace cyclesrender
 
 // Keys inside the plugin's container in Cinema 4D's preferences. Never renumber, never reuse.
 // (prefs/devices.cpp uses 1010 to 1012, the IPR's test hook 9000 and 9001. 1007 to 1009 and 1013
-// to 1019 have never been used; 1027 to 1029 are kept for further switches of the IPR, 1031 on for
-// further defaults of new render settings.)
+// to 1019 have never been used; 1027 to 1029 are kept for further switches of the IPR, 1031 to 1039
+// for further defaults of new render settings.)
 enum
 {
 	SETTING_BLENDER_PATH = 1000,
@@ -52,7 +52,9 @@ enum
 	SETTING_IPR_OPTIMIZED_UPDATES = 1024,	///< GetIprOptimizedUpdates()
 	SETTING_IPR_MANUAL_REFRESH = 1025,	///< GetIprManualRefresh()
 	SETTING_IPR_VIEWPORT = 1026,	///< GetIprViewport() (0.4.0)
-	SETTING_DEFAULT_ENGINE = 1030		///< GetDefaultEngine()
+	SETTING_DEFAULT_ENGINE = 1030,		///< GetDefaultEngine()
+	SETTING_LIVE_PICTURE_VIEWER = 1040,	///< GetLivePictureViewerRender() (0.5.0)
+	SETTING_BLENDER_START_LIMIT = 1041	///< GetBlenderStartLimit() (0.5.0)
 };
 
 // The container is keyed by the renderer's issued plugin ID so it survives ID changes elsewhere.
@@ -323,6 +325,39 @@ void SetIprLiveUpdates(cinema::Bool live)
 {
 	cinema::BaseContainer settings = ReadSettings();
 	settings.SetBool(SETTING_IPR_LIVE_UPDATES, live);
+	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
+}
+
+maxon::Int32 GetBlenderStartLimit()
+{
+	const cinema::BaseContainer* const stored = cinema::GetWorldPluginData(ID_CYCLES_VIDEOPOST);
+	const maxon::Int32 seconds = stored ? stored->GetInt32(SETTING_BLENDER_START_LIMIT, BLENDER_START_LIMIT_DEFAULT) : BLENDER_START_LIMIT_DEFAULT;
+	return maxon::ClampValue(seconds, BLENDER_START_LIMIT_MIN, BLENDER_START_LIMIT_MAX);
+}
+
+void SetBlenderStartLimit(maxon::Int32 seconds)
+{
+	cinema::BaseContainer settings = ReadSettings();
+	settings.SetInt32(SETTING_BLENDER_START_LIMIT, maxon::ClampValue(seconds, BLENDER_START_LIMIT_MIN, BLENDER_START_LIMIT_MAX));
+	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
+}
+
+maxon::String BlenderTooSlowText()
+{
+	return FormatString("Blender did not start in time and was stopped. On a busy computer it can need longer: raise \"Seconds to Wait for Blender to Start\" (now @) in @.",
+		GetBlenderStartLimit(), BlenderPreferencesPlace());
+}
+
+cinema::Bool GetLivePictureViewerRender()
+{
+	const cinema::BaseContainer* const stored = cinema::GetWorldPluginData(ID_CYCLES_VIDEOPOST);
+	return stored ? stored->GetBool(SETTING_LIVE_PICTURE_VIEWER, true) : true;
+}
+
+void SetLivePictureViewerRender(cinema::Bool live)
+{
+	cinema::BaseContainer settings = ReadSettings();
+	settings.SetBool(SETTING_LIVE_PICTURE_VIEWER, live);
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
 }
 

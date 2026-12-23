@@ -49,6 +49,11 @@ void NodeGraph::SetImage(maxon::Int node, const maxon::String& path, const maxon
 	_nodes[node].image = json.GetText();
 }
 
+void NodeGraph::SetScript(maxon::Int node, const maxon::String& json)
+{
+	_nodes[node].script = json;
+}
+
 void NodeGraph::SetProperty(maxon::Int node, const maxon::Char* name, const maxon::String& value)
 {
 	_nodes[node].properties.String(name, value);
@@ -133,6 +138,8 @@ void NodeGraph::Write(JsonWriter& json) const
 			json.String("group", node.group);
 		if (!node.image.IsEmpty())
 			json.Raw("image", node.image);
+		if (!node.script.IsEmpty())
+			json.Raw("script", node.script);
 		// The three writers hold an object that is still open.
 		json.Raw("props", node.properties.GetText() + "}"_s);
 		json.Raw("inputs", node.inputs.GetText() + "}"_s);

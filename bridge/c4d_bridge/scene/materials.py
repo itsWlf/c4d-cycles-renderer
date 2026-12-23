@@ -10,7 +10,7 @@ import os
 import bpy
 
 from ..errors import RequestError
-from . import native
+from . import osl, sequences
 from .common import give_name
 
 
@@ -20,15 +20,17 @@ def build_image(scene, item, blobs):
     if not os.path.isfile(path):
         scene.warn(f"Texture file not found: {path}")
         scene.images[item["id"]] = None
+        sequences.note_image(scene, item, None)
         return
     # One image per item. The plugin sends one item per file and colour space, so one file can
     # come as two items (a texture as colour and as bump heights, or a bitmap whose colour
     # profile differs from another's); with check_existing both would share one image, and the
     # later item's colour space would apply to both.
     image = scene.images.get(item["id"])
+    if sequences.moved_only(scene, item, image, path):
+        return
     if image is not None and image.filepath != path:
-        if image not in native.protected():
-            bpy.data.images.remove(image)
+        bpy.data.images.remove(image)
         image = None
     if image is None:
         image = bpy.data.images.load(path, check_existing=False)
@@ -42,14 +44,11 @@ def build_image(scene, item, blobs):
     if "alpha_mode" in item:
         image.alpha_mode = item["alpha_mode"]
     scene.images[item["id"]] = image
+    sequences.note_image(scene, item, image)
 
 
 def build_material(scene, item, blobs):
-    """A `material` item: its node graph built anew and its properties set, or a native material."""
-    if item.get("native"):
-        # A Blender material stored as it is: nothing to build.
-        native.build(scene, item, blobs)
-        return
+    """A `material` item: its node graph built anew and its properties set."""
     material = scene.materials.get(item["id"])
     if material is None:
         material = bpy.data.materials.new(item["id"])
@@ -65,13 +64,15 @@ def build_material(scene, item, blobs):
 def build_nodes(scene, tree, nodes, links, owner):
     """Replace the content of `tree` by the described nodes and links.
 
-    nodes: [{"name", "type", "props": {property: value}, "inputs": {socket: value}, "outputs": {socket: value}}]
+    nodes: [{"name", "type", "props": {property: value}, "inputs": {socket: value}, "outputs": {socket: value}, "script": {...}}]
     links: [[from node, output socket, to node, input socket]]
     A socket is named by its identifier or its visible name; an integer is its index.
     """
     tree.nodes.clear()
     made = {}
     named = {}      # node name -> id of the item whose object it names (resolve_objects)
+    pictures = {}   # node name -> id of its image (sequences.py)
+    scripts = {}    # Script node's name -> what warnings call it (osl.py)
     for spec in nodes:
         try:
             node = tree.nodes.new(spec["type"])
@@ -83,6 +84,7 @@ def build_nodes(scene, tree, nodes, links, owner):
         for name, value in spec.get("props", {}).items():
             if name == "image":
                 node.image = scene.images.get(value)
+                pictures[spec["name"]] = value
             elif name == "object":
                 if not hasattr(node, "object") or not isinstance(value, str):
                     raise RequestError("bad_request", f"{owner}/{spec['name']}: 'object' needs a node that names an object, and an item id")
@@ -93,7 +95,15 @@ def build_nodes(scene, tree, nodes, links, owner):
                 _set_mapping(node, value, f"{owner}/{spec['name']}")
             else:
                 _set_property(node, name, value, f"{owner}/{spec['name']}")
+        # A Script node's sockets are its script's parameters.
+        if "script" in spec:
+            scripts[spec["name"]] = osl.fill_node(scene, node, spec["script"], owner)
+        elif node.bl_idname == osl.NODE:
+            scripts[spec["name"]] = spec["name"]    # sent without its script (Eevee): it has no sockets, and nothing to say
         for key, value in spec.get("inputs", {}).items():
+            if spec["name"] in scripts:
+                osl.set_value(scene, node, key, value, scripts[spec["name"]], _set_default)
+                continue
             socket = _find_socket(node.inputs, key, f"{owner}/{spec['name']}")
             _set_default(socket, _resolve(scene, value, f"{owner}/{spec['name']}"))
         # The Value, RGB and Normal nodes keep their value on an output socket.
@@ -104,8 +114,15 @@ def build_nodes(scene, tree, nodes, links, owner):
             source, target = made[from_node], made[to_node]
         except KeyError as missing:
             raise RequestError("bad_request", f"{owner!r}: a link names the unknown node {missing}") from missing
-        tree.links.new(_find_socket(source.outputs, from_socket, f"{owner}/{from_node}"),
-                       _find_socket(target.inputs, to_socket, f"{owner}/{to_node}"))
+        ends = [osl.find_socket(sockets, key) if name in scripts else _find_socket(sockets, key, f"{owner}/{name}")
+                for sockets, key, name in ((source.outputs, from_socket, from_node), (target.inputs, to_socket, to_node))]
+        if None not in ends:
+            tree.links.new(*ends)
+    if scripts:
+        scene.osl_trees[owner] = tree
+    else:
+        scene.osl_trees.pop(owner, None)
+    sequences.fill_users(scene, owner, tree, pictures)
     # The objects the nodes name are set once the whole request is built (resolve_objects): their items may
     # come later in it.
     if named:

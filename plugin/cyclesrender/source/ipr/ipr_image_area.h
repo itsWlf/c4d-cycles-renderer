@@ -121,6 +121,8 @@ public:
 	virtual void Sized(cinema::Int32 w, cinema::Int32 h) override;
 	virtual void DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, cinema::Int32 y2, const cinema::BaseContainer& msg) override;
 	virtual cinema::Bool InputEvent(const cinema::BaseContainer& msg) override;
+	/// The pointer over the picture while a focus pick waits (tags/focus_picker.h).
+	virtual cinema::Int32 Message(const cinema::BaseContainer& msg, cinema::BaseContainer& result) override;
 
 	/// Shows @p frame and redraws. The two swap their pixel buffers, so @p frame afterwards
 	/// holds the previous picture's memory for reuse. @p doc supplies the view transform.

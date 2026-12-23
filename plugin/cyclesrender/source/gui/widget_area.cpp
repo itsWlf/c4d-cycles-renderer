@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // The drawing half of a custom widget (widget_area.h). Reading order: the guard, sending a command, the
-// mouse and the menu, then the parts a widget draws.
+// mouse and the menu, the parts a widget draws, then scrolling and the grip bar.
 
 #include "c4d.h"
 #include "c4d_colors.h"
 #include "c4d_gui.h"
 
+#include "../platform/mouse_button.h"
 #include "widget_area.h"
 
 namespace cyclesrender
@@ -16,6 +17,33 @@ static const cinema::Int32 DEFAULT_LINE_HEIGHT = 14;
 
 // Space between a slider's edge and its text, in pixels.
 static const cinema::Int32 TEXT_MARGIN = 4;
+
+// How long the button has to be up, in milliseconds, before a drag Cinema 4D does not end is ended: Cinema 4D has had its turn by then.
+static const maxon::Float64 RELEASED_FOR = 150.0;
+// The same for a button that was never seen down (a click over before the drag began, or posted messages): since the last move.
+static const maxon::Float64 RESTED_FOR = 500.0;
+
+ReleaseWatch::ReleaseWatch(cinema::Int32 channel) : _channel(channel), _since(cinema::GeGetMilliSeconds())
+{
+}
+
+maxon::Bool ReleaseWatch::IsReleased(maxon::Bool moved)
+{
+	const maxon::Float64 now = cinema::GeGetMilliSeconds();
+	const maxon::Bool down = IsMouseButtonDown(_channel);
+	_held = _held || down;
+	if (down || (moved && !_held))
+		_since = now;
+	return now - _since > (_held ? RELEASED_FOR : RESTED_FOR);
+}
+
+// Scrolling. A notch of the wheel gives WHEEL_NOTCH and moves WHEEL_PIXELS; every SCROLL_TICK milliseconds the content
+// goes SCROLL_SHARE of the way that is left, so a notch takes about a fifth of a second.
+static const maxon::Float WHEEL_NOTCH = 120.0;
+static const maxon::Float WHEEL_PIXELS = 48.0;
+static const cinema::Int32 SCROLL_TICK = 15;
+static const maxon::Float SCROLL_SHARE = 0.3;
+static const cinema::Int32 THUMB_MINIMUM = 18;
 
 AreaGuard::AreaGuard(WidgetArea& area) : _area(&area), _outer(area._guard)
 {
@@ -172,6 +200,172 @@ maxon::Float WidgetArea::GetSliderValue(const WidgetRect& rect, cinema::Int32 x)
 	// The last pixel is the full value: the mouse need not leave the slider for it.
 	const cinema::Int32 range = maxon::Max(rect.GetWidth() - 1, cinema::Int32(1));
 	return maxon::Clamp01(maxon::Float(x - rect.x1) / maxon::Float(range));
+}
+
+// --- scrolling and the grip bar -----------------------------------------------------------------
+
+void ScrollState::SetExtent(cinema::Int32 content, cinema::Int32 view)
+{
+	_content = content;
+	_view = view;
+	_position = maxon::ClampValue(_position, 0.0, GetEnd());
+	_target = maxon::ClampValue(_target, 0.0, GetEnd());
+}
+
+void ScrollState::Jump(maxon::Float offset)
+{
+	_position = maxon::ClampValue(offset, 0.0, GetEnd());
+	_target = _position;
+}
+
+maxon::Bool ScrollState::Head(maxon::Float pixels)
+{
+	const maxon::Float target = maxon::ClampValue(_target + pixels, 0.0, GetEnd());
+	const maxon::Bool further = target != _target;
+	_target = target;
+	return further;
+}
+
+void ScrollState::Show(cinema::Int32 top, cinema::Int32 bottom)
+{
+	if (maxon::Float(top) < _position)
+		Jump(maxon::Float(top));
+	else if (maxon::Float(bottom - _view) > _position)
+		Jump(maxon::Float(bottom - _view));
+}
+
+maxon::Bool ScrollState::Step()
+{
+	const maxon::Float left = _target - _position;
+	// (At least a pixel, or the end of the way would crawl.)
+	const maxon::Float step = maxon::Max(maxon::Abs(left) * SCROLL_SHARE, 1.0);
+	if (maxon::Abs(left) <= step)
+	{
+		_position = _target;
+		return false;
+	}
+	_position += left > 0.0 ? step : -step;
+	return true;
+}
+
+WidgetRect ScrollState::GetThumb(const WidgetRect& bar) const
+{
+	WidgetRect thumb = bar;
+	if (!IsNeeded())
+		return thumb;
+	const cinema::Int32 height = bar.GetHeight();
+	const cinema::Int32 length = maxon::Min(maxon::Max(cinema::Int32(maxon::Float(height) * maxon::Float(_view) / maxon::Float(_content)), THUMB_MINIMUM), height);
+	thumb.y1 = bar.y1 + cinema::Int32(maxon::Float(height - length) * _position / GetEnd() + 0.5);
+	thumb.y2 = thumb.y1 + length;
+	return thumb;
+}
+
+maxon::Float ScrollState::GetOffsetForThumb(const WidgetRect& bar, cinema::Int32 top) const
+{
+	const cinema::Int32 way = bar.GetHeight() - GetThumb(bar).GetHeight();
+	return way > 0 ? GetEnd() * maxon::Float(top - bar.y1) / maxon::Float(way) : 0.0;
+}
+
+void WidgetArea::BeginClip(const WidgetRect& rect)
+{
+	SetClippingRegion(rect.x1, rect.y1, maxon::Max(rect.GetWidth(), cinema::Int32(0)), maxon::Max(rect.GetHeight(), cinema::Int32(0)));
+}
+
+void WidgetArea::EndClip()
+{
+	ClearClippingRegion();
+}
+
+void WidgetArea::DrawScrollbar(const WidgetRect& bar, const ScrollState& scroll)
+{
+	DrawBox(bar, COLOR_BGEDIT);
+	WidgetRect thumb = scroll.GetThumb(bar);
+	thumb.x1 += 2;
+	thumb.x2 -= 2;
+	DrawBox(thumb, COLOR_TEXT_DISABLED);
+}
+
+maxon::Bool WidgetArea::PressScrollbar(const WidgetRect& bar, ScrollState& scroll, cinema::Int32 page, cinema::Int32 x, cinema::Int32 y)
+{
+	const WidgetRect thumb = scroll.GetThumb(bar);
+	if (y < thumb.y1 || y >= thumb.y2)
+	{
+		scroll.Head(maxon::Float(y < thumb.y1 ? -page : page));
+		ScrollSmoothly(scroll);
+		return true;
+	}
+	const maxon::Float before = maxon::Float(scroll.GetOffset());
+	const cinema::Int32 held = y - thumb.y1;
+	const DRAGEND end = Drag(cinema::BFM_INPUT_MOUSELEFT, x, y, [this, &bar, &scroll, held](cinema::Int32, cinema::Int32 mouseY)
+		{
+			scroll.Jump(scroll.GetOffsetForThumb(bar, mouseY - held));
+			Redraw();
+		});
+	if (end == DRAGEND::GONE)
+		return false;
+	if (end == DRAGEND::CANCELLED)
+	{
+		scroll.Jump(before);
+		Redraw();
+	}
+	return true;
+}
+
+maxon::Bool WidgetArea::ScrollByWheel(const cinema::BaseContainer& msg, ScrollState& scroll)
+{
+	if (!scroll.IsNeeded())
+		return false;
+	// (A touchpad gives parts of a notch: they count as they are.)
+	scroll.Head(-msg.GetFloat(cinema::BFM_INPUT_VSCROLL) / WHEEL_NOTCH * WHEEL_PIXELS);
+	ScrollSmoothly(scroll);
+	return true;
+}
+
+void WidgetArea::ScrollSmoothly(ScrollState& scroll)
+{
+	if (!_moving)
+		SetTimer(SCROLL_TICK);
+	_moving = &scroll;
+}
+
+void WidgetArea::Timer(const cinema::BaseContainer& msg)
+{
+	if (!_moving)
+		return;
+	if (!_moving->Step())
+	{
+		_moving = nullptr;
+		SetTimer(0);
+	}
+	Redraw();
+}
+
+void WidgetArea::DrawGrip(const WidgetRect& grip)
+{
+	DrawBox(grip, COLOR_BG);
+	// Two short lines in the middle: something to take hold of.
+	const cinema::Int32 middle = (grip.x1 + grip.x2) / 2;
+	const cinema::Int32 y = (grip.y1 + grip.y2) / 2;
+	DrawBox({ middle - 14, y - 2, middle + 14, y - 1 }, COLOR_TEXT_DISABLED);
+	DrawBox({ middle - 14, y + 1, middle + 14, y + 2 }, COLOR_TEXT_DISABLED);
+}
+
+cinema::Int32 WidgetArea::Message(const cinema::BaseContainer& msg, cinema::BaseContainer& result)
+{
+	if (msg.GetId() == cinema::BFM_GETCURSORINFO)
+	{
+		cinema::Int32 x = msg.GetInt32(cinema::BFM_DRAG_SCREENX);
+		cinema::Int32 y = msg.GetInt32(cinema::BFM_DRAG_SCREENY);
+		Screen2Local(&x, &y);
+		const cinema::Int32 cursor = GetCursor(x, y);
+		if (cursor != NOTOK)
+		{
+			result.SetId(cinema::BFM_GETCURSORINFO);
+			result.SetInt32(cinema::RESULT_CURSOR, cursor);
+			return true;
+		}
+	}
+	return cinema::GeUserArea::Message(msg, result);
 }
 
 } // namespace cyclesrender

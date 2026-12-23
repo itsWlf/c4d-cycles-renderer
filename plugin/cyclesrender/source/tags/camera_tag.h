@@ -21,6 +21,14 @@ namespace CAMERATAG_DEFAULT
 	static const maxon::Float64 ROTATION = 0.0;
 	static const maxon::Float64 RATIO = 1.0;
 	static const maxon::Float64 ORTHO_SCALE = 600.0;
+	// Under "Override" (0.5.0): Blender's 50 mm, its sensor and its clipping of 0.1 to 1000 m.
+	static const maxon::Int32 SENSOR_FIT = 0;                          ///< CYCLESCAMERA_SENSOR_FIT_AUTO
+	static const maxon::Float64 FOCAL_LENGTH = 50.0;
+	static const maxon::Float64 FIELD_OF_VIEW = 0.69111120;            ///< the same with a sensor of 36 mm
+	static const maxon::Float64 SENSOR_WIDTH = 36.0;
+	static const maxon::Float64 SENSOR_HEIGHT = 24.0;
+	static const maxon::Float64 CLIP_START = 10.0;
+	static const maxon::Float64 CLIP_END = 100000.0;
 	static const maxon::Float64 FISHEYE_FOV = 3.14159265358979323846;
 	static const maxon::Float64 FISHEYE_LENS = 10.5;
 	static const maxon::Float64 LATITUDE = 1.57079632679489661923;     ///< max; min is its negative
@@ -54,6 +62,10 @@ const cinema::BaseTag* FindCameraTag(const cinema::BaseObject* camera);
 /// lies ahead, which the camera writes there itself). Cinema 4D's camera and the Redshift camera.
 /// @return  False when @p camera is no camera.
 maxon::Bool CameraFocusDistance(const cinema::BaseObject* camera, maxon::Float64& distance);
+
+/// The focal length in millimetres of the tag's lens with "Override" on, from its container @p data: as given, or the one its
+/// field of view gives over the side of the sensor its fit names.
+maxon::Float64 TagFocalLength(const cinema::BaseContainer& data);
 
 } // namespace cyclesrender
 

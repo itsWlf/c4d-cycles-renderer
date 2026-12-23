@@ -52,14 +52,11 @@ static const cinema::Int32 ID_CYCLES_MATERIAL = 1073908;
 /// Environment's Material type (materials/cycles_material.h).
 static const cinema::Int32 ID_CYCLES_WORLD_MATERIAL = 1074759;
 
-/// The "Cycles Native Material": a material edited in Blender's own Shader Editor and kept as
-/// Blender's data (materials/native_material.h). Stored in scene files. The command that
-/// makes one is registered with the same number.
-static const cinema::Int32 ID_NATIVE_MATERIAL = 1073916;
-
-/// The message plugin whose timer takes in what was changed in Blender's Shader Editor
-/// (materials/native_material.cpp, "Editing").
-static const cinema::Int32 ID_NATIVE_MATERIAL_EDITS = 1073918;
+/// The "Cycles Preset Material": tabs of settings instead of nodes (materials/preset_material.h; 0.5.0).
+/// Stored in scene files. The command that makes one is registered with the same number. (The number was issued
+/// for the Cycles Native Material, which no release offered and the preset material replaced; 1073918, issued for that
+/// material's timer, is free.)
+static const cinema::Int32 ID_PRESET_MATERIAL = 1073916;
 
 /// The "Cycles Camera" tag: depth of field and lens settings of a Blender camera, on a camera
 /// (tags/camera_tag.h). Stored in scene files.

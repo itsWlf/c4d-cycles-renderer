@@ -28,10 +28,6 @@ MAXON_CONFIGURATION_STRING(g_cyclesRenderBridge, "", maxon::CONFIGURATION_CATEGO
 namespace cyclesrender
 {
 
-// How long Blender may take until the bridge listens. A start takes a second or two; the rest is for a machine that is
-// busy or reads Blender from a slow disk for the first time.
-static const maxon::Float64 HANDSHAKE_TIMEOUT_SECONDS = 60.0;
-
 // How long Kill() waits for the process to be gone. Its log file cannot be deleted while it still holds it.
 static const maxon::Float64 KILL_SECONDS = 2.0;
 
@@ -181,8 +177,9 @@ maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode, cinema::BaseThread* c
 	_process = maxon::SystemProcessInterface::CreateProcess(executable, arguments, flags, nullptr) iferr_return;
 	_process.StartProcess() iferr_return;
 
-	// The bridge writes the handshake file once it listens.
-	const maxon::TimeValue deadline = maxon::TimeValue::GetTime() + maxon::Seconds(HANDSHAKE_TIMEOUT_SECONDS);
+	// The bridge writes the handshake file once it listens. A start takes a second or two; the rest of the limit, which the user
+	// sets, is for a machine that is busy or reads Blender from a slow disk for the first time.
+	const maxon::TimeValue deadline = maxon::TimeValue::GetTime() + maxon::Seconds(maxon::Float64(GetBlenderStartLimit()));
 	while (_handshakeFile.IoDetect() != maxon::IODETECT::FILE)
 	{
 		// A bridge that refuses writes the file and exits at once: the file is looked for once more
@@ -202,7 +199,7 @@ maxon::Result<void> BlenderProcess::Start(BRIDGEMODE mode, cinema::BaseThread* c
 		if (maxon::TimeValue::GetTime() > deadline)
 		{
 			Kill();
-			return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, "Blender did not start the bridge in time."_s);
+			return maxon::IllegalStateError(MAXON_SOURCE_LOCATION, BlenderTooSlowText());
 		}
 		cinema::GeSleep(20);
 	}

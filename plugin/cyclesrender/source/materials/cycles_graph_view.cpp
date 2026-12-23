@@ -290,7 +290,10 @@ const ImageInfo* CyclesGraphView::GetImage(maxon::Int node) const
 	const maxon::Int member = data.properties.Member(0, "image"_s);
 	if (member == NOTOK || data.properties.Kind(member) != JsonTree::KIND::TEXT)
 		return nullptr;
-	return _exporter->FindImage(data.properties.Text(member));
+	const ImageInfo* const image = _exporter->FindImage(data.properties.Text(member));
+	if (image && image->sequence)
+		_exporter->Warn(FormatString("An image sequence is not converted: the one file \"@\" is used.", cinema::Filename(image->path).GetFileString()));
+	return image;
 }
 
 maxon::Result<void> CyclesGraphView::GetRamp(maxon::Int node, maxon::BaseArray<Stop>& stops, maxon::String& interpolation) const

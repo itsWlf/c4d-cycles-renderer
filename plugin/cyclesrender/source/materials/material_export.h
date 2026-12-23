@@ -12,6 +12,7 @@
 #include "maxon/hashmap.h"
 #include "maxon/uuid.h"
 
+#include "../nodespace/picture_sequence.h"
 #include "../scene/document_colors.h"
 #include "../scene/scene_writer.h"
 #include "cycles_node_material.h"
@@ -171,6 +172,7 @@ struct ImageInfo
 	maxon::Url source;            ///< ASSET: the file's URL ("asset:///...")
 	maxon::Int32 width = 0;       ///< BAKED and PIXELS: the picture's size; 0 where the file was not opened
 	maxon::Int32 height = 0;
+	maxon::Bool sequence = false; ///< FILE: one of an image sequence, which a conversion cannot say
 	maxon::String what;           ///< BAKED: the shader, in words ("the Noise shader \"Dirt\"")
 };
 
@@ -207,7 +209,7 @@ struct TranslatedMaterial
 ///   those (octane_layers.h); Octane's other materials named, in a plain grey.
 /// - Any other node material: as Cinema 4D describes it to other programs, which is an
 ///   approximation (exchange_material.h).
-/// - A Cycles Native Material: its Blender data as it is (native_material.h).
+/// - A Cycles Preset Material: the recipe of its preset (preset_graph.h).
 /// A material none of them can read falls back to its average colour, with a warning.
 //----------------------------------------------------------------------------------------
 class MaterialExporter
@@ -320,11 +322,14 @@ public:
 	/// @param[in] colorData      True for colours (colour-managed), false for data.
 	/// @param[in] bitmapProfile  BITMAPSHADER_COLORPROFILE of the bitmap shader reading the file, or NOTOK.
 	//----------------------------------------------------------------------------------------
-	maxon::Result<maxon::String> GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile = NOTOK);
+	/// @param[in] sequence       What the file is one of (0.5.0), or nullptr for a single picture.
+	maxon::Result<maxon::String> GetFileImageId(const maxon::String& path, maxon::Bool colorData, maxon::Int32 bitmapProfile = NOTOK, const ImageSequence* sequence = nullptr);
 	/// The same in a colour space a translation chooses itself, by Blender's name ("sRGB", "Linear Rec.709", "ACEScg",
 	/// "Non-Color", ...): an Octane Image Texture names its own (octane_nodes.cpp), whatever the document's colour settings.
 	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::Char* colorspace) { return GetFileImageIdAs(path, maxon::String(colorspace)); }
-	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::String& colorspace);
+	/// @param[in] sequence  As GetFileImageId's. The item then holds the sequence and the document's frame, the only thing in it that changes
+	///                      from frame to frame: the materials that name it stay as they are.
+	maxon::Result<maxon::String> GetFileImageIdAs(const maxon::String& path, const maxon::String& colorspace, const ImageSequence* sequence = nullptr);
 
 	//----------------------------------------------------------------------------------------
 	/// The file a node's image port names, as a path Blender can open: a path relative to the
@@ -415,6 +420,10 @@ public:
 	/// Target fits it counts (cycles_node_material.cpp, ChooseOutput). False, the default, is Cycles.
 	void SetEevee(maxon::Bool eevee) { _eevee = eevee; }
 	maxon::Bool IsEevee() const { return _eevee; }
+	/// Whether a node soloed in a material's graph is written in the material's place (cycles_node_material.cpp, ShowSolo): so
+	/// it is for a render. A conversion switches it off: it is about the material.
+	void SetSolo(maxon::Bool solo) { _solo = solo; }
+	maxon::Bool ShowsSolo() const { return _solo; }
 	/// A scene set up for Redshift (IsSetUpForRedshift, scene/environment_export.h): an object without a material, in the
 	/// default grey or its display colour, is then plainly diffuse, as Redshift renders it (0.3.0: measured, no
 	/// reflection of the dome even at a grazing angle); elsewhere it keeps the soft highlight of Cinema 4D's default
@@ -422,6 +431,8 @@ public:
 	void SetRedshiftScene(maxon::Bool redshift) { _redshiftScene = redshift; }
 	/// The document the materials are read from (the constructor's).
 	cinema::BaseDocument* GetDocument() const { return _doc; }
+	/// The document's frame, which is also the frame Blender's scene has where something in it plays.
+	maxon::Int32 GetFrame() const { return _doc ? _doc->GetTime().GetFrame(_doc->GetFps()) : 0; }
 	/// The document's lights as a shader that reads the lighting sees them (ShadingLight), read once per export.
 	maxon::Result<const maxon::BaseArray<ShadingLight>*> GetShadingLights();
 	/// True once a translation of this exporter asked for them (GetShadingLights): a conversion then says that the lights are frozen
@@ -461,6 +472,7 @@ private:
 	maxon::Int32 _blenderVersion = 0;                          ///< SetBlenderVersion()
 	maxon::String _blenderVersionText;
 	maxon::Bool _eevee = false;                                ///< SetEevee()
+	maxon::Bool _solo = true;                  ///< ShowsSolo()
 	maxon::Bool _redshiftScene = false;                        ///< SetRedshiftScene()
 	maxon::HashMap<maxon::String, maxon::String> _materials;   ///< what a material item was made from -> its id
 	maxon::HashMap<maxon::String, maxon::String> _images;      ///< what an image item was made from (file and colour space, or the id itself) -> its id

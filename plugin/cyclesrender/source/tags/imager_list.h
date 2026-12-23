@@ -6,7 +6,8 @@
 // slider with the number. A click on a row selects it; a drag moves it, with a line where it will land; a
 // double click on the name asks for another one (Cinema 4D's own rename dialog); Delete or Backspace removes
 // the selected layer, the arrow keys select the one above or below; a right click opens a menu. With more
-// rows than fit the mouse wheel scrolls.
+// rows than fit there is a scrollbar, and the mouse wheel scrolls, by pixels; the bar at the lower edge makes the list
+// higher or lower, for every tag and until it is changed again (Cinema 4D's preferences keep the height).
 //
 // The widget reads the layers' description and sends commands, both as in tags/imager_commands.h; the tag
 // applies them (tags/imager_tab.cpp). Where the list is shown instead of Cinema 4D's own item tree is
@@ -19,10 +20,6 @@
 
 namespace cyclesrender
 {
-
-/// The widget's own property of the description entry ("ROWS" in a .res file): how many rows it will have.
-/// With it the list has its height at once, before the first value arrives.
-static const cinema::Int32 IMAGERLIST_ROWS = 2000;
 
 /// Registers the widget (ID_IMAGER_LIST_GUI). Called once from PluginStart().
 maxon::Bool RegisterImagerList();

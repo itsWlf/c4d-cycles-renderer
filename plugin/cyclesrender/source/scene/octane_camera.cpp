@@ -173,7 +173,11 @@ maxon::Result<void> ReadOctanePost(const cinema::BaseObject* camera, ImagerChain
 	const maxon::Float64 bloom = GetFloatParameter(tag, OCTCAM_BLOOM, 1.0);
 	if (bloom > LEAST_POWER)
 	{
-		const maxon::Float64 size = maxon::ClampValue(BLOOM_REACH * spreadEnd / ShorterSide(camera), 0.0, 1.0);
+		// The whole number of halvings Blender's bloom makes at that reach, as a Size that names it exactly: the fit was measured
+		// with those, and the layer's bloom lies between two of them at any other Size (imager_built.cpp, BuildLensGlare).
+		const maxon::Float64 shorter = maxon::Max(maxon::Float64(ShorterSide(camera)), 1.0);
+		const maxon::Float64 reach = maxon::ClampValue(BLOOM_REACH * spreadEnd, 1.0, shorter);
+		const maxon::Float64 size = maxon::Pow(2.0, maxon::Floor(maxon::Log2(reach)) - maxon::Floor(maxon::Log2(shorter)));
 		chain.AppendLayer("Lens Glare", IMAGERLAYER_SOURCE_BUILT, "Octane Bloom"_s, { { "Type", { 0, 0, 0 }, "Bloom" },
 			{ "Threshold", { cutoff, 0, 0 }, nullptr }, { "Smoothness", { 0.0, 0, 0 }, nullptr }, { "Size", { size, 0, 0 }, nullptr },
 			{ "Intensity", { bloom * BLOOM_GAIN * (film ? 1.0 : BLOOM_NO_FILM), 0, 0 }, nullptr }, { "Linear", { 1.0, 0, 0 }, nullptr } }) iferr_return;

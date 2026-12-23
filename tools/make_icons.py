@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Draws the plugin's icons (the IPR window's toolbar, the commands, tags, the light, fog, environment, scatter, proxy
-and splat objects) into plugin/cyclesrender/res/icons.
+and splat objects, the node graph) into plugin/cyclesrender/res/icons.
 
     python tools/make_icons.py
 
@@ -303,12 +303,41 @@ def splat(x, y):
     return tuple(int(k) for k in colour)
 
 
+# The node graph icon's three nodes (left, top, right, bottom) and the two wires between them (from the right edge of one to the
+# left edge of the other). Few and heavy: Cinema 4D shows the icon small, in a menu.
+GRAPH_NODES = ((0.22, 0.28, 0.42, 0.45), (0.22, 0.55, 0.42, 0.72), (0.58, 0.395, 0.78, 0.605))
+GRAPH_WIRES = ((0.40, 0.365, 0.60, 0.46), (0.40, 0.635, 0.60, 0.54))
+
+
+def node_graph(accent, symbol):
+    """The icon of the node graph panel: the plugin's hexagon in an accent colour of the panel's nodes, with two nodes wired into
+    a third in a light tone of that colour, as large as the hexagon takes."""
+    def inside(x, y):
+        if not hexagon(x, y):
+            return None
+        for left, top, right, bottom in GRAPH_NODES:
+            if rounded_box(x, y, left, top, right, bottom, 0.035):
+                return symbol
+        for ax, ay, bx, by in GRAPH_WIRES:
+            for step in range(41):
+                t = step / 40.0
+                blend = t * t * (3.0 - 2.0 * t)
+                if math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * blend) < 0.025:
+                    return symbol
+        return accent
+    return inside
+
+
+# The accent of the panel's Shader nodes (nodegraph_panel/graph_paint.cpp, TagColor), and the tone of the symbol.
+GRAPH_SHADER = ((46, 178, 92), (232, 255, 238))
+
+
 if __name__ == "__main__":
     for icon_name, shape in (("play", play), ("stop", stop), ("pause", pause), ("pause_active", pause_active), ("reload", reload_icon),
                              ("lock_closed", lock(True)), ("lock_open", lock(False)), ("snapshot", snapshot),
                              ("frame", frame), ("settings", gear), ("cyclesrender", app), ("cyclesrender_grey", app_grey),
                              ("camera_tag", camera_tag), ("light_object", light), ("light_tag", light), ("fog_object", fog),
                              ("environment_object", environment), ("scatter_object", scatter), ("proxy_object", proxy),
-                             ("splat_object", splat)):
+                             ("splat_object", splat), ("node_graph", node_graph(*GRAPH_SHADER))):
         render(icon_name, shape)
     print("icons written to", os.path.normpath(OUT))

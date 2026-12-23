@@ -150,6 +150,18 @@ static maxon::Result<maxon::Bool> HoldsAll(const maxon::GraphNode& inputs, const
 	return shown;
 }
 
+maxon::Result<void> SetCyclesActiveOutput(const maxon::GraphNode& output, maxon::Bool active)
+{
+	iferr_scope;
+	const maxon::GraphNode inputs = output.GetInputs() iferr_return;
+	const maxon::GraphNode port = inputs.FindChild(maxon::Id("prop.is_active_output")) iferr_return;
+	if (port.IsValid())
+	{
+		port.SetPortValue(active) iferr_return;
+	}
+	return maxon::OK;
+}
+
 maxon::Result<maxon::Bool> IsCyclesSocketShown(const maxon::GraphNode& node, const CyclesNode& definition, const CyclesSocket& socket)
 {
 	iferr_scope;

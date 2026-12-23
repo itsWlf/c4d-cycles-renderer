@@ -8,13 +8,11 @@ import bpy
 from mathutils import Matrix
 
 from .common import matrix_from, place
+from .osl import device_problem
 
 # The custom property of a camera's data that says what its custom (OSL) lens was compiled from, so that a camera moved in the
 # viewport is not compiled again (compiling takes a few tenths of a second).
 _CUSTOM_KEY = "c4d_custom_lens"
-# The Cycles back ends whose kernels run an OSL camera: the CPU and OptiX (measured with Blender 5.2.3 on an RTX 4090: the same
-# picture as the CPU's with OptiX, black with CUDA; Cycles' devices with OSL are the CPU and OptiX).
-_OSL_CAMERA_BACKENDS = ("OPTIX",)
 
 # Blender's panorama settings a `camera` item may carry in `panorama` (properties of the camera
 # since Blender 4.x; they used to live on camera.cycles).
@@ -58,19 +56,6 @@ def remove_shear_parent(obj):
         bpy.data.objects.remove(parent)
 
 
-def _osl_camera_device_problem(scene):
-    """Why Cycles cannot run an OSL camera with the scene's device, or None where it can (or the engine is not Cycles)."""
-    if scene.render.engine != 'CYCLES' or scene.cycles.device != 'GPU':
-        return None
-    try:
-        backend = bpy.context.preferences.addons["cycles"].preferences.compute_device_type
-    except (KeyError, AttributeError):
-        return None
-    if backend in _OSL_CAMERA_BACKENDS or backend == 'NONE':
-        return None
-    return f"Cycles runs a custom (OSL) camera on the CPU or with OptiX only, and renders on {backend} here"
-
-
 def _custom_value(current, value):
     """`value` of the protocol as the type of the parameter's value `current` holds, or None where it cannot be."""
     if isinstance(current, bool):
@@ -108,7 +93,8 @@ def _custom_lens(scene, camera, item):
     if from_file and not os.path.isfile(path):
         scene.warn(f"{label}: the file {path!r} of its custom (OSL) lens is not there; it renders as a perspective camera")
         return False
-    problem = _osl_camera_device_problem(bpy.context.scene)
+    # Measured with Blender 5.2.3 on an RTX 4090: with OptiX the same picture as the CPU's, with CUDA black.
+    problem = device_problem(bpy.context.scene, "a custom (OSL) camera")
     if problem:
         scene.warn(f"{label}: {problem}; it renders as a perspective camera. Choose the CPU, or OptiX in the Cycles Render preferences.")
         return False

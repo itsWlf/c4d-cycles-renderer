@@ -7,6 +7,7 @@ wanted back, optionally the region to render and a file Blender writes itself fr
 render (files.py).
 """
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -17,7 +18,7 @@ import numpy as np
 
 from ..errors import RequestError
 from ..scene.common import MOTION_SHUTTER_FRAMES
-from . import files
+from . import files, live
 
 _captured = {}
 _wanted = []
@@ -201,8 +202,9 @@ def _full_frame(image, scene, width, height):
     return full
 
 
-def render(header):
-    """Handle a `render` request. Returns (reply fields, blobs)."""
+def render(header, block=None):
+    """Handle a `render` request. Returns (reply fields, blobs). With a frame block the picture is
+    published there while Cycles renders it (live.py)."""
     scene = bpy.context.scene
     if scene.camera is None:
         raise RequestError("bad_request", "the scene has no active camera")
@@ -241,16 +243,19 @@ def render(header):
     # the render on, so it is no composite.
     file_output = files.FileOutput(scene, header["file"]) if header.get("file") else None
     written = None
+    # (Eevee has no unfinished picture to show.)
+    shown = live.Live(block, scene) if block is not None and scene.render.engine == 'CYCLES' else contextlib.nullcontext()
     started = time.perf_counter()
     try:
         if file_output is not None:
             file_output.attach()
-        if scene.render.engine != 'CYCLES':
-            images = _render_through_file(scene, wanted)
-        elif composited:
-            images = _render_composited(scene, [name for name in wanted if name != "Combined"])
-        else:
-            images = _render_cycles(wanted)
+        with shown:
+            if scene.render.engine != 'CYCLES':
+                images = _render_through_file(scene, wanted)
+            elif composited:
+                images = _render_composited(scene, [name for name in wanted if name != "Combined"])
+            else:
+                images = _render_cycles(wanted)
         if file_output is not None:
             written = file_output.finish()
     finally:
@@ -275,6 +280,9 @@ def render(header):
             blobs.append(blob(images[name]))
         else:
             warnings.append(f"The render pass \"{name}\" is not available in this render engine.")
+    problem = getattr(shown, "problem", None)
+    if problem:
+        warnings.append(f"The picture could not be shown while it rendered: {problem}")
     reply_file = {}
     if file_output is not None:
         warnings.extend(file_output.warnings)

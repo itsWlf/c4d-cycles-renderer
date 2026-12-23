@@ -18,7 +18,7 @@ import bpy
 from . import BRIDGE_VERSION, final, protocol
 from .errors import RequestError
 from .render import devices, settings
-from .scene import Scene, compositor, lines
+from .scene import Scene, compositor, lines, osl
 
 CONNECT_TIMEOUT_SECONDS = 60.0
 
@@ -54,10 +54,9 @@ class Bridge:
             "get": self.handle_get,
             "blend_info": self.handle_blend_info,
             "blend_effects": self.handle_blend_effects,
+            "osl_info": lambda header, blobs: osl.info(header),
             "render": self.handle_render,
             "material_preview": self.handle_material_preview,
-            "edit_material": self.handle_edit_material,
-            "close_material_editor": self.handle_close_material_editor,
             "save_blend": self.handle_save_blend,
             "view_start": lambda header, blobs: (self._resized(self._viewport().start(int(header["width"]), int(header["height"]))), ()),
             "view_stop": lambda header, blobs: (self._viewport().stop(), ()),
@@ -71,6 +70,7 @@ class Bridge:
                 self._viewport().test_pattern(int(header["width"]), int(header["height"])), ()),
         }
         self.viewport = None  # the live viewport driver; only in a windowed Blender
+        self.live_block = None  # the frame block of a final render shown while it renders (final/live.py)
 
     # --- socket thread --------------------------------------------------------
 
@@ -250,6 +250,8 @@ class Bridge:
                  "node_groups": len(bpy.data.node_groups)}
         if action:
             reply["compositor"] = action
+        if self.scene.osl_trees:
+            reply["osl_compiled"] = osl.compiled_count
         if self.scene.splat_results:
             reply["splats"] = self.scene.splat_results
         if viewport is not None:
@@ -281,6 +283,7 @@ class Bridge:
             from .scene import proxies
             proxies.relink_all(self.scene)
             compositor.after_working_space(self.scene)
+        osl.after_settings(self.scene, header, reply[0]["warnings"])
         # The passes the compositor's tree reads stay on whatever the settings say (scene/compositor.py).
         compositor.after_settings(self.scene)
         # A property set from Python notifies nobody; the tag makes a live viewport pick it up.
@@ -291,15 +294,6 @@ class Bridge:
     def handle_get(self, header, blobs):
         return settings.read(header)
 
-    def handle_edit_material(self, header, blobs):
-        from .scene import native
-        self._viewport()    # a window needs a windowed Blender
-        return native.edit(header)
-
-    def handle_close_material_editor(self, header, blobs):
-        from .scene import native
-        return native.close(header)
-
     def handle_view_camera(self, header, blobs):
         reply = self._viewport().set_view(header)
         # Line Art that follows the render's camera follows the viewport's own view too (scene/lines.py).
@@ -309,7 +303,16 @@ class Bridge:
     def handle_render(self, header, blobs):
         # A width of Line Art in pixels is one of the picture the render makes.
         lines.update_widths(self.scene, int(header["width"]))
-        return final.render(header)
+        problem = None
+        if header.get("live") and self.viewport is None and self.live_block is None:
+            try:
+                self.live_block = final.live.make_block(self.token)
+            except OSError as error:
+                problem = f"The picture is not shown while it renders: {error}"
+        reply, reply_blobs = final.render(header, self.live_block if header.get("live") else None)
+        if problem:
+            reply["warnings"].append(problem)
+        return reply, reply_blobs
 
     def handle_save_blend(self, header, blobs):
         from . import export

@@ -52,6 +52,9 @@ public:
 	/// space @p colorspace.
 	void SetImage(maxon::Int node, const maxon::String& path, const maxon::String& stamp, const maxon::Char* colorspace);
 
+	/// The OSL script of a Script node, as the JSON object the protocol describes (0.5.0; protocol.md, "OSL scripts").
+	void SetScript(maxon::Int node, const maxon::String& json);
+
 	/// Sets a property of the node itself (not a socket), e.g. "interpolation".
 	void SetProperty(maxon::Int node, const maxon::Char* name, const maxon::String& value);
 	void SetProperty(maxon::Int node, const maxon::Char* name, maxon::Bool value);
@@ -155,6 +158,7 @@ private:
 		maxon::String group;
 		maxon::String file;     ///< SetFileGroup()'s JSON object, or empty
 		maxon::String image;    ///< SetImage()'s, or empty
+		maxon::String script;   ///< SetScript()'s, or empty
 		maxon::String label;    ///< not sent (SetLabel, LabelScope)
 		JsonWriter properties;
 		JsonWriter inputs;

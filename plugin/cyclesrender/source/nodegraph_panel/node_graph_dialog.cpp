@@ -33,13 +33,23 @@ enum
 	ID_MENU_FOLDER,
 	ID_MENU_CONNECT,
 	ID_MENU_DUPLICATE,
-	ID_MENU_DELETE
+	ID_MENU_DELETE,
+	ID_MENU_DISSOLVE,
+	ID_MENU_ENTER,
+	ID_MENU_LEAVE,
+	ID_MENU_SOLO,
+	ID_MENU_SIZE_SMALL,
+	ID_MENU_SIZE_WIRED,
+	ID_MENU_SIZE_FULL,
+
+	ID_MENU_NODE = 3000		///< the kinds of node of the menu "Add", in the order of GetAddableCyclesNodes()
 };
 
 // The timer looks this often whether another material is active or the graph was changed elsewhere.
 static const cinema::Int32 TIMER_MILLISECONDS = 250;
-// The material's small picture is made in the background: it is fetched again for so many ticks after a change.
-static const maxon::Int PREVIEW_TICKS = 24;
+// The material's small picture is no part of an edit. It is fetched when another material is shown, and after a change so many ticks
+// after the last one: once nothing has changed for a second and a half, and later again, since Cinema 4D has it made in the background.
+static const maxon::Int PICTURE_TICKS[] = { 6, 10, 16, 28, 60 };
 // Ticks before a measurement starts: Cinema 4D's own windows are up by then.
 static const maxon::Int MEASURE_TICKS = 24;
 
@@ -60,6 +70,14 @@ static const maxon::Int BUTTON_COUNT = 5;
 class GraphToolbar : public WidgetArea
 {
 public:
+	GraphToolbar()
+	{
+		// The picture of the same button in the IPR's window (ipr/ipr_dialog.cpp).
+		const cinema::Filename file = cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename("frame.png"_s);
+		if (_frame && _frame->Init(file) != cinema::IMAGERESULT::OK)
+			_frame->FlushAll();
+	}
+
 	virtual maxon::Bool SetValue(const maxon::String& text, maxon::Bool several) override { return false; }
 
 	virtual cinema::Bool GetMinSize(cinema::Int32& w, cinema::Int32& h) override
@@ -76,13 +94,12 @@ public:
 		for (maxon::Int i = 0; i < BUTTON_COUNT; ++i)
 		{
 			const WidgetRect box = GetButton(i);
-			const maxon::Bool active = IsBuilt(i);
-			DrawSetPen(i == BUTTON_MINIMAP && _minimap ? maxon::Vector(0.26, 0.29, 0.5) : maxon::Vector(i == _under && active ? 0.32 : 0.23));
+			DrawSetPen(i == BUTTON_MINIMAP && _minimap ? maxon::Vector(0.26, 0.29, 0.5) : maxon::Vector(i == _under ? 0.32 : 0.23));
 			DrawRectangle(box.x1, box.y1, box.x2 - 1, box.y2 - 1);
-			DrawSetPen(maxon::Vector(active ? 0.85 : 0.45));
+			DrawSetPen(maxon::Vector(0.85));
 			DrawIcon(i, box);
 			if (i < BUTTON_FRAME)
-				DrawLabel({ box.x1 + 28, box.y1, box.x2, box.y2 }, GetName(i), active ? COLOR_TEXT : COLOR_TEXT_DISABLED);
+				DrawLabel({ box.x1 + 28, box.y1, box.x2, box.y2 }, GetName(i), COLOR_TEXT);
 		}
 	}
 
@@ -94,7 +111,7 @@ public:
 		cinema::Int32 y = 0;
 		GetMouse(msg, x, y);
 		const maxon::Int button = FindButton(x, y);
-		if (button == NOTOK || !IsBuilt(button))
+		if (button == NOTOK)
 			return true;
 		cinema::BaseContainer action(cinema::BFM_ACTION);
 		action.SetInt32(cinema::BFM_ACTION_ID, GetId());
@@ -113,7 +130,7 @@ public:
 			SetUnder(FindButton(x, y));
 			result.SetId(cinema::BFM_GETCURSORINFO);
 			if (_under != NOTOK)
-				result.SetString(cinema::RESULT_BUBBLEHELP, GetName(_under) + (IsBuilt(_under) ? maxon::String() : " (not built yet)"_s));
+				result.SetString(cinema::RESULT_BUBBLEHELP, GetHelp(_under));
 			return true;
 		}
 		if (msg.GetId() == cinema::BFM_CURSORINFO_REMOVE)
@@ -130,12 +147,16 @@ public:
 private:
 	static const cinema::Int32 HEIGHT = 36;
 
-	static maxon::Bool IsBuilt(maxon::Int button) { return button != BUTTON_FOLDER && button != BUTTON_CONNECT; }
-
 	static maxon::String GetName(maxon::Int button)
 	{
 		static const maxon::Char* const NAMES[BUTTON_COUNT] = { "Add", "Folder", "Connect", "Show all nodes", "Overview" };
 		return maxon::String(NAMES[button]);
+	}
+
+	static maxon::String GetHelp(maxon::Int button)
+	{
+		static const maxon::Char* const HELP[BUTTON_COUNT] = { "Adds a node", "Puts the selected nodes into a folder", "Wires the selected values with each other", "Shows all nodes, or the selected ones", "Overview" };
+		return maxon::String(HELP[button]);
 	}
 
 	WidgetRect GetButton(maxon::Int button) const
@@ -178,11 +199,8 @@ private:
 				DrawLine(x, y - 5, x, y + 5, 1.5);
 				break;
 			case BUTTON_FOLDER:
-			{
-				const maxon::Vector2d outline[6] = { maxon::Vector2d(x - 7.0, y + 5.0), maxon::Vector2d(x - 7.0, y - 5.0), maxon::Vector2d(x - 2.0, y - 5.0), maxon::Vector2d(x + 0.0, y - 3.0), maxon::Vector2d(x + 7.0, y - 3.0), maxon::Vector2d(x + 7.0, y + 5.0) };
-				DrawPolyLine(maxon::Block<const maxon::Vector2d>(outline, 6), true, 1.3);
+				DrawFolderIcon(*this, maxon::Vector2d(x, y));
 				break;
-			}
 			case BUTTON_CONNECT:
 			{
 				const cinema::BezierPoint curve(maxon::Vector2d(x - 5.0, y - 5.0), maxon::Vector2d(x + 5.0, y - 5.0), maxon::Vector2d(x + 5.0, y + 5.0));
@@ -193,17 +211,9 @@ private:
 				break;
 			}
 			case BUTTON_FRAME:
-			{
-				for (cinema::Int32 sx = -1; sx <= 1; sx += 2)
-				{
-					for (cinema::Int32 sy = -1; sy <= 1; sy += 2)
-					{
-						DrawLine(x + sx * 7, y + sy * 7, x + sx * 3, y + sy * 7, 2.0);
-						DrawLine(x + sx * 7, y + sy * 7, x + sx * 7, y + sy * 3, 2.0);
-					}
-				}
+				if (_frame && _frame->GetBw() > 0)
+					DrawBitmap(_frame, x - 12, y - 12, 24, 24, 0, 0, _frame->GetBw(), _frame->GetBh(), cinema::BMP_NORMALSCALED | cinema::BMP_ALLOWALPHA | cinema::BMP_TRANSPARENTALPHA);
 				break;
-			}
 			default:
 			{
 				const maxon::Vector2d outline[8] = { maxon::Vector2d(x - 8.0, y - 5.0), maxon::Vector2d(x - 3.0, y - 7.0), maxon::Vector2d(x + 3.0, y - 5.0), maxon::Vector2d(x + 8.0, y - 7.0), maxon::Vector2d(x + 8.0, y + 5.0), maxon::Vector2d(x + 3.0, y + 7.0),
@@ -216,6 +226,7 @@ private:
 		}
 	}
 
+	cinema::AutoAlloc<cinema::BaseBitmap> _frame;	///< the icon of "Show all nodes"
 	maxon::Int _under = NOTOK;			///< the button under the mouse
 	maxon::Bool _minimap = true;		///< the last button is on
 };
@@ -237,34 +248,64 @@ public:
 
 private:
 	void Follow();
+	void FetchPicture(cinema::BaseMaterial* material);
 	void BuildMenu();
 	void SetMinimap(maxon::Bool shown);
+	void CommandOnSelection(cinema::Int32 id);
 
 	GraphToolbar _toolbar;
 	GraphCanvas _canvas;
 	MaterialGraph* _source = nullptr;						///< what the canvas shows and owns; nullptr: nothing
+	maxon::BaseArray<AddableNode> _addable;			///< of the menu "Add"
 	maxon::Bool _shown = false;									///< Follow() has run once
-	maxon::Int _previewTicks = 0;								///< how long the small picture is still fetched
+	maxon::Int _quietTicks = 0;									///< since the last change
 	maxon::Int _ticks = 0;
 	maxon::String _measureFolder;
+	maxon::Bool _busy = false;									///< a step of the measurement runs
 };
 
 void NodeGraphDialog::BuildMenu()
 {
-	// "&d&": grey, what is not built yet.
 	MenuFlushAll();
 	MenuSubBegin("View"_s);
 	MenuAddString(ID_MENU_FRAME, "Show All Nodes"_s);
 	MenuAddString(ID_MENU_MINIMAP, _canvas.HasMinimap() ? "Overview&c&"_s : "Overview"_s);
+	MenuAddSeparator();
+	MenuAddString(ID_MENU_LEAVE, "Leave Folder"_s);
 	MenuSubEnd();
 	MenuSubBegin("Add"_s);
-	MenuAddString(ID_MENU_ADD, "Add Node..."_s);
-	MenuAddString(ID_MENU_FOLDER, "Folder&d&"_s);
+	MenuAddString(ID_MENU_ADD, "Search..."_s);
+	MenuAddSeparator();
+	for (maxon::Int tag = 0; tag < maxon::Int(NODETAG::COUNT); ++tag)
+	{
+		maxon::Bool open = false;
+		for (maxon::Int i = 0; i < _addable.GetCount(); ++i)
+		{
+			if (maxon::Int(_addable[i].tag) != tag)
+				continue;
+			if (!open)
+				MenuSubBegin(GetTagName(NODETAG(tag)));
+			open = true;
+			MenuAddString(ID_MENU_NODE + cinema::Int32(i), _addable[i].label);
+		}
+		if (open)
+			MenuSubEnd();
+	}
 	MenuSubEnd();
 	MenuSubBegin("Node"_s);
-	MenuAddString(ID_MENU_CONNECT, "Connect Selected Values&d&"_s);
-	MenuAddString(ID_MENU_DUPLICATE, "Duplicate&d&"_s);
-	MenuAddString(ID_MENU_DELETE, "Delete&d&"_s);
+	MenuAddString(ID_MENU_CONNECT, "Connect Selected Values"_s);
+	MenuAddSeparator();
+	MenuAddString(ID_MENU_DUPLICATE, "Duplicate"_s);
+	MenuAddString(ID_MENU_DELETE, "Delete"_s);
+	MenuAddSeparator();
+	MenuAddString(ID_MENU_FOLDER, "Put into Folder"_s);
+	MenuAddString(ID_MENU_ENTER, "Open Folder"_s);
+	MenuAddString(ID_MENU_DISSOLVE, "Dissolve Folder"_s);
+	MenuAddSeparator();
+	MenuAddString(ID_MENU_SOLO, "Solo"_s);
+	MenuAddString(ID_MENU_SIZE_FULL, "Size: All Values"_s);
+	MenuAddString(ID_MENU_SIZE_WIRED, "Size: Wired Values"_s);
+	MenuAddString(ID_MENU_SIZE_SMALL, "Size: Small"_s);
 	MenuSubEnd();
 	MenuFinished();
 }
@@ -272,6 +313,8 @@ void NodeGraphDialog::BuildMenu()
 cinema::Bool NodeGraphDialog::CreateLayout()
 {
 	SetTitle("Cycles Render - Node Graph"_s);
+	if (_addable.IsEmpty())
+		GetAddableCyclesNodes(nullptr, ROWSIDE::INPUT, _addable) iferr_ignore("The menu then has only the search.");
 	BuildMenu();
 	GroupBegin(0, cinema::BFH_SCALEFIT | cinema::BFV_SCALEFIT, 1, 0, maxon::String(), 0);
 	GroupSpace(0, 0);
@@ -295,6 +338,12 @@ cinema::Bool NodeGraphDialog::InitValues()
 // Shows the active material's graph, or reads it again when it was changed.
 void NodeGraphDialog::Follow()
 {
+	// (The checks give the canvas graphs of their own, and it frees the one from here.)
+	if (_source != _canvas.GetSource())
+	{
+		_source = nullptr;
+		_shown = false;
+	}
 	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
 	cinema::BaseMaterial* material = doc ? doc->GetActiveMaterial() : nullptr;
 	if (!HasCyclesGraph(material))
@@ -310,12 +359,24 @@ void NodeGraphDialog::Follow()
 				_source = nullptr;
 		}
 		_canvas.SetSource(_source, maxon::String(NOTHING_SHOWN));
-		_canvas.SetPreview(nullptr);
-		_previewTicks = PREVIEW_TICKS;
+		// (The picture is the material's own: it is copied, never freed.)
+		_canvas.SetPreview(material ? material->GetPreview(0) : nullptr);
+		_quietTicks = 0;
 	}
 	else
 	{
 		_canvas.Refresh(false);
+	}
+}
+
+// One tick more without a change: at some of them the small picture of @p material is fetched.
+void NodeGraphDialog::FetchPicture(cinema::BaseMaterial* material)
+{
+	++_quietTicks;
+	for (const maxon::Int tick : PICTURE_TICKS)
+	{
+		if (material && tick == _quietTicks)
+			_canvas.SetPreview(material->GetPreview(0));
 	}
 }
 
@@ -326,28 +387,27 @@ void NodeGraphDialog::Timer(const cinema::BaseContainer& msg)
 	{
 		if (_ticks < MEASURE_TICKS)
 			return;
-		const maxon::String folder = _measureFolder;
-		_measureFolder = maxon::String();
-		SetTimer(0);
-		MeasurePanel(_canvas, folder, [this]() { Follow(); });
+		// (A tick inside a tick: a dialog that waits lets the timer run.)
+		if (_busy)
+			return;
+		_busy = true;
+		const cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+		FetchPicture(doc ? const_cast<cinema::BaseDocument*>(doc)->GetActiveMaterial() : nullptr);
+		MeasurePanel(_canvas, _measureFolder, [this]() { Follow(); });
+		_busy = false;
 		return;
 	}
 	Follow();
-	cinema::BaseMaterial* const material = _source ? _source->GetMaterial() : nullptr;
-	if (material && _previewTicks > 0 && --_previewTicks % 4 == 0)
-	{
-		cinema::BaseBitmap* picture = material->GetPreview(0);
-		_canvas.SetPreview(picture);
-		cinema::BaseBitmap::Free(picture);
-	}
+	FetchPicture(_source ? _source->GetMaterial() : nullptr);
 }
 
 cinema::Bool NodeGraphDialog::CoreMessage(cinema::Int32 id, const cinema::BaseContainer& msg)
 {
-	if (id == EVMSG_CHANGE && _measureFolder.IsEmpty())
+	if (id == EVMSG_CHANGE)
 	{
-		Follow();
-		_previewTicks = PREVIEW_TICKS;
+		if (_measureFolder.IsEmpty() || IsSessionPlayed())
+			Follow();
+		_quietTicks = 0;
 	}
 	return cinema::GeDialog::CoreMessage(id, msg);
 }
@@ -357,6 +417,25 @@ void NodeGraphDialog::SetMinimap(maxon::Bool shown)
 	_canvas.SetMinimap(shown);
 	_toolbar.SetMinimap(shown);
 	MenuInitString(ID_MENU_MINIMAP, true, shown);
+}
+
+void NodeGraphDialog::CommandOnSelection(cinema::Int32 id)
+{
+	switch (id)
+	{
+		case ID_MENU_CONNECT: _canvas.ConnectSelected(); break;
+		case ID_MENU_DUPLICATE: _canvas.DuplicateSelected(); break;
+		case ID_MENU_DELETE: _canvas.DeleteSelected(); break;
+		case ID_MENU_FOLDER: _canvas.FolderSelected(); break;
+		case ID_MENU_DISSOLVE: _canvas.DissolveSelected(); break;
+		case ID_MENU_ENTER: _canvas.EnterSelected(); break;
+		case ID_MENU_LEAVE: _canvas.LeaveFolder(); break;
+		case ID_MENU_SOLO: _canvas.SoloSelected(); break;
+		case ID_MENU_SIZE_SMALL: _canvas.ResizeSelected(NODESIZE::SMALL); break;
+		case ID_MENU_SIZE_WIRED: _canvas.ResizeSelected(NODESIZE::WIRED); break;
+		case ID_MENU_SIZE_FULL: _canvas.ResizeSelected(NODESIZE::FULL); break;
+		default: break;
+	}
 }
 
 cinema::Bool NodeGraphDialog::Command(cinema::Int32 id, const cinema::BaseContainer& msg)
@@ -371,7 +450,12 @@ cinema::Bool NodeGraphDialog::Command(cinema::Int32 id, const cinema::BaseContai
 		case ID_MENU_ADD: _canvas.OpenAddMenu(); break;
 		case ID_MENU_FRAME: _canvas.Frame(); break;
 		case ID_MENU_MINIMAP: SetMinimap(!_canvas.HasMinimap()); break;
-		default: break;
+		default:
+			if (id >= ID_MENU_NODE && id < ID_MENU_NODE + _addable.GetCount())
+				_canvas.AddInMiddle(_addable[id - ID_MENU_NODE].id);
+			else if (_source)
+				CommandOnSelection(id);
+			break;
 	}
 	return true;
 }
@@ -431,7 +515,7 @@ void StartNodeGraphMeasurement()
 cinema::Bool RegisterNodeGraphCommand()
 {
 	cinema::BaseBitmap* icon = cinema::BaseBitmap::Alloc();
-	if (icon && icon->Init(cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename("cyclesrender.png"_s)) != cinema::IMAGERESULT::OK)
+	if (icon && icon->Init(cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename("node_graph.png"_s)) != cinema::IMAGERESULT::OK)
 		cinema::BaseBitmap::Free(icon);
 	const cinema::Bool registered = cinema::RegisterCommandPlugin(ID_NODE_GRAPH_COMMAND, cinema::GeLoadString(IDS_NODE_GRAPH_COMMAND_NAME), PLUGINFLAG_HIDEPLUGINMENU, icon,
 		"Opens the node graph of the active Cycles material."_s, NewObjClear(NodeGraphCommand));

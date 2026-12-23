@@ -6,6 +6,9 @@
 // asks Blender for a render, waits for the pixels while watching for the user's cancel, and
 // writes the picture and the render passes into Cinema 4D's buffers. One Blender serves the
 // whole render job (OpenSession, CloseSession).
+//
+// Two things go another way (docs/architecture.md, decision 74): with Color Correction switched on the frame is rendered when the
+// stage opens (ExecuteLine), and in the Picture Viewer the unfinished picture is written while the plugin waits (live_picture.h).
 
 #include "c4d.h"
 #include "c4d_resource.h"
@@ -28,6 +31,7 @@
 #include "../sdk_compat.h"
 #include "cycles_videopost.h"
 #include "file_output.h"
+#include "live_picture.h"
 #include "looks_pass.h"
 #include "output_settings.h"
 #include "render_settings_map.h"
@@ -216,11 +220,32 @@ static maxon::Result<void> FillBuffer(cinema::VPBuffer* buffer, const maxon::Blo
 	return maxon::OK;
 }
 
+// The first effect of the render settings that hold @p node.
+static const cinema::BaseVideoPost* FirstEffect(const cinema::BaseVideoPost* node)
+{
+	while (node && node->GetPred())
+		node = node->GetPred();
+	return node;
+}
+
+// Whether an effect is switched on that works on the lines of Cinema 4D's buckets: of Cinema 4D's own, Color Correction. (There
+// is no asking an effect how it works; the others that change a finished picture work on the buffer: docs/reference/c4d-sdk.md,
+// "Post effects on a frame of Cycles Render".)
+static maxon::Bool HasLineEffect(const cinema::BaseVideoPost* node)
+{
+	for (const cinema::BaseVideoPost* post = FirstEffect(node); post; post = post->GetNext())
+	{
+		if (post->GetType() == VPcolorcorrection && !post->GetBit(BIT_VPDISABLED))
+			return true;
+	}
+	return false;
+}
+
 cinema::VIDEOPOSTINFO CyclesVideoPost::GetRenderInfo(cinema::BaseVideoPost* node)
 {
 	// The plugin reads the scene itself, so Cinema 4D can skip preparing it for its own renderer
 	// (from Cinema 4D 2026.2 on; sdk_compat.h).
-	return RENDERER_INFO;
+	return HasLineEffect(node) ? RENDERER_INFO | cinema::VIDEOPOSTINFO::EXECUTELINE : RENDERER_INFO;
 }
 
 cinema::Bool CyclesVideoPost::GetDDescription(const cinema::GeListNode* node, cinema::Description* description, cinema::DESCFLAGS_DESC& flags) const
@@ -523,7 +548,7 @@ maxon::Result<void> WriteFinalScene(cinema::BaseDocument* doc, const ExportSetti
 	return maxon::OK;
 }
 
-maxon::Result<void> CyclesVideoPost::WritePicture(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba, const maxon::Block<const maxon::Char>& pixels)
+maxon::Result<void> CyclesVideoPost::WritePicture(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba, const maxon::Block<const maxon::Char>& pixels, maxon::Bool finished)
 {
 	iferr_scope;
 
@@ -584,7 +609,14 @@ maxon::Result<void> CyclesVideoPost::WritePicture(const cinema::BaseContainer& s
 			}
 		}
 	}
-	FillBuffer(rgba, viewed.IsEmpty() ? pixels : maxon::Block<const maxon::Char>(viewed.GetFirst(), viewed.GetCount()), width, height, colors, converter) iferr_return;
+	const maxon::Block<const maxon::Char> picture = viewed.IsEmpty() ? pixels : maxon::Block<const maxon::Char>(viewed.GetFirst(), viewed.GetCount());
+	// Cinema 4D's lines hold what was calculated: it puts the curve or the view transform on them itself when it writes them into
+	// the buffer (measured).
+	if (finished && _handsLines)
+	{
+		KeepLines(picture, width, height) iferr_return;
+	}
+	FillBuffer(rgba, picture, width, height, colors, converter) iferr_return;
 	return maxon::OK;
 }
 
@@ -620,7 +652,7 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 		// The Vector pass needs the scene a frame before and after: for the Picture Viewer's pass, and as much for the
 		// one that only the file Blender writes has (the Output tab's switch), which would hold no motion without them.
 		const maxon::Bool vectorPassOn = settings.GetBool(CYCLES_PASS_VECTOR, false) || (_writesFile && settings.GetBool(CYCLES_FILE_PASS_VECTOR, false));
-		WriteFinalScene(vps->doc, exportSettings, vectorPassOn, (vps->renderflags & cinema::RENDERFLAGS::IRR) != cinema::RENDERFLAGS::NONE,
+		WriteFinalScene(vps->doc, exportSettings, vectorPassOn, _handsLines || (vps->renderflags & cinema::RENDERFLAGS::IRR) != cinema::RENDERFLAGS::NONE,
 			vps->thread, writer) iferr_return;
 		const maxon::Int itemCount = writer.GetItemCount();
 		const maxon::Int changes = writer.KeepChanges(_sync) iferr_return;
@@ -656,14 +688,13 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 			"Enable Multi-Pass in the Render Settings and add \"Post Effects\" to it.");
 	}
 
-	// Cinema 4D's render region: borders in pixels from each side of the picture.
-	const cinema::BaseContainer renderData = vps->render->GetRenderData();
-	if (renderData.GetBool(RDATA_RENDERREGION))
+	// Cinema 4D's render region: borders in pixels from each side of the picture. (As the job began: HoldBuckets.)
+	if (_region.GetBool(RDATA_RENDERREGION))
 	{
-		const maxon::Float64 left = maxon::Float64(renderData.GetInt32(RDATA_RENDERREGION_LEFT)) / width;
-		const maxon::Float64 right = 1.0 - maxon::Float64(renderData.GetInt32(RDATA_RENDERREGION_RIGHT)) / width;
-		const maxon::Float64 top = 1.0 - maxon::Float64(renderData.GetInt32(RDATA_RENDERREGION_TOP)) / height;
-		const maxon::Float64 bottom = maxon::Float64(renderData.GetInt32(RDATA_RENDERREGION_BOTTOM)) / height;
+		const maxon::Float64 left = maxon::Float64(_region.GetInt32(RDATA_RENDERREGION_LEFT)) / width;
+		const maxon::Float64 right = 1.0 - maxon::Float64(_region.GetInt32(RDATA_RENDERREGION_RIGHT)) / width;
+		const maxon::Float64 top = 1.0 - maxon::Float64(_region.GetInt32(RDATA_RENDERREGION_TOP)) / height;
+		const maxon::Float64 bottom = maxon::Float64(_region.GetInt32(RDATA_RENDERREGION_BOTTOM)) / height;
 		if (right > left && top > bottom)
 		{
 			const maxon::Float64 region[4] = { maxon::Clamp01(left), maxon::Clamp01(bottom), maxon::Clamp01(right), maxon::Clamp01(top) };
@@ -688,7 +719,41 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 			Report(problems);
 		}
 	}
-	const BridgeMessage reply = _client->Request(request, BlobViews(), vps->thread) iferr_return;
+	// Where the user watches the Picture Viewer, the unfinished picture goes where the finished one will: what is written into
+	// the buffer here shows at once (measured), and the finished frame overwrites all of it.
+	class UnfinishedPicture : public LivePicture
+	{
+	public:
+		UnfinishedPicture(CyclesVideoPost& post, const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba)
+			: LivePicture(post._client->GetToken()), _post(post), _settings(settings), _vps(vps), _rgba(rgba) { }
+
+	protected:
+		virtual void Show(const Frame& frame) override
+		{
+			if (frame.width == _rgba->GetBw() && frame.height == _rgba->GetBh())
+				_post.WritePicture(_settings, _vps, _rgba, Bytes(frame), false) iferr_ignore("The finished picture comes in any case.");
+		}
+
+	private:
+		static maxon::Block<const maxon::Char> Bytes(const Frame& frame)
+		{
+			return maxon::Block<const maxon::Char>(reinterpret_cast<const maxon::Char*>(frame.pixels.GetFirst()), frame.pixels.GetCount() * SIZEOF(maxon::Float32));
+		}
+
+		CyclesVideoPost& _post;
+		const cinema::BaseContainer& _settings;
+		cinema::VideoPostStruct* const _vps;
+		cinema::VPBuffer* const _rgba;
+	};
+	UnfinishedPicture unfinished(*this, settings, vps, rgba);
+	const maxon::Bool live = ShowsLivePicture(vps);
+	if (live)
+		request.Bool("live", true);
+	if (g_cyclesRenderLogCalls)
+		ApplicationOutput("Cycles Render frame: the picture is @ while it renders", live ? "shown"_s : "not shown"_s);
+	// A frame that is cancelled or fails here keeps the last unfinished picture in the Picture Viewer (without one it stays black).
+	// Cinema 4D saves no file of such a frame (measured); its passes were never written and are black.
+	const BridgeMessage reply = _client->Request(request, BlobViews(), vps->thread, false, 0.0, live ? &unfinished : nullptr) iferr_return;
 	if (filePath.IsPopulated() && g_cyclesRenderLogCalls)
 		ApplicationOutput("Cycles Render frame: Blender wrote @", GetJsonString(reply.header, "file"_s));
 
@@ -698,7 +763,7 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 	if (blobIndex < 0 || blobIndex >= reply.blobs.GetCount())
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, "Blender's reply holds no pixels."_s);
 
-	WritePicture(settings, vps, rgba, reply.blobs[blobIndex]) iferr_return;
+	WritePicture(settings, vps, rgba, reply.blobs[blobIndex], true) iferr_return;
 
 	// The passes follow the picture, one blob each, in the order of the reply's list.
 	const maxon::BaseArray<maxon::String> delivered = GetJsonStrings(reply.header, "passes"_s);
@@ -724,8 +789,49 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 	return maxon::OK;
 }
 
+// Cinema 4D runs its own renderer's buckets over every frame, whatever renderer is chosen, before the stage in which this one
+// waits for Blender, and the Picture Viewer draws a box around each, also around those that are refused (Execute). They follow the
+// render settings as they are when the frame begins (measured, docs/reference/c4d-sdk.md, "The Picture Viewer while a
+// frame renders"):
+// - A render region of one pixel leaves one bucket of one pixel. But every other effect takes that region for the picture's
+//   bounds, and Cinema 4D fills its own Multi-Pass layers in the buckets.
+// - So with another effect or Multi-Pass the buckets are made as large as they get: one per processor or so.
+void CyclesVideoPost::HoldBuckets(cinema::BaseVideoPost* node, cinema::VideoPostStruct* vps)
+{
+	cinema::BaseContainer renderData = vps->render->GetRenderData();
+	maxon::Bool boundsMatter = renderData.GetBool(RDATA_MULTIPASS_ENABLE);
+	for (const cinema::BaseVideoPost* post = FirstEffect(node); post && !boundsMatter; post = post->GetNext())
+	{
+		// Another renderer in the list is idle.
+		cinema::BasePlugin* const plugin = cinema::FindPlugin(post->GetType(), cinema::PLUGINTYPE::VIDEOPOST);
+		const maxon::Bool idle = post == node || post->GetBit(BIT_VPDISABLED) || (plugin && (plugin->GetInfo() & PLUGINFLAG_VIDEOPOST_ISRENDERER) != 0);
+		boundsMatter = !idle;
+	}
+	if (boundsMatter)
+	{
+		static const cinema::Int32 LARGE = 16384;
+		renderData.SetBool(RDATA_AUTOMATICBUCKETSIZE, false);
+		renderData.SetInt32(RDATA_BUCKETSIZEX, LARGE);
+		renderData.SetInt32(RDATA_BUCKETSIZEY, LARGE);
+	}
+	else
+	{
+		renderData.SetBool(RDATA_RENDERREGION, true);
+		renderData.SetInt32(RDATA_RENDERREGION_LEFT, 0);
+		renderData.SetInt32(RDATA_RENDERREGION_TOP, 0);
+		renderData.SetInt32(RDATA_RENDERREGION_RIGHT, maxon::Max(renderData.GetInt32(RDATA_XRES) - 1, 0));
+		renderData.SetInt32(RDATA_RENDERREGION_BOTTOM, maxon::Max(renderData.GetInt32(RDATA_YRES) - 1, 0));
+	}
+	vps->render->SetRenderData(renderData);
+}
+
 cinema::RENDERRESULT CyclesVideoPost::Execute(cinema::BaseVideoPost* node, cinema::VideoPostStruct* vps)
 {
+	// A bucket of Cinema 4D's own renderer (several threads at a time; without document and buffers). Refused, Cinema 4D leaves the
+	// bucket empty without rendering the scene in it, and the frame goes on (measured). Only an effect on lines needs it.
+	if (vps && vps->vp == cinema::VIDEOPOSTCALL::TILE)
+		return _handsLines ? cinema::RENDERRESULT::OK : cinema::RENDERRESULT::FAILED;
+
 	if (!node || !vps || !vps->doc || !vps->render)
 		return cinema::RENDERRESULT::FAILED;
 
@@ -761,22 +867,66 @@ cinema::RENDERRESULT CyclesVideoPost::Execute(cinema::BaseVideoPost* node, cinem
 		return cinema::RENDERRESULT::OK;
 	}
 
-	// The frame is rendered when its render stage closes.
-	if (vps->vp != cinema::VIDEOPOSTCALL::RENDER || vps->open)
+	if (vps->open && (vps->vp == cinema::VIDEOPOSTCALL::FRAMESEQUENCE || vps->vp == cinema::VIDEOPOSTCALL::FRAME))
+	{
+		if (vps->vp == cinema::VIDEOPOSTCALL::FRAMESEQUENCE)
+			_region = vps->render->GetRenderData();
+		_handsLines = HasLineEffect(node);
+		if (_handsLines)
+		{
+			// Each line once and as it is: with antialiasing its pixels come in four parts, some twice, filtered afterwards.
+			cinema::BaseContainer renderData = vps->render->GetRenderData();
+			renderData.SetInt32(RDATA_ANTIALIASING, RDATA_ANTIALIASING_NONE);
+			// What Cinema 4D renders into the lines is replaced: as little of it as can be.
+			for (const cinema::Int32 option : { RDATA_OPTION_TRANSPARENCY, RDATA_OPTION_REFRACTION, RDATA_OPTION_REFLECTION, RDATA_OPTION_SHADOW })
+				renderData.SetBool(option, false);
+			vps->render->SetRenderData(renderData);
+		}
+		if (IsPictureViewerRender(vps))
+			HoldBuckets(node, vps);
+		return cinema::RENDERRESULT::OK;
+	}
+
+	// The frame is rendered when its render stage closes, or, for an effect on lines, when it opens.
+	if (vps->vp != cinema::VIDEOPOSTCALL::RENDER || (vps->open && !_handsLines))
 		return cinema::RENDERRESULT::OK;
 
 	if (!rgba)
 		return cinema::RENDERRESULT::FAILED;
 
+	if (_handsLines)
+	{
+		if (vps->open)
+			return RenderStage(node, vps, rgba);
+		if (_linesTaken.Get())
+		{
+			iferr (RestoreAlpha(rgba))
+				return cinema::RENDERRESULT::OUTOFMEMORY;
+		}
+		else
+		{
+			maxon::BaseArray<maxon::String> problems;
+			problems.Append("Cinema 4D did not run its line effects over the frame: Color Correction is not in the picture."_s) iferr_ignore("A lost warning is not worth failing the render.");
+			Report(problems);
+		}
+		_lines.Reset();
+		return cinema::RENDERRESULT::OK;
+	}
+
 	// The picture is there already: the IPR's, which gets its look from the effects after this one (looks_pass.h).
 	if (const maxon::BaseArray<maxon::Float32>* const picture = GetPictureOfPass(node->GetDataInstanceRef()))
 	{
 		const maxon::Block<const maxon::Char> pixels(reinterpret_cast<const maxon::Char*>(picture->GetFirst()), picture->GetCount() * SIZEOF(maxon::Float32));
-		iferr (WritePicture(node->GetDataInstanceRef(), vps, rgba, pixels))
+		iferr (WritePicture(node->GetDataInstanceRef(), vps, rgba, pixels, true))
 			return cinema::RENDERRESULT::FAILED;
 		return cinema::RENDERRESULT::OK;
 	}
 
+	return RenderStage(node, vps, rgba);
+}
+
+cinema::RENDERRESULT CyclesVideoPost::RenderStage(cinema::BaseVideoPost* node, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba)
+{
 	// No Blender that can be started: said in the words that name where to choose one,
 	// without the place in the source that a failure further on is printed with.
 	if (!_client)
@@ -801,10 +951,65 @@ cinema::RENDERRESULT CyclesVideoPost::Execute(cinema::BaseVideoPost* node, cinem
 	return cinema::RENDERRESULT::OK;
 }
 
+maxon::Result<void> CyclesVideoPost::KeepLines(const maxon::Block<const maxon::Char>& pixels, maxon::Int32 width, maxon::Int32 height)
+{
+	iferr_scope;
+	const maxon::Int count = maxon::Int(width) * height * 4;
+	if (pixels.GetCount() != count * SIZEOF(maxon::Float32))
+		return maxon::IllegalArgumentError(MAXON_SOURCE_LOCATION);
+	_lines.Resize(count, maxon::COLLECTION_RESIZE_FLAGS::POD_UNINITIALIZED) iferr_return;
+	maxon::MemCopyType(reinterpret_cast<maxon::Char*>(_lines.GetFirst()), pixels.GetFirst(), pixels.GetCount());
+	_linesWidth = width;
+	_linesHeight = height;
+	_linesTaken.Set(false);
+	return maxon::OK;
+}
+
+void CyclesVideoPost::ExecuteLine(cinema::BaseVideoPost* node, cinema::PixelPost* pp)
+{
+	if (!pp || !pp->col || _lines.IsEmpty() || pp->comp < 3 || pp->line < 0 || pp->line >= _linesHeight || pp->xmin < 0 || pp->xmax >= _linesWidth)
+		return;
+	_linesTaken.Set(true);
+	const maxon::Int32 parts = pp->aa ? 4 : 1;
+	maxon::Float32* to = pp->col;
+	const maxon::Float32* from = &_lines[(maxon::Int(pp->line) * _linesWidth + pp->xmin) * 4];
+	for (maxon::Int32 x = pp->xmin; x <= pp->xmax; ++x, from += 4)
+	{
+		for (maxon::Int32 part = 0; part < parts; ++part, to += pp->comp)
+		{
+			to[0] = from[0];
+			to[1] = from[1];
+			to[2] = from[2];
+		}
+	}
+}
+
+maxon::Result<void> CyclesVideoPost::RestoreAlpha(cinema::VPBuffer* rgba)
+{
+	iferr_scope;
+	const maxon::Int32 channels = rgba->GetCpp();
+	if (channels < 4)
+		return maxon::OK;
+	maxon::BaseArray<maxon::Float32> line;
+	line.Resize(maxon::Int(_linesWidth) * channels) iferr_return;
+	for (maxon::Int32 y = 0; y < _linesHeight; ++y)
+	{
+		rgba->GetLine(0, y, _linesWidth, line.GetFirst(), 32, false);
+		for (maxon::Int x = 0; x < _linesWidth; ++x)
+			line[x * channels + 3] = _lines[(maxon::Int(y) * _linesWidth + x) * 4 + 3];
+		rgba->SetLine(0, y, _linesWidth, line.GetFirst(), 32, false);
+	}
+	return maxon::OK;
+}
+
+// Cinema 4D calls the effects of a render in the order of their priorities, the higher first (measured). The renderer comes before
+// all of them (Cinema 4D's own go up to 600, VPPRIORITY_OBJECTGLOW), so that each finds the finished picture in the buffer.
+static const cinema::Int32 RENDERER_PRIORITY = 10000;
+
 cinema::Bool RegisterCyclesVideoPost()
 {
 	return cinema::RegisterVideoPostPlugin(ID_CYCLES_VIDEOPOST, cinema::GeLoadString(IDS_CYCLESRENDER_NAME),
-		PLUGINFLAG_VIDEOPOST_ISRENDERER, CyclesVideoPost::Alloc, "vpcyclesrender"_s, 0, 0);
+		PLUGINFLAG_VIDEOPOST_ISRENDERER, CyclesVideoPost::Alloc, "vpcyclesrender"_s, 0, RENDERER_PRIORITY);
 }
 
 } // namespace cyclesrender

@@ -16,6 +16,12 @@ namespace cyclesrender
 // The value the editor keeps: ((x, y), width).
 using NodePlaceValue = maxon::Tuple<maxon::Vector2d32, maxon::Float32>;
 
+// The ids the two dictionaries' entries have in Cinema 4D 2024.5.1 (measured 2026-12-22: read from a graph its Node Editor had just
+// arranged). A place under the empty Id alone, as written until then, that editor passes over: it arranged the graph anew and
+// wrote its own places. The entry under the empty Id is written beside it for the versions that were measured with it.
+static const maxon::Char* const PLACE_OUTER = "net.maxon.mvp.serializationV2_1.blackbox.node";
+static const maxon::Char* const PLACE_INNER = "net.maxon.mvp.serializationV2_1.data.node";
+
 static maxon::Result<maxon::InternedId> PlaceAttribute()
 {
 	iferr_scope;
@@ -36,6 +42,9 @@ static maxon::Result<void> WritePlace(const maxon::GraphNode& node, maxon::Float
 	inner.Set(maxon::Id(), place) iferr_return;
 	maxon::DataDictionary outer;
 	outer.Set(maxon::Id(), inner) iferr_return;
+	maxon::DataDictionary named;
+	named.Set(maxon::Id(PLACE_INNER), place) iferr_return;
+	outer.Set(maxon::Id(PLACE_OUTER), named) iferr_return;
 	node.SetValue(attribute, maxon::MoveDataPtr(std::move(outer))) iferr_return;
 	return maxon::OK;
 }
@@ -145,12 +154,18 @@ static maxon::Result<maxon::Bool> FindPlace(const maxon::GraphNode& node, maxon:
 	const maxon::Opt<const maxon::DataDictionary&> outer = node.GetValue<maxon::DataDictionary>(attribute) iferr_return;
 	if (!outer)
 		return false;
-	const maxon::DataDictionary inner = ResultOr<maxon::DataDictionary>(outer->Get<maxon::DataDictionary>(maxon::Id()), maxon::DataDictionary());
-	iferr (const NodePlaceValue place = inner.Get<NodePlaceValue>(maxon::Id()))
-		return false;
-	x = maxon::Float(place.first.x);
-	y = maxon::Float(place.first.y);
-	return true;
+	// The named entry first: it is the one the editor changes.
+	for (const maxon::Bool named : { true, false })
+	{
+		const maxon::DataDictionary inner = ResultOr<maxon::DataDictionary>(outer->Get<maxon::DataDictionary>(named ? maxon::Id(PLACE_OUTER) : maxon::Id()), maxon::DataDictionary());
+		const maxon::Result<NodePlaceValue> place = inner.Get<NodePlaceValue>(named ? maxon::Id(PLACE_INNER) : maxon::Id());
+		if (place == maxon::FAILED)
+			continue;
+		x = maxon::Float(place.GetValue().first.x);
+		y = maxon::Float(place.GetValue().first.y);
+		return true;
+	}
+	return false;
 }
 
 maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y)

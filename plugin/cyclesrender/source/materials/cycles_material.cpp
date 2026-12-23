@@ -88,10 +88,13 @@ maxon::Result<cinema::BaseMaterial*> CreateCyclesWorldMaterial()
 	const maxon::nodes::NodesGraphModelRef model = nodeMaterial->GetGraph(space) iferr_return;
 	maxon::GraphTransaction transaction = model.BeginTransaction() iferr_return;
 	// The Material Output every material of the space has (it stays unwired: a world shows nothing on an object).
-	AddCyclesNode(model, "output", CYCLES_OUTPUT_NODE_ID) iferr_return;
+	const maxon::GraphNode output = AddCyclesNode(model, "output", CYCLES_OUTPUT_NODE_ID) iferr_return;
+	SetCyclesActiveOutput(output, true) iferr_return;
 	const maxon::GraphNode sky = AddCyclesNode(model, "sky", CYCLES_SKY_TEXTURE_NODE_ID) iferr_return;
 	const maxon::GraphNode background = AddCyclesNode(model, "background", CYCLES_BACKGROUND_NODE_ID) iferr_return;
 	const maxon::GraphNode world = AddCyclesNode(model, "world", CYCLES_WORLD_OUTPUT_NODE_ID) iferr_return;
+	// (Its "Active Output" stays off: of two that are on the first counts, and Cinema 4D's Node Editor switches none off, so that one
+	// added there and switched on would not count.)
 	Wire(sky, "out.color", background, "in.color") iferr_return;
 	Wire(background, "out.background", world, "in.surface") iferr_return;
 	transaction.Commit() iferr_return;
@@ -143,7 +146,7 @@ cinema::Bool RegisterCyclesMaterial()
 	CyclesMaterialCommand* const command = NewObjClear(CyclesMaterialCommand);
 	if (!command)
 		return false;
-	// The plugin's icon without colour, as on the command "Cycles Native Material".
+	// The plugin's icon without colour, as on the command "Cycles Preset Material".
 	cinema::BaseBitmap* icon = cinema::BaseBitmap::Alloc();
 	if (icon && icon->Init(cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename("cyclesrender_grey.png"_s)) != cinema::IMAGERESULT::OK)
 		cinema::BaseBitmap::Free(icon);

@@ -196,12 +196,44 @@ static void ReadRedshiftSphericalCamera(const cinema::BaseObject* camera, Camera
 		values.notes |= CAMERANOTE::SPHERICAL_MAPPING;
 }
 
+// The settings of the Lens tab the camera supplies unless "Override" is on (0.5.0). Which of them Blender reads for a lens type
+// is measured (docs/reference/blender.md, "Cameras"); the others are sent and do nothing.
+static void ReadLensOverride(const cinema::BaseContainer& data, CameraValues& values)
+{
+	if (!data.GetBool(CYCLESCAMERA_LENS_OVERRIDE, false))
+		return;
+	values.sensorFit = SENSORFIT(maxon::ClampValue(data.GetInt32(CYCLESCAMERA_LENS_SENSOR_FIT, CAMERATAG_DEFAULT::SENSOR_FIT), maxon::Int32(0), maxon::Int32(2)));
+	values.sensorWidth = maxon::Max(data.GetFloat(CYCLESCAMERA_LENS_SENSOR_WIDTH, CAMERATAG_DEFAULT::SENSOR_WIDTH), 1.0);
+	values.sensorHeight = maxon::Max(data.GetFloat(CYCLESCAMERA_LENS_SENSOR_HEIGHT, CAMERATAG_DEFAULT::SENSOR_HEIGHT), 1.0);
+	values.focalLength = maxon::Max(TagFocalLength(data), 1.0);
+	values.blenderShift = true;
+	values.shiftX = data.GetFloat(CYCLESCAMERA_LENS_SHIFT_X, 0.0);
+	values.shiftY = data.GetFloat(CYCLESCAMERA_LENS_SHIFT_Y, 0.0);
+	// A start of 0 is none: a parallel view then clips nothing, not even behind the camera, as Cinema 4D's.
+	values.nearClip = data.GetFloat(CYCLESCAMERA_LENS_CLIP_START, CAMERATAG_DEFAULT::CLIP_START);
+	values.nearEnabled = values.nearClip > 0.0;
+	values.farEnabled = true;
+	values.farClip = data.GetFloat(CYCLESCAMERA_LENS_CLIP_END, CAMERATAG_DEFAULT::CLIP_END);
+}
+
 // The Cycles Camera tag's Lens tab.
-static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObject* camera, CameraValues& values)
+static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObject* camera, maxon::Bool withOverride, CameraValues& values)
 {
 	const maxon::Int32 type = data.GetInt32(CYCLESCAMERA_LENS_TYPE, CYCLESCAMERA_LENS_TYPE_CAMERA);
 	if (type == CYCLESCAMERA_LENS_TYPE_CAMERA)
+	{
+		// The camera's own projection, whichever it is, with the tag's values for what it supplies (0.5.0); of a parallel
+		// view, the fixed ones among them, the width too.
+		if (!withOverride || !data.GetBool(CYCLESCAMERA_LENS_OVERRIDE, false))
+			return;
+		ReadLensOverride(data, values);
+		if (values.kind == CAMERAKIND::ORTHOGRAPHIC)
+		{
+			values.parallelWidth = data.GetFloat(CYCLESCAMERA_LENS_ORTHO_SCALE, CAMERATAG_DEFAULT::ORTHO_SCALE);
+			values.clipsBehind = values.nearEnabled;
+		}
 		return;
+	}
 
 	// The tag's lens replaces the camera's projection; the camera's own placement counts.
 	values.mg = camera->GetMg();
@@ -211,6 +243,8 @@ static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObj
 	values.clipsBehind = true;
 	values.nearEnabled = GetBoolParameter(camera, CAMERAOBJECT_NEAR_CLIPPING_ENABLE, false);
 	values.farEnabled = GetBoolParameter(camera, CAMERAOBJECT_FAR_CLIPPING_ENABLE, false);
+	if (withOverride)
+		ReadLensOverride(data, values);
 	if (type == CYCLESCAMERA_LENS_TYPE_PERSPECTIVE)
 	{
 		values.kind = CAMERAKIND::PERSPECTIVE;
@@ -300,7 +334,7 @@ static void ReadTagDepthOfField(const cinema::BaseTag* tag, const cinema::BaseCo
 	}
 }
 
-CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cycles4d)
+CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cycles4d, maxon::Bool withOverride)
 {
 	CameraValues values;
 	values.name = camera->GetName();
@@ -379,7 +413,7 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cy
 	if (const cinema::BaseTag* const tag = FindCameraTag(camera))
 	{
 		const cinema::BaseContainer& data = tag->GetDataInstanceRef();
-		ReadTagLens(data, camera, values);
+		ReadTagLens(data, camera, withOverride, values);
 		// The depth of field read above was for a perspective lens: gone when the tag's lens is another one (an f-number means
 		// another aperture on Blender's orthographic camera). The tag's own still counts.
 		if (values.kind != CAMERAKIND::PERSPECTIVE && values.dof == CAMERADOF::ON)
@@ -391,6 +425,67 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cy
 		ReadTagDepthOfField(tag, data, values);
 	}
 	return values;
+}
+
+CameraFilm CameraFilm::Of(const CameraValues& camera, const CameraFraming& framing)
+{
+	CameraFilm film;
+	film.sensorWidth = camera.sensorWidth;
+	film.parallelWidth = camera.parallelWidth;
+	film.offsetX = camera.filmOffsetX;
+	film.offsetY = camera.filmOffsetY;
+	if (framing.frameWidth <= 0.0 || framing.frameHeight <= 0.0)
+		return film;
+	// Width over height as the eye sees the picture.
+	const maxon::Float64 shape = framing.frameWidth * framing.pixelAspect / framing.frameHeight;
+	const maxon::Bool upright = camera.sensorFit == SENSORFIT::VERTICAL || (camera.sensorFit == SENSORFIT::AUTO && shape < 1.0);
+	if (upright)
+	{
+		film.sensorWidth = (camera.sensorFit == SENSORFIT::VERTICAL ? camera.sensorHeight : camera.sensorWidth) * shape;
+		film.parallelWidth = camera.parallelWidth * shape;
+	}
+	if (camera.blenderShift)
+	{
+		// Blender counts a shift in the side the sensor is fitted to, for a panorama and a custom lens always in the width.
+		const maxon::Bool flat = camera.kind == CAMERAKIND::PERSPECTIVE || camera.kind == CAMERAKIND::ORTHOGRAPHIC;
+		const maxon::Float64 widths = upright && flat ? 1.0 / shape : 1.0;
+		film.offsetX = camera.shiftX * widths;
+		film.offsetY = -camera.shiftY * widths * shape;
+	}
+	return film;
+}
+
+CameraLens CameraLens::Of(const cinema::BaseObject* camera)
+{
+	const CameraValues values = CameraValues::Read(camera, true, false);
+	const cinema::BaseDocument* const doc = camera->GetDocument();
+	const cinema::RenderData* const renderData = doc ? doc->GetActiveRenderData() : nullptr;
+	maxon::Float64 shape = 16.0 / 9.0;
+	if (renderData)
+	{
+		const cinema::BaseContainer& data = renderData->GetDataInstanceRef();
+		const maxon::Float64 height = data.GetFloat(RDATA_YRES);
+		const maxon::Float64 pixel = data.GetFloat(RDATA_PIXELASPECT, 1.0);
+		if (height >= 1.0 && data.GetFloat(RDATA_XRES) >= 1.0)
+			shape = data.GetFloat(RDATA_XRES) * (pixel > 0.0 ? pixel : 1.0) / height;
+	}
+	CameraLens lens;
+	lens.focalLength = values.focalLength;
+	lens.sensorWidth = values.sensorWidth;
+	lens.sensorHeight = values.sensorWidth / shape;
+	lens.shiftX = values.filmOffsetX;
+	lens.shiftY = -values.filmOffsetY / shape;
+	const Coords coords = Coords::FromDocument(doc);
+	maxon::Float64 start = 0.0, end = 0.0;
+	ClipRange(coords, values, start, end);
+	const maxon::Float64 scale = coords.GetScale() > 0.0 ? coords.GetScale() : 1.0;
+	lens.clipStart = start / scale;
+	lens.clipEnd = end / scale;
+	lens.parallelWidth = values.parallelWidth;
+	// A parallel view that clips nothing.
+	if (values.kind == CAMERAKIND::ORTHOGRAPHIC && !values.clipsBehind)
+		lens.clipStart = 0.0;
+	return lens;
 }
 
 maxon::Bool CameraValues::HasDepthOfField(maxon::Bool renderSetting) const
@@ -627,6 +722,7 @@ static void WriteCustomLens(JsonWriter& json, const CustomLens& lens)
 
 void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing, const cinema::Matrix* motion)
 {
+	const CameraFilm film = CameraFilm::Of(camera, framing);
 	const maxon::Float64 sensorScale = SensorScale(framing);
 	const maxon::Float64 imageWidth = framing.width > 0 ? maxon::Float64(framing.width) : 1.0;
 	const maxon::Bool orthographic = camera.kind == CAMERAKIND::ORTHOGRAPHIC;
@@ -648,8 +744,8 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 	const maxon::String type = camera.kind == CAMERAKIND::PANORAMIC ? "PANO"_s : camera.kind == CAMERAKIND::CUSTOM ? "CUSTOM"_s : orthographic ? "ORTHO"_s : "PERSP"_s;
 	json.String("type", type);
 	json.Float("lens", camera.focalLength);
-	json.Float("sensor_width", camera.sensorWidth * sensorScale);
-	json.Float("ortho_scale", coords.Length(camera.parallelWidth) * sensorScale);
+	json.Float("sensor_width", film.sensorWidth * sensorScale);
+	json.Float("ortho_scale", coords.Length(film.parallelWidth) * sensorScale);
 	if (camera.kind == CAMERAKIND::PANORAMIC)
 		WritePanorama(json, Framed(camera.panorama, framing));
 	if (camera.kind == CAMERAKIND::CUSTOM)
@@ -661,8 +757,8 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 	// pixels wider than high an image width spans that many times more of the view than as many
 	// pixels of height do (measured: an offset Y of 0.2 moves the picture by 0.2 of its height at
 	// any pixel aspect).
-	json.Float("shift_x", camera.filmOffsetX * framing.frameWidth / imageWidth);
-	json.Float("shift_y", -camera.filmOffsetY * framing.frameHeight / (imageWidth * framing.pixelAspect));
+	json.Float("shift_x", film.offsetX * framing.frameWidth / imageWidth);
+	json.Float("shift_y", -film.offsetY * framing.frameHeight / (imageWidth * framing.pixelAspect));
 
 	if (unclipped)
 	{
@@ -775,16 +871,17 @@ maxon::Bool CameraRay(const CameraValues& camera, const CameraFraming& framing, 
 	// (A custom lens's rays are its script's: not worked out here either.)
 	if (camera.kind == CAMERAKIND::PANORAMIC || camera.kind == CAMERAKIND::CUSTOM || framing.frameWidth <= 0.0 || framing.frameHeight <= 0.0)
 		return false;
+	const CameraFilm film = CameraFilm::Of(camera, framing);
 	const cinema::Vector right = camera.mg.sqmat.v1.GetNormalized();
 	const cinema::Vector up = camera.mg.sqmat.v2.GetNormalized();
 	const cinema::Vector forward = camera.mg.sqmat.v3.GetNormalized();
 	// Image pixels from the picture's centre, right and up, with the film offset (ExportCamera: Blender's
 	// shift moves the view right by offset X and down by offset Y, in picture widths and heights).
-	const maxon::Float64 across = x - framing.width * 0.5 + camera.filmOffsetX * framing.frameWidth;
-	const maxon::Float64 upward = framing.height * 0.5 - y - camera.filmOffsetY * framing.frameHeight;
+	const maxon::Float64 across = x - framing.width * 0.5 + film.offsetX * framing.frameWidth;
+	const maxon::Float64 upward = framing.height * 0.5 - y - film.offsetY * framing.frameHeight;
 	if (camera.kind == CAMERAKIND::ORTHOGRAPHIC)
 	{
-		const maxon::Float64 units = camera.parallelWidth / framing.frameWidth;
+		const maxon::Float64 units = film.parallelWidth / framing.frameWidth;
 		origin = camera.mg.off + right * (across * units) + up * (upward * units);
 		// An oblique view's rays run slanted (ViewMatrix).
 		direction = (forward - camera.obliqueX * right + camera.obliqueY * up).GetNormalized();
@@ -794,8 +891,8 @@ maxon::Bool CameraRay(const CameraValues& camera, const CameraFraming& framing, 
 	}
 	if (camera.focalLength <= 0.0)
 		return false;
-	// The sensor spans the camera's picture across (Blender's sensor fit is horizontal).
-	const maxon::Float64 slope = camera.sensorWidth / (camera.focalLength * framing.frameWidth);
+	// The film's sensor spans the camera's picture across (Blender's sensor fit is horizontal).
+	const maxon::Float64 slope = film.sensorWidth / (camera.focalLength * framing.frameWidth);
 	origin = camera.mg.off;
 	direction = (forward + right * (across * slope) + up * (upward * slope)).GetNormalized();
 	return true;
@@ -805,8 +902,9 @@ maxon::Float64 UnitsPerPixel(const CameraValues& camera, const CameraFraming& fr
 {
 	if (framing.frameWidth <= 0.0)
 		return 0.0;
+	const CameraFilm film = CameraFilm::Of(camera, framing);
 	if (camera.kind == CAMERAKIND::ORTHOGRAPHIC)
-		return camera.parallelWidth / framing.frameWidth;
+		return film.parallelWidth / framing.frameWidth;
 	if (camera.kind == CAMERAKIND::PANORAMIC)
 	{
 		const PanoramaValues& panorama = camera.panorama;
@@ -820,7 +918,7 @@ maxon::Float64 UnitsPerPixel(const CameraValues& camera, const CameraFraming& fr
 			angle = panorama.cylinderUMax - panorama.cylinderUMin;
 		return depth * maxon::Abs(angle) / framing.frameWidth;
 	}
-	return camera.focalLength > 0.0 ? depth * camera.sensorWidth / (camera.focalLength * framing.frameWidth) : 0.0;
+	return camera.focalLength > 0.0 ? depth * film.sensorWidth / (camera.focalLength * framing.frameWidth) : 0.0;
 }
 
 maxon::Bool WriteFreeView(JsonWriter& request, const Coords& coords, const CameraValues& camera,
@@ -830,12 +928,13 @@ maxon::Bool WriteFreeView(JsonWriter& request, const Coords& coords, const Camer
 	const maxon::Int32 height = framing.height;
 	if (camera.kind != CAMERAKIND::PERSPECTIVE || camera.HasDepthOfField(depthOfField))
 		return false;
-	if (camera.filmOffsetX != 0.0 || camera.filmOffsetY != 0.0)
+	const CameraFilm film = CameraFilm::Of(camera, framing);
+	if (film.offsetX != 0.0 || film.offsetY != 0.0)
 		return false;
 
 	// The bridge turns lens and sensor into the viewport's focal length (free_view_lens in
 	// bridge/c4d_bridge/viewport); the same formula here tells whether Blender will accept it.
-	const maxon::Float64 sensorWidth = camera.sensorWidth * SensorScale(framing);
+	const maxon::Float64 sensorWidth = film.sensorWidth * SensorScale(framing);
 	if (sensorWidth <= 0.0 || width < 1 || height < 1)
 		return false;
 	const maxon::Float64 fit = width >= height ? 1.0 : maxon::Float64(width) / maxon::Float64(height);

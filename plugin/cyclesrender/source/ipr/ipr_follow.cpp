@@ -160,6 +160,23 @@ void IprFollowCoreMessage(cinema::Int32 id, const cinema::BaseContainer& msg, Ip
 	}
 }
 
+void FollowIprEdit()
+{
+	// A quarter of the time at most, however heavy the scene, and no more often than frames are shown.
+	static const maxon::Float64 QUIET_FACTOR = 3.0;
+	static maxon::Float64 s_next = 0.0;
+	IprController& ipr = IprController::Get();
+	const maxon::Float64 started = cinema::GeGetMilliSeconds();
+	if (ipr.GetState() != IPRSTATE::RUNNING || !GetIprLiveUpdates() || started < s_next)
+		return;
+	TraceIpr("panel_step");
+	ipr.MarkSceneChanged();
+	ipr.Tick();
+	const maxon::Float64 ended = cinema::GeGetMilliSeconds();
+	s_next = ended + maxon::Max((ended - started) * QUIET_FACTOR, IPR_FRAME_SECONDS * 1000.0);
+	FollowIprEvaluation(false);
+}
+
 void IprFollowEnd()
 {
 	g_following.Set(false);

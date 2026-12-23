@@ -11,6 +11,7 @@ CONTAINER Prefscyclesrender
 		FILENAME PREF_CYCLES_BLENDER_PATH { ANIM OFF; }
 		STATICTEXT PREF_CYCLES_BLENDER_STATUS { ANIM OFF; }
 		BUTTON PREF_CYCLES_DETECT { }
+		LONG PREF_CYCLES_START_LIMIT { ANIM OFF; MIN 15; MAX 600; STEP 5; }
 	}
 
 	// What Cycles Render's settings start with when the renderer is added to render settings.
@@ -54,6 +55,15 @@ CONTAINER Prefscyclesrender
 		}
 		BUTTON PREF_CYCLES_FIND_DEVICES { }
 		STATICTEXT PREF_CYCLES_DEVICES_STATUS { ANIM OFF; }
+	}
+
+	// What the Picture Viewer shows while Blender renders a frame.
+	GROUP PREF_CYCLES_FINAL_GROUP
+	{
+		DEFAULT 1;
+		COLUMNS 1;
+
+		BOOL PREF_CYCLES_LIVE_PICTURE_VIEWER { ANIM OFF; }
 	}
 
 	// What of the IPR can be switched off: following changes while they are made, and features to

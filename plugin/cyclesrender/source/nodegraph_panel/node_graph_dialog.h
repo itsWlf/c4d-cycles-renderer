@@ -6,6 +6,10 @@
 #define CYCLESRENDER_NODE_GRAPH_DIALOG_H__
 
 #include "c4d.h"
+#include "maxon/nodesgraph.h"
+
+/// The command behind the button "Open Node Graph" on a Cycles material (open_command.cpp; tools/make_nodes.py).
+#define CYCLES_COMMAND_OPEN_PANEL "com.wolfnimations.cyclesrender.command.nodegraph.open"
 
 namespace cyclesrender
 {
@@ -15,6 +19,9 @@ cinema::Bool RegisterNodeGraphCommand();
 
 /// Opens the panel, or brings it to the front.
 void OpenNodeGraphDialog();
+
+/// Runs the button's command for the material of @p graph as pressing it does: a script cannot press it.
+maxon::Result<maxon::Bool> PressOpenButton(const maxon::nodes::NodesGraphModelRef& graph);
 
 /// Releases the panel. Called when Cinema 4D shuts down.
 void FreeNodeGraphDialog();

@@ -33,6 +33,7 @@ def _build_stage():
 
     mesh = bpy.data.meshes.new("Material Preview Ball")
     work = bmesh.new()
+    work.loops.layers.uv.new("UVMap")   # calc_uvs fills a layer that is there; it makes none (measured, Blender 5.3)
     bmesh.ops.create_uvsphere(work, u_segments=64, v_segments=32, radius=1.0, calc_uvs=True)
     work.to_mesh(mesh)
     work.free()
@@ -99,6 +100,8 @@ def render(scene_data, header):
     ball.data.materials.append(material)
     scene.render.resolution_x = scene.render.resolution_y = size
     scene.cycles.samples = max(1, int(header.get("samples", 32)))
+    # Script nodes need Open Shading Language, which the other materials do without (scene/osl.py).
+    scene.cycles.shading_system = any(node.bl_idname == "ShaderNodeScript" for node in material.node_tree.nodes) if material.node_tree else False
     image = _render_cycles([], scene)["Combined"]
     # Blender's rows run bottom-up; the protocol sends the top row first.
     pixels = np.ascontiguousarray(image[::-1, :, :4], dtype=np.float32)

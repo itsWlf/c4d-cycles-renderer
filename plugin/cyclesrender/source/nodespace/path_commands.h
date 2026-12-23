@@ -17,6 +17,7 @@
 #define CYCLESRENDER_PATH_COMMANDS_H__
 
 #include "c4d.h"
+#include "maxon/commandbase.h"
 #include "maxon/graph.h"
 
 namespace cyclesrender
@@ -38,6 +39,13 @@ namespace cyclesrender
 maxon::Result<maxon::Url> ChangePathKind(const maxon::Url& url, const maxon::Url& folder, maxon::Bool relative, maxon::String& problem);
 
 //----------------------------------------------------------------------------------------
+/// The relative @p url as an absolute one: the file the render finds under that name (next to the document in @p folder, in its "tex"
+/// folder, in the search paths: GenerateTexturePath, as the exporter asks), so that a press of "Make Absolute" changes the path and not
+/// the file. Where nothing is found it is joined to @p folder, and the console says that no file is there.
+//----------------------------------------------------------------------------------------
+maxon::Result<maxon::Url> MakeUrlAbsolute(const maxon::Url& url, const maxon::Url& folder);
+
+//----------------------------------------------------------------------------------------
 /// The same for a file parameter of an object (the HDRI of the Cycles Environment): @p file made
 /// relative to the folder of @p doc, or absolute again, by ChangePathKind(). A relative file name is
 /// one without a drive, a server or a leading slash; the exporter finds it next to the document as it
@@ -54,10 +62,17 @@ maxon::Result<cinema::Filename> ChangeFilenameKind(const cinema::Filename& file,
 maxon::Bool HasUrlScheme(const cinema::Filename& file);
 
 //----------------------------------------------------------------------------------------
-/// Runs a button's command as pressing it does: through maxon::CommandClasses, with @p graph
-/// and the path of @p node as its data. For the IPR test hook (a test cannot press it).
+/// The nodes a button's command is to act on, from the data Cinema 4D hands it: none when it names no graph or no node.
+//----------------------------------------------------------------------------------------
+maxon::Result<void> GetCommandNodes(maxon::CommandDataRef& data, maxon::BaseArray<maxon::GraphNode>& nodes);
+
+//----------------------------------------------------------------------------------------
+/// Runs a button's command, registered under the id @p command, as pressing it does: through maxon::CommandClasses, with
+/// @p graph and the path of @p node as its data. For the IPR test hook (a test cannot press it).
 /// @return  What the command reported: "ok", "skip" or "break".
 //----------------------------------------------------------------------------------------
+maxon::Result<maxon::String> InvokeNodeCommand(const maxon::Char* command, const maxon::GraphModelRef& graph, const maxon::GraphNode& node);
+/// The same for "Make Relative" and "Make Absolute".
 maxon::Result<maxon::String> InvokePathCommand(maxon::Bool relative, const maxon::GraphModelRef& graph, const maxon::GraphNode& node);
 
 } // namespace cyclesrender

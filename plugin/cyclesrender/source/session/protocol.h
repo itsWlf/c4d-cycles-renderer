@@ -30,6 +30,15 @@ struct BridgeMessage
 /// The blobs of an outgoing frame: views of memory the caller keeps alive during the call.
 using BlobViews = maxon::Block<const maxon::Block<const maxon::Char>>;
 
+/// Is told that an exchange with Blender still waits, on the thread that waits, about ten times a second. It must return
+/// soon: a cancel is noticed only after it.
+class ExchangeWatcher
+{
+public:
+	virtual ~ExchangeWatcher() = default;
+	virtual void Waiting() = 0;
+};
+
 //----------------------------------------------------------------------------------------
 /// When an exchange with Blender is given up: once a thread is asked to end, once a time is over, or (as made by
 /// default) never. Asked while a frame is sent and received, several times a second.
@@ -51,6 +60,7 @@ struct ExchangeLimit
 	cinema::BaseThread* cancel = nullptr;	///< the thread whose break ends the exchange, or nullptr
 	maxon::Bool limited = false;					///< whether deadline counts
 	maxon::TimeValue deadline;						///< when the exchange ends
+	ExchangeWatcher* watcher = nullptr;		///< told while the exchange waits, or nullptr
 };
 
 // The two calls below block until their frame is through or @p limit ends the wait: with maxon::OperationCancelledError

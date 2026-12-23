@@ -12,6 +12,14 @@ and writes
     docs/reference/cycles-nodes.md                                                      the list of nodes by version
 Run it again for a new Blender version; do not edit the four by hand.
 
+    python tools\\make_nodes.py --panel-button
+writes only the button "Open Node Graph" of the output nodes (PANEL_COMMAND) into the two .json files as they are; it needs no
+Blender. A whole run gives the same.
+
+    python tools\\make_nodes.py --image-sequence
+does the same for the settings of an image sequence on the Image and the Environment Texture (SEQUENCE_SETTINGS), in the table and the
+two .json files.
+
 Versions. Every node, socket, setting and dropdown option carries the first supported version
 that has it ("since"); the plugin leaves out what the Blender in use does not have (materials/
 cycles_node_material.cpp) and the Node Editor marks a node that Blender lacks. The tool prints
@@ -83,7 +91,7 @@ SKIP_NODES = {
     "ShaderNodeOutputLight": "the output of a light's node tree, not of a material's",
     "ShaderNodeOutputLineStyle": "Freestyle's line styles, which the plugin does not render",
     "ShaderNodeUVAlongStroke": "Freestyle's line styles, which the plugin does not render",
-    "ShaderNodeScript": "an OSL script: needs the script's text or file in Blender, which the plugin does not send",
+    "ShaderNodeScript": "its sockets are its script's: the node \"OSL Script\" of the plugin's own (tools/make_osl_node.py)",
     "ShaderNodeTexIES": "needs an IES file or text in Blender, which the plugin does not send",
     "ShaderNodeMixRGB": "Blender's old Mix node, kept for old files; Mix (ShaderNodeMix) does the same",
     "ShaderNodeEeveeSpecular": "Eevee's old Specular BSDF, kept by Blender for old files",
@@ -100,6 +108,28 @@ SKIP_SOCKETS = {"LightIndex"}
 # The buttons under a file setting (nodespace/path_commands.cpp registers the commands by these ids).
 PATH_COMMANDS = [("com.wolfnimations.cyclesrender.command.path.relative", "Make Relative"),
                  ("com.wolfnimations.cyclesrender.command.path.absolute", "Make Absolute")]
+# The button at the top of the two output nodes, whose page Cinema 4D shows as the material's own: a command of the plugin
+# (nodegraph_panel/open_command.cpp). (type of the node: id of the group, name of the group, the buttons)
+PANEL_COMMAND = [("com.wolfnimations.cyclesrender.command.nodegraph.open", "Open Node Graph")]
+PANEL_GROUP = ("group.panel", "Node Graph")
+PANEL_NODES = ("ShaderNodeOutputMaterial", "ShaderNodeOutputWorld")
+# An image sequence (since 0.5.0): the source of the image and the settings of Blender's image user, which are no properties of the node
+# and so not in the dump; Blender's names and defaults (measured in 5.3.1, internal/sequences/probe_sequence.py; the same since 2.8 by
+# its manual). They stand behind the file's colour space. "image:..." is no property of the node: the exporter reads them all together
+# (materials/cycles_node_material.cpp). The button fills them in from the files there are (nodespace/picture_sequence.cpp).
+IMAGE_NODES = ("ShaderNodeTexImage", "ShaderNodeTexEnvironment")
+_SEQUENCE = 'prop.image_source=="SEQUENCE"'
+SEQUENCE_SETTINGS = [
+    # identifier, port, label, kind, options, default, when it shows
+    ("image:source", "prop.image_source", "Source", "e", "FILE|Single Image;SEQUENCE|Image Sequence", "FILE", None),
+    ("image:frames", "prop.image_sequence_frames", "Frames", "i", "", 100, _SEQUENCE),
+    ("image:start", "prop.image_sequence_start", "Start Frame", "i", "", 1, _SEQUENCE),
+    ("image:offset", "prop.image_sequence_offset", "Offset", "i", "", 0, _SEQUENCE),
+    ("image:cyclic", "prop.image_sequence_cyclic", "Cyclic", "b", "", False, _SEQUENCE),
+    ("image:refresh", "prop.image_sequence_refresh", "Auto Refresh", "b", "", False, _SEQUENCE),
+]
+SEQUENCE_COMMANDS = [("com.wolfnimations.cyclesrender.command.image.detectframes", "Detect Frames")]
+SEQUENCE_GROUP = ("group.sequence", "Image Sequence")
 # Properties that are no simple value. An image is replaced by a file and a colour space (below).
 # "mode" is a simple value: the Mode of Combine Color and Separate Color (RGB, HSV, HSL) and of
 # Light Evaluation (5.3). Script and IES Texture, the only other nodes with a "mode", are left out
@@ -444,6 +474,20 @@ def table_rule(rule, enabled, property_ports, one_is_enough=False):
     return ("/" if one_is_enough else "&").join(parts)
 
 
+def field(item, key):
+    """A value of an entry(), or None."""
+    fast = item["_impl"].get("_fastData", [])
+    return fast[fast.index(key) + 1]["content"] if key in fast[::2] else None
+
+
+def common_count(entries):
+    """How many entries at the start belong to every node (the include, the preview's), not to this one."""
+    count = 0
+    while count < len(entries) and str(field(entries[count], D + "base.identifier")).startswith("net.maxon.node.base"):
+        count += 1
+    return count
+
+
 class Description:
     """The three descriptions of one node: data, layout, names."""
 
@@ -528,20 +572,37 @@ class Description:
         for name, option_label in options or []:
             self.strings.append(entry("string", f"{identifier}#enum#{name}", name_string(option_label)))
 
-    def buttons(self, identifier, label, commands):
+    def buttons(self, identifier, label, commands, show=None):
         """A row of buttons in the Attribute Manager, each a command of the plugin (registered under
         its id in maxon::CommandClasses, nodespace/path_commands.cpp), as Maxon's own Image node has
         its "Reload Image" and the like: a group of two columns in the layout and a "command" entry
         with the command type "button" per button; nothing in the data."""
+        shown = {D + "ui.base.show": value("net.maxon.interface.cstring-C", show)} if show else {}
         self.data.append(entry("group", identifier))
         self.ui.append(entry("group", identifier, {D + "ui.base.groupid": value("net.maxon.datatype.internedid", "net.maxon.node.base.group.inputs"),
                                                    D + "ui.base.groupcolumns": value("int64", len(commands)),
-                                                   D + "ui.base.grouptitlebar": value("bool", False)}))
+                                                   D + "ui.base.grouptitlebar": value("bool", False), **shown}))
         self.strings.append(entry("group", identifier, name_string(label)))
         for command, text in commands:
             self.ui.append(entry("command", command, {D + "ui.base.commandtype": value("net.maxon.datatype.id", "button"),
-                                                      D + "ui.base.groupid": value("net.maxon.datatype.internedid", identifier)}))
+                                                      D + "ui.base.groupid": value("net.maxon.datatype.internedid", identifier), **shown}))
             self.strings.append(entry("command", command, name_string(text)))
+
+    def sequence(self):
+        """The settings of an image sequence and their button."""
+        for _identifier, port, label, kind, items, default, show in SEQUENCE_SETTINGS:
+            self.port(port, label, kind, default, hidden=True, constant=True, options=options_of(items), show=show, number=None)
+        self.buttons(*SEQUENCE_GROUP, SEQUENCE_COMMANDS, show=_SEQUENCE)
+
+    def panel_button(self):
+        """The button that opens the node graph panel, above everything else on the page: right behind the entries every node has."""
+        before = [len(entries) for entries in (self.data, self.ui, self.strings)]
+        self.buttons(*PANEL_GROUP, PANEL_COMMAND)
+        for entries, count in zip((self.data, self.ui, self.strings), before):
+            added = entries[count:]
+            del entries[count:]
+            at = common_count(entries)
+            entries[at:at] = added
 
     def finish(self):
         self.strings.append(entry("exportedstring", "net.maxon.object.base.name", name_string(self.label)))
@@ -770,9 +831,83 @@ def write_node_list(union, skipped):
 
 
 # ------------------------------------------------------------------------------------------------
+def write_panel_button():
+    """Puts the button of PANEL_COMMAND into the two .json files as they are, where a whole run puts it, and changes nothing else:
+    it is the plugin's own and asks nothing of a Blender. For a machine without every supported version."""
+    identifiers = {PANEL_GROUP[0]} | {command for command, _text in PANEL_COMMAND}
+    asset_of = {kind: "com.wolfnimations.cyclesrender.node." + kind[len("ShaderNode"):].lower() for kind in PANEL_NODES}
+    button = Description("", "", "")
+    for entries in (button.data, button.ui, button.strings):
+        del entries[:]
+    button.buttons(*PANEL_GROUP, PANEL_COMMAND)
+    parts = {".db.json": [("_descriptions", button.data), ("_guiDescriptions", button.ui)], ".db.en-US.json": [("_db", button.strings)]}
+    for suffix, lists in parts.items():
+        path = os.path.join(NODES_DIR, DATABASE + suffix)
+        with open(path, encoding="utf-8") as file:
+            stored = json.load(file)
+        for key, added in lists:
+            table = stored["content"][key]
+            for asset in asset_of.values():
+                entries = table[table.index(asset) + 1]["_description"]
+                entries[:] = [item for item in entries if field(item, D + "base.identifier") not in identifiers]
+                at = common_count(entries)
+                entries[at:at] = added
+        with open(path, "w", encoding="utf-8", newline="\n") as file:
+            json.dump(stored, file, separators=(",", ":"))
+    print(f"The button \"{PANEL_COMMAND[0][1]}\" is on {len(asset_of)} nodes; nothing else was changed.")
+
+
+def write_image_sequence():
+    """Puts SEQUENCE_SETTINGS into the table and the two .json files as they are, where a whole run puts them, and changes nothing else."""
+    made = Description("", "", "")
+    for entries in (made.data, made.ui, made.strings):
+        del entries[:]
+    made.sequence()
+    identifiers = {field(item, D + "base.identifier") for entries in (made.data, made.ui, made.strings) for item in entries}
+    before = "prop.projection"      # the setting that follows on both nodes
+    parts = {".db.json": [("_descriptions", made.data), ("_guiDescriptions", made.ui)], ".db.en-US.json": [("_db", made.strings)]}
+    for suffix, lists in parts.items():
+        path = os.path.join(NODES_DIR, DATABASE + suffix)
+        with open(path, encoding="utf-8") as file:
+            stored = json.load(file)
+        for key, added in lists:
+            table = stored["content"][key]
+            for kind in IMAGE_NODES:
+                entries = table[table.index("com.wolfnimations.cyclesrender.node." + kind[len("ShaderNode"):].lower()) + 1]["_description"]
+                entries[:] = [item for item in entries if field(item, D + "base.identifier") not in identifiers]
+                at = [field(item, D + "base.identifier") for item in entries].index(before)
+                entries[at:at] = added
+        with open(path, "w", encoding="utf-8", newline="\n") as file:
+            json.dump(stored, file, separators=(",", ":"))
+
+    with open(OUTPUT, encoding="utf-8") as file:
+        lines = file.read().split("\n")
+    since = version_code(VERSIONS[0])
+    rows = [property_row(*row[:6], since) for row in SEQUENCE_SETTINGS]
+    starts = tuple(f"\t{{ {c_string(row[0])}," for row in SEQUENCE_SETTINGS)
+    lines = [line for line in lines if not line.startswith(starts)]
+    for kind in IMAGE_NODES:
+        name = kind[len("ShaderNode"):].upper() + "_PROPERTIES"
+        first = lines.index(f"static const CyclesProperty {name}[] =") + 2
+        at = next(i for i in range(first, len(lines)) if lines[i].startswith('\t{ "projection",'))
+        lines[at:at] = rows
+        count = lines.index("};", first) - first
+        entry_at = next(i for i, line in enumerate(lines) if line.startswith(f"\t{{ {c_string(kind)},"))
+        lines[entry_at] = re.sub(name + r", \d+", f"{name}, {count}", lines[entry_at])
+    with open(OUTPUT, "w", encoding="utf-8", newline="\n") as file:
+        file.write("\n".join(lines))
+    print(f"The settings of an image sequence are on {len(IMAGE_NODES)} nodes; nothing else was changed.")
+
+
 def main():
     if {"-h", "--help"} & set(sys.argv[1:]):
         print(__doc__)
+        return
+    if sys.argv[1:] == ["--panel-button"]:
+        write_panel_button()
+        return
+    if sys.argv[1:] == ["--image-sequence"]:
+        write_image_sequence()
         return
     supported = plugin_versions()
     if supported != VERSIONS:
@@ -890,16 +1025,21 @@ def main():
             for index, port, label in curves:
                 setting(f"curve:{index}", port, label, "k", "", area)
             setting("curve:extend", "prop.curve_extend", "Extend", "e", CURVE_EXTEND, "EXTRAPOLATED")
-        if node["type"] in ("ShaderNodeTexImage", "ShaderNodeTexEnvironment"):
+        if node["type"] in IMAGE_NODES:
             # The image: a file, and how its values are meant. The plugin makes the image from the two.
             properties.insert(0, property_row("image", "prop.image_file", "File", "u", "", "", node_since))
             properties.insert(1, property_row("image.colorspace", "prop.image_colorspace", "Color Space", "e", IMAGE_COLORSPACES, "COLOR", node_since))
             prop_ports.insert(0, ("image", "prop.image_file", "File", "u", "", None, None))
             prop_ports.insert(1, ("image.colorspace", "prop.image_colorspace", "Color Space", "e", IMAGE_COLORSPACES, "COLOR", None))
-            # The first and last frame of an image sequence. Cinema 4D's drop of an image file on the
+            for index, (identifier, port, label, kind, items, default, show) in enumerate(SEQUENCE_SETTINGS):
+                properties.insert(2 + index, property_row(identifier, port, label, kind, items, default, node_since))
+                prop_ports.insert(2 + index, (identifier, port, label, kind, items, default, None))
+                if show:
+                    prop_show[port] = show
+            # The first and last number of a dropped image sequence. Cinema 4D's drop of an image file on the
             # Node Editor wants an image node with these two (NODESPACE::IMAGENODEPORTS) and fills
-            # them for a sequence; Blender's sequences are not translated, so they never show and
-            # are not sent (the exporter names a dropped sequence in the console).
+            # them for a sequence. They never show and are not sent: SEQUENCE_SETTINGS are what renders, and
+            # the exporter says so where only these two are set.
             setting("image:frame_start", "prop.image_frame_start", "Start Frame", "i", "", 0, "false")
             setting("image:frame_end", "prop.image_frame_end", "End Frame", "i", "", 0, "false")
         # An object of the scene the node names (OBJECT_LINKS), first among the settings, as Blender's
@@ -928,6 +1068,8 @@ def main():
         for index, (socket, kind, label) in enumerate(out_ports):
             description.port(port_id("out.", socket["identifier"]), label, kind, None, output=True, hidden=not socket["enabled"],
                              show=shown_when("out:" + socket["identifier"], socket), preview=node_since > oldest and index == 0)
+        if node["type"] in PANEL_NODES:
+            description.panel_button()
         if any(group for *_rest, group in prop_ports):
             # The material's own settings (Material Output only) in a tab of their own, apart from
             # the node's inputs (the maintainer, 2026-11-24). Before, a foldable
@@ -940,6 +1082,8 @@ def main():
             if kind == "u":
                 # Under a file: make its path relative to the document's folder, or absolute again.
                 description.buttons("group.path", "Path", PATH_COMMANDS)
+            if port == SEQUENCE_SETTINGS[-1][1]:
+                description.buttons(*SEQUENCE_GROUP, SEQUENCE_COMMANDS, show=_SEQUENCE)
         panels = {first: (f"group.{port_id('', title)}", title, is_open) for title, is_open, first in PANELS.get(node["type"], [])}
         group = None
         for socket, kind, label in in_ports:

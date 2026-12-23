@@ -86,6 +86,14 @@ struct PanoramaValues
 	maxon::Float64 cylinderRadius = 1.0;
 };
 
+/// The side of the picture a sensor's size spans: CYCLESCAMERA_LENS_SENSOR_FIT's numbers, Blender's Sensor Fit.
+enum class SENSORFIT
+{
+	AUTO = 0,					///< the longer side, by the sensor's width
+	HORIZONTAL = 1,		///< as Cinema 4D's cameras
+	VERTICAL = 2			///< by the sensor's height
+} MAXON_ENUM_LIST(SENSORFIT);
+
 //----------------------------------------------------------------------------------------
 /// What the exporter reads from a camera object and its Cycles Camera tag. Kept apart from the
 /// object so that the IPR can go on rendering through a camera as it was (its camera lock).
@@ -98,8 +106,14 @@ struct CameraValues
 	cinema::Matrix mg;
 	CAMERAKIND kind = CAMERAKIND::PERSPECTIVE;
 	maxon::Float64 focalLength = 36.0;	///< millimetres
-	maxon::Float64 sensorWidth = 36.0;	///< millimetres, across the camera's picture
-	maxon::Float64 parallelWidth = 1024.0;	///< width of an orthographic view, document units
+	maxon::Float64 sensorWidth = 36.0;	///< millimetres; across the camera's picture unless sensorFit says otherwise (CameraFilm)
+	maxon::Float64 parallelWidth = 1024.0;	///< width of an orthographic view, document units (the side sensorFit names)
+	/// The tag's Override (0.5.0): Blender's Sensor Fit, its sensor height, and its shift in place of the film offset.
+	SENSORFIT sensorFit = SENSORFIT::HORIZONTAL;
+	maxon::Float64 sensorHeight = 24.0;	///< millimetres; counts with VERTICAL only
+	maxon::Bool blenderShift = false;		///< shiftX and shiftY count, not filmOffsetX and filmOffsetY
+	maxon::Float64 shiftX = 0.0;
+	maxon::Float64 shiftY = 0.0;
 	/// Slant of an oblique parallel projection: a point at depth z is drawn shifted by
 	/// (x, y) * z across the picture. Zero for every other view.
 	maxon::Float64 obliqueX = 0.0;
@@ -129,7 +143,8 @@ struct CameraValues
 
 	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, with @p cycles4d Cycles 4D's cyCamera tag's
 	/// (0.4.0: scene/cycles4d_tags.h; the Render Settings' "Camera and Object Tags"), and its Cycles Camera tag (tags/camera_tag.h).
-	static CameraValues Read(const cinema::BaseObject* camera, maxon::Bool cycles4d = true);
+	/// @param[in] withOverride  False: as if the tag's "Override" were off (for its button "Take from Camera").
+	static CameraValues Read(const cinema::BaseObject* camera, maxon::Bool cycles4d = true, maxon::Bool withOverride = true);
 
 	/// Whether the frame gets depth of field.
 	/// @param[in] renderSetting  The render setting "Depth of Field" (it counts unless the tag decides).
@@ -157,6 +172,41 @@ struct CameraFraming
 	static CameraFraming Full(maxon::Int32 width, maxon::Int32 height, maxon::Float64 pixelAspect = 1.0);
 	/// The camera's picture has the aspect @p frameAspect (width / height) and is fitted into the image.
 	static CameraFraming Fit(maxon::Int32 width, maxon::Int32 height, maxon::Float64 frameAspect);
+};
+
+//----------------------------------------------------------------------------------------
+/// A camera's film as it lies over its picture (0.5.0): Sensor Fit and Blender's shift worked out for the picture's shape. The
+/// bridge's camera always has a sensor fitted across, so this is what is sent, measured the same picture as Blender's own Sensor
+/// Fit to the bit (docs/reference/blender.md, "Cameras").
+//----------------------------------------------------------------------------------------
+struct CameraFilm
+{
+	maxon::Float64 sensorWidth = 0.0;		///< millimetres across the camera's picture
+	maxon::Float64 parallelWidth = 0.0;	///< document units across it
+	maxon::Float64 offsetX = 0.0;				///< Cinema 4D's Film Offset: fractions of the picture's width and height
+	maxon::Float64 offsetY = 0.0;
+
+	static CameraFilm Of(const CameraValues& camera, const CameraFraming& framing);
+};
+
+//----------------------------------------------------------------------------------------
+/// What a camera supplies to the tag's lens, as the settings under the tag's "Override" (0.5.0): for "Take from Camera".
+/// Sensor Fit Horizontal, the height the one the picture's shape gives (@p camera's document's render settings), so that
+/// ticking Override afterwards renders the same picture. Clipping and shift as they are sent; the clipping of a parallel camera
+/// that clips nothing starts at 0, which says so.
+//----------------------------------------------------------------------------------------
+struct CameraLens
+{
+	maxon::Float64 focalLength = 50.0;	///< millimetres
+	maxon::Float64 sensorWidth = 36.0;
+	maxon::Float64 sensorHeight = 24.0;
+	maxon::Float64 shiftX = 0.0;				///< Blender's
+	maxon::Float64 shiftY = 0.0;
+	maxon::Float64 clipStart = 0.0;			///< document units
+	maxon::Float64 clipEnd = 0.0;
+	maxon::Float64 parallelWidth = 0.0;	///< document units: the width of a parallel view
+
+	static CameraLens Of(const cinema::BaseObject* camera);
 };
 
 /// The first Blender whose Eevee renders panoramic cameras, as BlenderVersionCode(). Measured: Eevee

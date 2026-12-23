@@ -65,14 +65,29 @@ public:
 	virtual void AllocateBuffers(cinema::BaseVideoPost* node, cinema::Render* render, cinema::BaseDocument* doc) override;
 	virtual cinema::Bool RenderEngineCheck(const cinema::BaseVideoPost* node, cinema::Int32 id) const override;
 	virtual cinema::RENDERRESULT Execute(cinema::BaseVideoPost* node, cinema::VideoPostStruct* vps) override;
+	/// Gives Cinema 4D's line effects the picture (_handsLines). Several threads at a time.
+	virtual void ExecuteLine(cinema::BaseVideoPost* node, cinema::PixelPost* pp) override;
 
 private:
+	/// RenderFrame() with what goes wrong said in the console.
+	cinema::RENDERRESULT RenderStage(cinema::BaseVideoPost* node, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba);
+
+	/// Keeps a picture (RGBA float32, top row first) for ExecuteLine().
+	maxon::Result<void> KeepLines(const maxon::Block<const maxon::Char>& pixels, maxon::Int32 width, maxon::Int32 height);
+	/// After Cinema 4D's buckets, whose lines carried the picture: their alpha is that of another scene, the picture's comes back.
+	maxon::Result<void> RestoreAlpha(cinema::VPBuffer* rgba);
+
 	/// Renders the current frame of vps->doc in Blender and writes it into @p rgba.
 	maxon::Result<void> RenderFrame(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba);
 
 	/// Writes RGBA float pixels, top row first, as the frame's picture into @p rgba: with the colours Cinema 4D expects there.
+	/// @param[in] finished  The frame itself, not a picture on the way to it.
 	maxon::Result<void> WritePicture(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps, cinema::VPBuffer* rgba,
-		const maxon::Block<const maxon::Char>& pixels);
+		const maxon::Block<const maxon::Char>& pixels, maxon::Bool finished);
+
+	/// Keeps Cinema 4D's own renderer from running its render boxes over the Picture Viewer. Before each frame, for a
+	/// render shown there.
+	void HoldBuckets(cinema::BaseVideoPost* node, cinema::VideoPostStruct* vps);
 
 	/// Starts Blender for this render job and sends the render settings.
 	maxon::Result<void> OpenSession(const cinema::BaseContainer& settings, cinema::VideoPostStruct* vps);
@@ -91,6 +106,14 @@ private:
 	};
 
 	maxon::BaseArray<PassBuffer> _passes;
+	/// An effect is on that works on the lines of Cinema 4D's own buckets and not on the finished buffer (Color Correction). The
+	/// frame is then rendered before the buckets, and they are handed its lines.
+	maxon::Bool _handsLines = false;
+	maxon::BaseArray<maxon::Float32> _lines;	///< that frame, RGBA, as rendered
+	maxon::Int32 _linesWidth = 0;
+	maxon::Int32 _linesHeight = 0;
+	maxon::AtomicBool _linesTaken;          ///< the buckets have run over it
+	cinema::BaseContainer _region;          ///< the job's render region as the Render Settings have it (HoldBuckets changes Cinema 4D's)
 	maxon::Bool _passesMissingReported = false;
 	maxon::Bool _writesFile = false;        ///< this job writes Blender's own file (file_output.h)
 	BridgeClient* _client = nullptr;

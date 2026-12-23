@@ -30,7 +30,7 @@ public:
 	~BlenderProcess();
 
 	/// Starts the Blender chosen in the Preferences with the bridge and waits until the bridge
-	/// has published its port, usually a second or two, 60 s at most. Fails with a message for the user when it
+	/// has published its port, usually a second or two, at most GetBlenderStartLimit() seconds (prefs/settings.h). Fails with a message for the user when it
 	/// does not come up. @p cancel, when given, is tested while waiting: a cancelled start ends that Blender and
 	/// returns maxon::OperationCancelledError.
 	maxon::Result<void> Start(BRIDGEMODE mode, cinema::BaseThread* cancel = nullptr);

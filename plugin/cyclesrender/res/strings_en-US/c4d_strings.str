@@ -5,7 +5,7 @@ STRINGTABLE
 	IDS_IPR_COMMAND_NAME "Cycles Render IPR";
 	IDS_OBJECT_TAG_NAME "Cycles Object";
 	IDS_CYCLES_MATERIAL_NAME "Cycles Material";
-	IDS_NATIVE_MATERIAL_NAME    "Cycles Native Material";
+	IDS_PRESET_MATERIAL_NAME "Cycles Preset Material";
 	IDS_CAMERA_TAG_NAME "Cycles Camera";
 	IDS_LIGHT_OBJECT_NAME "Cycles Light";
 	IDS_LIGHT_TAG_NAME "Cycles Light";

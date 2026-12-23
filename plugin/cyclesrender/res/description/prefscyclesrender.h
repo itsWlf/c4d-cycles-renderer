@@ -10,6 +10,7 @@ enum
 	PREF_CYCLES_BLENDER_PATH = 1000,
 	PREF_CYCLES_BLENDER_STATUS = 1001,
 	PREF_CYCLES_DETECT = 1002,
+	PREF_CYCLES_START_LIMIT = 1016,	// GetBlenderStartLimit (0.5.0)
 
 	// Settings that new render settings start with: prefs/settings.h, GetDefaultEngine.
 	PREF_CYCLES_NEW_GROUP = 996,
@@ -43,7 +44,11 @@ enum
 	PREF_CYCLES_IPR_THREADS_FREE = 1011,	// GetIprThreadsFree
 	PREF_CYCLES_IPR_OPTIMIZED_UPDATES = 1012,	// GetIprOptimizedUpdates
 	PREF_CYCLES_IPR_MANUAL_REFRESH = 1013,	// GetIprManualRefresh
-	PREF_CYCLES_IPR_VIEWPORT = 1014	// GetIprViewport (0.4.0; 1015 to 1099 have never been used)
+	PREF_CYCLES_IPR_VIEWPORT = 1014,	// GetIprViewport (0.4.0)
+
+	// Renders to the Picture Viewer (0.5.0; 1017 to 1099 have never been used).
+	PREF_CYCLES_FINAL_GROUP = 995,
+	PREF_CYCLES_LIVE_PICTURE_VIEWER = 1015	// GetLivePictureViewerRender
 };
 
 #endif // PREFSCYCLESRENDER_H__

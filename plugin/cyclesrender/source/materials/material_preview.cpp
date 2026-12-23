@@ -59,7 +59,26 @@ maxon::Result<void> MaterialPreview::Prepare(const maxon::GraphModelRef& graph)
 	return maxon::OK;
 }
 
-maxon::Result<void> MaterialPreview::Render(maxon::Int size, maxon::BaseArray<maxon::Float32>& pixels, const maxon::JobRef* job)
+maxon::Result<void> MaterialPreview::Prepare(cinema::BaseMaterial* material)
+{
+	iferr_scope;
+	// No document, as for a graph: the material is a copy in a scene of Cinema 4D's for previews, whose colour settings are not
+	// the document's (measured in 2024: a picture's colours would be read as data).
+	MaterialExporter exporter(_writer, nullptr);
+	const BlenderInstall blender = GetBlenderInUse();
+	exporter.SetBlenderVersion(blender.Code(), blender.versionText);
+	maxon::BaseArray<MaterialLayer> layers;
+	MaterialLayer layer;
+	layer.material = material;
+	layers.Append(layer) iferr_return;
+	TranslatedMaterial translated;
+	exporter.Translate(layers, translated) iferr_return;
+	exporter.WriteTranslated(translated, maxon::String(PREVIEW_MATERIAL_ID));
+	_prepared = true;
+	return maxon::OK;
+}
+
+maxon::Result<void> MaterialPreview::Render(maxon::Int size, maxon::BaseArray<maxon::Float32>& pixels, const maxon::JobRef* job, const maxon::AtomicBool* cancelled)
 {
 	iferr_scope;
 	if (!_prepared)
@@ -68,7 +87,7 @@ maxon::Result<void> MaterialPreview::Render(maxon::Int size, maxon::BaseArray<ma
 
 	std::lock_guard<std::mutex> guard(g_mutex);
 	// Asked again here: while this preview waited for the ones before it, the material may have changed once more.
-	if (g_closed.Get() || (job && job->IsCancelled()))
+	if (g_closed.Get() || (job && job->IsCancelled()) || (cancelled && cancelled->Get()))
 		return maxon::OperationCancelledError(MAXON_SOURCE_LOCATION);
 	// A Blender that has ended, or another one than is chosen now: the material was written for the chosen one's version.
 	if (g_blender && (!g_blender->client.IsAlive() || g_blender->path != maxon::String(GetBlenderPathOrDetect().GetString())))
@@ -143,6 +162,11 @@ maxon::Result<void> MaterialPreview::Render(maxon::Int size, maxon::BaseArray<ma
 	pixels.Resize(count) iferr_return;
 	maxon::MemCopyType(reinterpret_cast<maxon::Char*>(pixels.GetFirst()), reply.blobs[blobIndex].GetFirst(), count * SIZEOF(maxon::Float32));
 	return maxon::OK;
+}
+
+maxon::Bool AreMaterialPreviewsOver()
+{
+	return g_closed.Get();
 }
 
 void FreeMaterialPreviews()

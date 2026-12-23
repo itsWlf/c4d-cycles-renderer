@@ -478,8 +478,6 @@ maxon::Result<void> CrsBuilder::GraphFrom(maxon::Int item, NodeGraph& graph)
 maxon::Result<void> CrsBuilder::MaterialItem(maxon::Int item)
 {
 	iferr_scope;
-	if (Switch(item, "native", false))
-		return LeftOut(FormatString("The material \"@\" is stored as Blender's own data (a native material), which a file of Blender's export does not write; it is left out.", NameOf(item)));
 	TranslatedMaterial translated;
 	translated.name = NameOf(item);
 	// One material that cannot be written is left out; it does not keep the rest of the file from being opened.

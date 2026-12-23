@@ -2,11 +2,11 @@
 // Where the Node Editor draws a node (0.4.0): the one place that knows how the editor keeps a node's place.
 //
 // THE ATTRIBUTE IS NOT IN THE SDK. The Node Editor keeps a node's place in the node's own attribute "widgetDataBlackBox",
-// which no header of the four SDKs and no part of the Python SDK names: a DataDictionary with one entry under the empty Id,
-// holding a DataDictionary with one entry under the empty Id, holding the pair ((x, y), width) as
-// maxon::Tuple<maxon::Vector2d32, maxon::Float32>. Measured (docs/reference/c4d-sdk.md,
-// "Placing nodes"): read from graphs a person arranged in Cinema 4D 2024.5, 2026.3 and 2027.0, the same there; places written
-// by a script are honoured and left alone by the editor in the three; 2025 not run. Should Maxon change it, a place written
+// which no header of the four SDKs and no part of the Python SDK names: a DataDictionary with one entry, holding a DataDictionary
+// with one entry, holding the pair ((x, y), width) as maxon::Tuple<maxon::Vector2d32, maxon::Float32>. The entries' ids are
+// net.maxon.mvp.serializationV2_1.blackbox.node and ...data.node (measured in 2024.5.1, 2026-12-22; docs/reference/c4d-sdk.md,
+// "Placing nodes"); until then this file wrote them under the empty Id, which that editor passes over: it arranged the graph anew
+// and overwrote the places. Both are written now, which it leaves alone. 2025 to 2027 not run with it. Should Maxon change it, a place written
 // here is ignored or lost, and the editor arranges the graph itself when it first shows it, as for a graph without places:
 // nothing else depends on it. Writing never fails a conversion: a place that cannot be written is not written.
 

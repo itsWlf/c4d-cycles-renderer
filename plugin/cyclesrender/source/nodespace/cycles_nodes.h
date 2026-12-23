@@ -103,6 +103,10 @@ maxon::Block<const CyclesNodeFolder> GetCyclesNodeFolders();
 /// Whether Blender shows this socket for the settings the node has now.
 maxon::Result<maxon::Bool> IsCyclesSocketShown(const maxon::GraphNode& node, const CyclesNode& definition, const CyclesSocket& socket);
 
+/// Sets "Active Output" of a Material Output or World Output, inside a transaction of its graph. Off on a node as it is made, so that a material
+/// saved before 0.3.0 reads as it was; the first output of a graph gets it when it is made.
+maxon::Result<void> SetCyclesActiveOutput(const maxon::GraphNode& output, maxon::Bool active);
+
 /// The label of the option @p option of a dropdown setting (kind 'e'), or empty for one it does not have. For the Image and
 /// Environment Texture's colour space the labels of the named spaces are Blender's names (tools/make_nodes.py, IMAGE_COLORSPACES).
 maxon::String GetCyclesOptionLabel(const CyclesProperty& property, const maxon::String& option);

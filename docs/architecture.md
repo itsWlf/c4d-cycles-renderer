@@ -93,6 +93,7 @@ plugin/cyclesrender/            the Cinema 4D module
                                 writes Cinema 4D's own Output values; the pixel aspect every render uses
       file_output               the Output tab's file Blender writes itself: which renders write it, its
                                 path per frame (tokens, folder, frame number), what the bridge is told
+      live_picture              the unfinished picture of a Picture Viewer render, and which renders may show it
       looks_pass                Magic Bullet Looks on a finished picture (in progress): a small render in which Cycles Render
                                 writes that picture and Cinema 4D runs the effect on it
     scene/
@@ -362,9 +363,11 @@ plugin/cyclesrender/            the Cinema 4D module
                                 sampled into the points of Blender's curve
       cycles_material           the commands "Cycles Material" and "Cycles World Material" (a world: Sky
                                 Texture, Background, World Output)
-      material_preview          the thumbnail of a material of Cycles nodes: a ball rendered by a Blender of its own
-      native_material           the Cycles Native Material: a Blender material kept as bytes, its command,
-                                the Blender it is edited in, the timer that takes in the edits
+      material_preview          the thumbnail of a material of Cycles nodes and of the preset material: a ball
+                                rendered by a Blender of its own
+      preset_material           the Cycles Preset Material (tabs of settings, no nodes): its type and command, what
+                                shows for a preset, starting values, thumbnail, viewport colour
+      preset_graph              that material as Blender nodes: a recipe for each preset
     nodespace/
       cycles_nodespace          the "Cycles" node space: registers the nodes, their description database
                                 and their folders in the Asset Browser; the previews, among them the
@@ -376,12 +379,21 @@ plugin/cyclesrender/            the Cinema 4D module
                                 attribute "widgetDataBlackBox", which is not in the SDK (0.4.0, C1)
       object_link               a node's setting that links an object of the scene (the Texture Coordinate
                                 node's Object): between the port's Uuid and the object, through the material
+      node_ports                making a node's ports from its entry, shared by the table's nodes and the
+                                OSL Script node (0.5.0)
+      osl_script                the OSL Script node's interface (what a Blender said of its script) as an entry
+                                like the table's, and "Read Script" (0.5.0; decision 73)
+      osl_script_node           the node itself: its sockets made from the interface, how they look, the button
+      picture_sequence          image sequences on the image nodes: which files belong together, the settings, the button "Detect
+                                Frames"
       path_commands             the image nodes' buttons "Make Relative" and "Make Absolute": commands of
                                 the maxon command system
     tags/object_tag             the Cycles Object tag: its tabs Visibility, Light Linking, Instances, Particles
                                 (0.4.0, X4), Volume and Line Art
     tags/camera_tag             the Cycles Camera tag: depth of field and lens, Blender's settings; its
                                 Imager tab
+    tags/focus_picker           that tag's "Pick in View" (0.5.0): the focus distance from a click on a surface,
+                                through the IPR's scene hook
     tags/imager_effects         Blender's compositor effects as a table, and the Imager tab's layers as the
                                 tag stores them: the list, a layer's fields, adding, removing, moving
     tags/imager_effects_table.h generated: that table
@@ -397,18 +409,29 @@ plugin/cyclesrender/            the Cinema 4D module
     tags/imager_commands        the two texts that list and the tag speak in: the layers' description and
                                 the commands ("move 3 0"), for scripts too
     gui/widget_area             what every custom widget needs to draw and to be used (0.5.0): boxes, labels,
-                                a checkbox, a slider, drags, a context menu, sending commands, and the guard
-                                that says whether the area is still there
+                                a checkbox, a slider, a scrollbar with smooth scrolling, a grip bar, drags, a
+                                context menu, sending commands, and the guard that says whether the area is
+                                still there
     gui/text_widget             puts such an area into the Attribute Manager: a custom GUI on a text parameter,
                                 its registration, the value in and the commands out
     nodegraph_panel/            the node graph panel (0.5.0, unfinished): a second editor on the Cycles materials
       node_graph_dialog         the dockable window with its menu and toolbar, the command that opens it, and what
                                 keeps it on the active material
-      graph_canvas              the user area: what the mouse does; graph_paint.cpp: what is drawn
+      graph_canvas              the user area: the graph it shows, the view, the selection, the hit test. Its other parts:
+                                graph_gestures.cpp (what the mouse does with a button down), graph_commands.cpp
+                                (menus, keys, typed values, drops, the commands on the selection), graph_paint.cpp
+      graph_plan                which wires a gesture changes, worked out before anything is edited: values onto a
+                                node, "Connect", into and out of a line, the arrow keys
       graph_layout              where each part of a node and each wire lies, for the drawing and the hit test alike
       graph_model               a graph as the canvas sees it (nodes, rows, wires, edits), whatever is behind it
       material_graph            that model on a Cycles material: the graph Cinema 4D's Node Editor edits, one undo
-                                step per edit
+                                step per edit; folders, node sizes, the solo
+      open_command              the command behind the button "Open Node Graph" on a Cycles material
+      typing_field              the small window with an edit field over a value
+      option_list               the small window with the open list of a drop-down
+      panel_checks*             development: the gestures and commands played by code on a real material
+      panel_measurement         development: the drawing's times, and the run of the checks
+      panel_testhook            development: edits of the panel for a script (ipr/ipr_testhook)
       node_descriptions         sections, slider ranges and show-conditions, from Cinema 4D's description database
       text_cache                texts of any size as pictures with alpha
       synthetic_graph           a made-up graph of any size, to measure the drawing with
@@ -501,15 +524,14 @@ plugin/cyclesrender/            the Cinema 4D module
     platform/                   everything specific to the operating system (Windows only so far), each a header
                                 and its _win.cpp: socket, shared_memory (and events), process_stats (and
                                 priority), environment, file_lock, window_paint (paints a window at once, for the
-                                node graph panel's measurement)
+                                node graph panel's measurement), mouse_button (whether a button is held, for drags)
   res/
     description/                vpcyclesrender (the Render Settings page, generated), prefscyclesrender,
                                 tcyclesobject, tcyclescamera, tcycleslight, ocycleslight, ocyclesfog, ocyclesenvironment, ocyclesscatter,
                                 ocyclesproxy, ocyclessplat,
-                                mcyclesnative, fcyclesblendexport (the scene saver's options)
-    nodes/                      generated: the description database of the Cycles nodes
+                                mcyclespreset, fcyclesblendexport (the scene saver's options)
+    nodes/                      generated: the description databases of the Cycles nodes and of the OSL Script node
     icons/                      drawn by tools/make_icons.py
-    native_default.preview      generated: the picture of a native material that was never edited
 
 bridge/                         the Blender extension
   blender_manifest.toml         what Blender needs to install it
@@ -523,12 +545,14 @@ bridge/                         the Blender extension
     scene/                      builders for scene items, one module per kind (__init__.py dispatches them,
                                 common.py their shared helpers): meshes.py, objects.py, instancers.py,
                                 pointclouds.py (particles as spheres), curves.py (hair), volumes.py,
-                                lights.py, cameras.py, materials.py, world.py; native.py holds native
-                                materials and their editor window; cameras.py hangs an oblique camera
+                                lights.py, cameras.py, materials.py, world.py; cameras.py hangs an oblique camera
                                 from an empty to keep its slant; proxies.py links other .blend files,
                                 shows them, frees them, and answers what a file holds; compositor.py
                                 builds the compositor's tree, appends Blender's bundled effects for it,
                                 sets values on the tree that is there, and removes all of it again;
+                                sequences.py the frame and the image users of image sequences,
+                                osl.py compiles OSL scripts, gives them to Script nodes, says what parameters
+                                a script has and keeps Open Shading Language on while one is there (0.5.0);
                                 blend_effects.py appends a compositor node group of a .blend file for it,
                                 removes what came along, and lists the groups a file offers;
                                 lines.py draws Line Art (Grease Pencil objects, their modifiers, the camera
@@ -539,8 +563,8 @@ bridge/                         the Blender extension
                                 follows Simplify's) and devices
     final/                      the final driver (with a compositor tree the picture is read from the file
                                 Blender writes, the passes as always); files.py the file Blender writes of
-                                its own from a frame (a File Output node for one render); preview.py
-                                renders material thumbnails
+                                its own from a frame (a File Output node for one render); live.py the picture
+                                while Cycles renders it; preview.py renders material thumbnails
     export/                     `save_blend` (0.4.0, E1): __init__.py writes a copy of the session and plans
                                 what the file needs; finish.py, run by a second background Blender, makes
                                 the copy a file a person can use and saves it
@@ -584,7 +608,7 @@ Each decision is stated with its reason, so that it can be revisited when the re
 
 9. **One coordinate module.** Cinema 4D is left-handed, Y up, in centimetres; Blender is right-handed, Z up, in metres; cameras and lights also look along different local axes. All conversion lives in `scene/coords`.
 
-10. **Materials in tiers.** Classic materials and shaders are translated into nodes, and what has no counterpart is baked. Redshift Standard Materials are read from their own graph; other node materials go through Cinema 4D's neutral material exchange. The Cycles node space and the Cycles Native Material give direct access to Blender's shading. A measured behaviour of Cinema 4D that differs between versions is decided by measuring it at run time where that is possible, not by the version: the material exchange hands colours over with the sRGB curve from 2025 on and without in 2024, and the reader describes a material of its own once per session to see which (0.4.0, N0.5; `materials/exchange_material.cpp`, `ExchangeAppliesSrgbCurve`); the version decides only if that fails, in that one place, with the measurements beside it.
+10. **Materials in tiers.** Classic materials and shaders are translated into nodes, and what has no counterpart is baked. Redshift Standard Materials are read from their own graph; other node materials go through Cinema 4D's neutral material exchange. The Cycles node space gives direct access to Blender's shading, the Cycles Preset Material (0.5.0) to its usual surfaces without nodes. A measured behaviour of Cinema 4D that differs between versions is decided by measuring it at run time where that is possible, not by the version: the material exchange hands colours over with the sRGB curve from 2025 on and without in 2024, and the reader describes a material of its own once per session to see which (0.4.0, N0.5; `materials/exchange_material.cpp`, `ExchangeAppliesSrgbCurve`); the version decides only if that fails, in that one place, with the measurements beside it.
 
 11. **Windows first.** Everything specific to the operating system is isolated under `platform/`, behind headers that use plain C++ types only, so that macOS can follow.
 
@@ -610,7 +634,7 @@ Each decision is stated with its reason, so that it can be revisited when the re
 
 22. **The Cycles nodes are built in code and described by a generated database.** One table, asked from Blender itself by `tools/make_nodes.py`, feeds both: the plugin builds each node's ports from it and writes a graph back to Blender with it, and a description database generated from it says how a node looks. A new Blender version is one run of the tool, plus a look at the tables the tool holds by hand because Blender does not give them to Python: the panels of a node (`PANELS`), the material's own settings shown on the Material Output (`MATERIAL_SETTINGS`), the nodes each version brought (`NODES_BY_VERSION`, which the tool insists on) and the nodes left out (`SKIP_NODES`). The tool asks every supported Blender and takes the union; every node, socket, setting and option carries the first version that has it, so one node space serves all versions: the exporter leaves out what the Blender in use lacks and says so, and a node a version lacks shows a card on itself (`docs/reference/c4d-sdk.md`, "A node the chosen Blender does not have").
 
-23. **A Cycles Native Material is a Blender material kept as bytes, edited in a Blender of its own.** The material holds a .blend file with that one material. Nothing is translated, so everything Blender's Shader Editor can do is kept (colour ramps, curves, node groups). The editor runs in a second windowed Blender that the plugin keeps for editing, apart from the IPR's, because with both in one Blender the IPR's picture went dark when the editor opened. Edits come back through files in the preferences folder that a timer reads four times a second, because the protocol has no messages that Blender starts. The IPR and final renders receive the material as bytes like any changed item.
+23. **The Cycles Preset Material is settings, and its nodes are made when it is sent** (0.5.0; the maintainer, 2026-12-22: "A material that does not have a node graph but only has tabs where you can set sliders and add images for texture maps"). It replaced the Cycles Native Material (a .blend material kept as bytes and edited in a second Blender), which no release offered; its plugin id is that material's. The settings are ordinary parameters, so that Cinema 4D itself saves, copies, undoes and animates them; `materials/preset_graph.cpp` turns them into the protocol's node graphs, so the bridge knows nothing of presets, and a conversion to Cycles nodes writes the same graph. Four presets are one Principled BSDF, which both engines have and which carries sheen, subsurface, coat, emission and alpha in one closure (its metal is the Metallic BSDF's own F82 model, and with no specular level it is a plain diffuse surface). The two toon presets are one look built twice, because Eevee has no Toon BSDF and Cycles no Shader to RGB: the engine that renders decides which is built, and the console says when the preset was made for the other one. Choosing a preset keeps what was set by hand; a setting still at the old preset's starting value takes the new one's.
 
 24. **One source tree, one build per Cinema 4D version, all builds in one folder.** Since 0.2.0 the plugin supports Cinema 4D 2024 to 2027. A module carries the ABI version of the SDK it was built with, and 2024, 2025 and 2026/2027 have three different ones, so no one binary loads in all of them; the code is built once per version against that version's SDK (`tools/build_plugin.ps1 -Version`), and every difference between the SDKs is answered in `source/sdk_compat.h` rather than by version tests spread through the code. The release puts the four builds side by side in one folder (`cyclesrender_2024.xdl64` to `cyclesrender_2027.xdl64`, one `res`): Cinema 4D's own module loader refuses a build of another ABI and of several builds with the same module id loads the one that matches it best, without a dialog or a console line (measured in all four versions). *Rejected:* a small loader module that picks the right binary (it would itself need the ABI of every version, and Cinema 4D offers no way for a module to hand it another binary); one package per version (the user would have to match them, and delete files when changing versions). Differences of Cinema 4D's behaviour that the user would see are followed in the plugin where it can (`docs/reference/c4d-sdk.md`, "Cinema 4D versions").
 
@@ -709,6 +733,11 @@ Each decision is stated with its reason, so that it can be revisited when the re
 
 72. **The Imager's menu is the plugin's own choice, and "Custom" is a chooser in the layer, not an effect** (0.5.0; the maintainer's order of 2026-12-22). (a) *No effect left the generated table:* the menu "Add Effect" is a hand-written list of eight of them and "Custom" (`tags/imager_menu.cpp`), so every saved layer finds its effect. The names the user reads come from the menu; the stored ones ("Edges", "Lens Glare") never change, and an effect of Blender's whose name the menu uses otherwise says "(Blender)". (b) *A Custom layer stores what every layer stores:* whether the chooser shows follows from the effect alone, so a Sepia layer of 0.4.0 is a Custom layer set to Sepia. (c) *Another effect is another layer,* under a new number in the same place, because a setting's number would mean another setting and a track would drive it. (d) *A .blend file's group becomes the same `ImagerEffect` the table holds,* made from what a Blender said of the file and kept in the layer, so the tab and the export need no second path; the plugin still never opens a .blend file. (e) *Bloom and Glare are two effects on one node,* so that each can come closer to another renderer's alone. (f) *The frame goes to Blender only for a tree that reads it,* because a new frame starts a live Cycles render over; the plugin's own Grain has it in its seed instead.
 
+73. **An OSL script's sockets come from a text the node keeps, and only a Blender writes that text** (0.5.0; the maintainer's wish of 2026-12-22: "More OSL support. (shaders)"). (a) *Who compiles:* the plugin must hold no GPL code and has no OSL compiler, so the button "Read Script" asks a Blender (`osl_info`) and the node keeps the answer. A scene opens, copies and undoes with its sockets and without a Blender. A button rather than each keystroke, because a Blender takes seconds to start; a script edited without it still renders, with the sockets the node has, and the console names what differs. (b) *How the node gets them:* through a template parameter of Cinema 4D's node system, as Maxon's own example does ([reference/c4d-sdk.md](reference/c4d-sdk.md), "A node whose ports are not known in advance"). *Rejected:* an asset registered per script (it would have to exist before a scene is loaded) and a fixed set of numbered ports with names typed beside them (the fallback if a version should refuse the first). (c) *A node of the plugin's own beside the generated table:* its description is written by `tools/make_osl_node.py`, which needs no Blender. The rest of the plugin sees an entry like the table's (`FindCyclesNodeOf`). (d) *The bridge compiles once per script and gives the node the compiled code*, never the file, so that a slider compiles nothing and no .oso appears beside the user's file. (e) *Open Shading Language is switched on by the bridge while a script is in the scene*, not by a setting: without it a script renders as if it were not there, which nobody wants. It acts on the whole scene and costs time, and with OptiX the Ambient Occlusion and Bevel nodes: open for the maintainer (`docs/roadmap.md`).
+
+74. **The renderer comes before every post effect, hands its lines to the one effect that works on lines, and shows Cycles' unfinished picture without a window of Blender** (0.5.0; the maintainer, 2026-12-23; `docs/reference/c4d-sdk.md`, "Post effects on a frame of Cycles Render" and "The Picture Viewer while a frame renders"; `docs/reference/blender.md`, "A final render's picture while it renders"). (a) *Priority 10000,* so that an effect works on the finished picture, as on a Standard render; that changes scenes that have one on, on purpose. (b) *Color Correction is known by its id:* it works inside Cinema 4D's buckets, so for it alone the frame is rendered before them and they carry its lines; every other frame keeps the way it had, to the bit. (c) *The live picture comes from the background Blender every final frame uses:* the maintainer had asked for a Blender with its render window if there was no other way, and there is one, which costs no time that could be measured and leaves one way of rendering. (d) *The bridge is told to show the picture, not why:* which renders are watched by a user is the plugin's to know, and in doubt it says no. (e) *Black where there is nothing to show:* a placeholder in the buffer could end up in a file. (f) *A stopped or failed render keeps the last live picture* (the maintainer: "keep the unfinished picture"): Cinema 4D saves nothing of it.
+75. **An image sequence is Blender's own: the image item carries the settings of the image user and the frame, and is the only item sent again for another frame** (0.5.0; the maintainer, 2026-12-23: image sequences should render, "Yes"). The other way, the plugin naming the frame's file in an item of a single picture, would need no frame in Blender and no new field; but every material that shows it would name another image and be sent and built again at each frame, a written .blend file would hold one picture, and Cyclic, the ends and the gaps would be the plugin's copy of Blender's rules instead of Blender's. The price is the scene's one frame, which a linked file may need elsewhere: the bridge then moves the start of each node by the difference (`scene/sequences.py`). The settings are Blender's with Blender's defaults, also where they are awkward (pink before the start and at a gap, no follow in the IPR without Auto Refresh); a drop and "Detect Frames" set them so that the first file is at the document's first frame.
+
 ## Final frames
 
 `CyclesVideoPost` (`videopost/cycles_videopost.cpp`) is what Cinema 4D calls.
@@ -719,6 +748,8 @@ Each decision is stated with its reason, so that it can be revisited when the re
 - **The render region** of the Render Settings becomes Blender's render border.
 - **Colours:** for an OCIO document the picture is written in the render space (Cinema 4D converts for display and saving), with the view transform applied when the render settings ask for that. For "Basic" colour management it is written with the sRGB curve when Linear Workflow is on and Multi-Pass is off, and as rendered otherwise (with Multi-Pass on Cinema 4D's own picture is linear and the Picture Viewer applies the curve). Passes are always written as rendered.
 - Cycles' pixels are read in memory; Eevee renders into a temporary EXR that the bridge reads back.
+- **While a frame renders** (0.5.0, decision 74) a render the user started to the Picture Viewer shows Cycles' unfinished picture: the bridge publishes it in the frame block, and the plugin writes it into Cinema 4D's buffer each time it asks whether the reply has come (`videopost/live_picture`, `bridge/c4d_bridge/final/live.py`).
+- **Cinema 4D's post effects** work on the finished picture, after the Color tab and the Imager. For Color Correction, which works on the lines of Cinema 4D's own buckets, the frame is rendered before them (`CyclesVideoPost::ExecuteLine`).
 - **Blender's own file** (0.3.0, design decision 36; the Output tab's "Files Written by Blender"): for a render to the Picture Viewer or a file, the plugin switches on what only the file needs once per job (a second `settings` request) and sends each frame's `render` with the file's path, depth, codec and passes; Blender's File Output node writes the multilayer EXR from the same render (`videopost/file_output`, `bridge/c4d_bridge/final/files.py`).
 - Cancelling, or any error, ends that Blender at once; the next render starts a new one.
 
@@ -888,7 +919,7 @@ A dockable dialog opened by the command "Cycles Render IPR" (`ipr/ipr_dialog.cpp
    The nodes wired into its inputs are translated node by node where Blender has the same thing (`materials/redshift_nodes`); five whose random numbers and noises are Redshift's own become look-alikes (Maxon Noise since 0.3.0, `materials/redshift_noise`) that say so (`materials/redshift_lookalikes`): their per-object numbers vary by keys the exporter sends with each object that wears such a material (an object's `properties`, an instancer's per-copy `floats`), so that Blender varies them with the same objects as Redshift; any other node is named in the console and the input's own value is used.
 4. **An OctaneRender material** (0.4.0, O2): the Octane Material's types Diffuse, Glossy, Specular, Metallic and Universal and Standard Surface, channel by channel, each as a Principled BSDF (a second BSDF for a transmission), as measured against Octane's render (decision 50); the Image Texture, RGB Spectrum and Float in its channels (`materials/octane_nodes`), a Cinema 4D shader there through `ShaderTranslator`, all on the texture tag's placement; any other Octane node, channel or material type is named, Octane's other materials in a plain grey (since O2's third step, O8 and M only Clipping: `materials/octane_layers`, `materials/octane_surfaces`, `materials/octane_materialx`). Since O2's fourth step the material an object wears also gives the Material Output a Volume (its medium inside a surface that transmits) and a Displacement (Octane's Displacement node), as a material of Cycles nodes gives its Displacement.
 5. **Any other node material** is asked to describe itself as a Standard Surface, the route Cinema 4D's own FBX and USD exporters take.
-6. **A Cycles Native Material** is sent as the bytes it holds.
+6. **A Cycles Preset Material** (0.5.0) becomes the nodes of its preset's recipe (`materials/preset_graph`), its maps placed as the texture tag it sits on says and then as its Mapping tab says; its opacity lets a material below it show through, as a classic material's alpha does.
 
 A material none of them can read is replaced by its average colour, with a warning.
 

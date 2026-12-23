@@ -20,10 +20,15 @@ static const maxon::Float NODE_PITCH = 29.0;
 static const maxon::Float NODE_SECTION = 24.0;		///< a section's title
 static const maxon::Float NODE_PADDING = 14.0;		///< above the first and below the last row
 static const maxon::Float NODE_GAP = 14.0;				///< between the outputs, the settings and the inputs
+static const maxon::Float NODE_FIELD_GAP = 7.0;		///< between a row with a box and a drop-down or text field below it, more than between two rows
 static const maxon::Float NODE_TITLE = 26.0;			///< the strip above the node that holds its title
 static const maxon::Float NODE_TAB = 7.0;					///< the width of a socket's tab
 static const maxon::Float NODE_FIELD_LEFT = 24.0;	///< a drop-down's distance to the node's left edge
 static const maxon::Float NODE_FIELD_WIDTH = 152.0;
+static const maxon::Float INPUT_FIELD = 0.44;				///< where the text or the drop-down of an input begins, as a share of the width
+static const maxon::Float NODE_VECTOR_LEFT = 84.0;	///< where a vector's three fields begin
+static const maxon::Float NODE_MARGIN = 14.0;			///< a value's distance to the node's right edge
+static const maxon::Float NODE_SMALL = 28.0;			///< the height below the bar of a node that shows no row
 
 /// A rectangle in the canvas's units.
 struct UnitRect
@@ -44,9 +49,10 @@ struct UnitRect
 struct NodeLayout
 {
 	maxon::Float height = 0.0;
-	maxon::BaseArray<maxon::Float> rows;					///< each row's upper edge; of one in a closed section its section's
-	maxon::BaseArray<maxon::Bool> shown;					///< false for a row in a closed section
-	maxon::BaseArray<maxon::Float> sections;			///< each section's upper edge
+	maxon::BaseArray<maxon::Float> rows;					///< each row's upper edge, of one that shows
+	maxon::BaseArray<maxon::Bool> shown;					///< false for a row in a closed section, or one the node's size leaves out
+	maxon::BaseArray<maxon::Float> sockets;				///< where each row's wires end, down from the node's upper edge: also of one that does not show
+	maxon::BaseArray<maxon::Float> sections;			///< each section's upper edge; below 0: its title does not show
 };
 
 /// Lays out @p node.
@@ -60,6 +66,10 @@ UnitRect GetRowRect(const PanelNode& node, const NodeLayout& layout, maxon::Int 
 UnitRect GetSectionRect(const PanelNode& node, const NodeLayout& layout, maxon::Int section);
 /// The part of a row that a click changes: its checkbox, its swatch, its drop-down. Empty for the others.
 UnitRect GetControlRect(const PanelNode& node, const NodeLayout& layout, maxon::Int row);
+/// Where a click counts as on that part: around a checkbox a little more.
+UnitRect GetControlHitRect(const PanelNode& node, const NodeLayout& layout, maxon::Int row);
+/// The field of a vector's component @p index, 0 to 2: where its number is written and typed.
+UnitRect GetComponentRect(const PanelNode& node, const NodeLayout& layout, maxon::Int row, maxon::Int index);
 /// Where a wire touches the row's socket.
 maxon::Vector2d GetSocketPoint(const PanelNode& node, const NodeLayout& layout, maxon::Int row);
 
@@ -78,6 +88,8 @@ struct WireCurve
 	UnitRect GetBounds() const;
 	/// The distance of a point to the curve.
 	maxon::Float GetDistance(maxon::Float x, maxon::Float y) const;
+	/// Whether the curve runs through @p rect.
+	maxon::Bool Crosses(const UnitRect& rect) const;
 };
 
 } // namespace cyclesrender

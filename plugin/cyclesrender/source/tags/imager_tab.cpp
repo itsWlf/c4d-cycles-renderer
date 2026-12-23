@@ -303,7 +303,7 @@ static maxon::String LayerLine(const cinema::BaseContainer& data, maxon::Int32 l
 
 // The description entry of the plugin's own list: a text parameter shown by a custom GUI. There in every
 // version, hidden where another list is shown.
-static cinema::BaseContainer WidgetDescription(maxon::Int layerCount, maxon::Bool shown)
+static cinema::BaseContainer WidgetDescription(maxon::Bool shown)
 {
 	cinema::BaseContainer bc = cinema::GetCustomDataTypeDefault(cinema::DTYPE_STRING);
 	bc.SetString(cinema::DESC_NAME, "Effects"_s);
@@ -314,7 +314,6 @@ static cinema::BaseContainer WidgetDescription(maxon::Int layerCount, maxon::Boo
 	{
 		bc.SetInt32(cinema::DESC_CUSTOMGUI, ID_IMAGER_LIST_GUI);
 		bc.SetBool(cinema::DESC_SCALEH, true);
-		bc.SetInt32(IMAGERLIST_ROWS, maxon::Int32(layerCount));
 	}
 	return bc;
 }
@@ -581,7 +580,7 @@ maxon::Bool BuildImagerDescription(const cinema::BaseList2D* tag, cinema::Descri
 	if (shown == IMAGERLIST::ITEM_TREE && !description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_LIST, CUSTOMDATA_ITEMTREE), ListDescription(), tab))
 		return false;
 #endif
-	if (!description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_WIDGET, cinema::DTYPE_STRING), WidgetDescription(layers.GetCount(), shown == IMAGERLIST::WIDGET), tab))
+	if (!description->SetParameter(ParameterId(CYCLESCAMERA_IMAGER_WIDGET, cinema::DTYPE_STRING), WidgetDescription(shown == IMAGERLIST::WIDGET), tab))
 		return false;
 	// "Layer": the layers, the top one first. Hidden where a list is, which selects by a click; the
 	// parameter stays, for scripts.
@@ -873,8 +872,22 @@ maxon::Bool GetImagerMenu(const cinema::BaseList2D* tag, maxon::Int32 id, cinema
 		case IMAGERLAYER_CHOICE: value = cinema::GeData(GetImagerChoice(tag->GetDataInstanceRef(), layer)); return true;
 		case IMAGERLAYER_GROUP_CHOICE: value = cinema::GeData(GetImagerGroup(tag->GetDataInstanceRef(), layer)); return true;
 		case IMAGERLAYER_STATUS: value = cinema::GeData(DescribeImagerFile(tag, layer)); return true;
-		default: return false;
+		default: break;
 	}
+	// A setting the layer was saved without (it came with a later version): the default it renders with.
+	const cinema::BaseContainer& data = tag->GetDataInstanceRef();
+	if (field < IMAGERLAYER_SETTINGS || data.GetType(id) != cinema::DA_NIL)
+		return false;
+	const ImagerEffect* const effect = GetImagerLayerEffect(data, layer);
+	for (maxon::Int32 i = 0; effect && i < effect->settingCount; ++i)
+	{
+		if (effect->settings[i].number == field)
+		{
+			value = GetImagerDefault(effect->settings[i]);
+			return true;
+		}
+	}
+	return false;
 }
 
 // --- the plugin's own list --------------------------------------------------------------------

@@ -1,9 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-STRINGTABLE Mcyclesnative
-{
-	Mcyclesnative        "Cycles Native Material";
-
-	CYCLESNATIVE_GROUP   "Blender Material";
-	CYCLESNATIVE_OPEN    "Open in Blender's Shader Editor";
-	CYCLESNATIVE_INFO    "";
-}

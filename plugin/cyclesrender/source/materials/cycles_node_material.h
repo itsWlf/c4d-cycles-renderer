@@ -98,6 +98,12 @@ maxon::Bool IsCyclesNodeMaterial(const cinema::BaseMaterial* material);
 /// The console's lines name the material by @p id. A volume wired into the Material Output is not linked here.
 maxon::Result<void> WriteCyclesGraphMaterial(MaterialExporter& exporter, const maxon::GraphModelRef& model, const maxon::String& id);
 
+//----------------------------------------------------------------------------------------
+/// For MSG_GETALLASSETS: the files of the image sequences in the Cycles materials of @p doc, but for the ones the nodes name, which Cinema 4D
+/// finds by itself. Main thread.
+//----------------------------------------------------------------------------------------
+maxon::Result<void> AddSequenceAssets(cinema::BaseDocument* doc, cinema::AssetData& assets);
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_CYCLES_NODE_MATERIAL_H__

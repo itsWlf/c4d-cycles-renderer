@@ -27,10 +27,7 @@ static maxon::Bool SameName(const maxon::String& a, const maxon::String& b)
 	return a.ToLower() == b.ToLower();
 }
 
-// The relative @p url as an absolute one: the file the render finds under that name (next to the document, in its "tex"
-// folder, in the search paths: GenerateTexturePath, as the exporter asks), so that a press changes the path and not the
-// file. Where nothing is found it is joined to @p folder, and the console says that no file is there.
-static maxon::Result<maxon::Url> MakeUrlAbsolute(const maxon::Url& url, const maxon::Url& folder)
+maxon::Result<maxon::Url> MakeUrlAbsolute(const maxon::Url& url, const maxon::Url& folder)
 {
 	iferr_scope;
 	maxon::Url joined = (folder + url) iferr_return;
@@ -167,11 +164,9 @@ maxon::Result<cinema::Filename> ChangeFilenameKind(const cinema::Filename& file,
 	return cinema::MaxonConvert(changed);
 }
 
-// What both buttons do: every image node the command's data names gets its file's path changed.
-static maxon::Result<maxon::COMMANDRESULT> ExecutePathCommand(maxon::CommandDataRef& data, maxon::Bool relative)
+maxon::Result<void> GetCommandNodes(maxon::CommandDataRef& data, maxon::BaseArray<maxon::GraphNode>& nodes)
 {
 	iferr_scope;
-	const maxon::Char* const name = relative ? "Make Relative" : "Make Absolute";
 	const maxon::GraphModelRef graph = data.Get(maxon::ARGUMENTS::NODECORE::GRAPHMODEL, maxon::GraphModelRef());
 	maxon::BaseArray<maxon::NodePath> paths;
 	// Each is a NodePath, or in the 2024 SDK a path with a port id (sdk_compat.h).
@@ -195,8 +190,30 @@ static maxon::Result<maxon::COMMANDRESULT> ExecutePathCommand(maxon::CommandData
 		}
 	}
 	if (g_cyclesRenderLogPathCommands)
-		ApplicationOutput("Cycles Render: \"@\" pressed: graph @, node paths: @.", maxon::String(name), graph ? "given"_s : "missing"_s, paths.GetCount());
-	if (!graph || paths.IsEmpty())
+		ApplicationOutput("Cycles Render: a node's button was pressed: graph @, node paths: @.", graph ? "given"_s : "missing"_s, paths.GetCount());
+	for (const maxon::NodePath& nodePath : paths)
+	{
+		maxon::GraphNode node = graph ? graph.GetNode(nodePath) : maxon::GraphNode();
+		if (!node.IsValid())
+			continue;
+		if (node.GetKind() != maxon::NODE_KIND::NODE)
+		{
+			node = node.GetAncestor(maxon::NODE_KIND::NODE) iferr_return;
+		}
+		nodes.Append(node) iferr_return;
+	}
+	return maxon::OK;
+}
+
+// What both buttons do: every image node the command's data names gets its file's path changed.
+static maxon::Result<maxon::COMMANDRESULT> ExecutePathCommand(maxon::CommandDataRef& data, maxon::Bool relative)
+{
+	iferr_scope;
+	const maxon::Char* const name = relative ? "Make Relative" : "Make Absolute";
+	const maxon::GraphModelRef graph = data.Get(maxon::ARGUMENTS::NODECORE::GRAPHMODEL, maxon::GraphModelRef());
+	maxon::BaseArray<maxon::GraphNode> nodes;
+	GetCommandNodes(data, nodes) iferr_return;
+	if (nodes.IsEmpty())
 	{
 		// Nothing can be done, and the console says so.
 		ApplicationOutput("Cycles Render: \"@\" changed nothing: Cinema 4D did not say which node the button belongs to.", maxon::String(name));
@@ -211,15 +228,8 @@ static maxon::Result<maxon::COMMANDRESULT> ExecutePathCommand(maxon::CommandData
 	maxon::Id portId;
 	portId.Init(maxon::String(FILE_PORT)) iferr_return;
 	maxon::COMMANDRESULT result = maxon::COMMANDRESULT::SKIP;
-	for (const maxon::NodePath& nodePath : paths)
+	for (const maxon::GraphNode& node : nodes)
 	{
-		maxon::GraphNode node = graph.GetNode(nodePath);
-		if (!node.IsValid())
-			continue;
-		if (node.GetKind() != maxon::NODE_KIND::NODE)
-		{
-			node = node.GetAncestor(maxon::NODE_KIND::NODE) iferr_return;
-		}
 		const maxon::GraphNode inputs = node.GetInputs() iferr_return;
 		const maxon::GraphNode port = inputs.FindChild(portId) iferr_return;
 		if (!port.IsValid())
@@ -277,14 +287,21 @@ public:
 MAXON_COMPONENT_OBJECT_REGISTER(MakeRelativeCommand, maxon::CommandClasses, CYCLES_COMMAND_PATH_RELATIVE);
 MAXON_COMPONENT_OBJECT_REGISTER(MakeAbsoluteCommand, maxon::CommandClasses, CYCLES_COMMAND_PATH_ABSOLUTE);
 
-maxon::Result<maxon::String> InvokePathCommand(maxon::Bool relative, const maxon::GraphModelRef& graph, const maxon::GraphNode& node)
+maxon::Result<maxon::String> InvokeNodeCommand(const maxon::Char* command, const maxon::GraphModelRef& graph, const maxon::GraphNode& node)
 {
 	iferr_scope;
 	maxon::CommandDataRef data = maxon::CommandDataClasses::BASE().Create() iferr_return;
 	data.Set(maxon::ARGUMENTS::NODECORE::GRAPHMODEL, graph) iferr_return;
 	data.Set(maxon::ARGUMENTS::NODECORE::NODEPATH, ToCommandNodePath(node.GetPath())) iferr_return;
-	const maxon::COMMANDRESULT result = data.Invoke(maxon::Id(relative ? CYCLES_COMMAND_PATH_RELATIVE : CYCLES_COMMAND_PATH_ABSOLUTE), false) iferr_return;
+	maxon::Id id;
+	id.Init(maxon::String(command)) iferr_return;
+	const maxon::COMMANDRESULT result = data.Invoke(id, false) iferr_return;
 	return result == maxon::COMMANDRESULT::OK ? "ok"_s : result == maxon::COMMANDRESULT::SKIP ? "skip"_s : "break"_s;
+}
+
+maxon::Result<maxon::String> InvokePathCommand(maxon::Bool relative, const maxon::GraphModelRef& graph, const maxon::GraphNode& node)
+{
+	return InvokeNodeCommand(relative ? CYCLES_COMMAND_PATH_RELATIVE : CYCLES_COMMAND_PATH_ABSOLUTE, graph, node);
 }
 
 } // namespace cyclesrender

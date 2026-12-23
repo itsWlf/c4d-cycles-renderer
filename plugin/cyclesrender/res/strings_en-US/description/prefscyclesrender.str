@@ -7,6 +7,7 @@ STRINGTABLE Prefscyclesrender
 	PREF_CYCLES_BLENDER_PATH      "Blender Executable";
 	PREF_CYCLES_BLENDER_STATUS    "Status";
 	PREF_CYCLES_DETECT            "Detect Blender";
+	PREF_CYCLES_START_LIMIT       "Seconds to Wait for Blender to Start";
 
 	PREF_CYCLES_NEW_GROUP         "New Render Settings";
 	PREF_CYCLES_DEFAULT_ENGINE    "Default Engine";
@@ -25,6 +26,9 @@ STRINGTABLE Prefscyclesrender
 	PREF_CYCLES_DEVICE_TYPE_METAL "Metal";
 	PREF_CYCLES_FIND_DEVICES      "Find Devices";
 	PREF_CYCLES_DEVICES_STATUS    "Devices";
+
+	PREF_CYCLES_FINAL_GROUP       "Picture Viewer";
+	PREF_CYCLES_LIVE_PICTURE_VIEWER "Live Picture Viewer Render";
 
 	PREF_CYCLES_IPR_GROUP         "IPR";
 	PREF_CYCLES_IPR_LIVE_UPDATES  "Live Updates During Drags and Playback";

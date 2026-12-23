@@ -257,7 +257,8 @@ maxon::String IprNavigation::Begin(cinema::BaseDocument* doc, cinema::BaseObject
 	_forward = _values.mg.sqmat.v3.GetNormalized();
 	_orthographic = _values.kind == CAMERAKIND::ORTHOGRAPHIC;
 	_trackball = _prefs.trackball || (ctrl && _prefs.ctrlModifier == NAVIGATION_CTRL_TRACKBALL);
-	if (_orthographic && lens == CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC)
+	const maxon::Bool overridden = tag && lens == CYCLESCAMERA_LENS_TYPE_CAMERA && tag->GetDataInstanceRef().GetBool(CYCLESCAMERA_LENS_OVERRIDE, false);
+	if (_orthographic && (lens == CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC || overridden))
 	{
 		_zoomTag = const_cast<cinema::BaseTag*>(tag);
 		_zoomStart = tag->GetDataInstanceRef().GetFloat(CYCLESCAMERA_LENS_ORTHO_SCALE, CAMERATAG_DEFAULT::ORTHO_SCALE);
@@ -343,8 +344,9 @@ maxon::String IprNavigation::Begin(cinema::BaseDocument* doc, cinema::BaseObject
 			cinema::Vector centreOrigin;
 			cinema::Vector centreDirection;
 			// The camera's axis meets the picture where across and up are 0 (CameraRay's terms).
-			const maxon::Float64 axisX = framing.width * 0.5 - _values.filmOffsetX * framing.frameWidth;
-			const maxon::Float64 axisY = framing.height * 0.5 - _values.filmOffsetY * framing.frameHeight;
+			const CameraFilm film = CameraFilm::Of(_values, framing);
+			const maxon::Float64 axisX = framing.width * 0.5 - film.offsetX * framing.frameWidth;
+			const maxon::Float64 axisY = framing.height * 0.5 - film.offsetY * framing.frameHeight;
 			if (CameraRay(_values, framing, axisX, axisY, centreOrigin, centreDirection))
 				_zoomCentre = origin - centreOrigin;
 		}
@@ -511,6 +513,52 @@ void IprNavigation::Cancel()
 
 // --- for the window and the test hook -------------------------------------------------------------
 
+// A point of the frame on screen (@p shownWidth x @p shownHeight pixels; 0, 0: the size rendered now) as one of the image
+// @p framing describes. Returns how many of its pixels one on screen is across.
+static maxon::Float64 ToFraming(const CameraFraming& framing, maxon::Int32 shownWidth, maxon::Int32 shownHeight, maxon::Float64& x, maxon::Float64& y)
+{
+	if (shownWidth <= 0 || shownHeight <= 0 || (shownWidth == framing.width && shownHeight == framing.height))
+		return 1.0;
+	const maxon::Float64 scale = maxon::Float64(framing.width) / maxon::Float64(shownWidth);
+	x *= scale;
+	y *= maxon::Float64(framing.height) / maxon::Float64(shownHeight);
+	return scale;
+}
+
+maxon::String IprPictureRay(maxon::Float64 imageX, maxon::Float64 imageY, maxon::Int32 shownWidth, maxon::Int32 shownHeight, PictureRay& ray)
+{
+	const IprController& ipr = IprController::Get();
+	if (ipr.GetState() != IPRSTATE::RUNNING)
+		return "Start the IPR to click in its picture"_s;
+	const CameraFraming& framing = ipr.GetFraming();
+	maxon::Float64 x = imageX;
+	maxon::Float64 y = imageY;
+	ToFraming(framing, shownWidth, shownHeight, x, y);
+	if (shownWidth <= 0 || shownHeight <= 0 || x < 0.0 || y < 0.0 || x >= framing.width || y >= framing.height)
+		return "Click inside the picture"_s;
+	maxon::Int32 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+	if (ipr.GetRegion(x0, y0, x1, y1) && (x < x0 || y < y0 || x >= x1 || y >= y1))
+		return "Click inside the render region"_s;
+	CameraValues camera;
+	if (!ipr.GetShownCamera(cinema::GetActiveDocument(), camera))
+		return "The IPR renders through no camera"_s;
+	if (!CameraRay(camera, framing, x, y, ray.origin, ray.direction))
+		return "A panoramic or custom (OSL) lens gives no surface to a click: click in a view"_s;
+	// What the camera's clipping cuts away is not in the picture.
+	const maxon::Float64 along = Dot(camera.mg.sqmat.v3.GetNormalized(), ray.direction);
+	if (along > 1e-6)
+	{
+		// (A view that clips nothing has a ray from far behind it.)
+		const maxon::Float64 plane = Dot(camera.mg.sqmat.v3.GetNormalized(), ray.origin - camera.mg.off);
+		const maxon::Bool cutsNear = camera.clipsBehind && camera.nearEnabled && camera.nearClip > 0.0;
+		const maxon::Float64 skipped = cutsNear ? camera.nearClip / along : 0.0;
+		if (camera.farEnabled && camera.farClip > 0.0)
+			ray.length = maxon::Max((camera.farClip - plane) / along - skipped, 0.0);
+		ray.origin += ray.direction * skipped;
+	}
+	return maxon::String();
+}
+
 maxon::String BeginIprNavigation(IprNavigation& navigation, IPRNAV mode, maxon::Float64 imageX, maxon::Float64 imageY, maxon::Int32 shownWidth,
 	maxon::Int32 shownHeight, maxon::Float64 zoom, maxon::Bool ctrl)
 {
@@ -526,13 +574,7 @@ maxon::String BeginIprNavigation(IprNavigation& navigation, IPRNAV mode, maxon::
 	const CameraFraming& framing = ipr.GetFraming();
 	maxon::Float64 x = imageX;
 	maxon::Float64 y = imageY;
-	maxon::Float64 scale = 1.0;
-	if (shownWidth > 0 && shownHeight > 0 && (shownWidth != framing.width || shownHeight != framing.height))
-	{
-		scale = maxon::Float64(framing.width) / maxon::Float64(shownWidth);
-		x *= scale;
-		y *= maxon::Float64(framing.height) / maxon::Float64(shownHeight);
-	}
+	const maxon::Float64 scale = ToFraming(framing, shownWidth, shownHeight, x, y);
 	return navigation.Begin(doc, camera, editorView, mode, x, y, framing, zoom / scale, ctrl);
 }
 

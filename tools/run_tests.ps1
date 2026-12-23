@@ -194,7 +194,6 @@ $bridgeTests = @(
   @{ Name = "test_scene"; Tier = "smoke"; Covers = @("${B}scene/*", "${B}render/*") },
   @{ Name = "test_geometry"; Covers = @("${B}scene/meshes.py", "${B}scene/instancers.py", "${B}scene/objects.py", "${B}scene/pointclouds.py", "${B}scene/curves.py", "${B}scene/materials.py", "${B}scene/common.py") },
   @{ Name = "test_viewport"; Tier = "smoke"; Retry = "frames of a running viewport render, waited for with time limits"; Covers = @("${B}viewport/*") },
-  @{ Name = "test_native"; OnHold = "the Cycles Native Material is on hold"; Covers = @("${B}scene/native.py") },
   @{ Name = "test_preview"; Covers = @("${B}final/preview.py") },
   @{ Name = "test_cameras"; Tier = "versions"; Covers = @("${B}scene/cameras.py") },
   @{ Name = "test_output"; Covers = @("${B}final/__init__.py", "${B}scene/objects.py", "${B}render/settings.py") },
@@ -603,16 +602,14 @@ $c4dTests = @(
      Covers = @("${P}materials/standard_node_writer.*", "${P}materials/convert_from_cycles.*", "${P}materials/cycles_graph_view.*", "${P}materials/convert_command.*",
                 "${P}materials/cycles_node_material.*", "${P}materials/exchange_material.*", "${P}nodespace/node_place.*", "${P}scene/document_colors.*",
                 "${P}ipr/ipr_testhook_convert.cpp", "${P}ids.h") },
-  @{ Name = "native_material"; OnHold ="the Cycles Native Material is on hold"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderNativeMaterial = "true" }
-     Covers = @("${P}materials/native_material.*", "${B}scene/native.py", "${R}description/mcyclesnative.*", "${R}strings_en-US/description/mcyclesnative.str", "${R}native_default.preview", "tools/make_native_placeholder.py") },
   # The Cycles Camera tag's custom (OSL) lens (0.5.0): a script typed in and from a file, a switch and a number parameter, against the
   # perspective picture (mirrored as the script says, zoomed by its focal length); Eevee, a broken script, no script, a missing file,
   # an unknown parameter and an unreadable line named in the console.
   @{ Name = "camera_osl"
-     Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
+     Covers = @("${P}tags/camera_tag.*", "${P}tags/focus_picker.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
                 "${B}scene/cameras.py") },
   @{ Name = "camera_tag"; Tier = "versions"; Settings = @{ g_cyclesRenderIprTest = "true"; g_cyclesRenderCapture = "<file>" }
-     Covers = @("${P}tags/camera_tag.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
+     Covers = @("${P}tags/camera_tag.*", "${P}tags/focus_picker.*", "${R}description/tcyclescamera.*", "${R}strings_en-US/description/tcyclescamera.str", "${P}scene/camera_export.*",
                 "${B}scene/cameras.py", "${P}ipr/ipr_controller.*", "${R}icons/*", "tools/make_icons.py") },
   # The Imager tab of the Cycles Camera tag (0.3.0): the layers set as the Attribute Manager sets them,
   # the item sent, the picture with and without effects, opacity, order, Eevee, an effect the Blender in use
@@ -1064,7 +1061,7 @@ foreach ($key in $groups.Keys) {
   $first = $members[0]
   $settings = Get-StartSettings $first
   $words = @()
-  foreach ($pair in @(("g_cyclesRenderIprTest", "ipr"), ("g_cyclesRenderCapture", "capture"), ("g_cyclesRenderNativeMaterial", "native"),
+  foreach ($pair in @(("g_cyclesRenderIprTest", "ipr"), ("g_cyclesRenderCapture", "capture"),
                       ("g_cyclesRenderDumpFile", "dump"), ("g_cyclesRenderSelfTest", "selftest"), ("g_cyclesRenderLogCalls", "logcalls"))) {
     if ($settings.ContainsKey($pair[0])) { $words += $pair[1] }
   }

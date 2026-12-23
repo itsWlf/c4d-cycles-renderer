@@ -210,6 +210,7 @@ maxon::Result<void> ConvertFromCyclesMaterial(cinema::BaseDocument* doc, cinema:
 	layer.material = material;
 	layers.Append(layer) iferr_return;
 	TranslatedMaterial translated;
+	exporter.SetSolo(false);
 	exporter.Translate(layers, translated) iferr_return;
 	for (const maxon::String& line : writer.GetWarnings())
 	{

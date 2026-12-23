@@ -11,6 +11,7 @@
 #include "../scene/camera_export.h"
 #include "../scene/document_colors.h"
 #include "../sdk_compat.h"
+#include "../tags/focus_picker.h"
 #include "../videopost/render_settings_map.h"
 #include "ipr_image_area.h"
 #include "ipr_trace.h"
@@ -625,6 +626,10 @@ cinema::Bool IprImageArea::InputEvent(const cinema::BaseContainer& msg)
 		// Cinema 4D's navigation keys with a drag move the camera (the scheme is
 		// NavigationForDrag in ipr_navigation.cpp, the switch in the Preferences).
 		const cinema::Int32 qualifier = msg.GetInt32(cinema::BFM_INPUT_QUALIFIER);
+		// A focus pick waits for its click: the left button is the pick's, before anything else it does here.
+		if (IsFocusPickWaiting() && FocusPickPicture(msg, _centerX + (maxon::Float64(mouseX) - GetWidth() * 0.5) / _zoom,
+			_centerY + (maxon::Float64(mouseY) - GetHeight() * 0.5) / _zoom, _frame.width, _frame.height))
+			return true;
 		const IPRNAV mode = _navigation && GetIprNavigate()
 			? NavigationForDrag(channel, qualifier, IsHotkeyDown(HOTKEY_CAMERA_ROTATE), IsHotkeyDown(HOTKEY_CAMERA_MOVE), IsHotkeyDown(HOTKEY_CAMERA_SCALE))
 			: IPRNAV::NONE;
@@ -666,6 +671,16 @@ cinema::Bool IprImageArea::InputEvent(const cinema::BaseContainer& msg)
 		return true;
 	}
 	return false;
+}
+
+cinema::Int32 IprImageArea::Message(const cinema::BaseContainer& msg, cinema::BaseContainer& result)
+{
+	if (msg.GetId() == cinema::BFM_GETCURSORINFO && FocusPickCursor(result))
+	{
+		result.SetId(cinema::BFM_GETCURSORINFO);
+		return true;
+	}
+	return cinema::GeUserArea::Message(msg, result);
 }
 
 void IprImageArea::NavigationDrag(IPRNAV mode, cinema::Int32 channel, cinema::Int32 mouseX, cinema::Int32 mouseY, cinema::Int32 qualifier)

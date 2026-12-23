@@ -4,7 +4,7 @@ STRINGTABLE Tcycleslight
 	Tcycleslight                            "Cycles Light";
 
 	CYCLESLIGHTTAG_GROUP_LIGHT              "Light";
-	CYCLESLIGHTTAG_LIGHT_ENABLE             "Use Blender's Light Settings (replace the light's own)";
+	CYCLESLIGHTTAG_LIGHT_ENABLE             "Override";
 	CYCLESLIGHTTAG_TAKE_FROM_LIGHT          "Take Values from the Light";
 	CYCLESLIGHTTAG_TYPE                     "Type";
 	CYCLESLIGHTTAG_TYPE_POINT               "Point";
@@ -33,7 +33,7 @@ STRINGTABLE Tcycleslight
 	CYCLESLIGHTTAG_SPREAD                   "Spread";
 
 	CYCLESLIGHTTAG_GROUP_SETTINGS           "Settings";
-	CYCLESLIGHTTAG_SETTINGS_ENABLE          "Use These Settings (Cast Shadow replaces the light's shadow type)";
+	CYCLESLIGHTTAG_SETTINGS_ENABLE          "Override";
 	CYCLESLIGHTTAG_MAX_BOUNCES              "Max Bounces";
 	CYCLESLIGHTTAG_CAST_SHADOW              "Cast Shadow";
 	CYCLESLIGHTTAG_MULTIPLE_IMPORTANCE      "Multiple Importance";
@@ -41,7 +41,7 @@ STRINGTABLE Tcycleslight
 	CYCLESLIGHTTAG_PORTAL                   "Portal";
 
 	CYCLESLIGHTTAG_GROUP_VISIBILITY         "Visibility";
-	CYCLESLIGHTTAG_VISIBILITY_ENABLE        "Use This Ray Visibility";
+	CYCLESLIGHTTAG_VISIBILITY_ENABLE        "Override";
 	CYCLESLIGHTTAG_VISIBLE_CAMERA           "Camera";
 	CYCLESLIGHTTAG_VISIBLE_DIFFUSE          "Diffuse";
 	CYCLESLIGHTTAG_VISIBLE_GLOSSY           "Glossy";
@@ -49,7 +49,7 @@ STRINGTABLE Tcycleslight
 	CYCLESLIGHTTAG_VISIBLE_VOLUME_SCATTER   "Volume Scatter";
 
 	CYCLESLIGHTTAG_GROUP_EEVEE              "Eevee";
-	CYCLESLIGHTTAG_EEVEE_ENABLE             "Use These Settings";
+	CYCLESLIGHTTAG_EEVEE_ENABLE             "Override";
 	CYCLESLIGHTTAG_GROUP_EEVEE_SHADOW       "Shadow";
 	CYCLESLIGHTTAG_EEVEE_SHADOW_JITTER      "Jitter";
 	CYCLESLIGHTTAG_EEVEE_SHADOW_OVERBLUR    "Overblur";
@@ -66,7 +66,7 @@ STRINGTABLE Tcycleslight
 	CYCLESLIGHTTAG_EEVEE_CUSTOM_DISTANCE    "Distance";
 
 	CYCLESLIGHTTAG_GROUP_LINKING            "Light Linking";
-	CYCLESLIGHTTAG_LINKING_ENABLE           "Use This List (replaces the light's own)";
+	CYCLESLIGHTTAG_LINKING_ENABLE           "Override";
 	CYCLESLIGHTTAG_LINKING_MODE             "Mode";
 	CYCLESLIGHTTAG_LINKING_MODE_EXCLUDE     "Exclude";
 	CYCLESLIGHTTAG_LINKING_MODE_INCLUDE     "Include";

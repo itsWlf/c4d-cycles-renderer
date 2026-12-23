@@ -50,6 +50,15 @@ void IprFollowCoreMessage(cinema::Int32 id, const cinema::BaseContainer& msg, Ip
 //----------------------------------------------------------------------------------------
 void IprFollowEvaluated(maxon::Bool evaluated, IprShowFrame show);
 
+//----------------------------------------------------------------------------------------
+/// Main thread, from a drag loop of the plugin's own window (0.5.0; the node graph panel's sliders): a material was changed and
+/// the drag goes on. No message and no timer reaches the driver in such a loop, and a material's change shows in no counter of the
+/// document, so the scene is exported whole here, as at a finished edit, and the newest frame shown. A call that comes before
+/// three times the length of the last export has passed is left out; the change event after the drag brings what is missing.
+/// Nothing while the IPR does not render or the Preferences' live updates are off.
+//----------------------------------------------------------------------------------------
+void FollowIprEdit();
+
 /// The driver stops driving (the window closes, the IPR leaves the view): a timer that stands still from now on is no
 /// modal loop.
 void IprFollowEnd();

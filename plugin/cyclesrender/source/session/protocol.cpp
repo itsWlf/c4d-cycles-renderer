@@ -39,7 +39,11 @@ ExchangeLimit::ExchangeLimit(cinema::BaseThread* thread, maxon::Float64 patience
 static bool GoesOn(const void* context)
 {
 	const ExchangeLimit* const limit = static_cast<const ExchangeLimit*>(context);
-	return !limit->IsCancelled() && !limit->IsOver();
+	if (limit->IsCancelled() || limit->IsOver())
+		return false;
+	if (limit->watcher)
+		limit->watcher->Waiting();
+	return true;
 }
 
 // Why a transfer ended early: the limit, or else what @p lost says of the connection.

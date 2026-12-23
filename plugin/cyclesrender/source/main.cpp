@@ -43,7 +43,7 @@
 #include "materials/convert_command.h"
 #include "materials/cycles_material.h"
 #include "materials/material_preview.h"
-#include "materials/native_material.h"
+#include "materials/preset_material.h"
 #include "sdk_compat.h"
 #include "version.h"
 #include "videopost/cycles_videopost.h"
@@ -88,9 +88,8 @@ auto cinema::PluginStart() -> cinema::Bool
 	if (!cyclesrender::RegisterConvertCommands())
 		ApplicationOutput("Cycles Render: could not register the convert commands (ids @, @, @ and @).", cyclesrender::ID_CONVERT_TO_CYCLES_MATERIAL,
 			cyclesrender::ID_CONVERT_TO_REDSHIFT_MATERIAL, cyclesrender::ID_CONVERT_TO_OCTANE_MATERIAL, cyclesrender::ID_CONVERT_TO_STANDARD_NODE_MATERIAL);
-	if (!cyclesrender::RegisterNativeMaterial())
-		ApplicationOutput("Cycles Render: could not register the Cycles Native Material (ids @ and @).", cyclesrender::ID_NATIVE_MATERIAL,
-			cyclesrender::ID_NATIVE_MATERIAL_EDITS);
+	if (!cyclesrender::RegisterPresetMaterial())
+		ApplicationOutput("Cycles Render: could not register the Cycles Preset Material (id @).", cyclesrender::ID_PRESET_MATERIAL);
 	if (!cyclesrender::RegisterIprCommand())
 		ApplicationOutput("Cycles Render: could not register the IPR command.");
 	if (!cyclesrender::RegisterNodeGraphCommand())
@@ -125,7 +124,7 @@ auto cinema::PluginStart() -> cinema::Bool
 // started. Called at C4DPL_ENDACTIVITY, where the SDK asks for it (c4d_plugin.h: in PluginEnd() other plugins' resources
 // may be gone already), and again from PluginEnd(), for a Cinema 4D that ends without that message: every call finds
 // nothing left to do the second time.
-// The order matters: the window and the material editor use the workers freed after them.
+// The order matters: the window uses the workers freed after it.
 // For the IPR's scene hook, which may run on a thread that evaluates a document at this very moment:
 // with the window gone it finds no modal loop to follow (IsIprInModalLoop), so no new call enters the
 // controller; one that entered before is waited for by IprController::Free(), which deletes last.
@@ -135,7 +134,6 @@ static void EndActivity()
 	cyclesrender::FreeNodeGraphDialog();
 	cyclesrender::FreeConvertOptionsDialog();
 	cyclesrender::FreeAddedCameraSwitches();
-	cyclesrender::FreeNativeMaterialEditing();
 	cyclesrender::FreeMaterialPreviews();
 	// Ends the IPR's worker thread, its frame thread and its Blender.
 	cyclesrender::IprController::Free();

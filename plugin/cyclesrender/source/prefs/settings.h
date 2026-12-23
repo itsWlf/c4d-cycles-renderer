@@ -56,6 +56,21 @@ void NoteBlenderVersion(const cinema::Filename& executable, maxon::Int32 major, 
 /// Blocks for about a second when the file exists.
 void SetBlenderPath(const cinema::Filename& path);
 
+//----------------------------------------------------------------------------------------
+/// Preferences > Renderer > Cycles Render > Blender, "Seconds to Wait for Blender to Start" (60 by default): how long any start
+/// of a Blender by the plugin may take until its bridge listens (session/blender_process.h); its first answer may then take
+/// half as long again (session/bridge_client.cpp). A Blender that is slower is ended, and what needed it fails with
+/// BlenderTooSlowText(). Read at every start. Any thread.
+//----------------------------------------------------------------------------------------
+static const maxon::Int32 BLENDER_START_LIMIT_MIN = 15;	// a start takes 2 to 3 s on an idle computer
+static const maxon::Int32 BLENDER_START_LIMIT_DEFAULT = 60;
+static const maxon::Int32 BLENDER_START_LIMIT_MAX = 600;
+maxon::Int32 GetBlenderStartLimit();
+/// Stores it, clamped to the limits above.
+void SetBlenderStartLimit(maxon::Int32 seconds);
+/// What to tell the user of a Blender that did not start in time: names the preference.
+maxon::String BlenderTooSlowText();
+
 /// Searches for a supported Blender and stores it. Returns false when none was found;
 /// the stored path is then left as it was.
 cinema::Bool DetectAndStoreBlender();
@@ -153,6 +168,15 @@ cinema::Bool GetIprViewport();
 void SetIprViewport(cinema::Bool allowed);
 /// Any thread (the drawing thread): the switch as the main thread last read or wrote it; false until it has.
 maxon::Bool IsIprViewportAllowed();
+
+//----------------------------------------------------------------------------------------
+/// Preferences > Renderer > Cycles Render > Picture Viewer, "Live Picture Viewer Render" (on by default): a render to
+/// the Picture Viewer shows its picture while Blender renders it (videopost/live_picture.h, which also says which
+/// renders never do). Off: the picture stays black until the frame is done. The finished frame is the same either way.
+/// Any thread; read at every frame.
+//----------------------------------------------------------------------------------------
+cinema::Bool GetLivePictureViewerRender();
+void SetLivePictureViewerRender(cinema::Bool live);
 
 /// The development setting g_cyclesRenderIprUnoptimized (docs/development.md): the IPR exports
 /// without the optimizations of its live updates, for measuring what they gain on a given machine

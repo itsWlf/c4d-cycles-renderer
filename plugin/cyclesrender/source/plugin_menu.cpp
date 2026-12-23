@@ -49,10 +49,8 @@ static cinema::BaseContainer PluginMenu(const maxon::String& title)
 	cinema::BaseContainer materials;
 	materials.InsData(cinema::MENURESOURCE_SUBTITLE, cinema::GeLoadString(IDS_MENU_MATERIALS));
 	AddCommand(materials, ID_CYCLES_MATERIAL);
+	AddCommand(materials, ID_PRESET_MATERIAL);
 	AddCommand(materials, ID_CYCLES_WORLD_MATERIAL);
-	// Only there while it is switched on for development (materials/native_material.h).
-	if (cinema::FindPlugin(ID_NATIVE_MATERIAL, cinema::PLUGINTYPE::COMMAND))
-		AddCommand(materials, ID_NATIVE_MATERIAL);
 
 	// The convert commands (0.4.0), below a line: those registered, in their order (convert_command.h), so that the
 	// commands converting the other way appear here once they are registered.

@@ -36,27 +36,74 @@ static const ImagerSetting* SettingOf(const ImagerEffect& effect, const maxon::C
 	return nullptr;
 }
 
+// Blender's name of the option chosen in the menu @p identifier of a layer; empty when the effect has no such menu.
+static maxon::String ChosenOption(const cinema::BaseContainer& data, maxon::Int32 layer, const ImagerEffect& effect, const maxon::Char* identifier)
+{
+	const ImagerSetting* const menu = SettingOf(effect, identifier);
+	if (!menu)
+		return maxon::String();
+	const maxon::Int32 chosen = FindImagerOption(*menu, data.GetInt32(ImagerLayerId(layer, menu->number), GetImagerOptionValue(*menu, menu->defaultOption)));
+	return GetImagerOption(*menu, chosen == NOTOK ? menu->defaultOption : chosen);
+}
+
+// "Distortion": the noise's settings with the noise only, of them those its type has an input for (scene/imager_built.cpp,
+// BuildNoiseOffset).
+static maxon::Bool IsDistortionSettingUsed(const maxon::String& identifier, maxon::Bool ofNoise, const maxon::String& source, const maxon::String& noise)
+{
+	if (identifier == "Image"_s || identifier == "Flip Vertical"_s)
+		return source != "Noise"_s;
+	if (identifier == "Amount"_s)
+		return source != "UV Map"_s;
+	if (!ofNoise)
+		return true;
+	if (source != "Noise"_s)
+		return false;
+	if (identifier == "Detail"_s || identifier == "Roughness"_s)
+		return noise != "Magic"_s && noise != "Gabor"_s;
+	return true;
+}
+
+// "Lens Glare": what Blender's Glare node reads for each of its types (measured in 5.3.1: any other setting leaves the picture
+// as it is to the bit; docs/reference/blender.md, "Lens Glare"), and the Size of streaks and a star, which the plugin gives them
+// (scene/imager_built.cpp, GetStreakPasses). Ghosts have none: their places and sizes are fixed in Blender's node.
+static maxon::Bool IsGlareSettingUsed(const maxon::String& identifier, const maxon::String& type)
+{
+	if (identifier == "Size"_s)
+		return type != "Ghosts"_s;
+	if (identifier == "Streaks"_s || identifier == "Streaks Angle"_s)
+		return type == "Streaks"_s;
+	if (identifier == "Iterations"_s)
+		return type == "Streaks"_s || type == "Ghosts"_s || type == "Simple Star"_s;
+	if (identifier == "Fade"_s)
+		return type == "Streaks"_s || type == "Simple Star"_s;
+	if (identifier == "Color Modulation"_s)
+		return type == "Streaks"_s || type == "Ghosts"_s;
+	if (identifier == "Diagonal"_s)
+		return type == "Simple Star"_s;
+	if (identifier == "Linear"_s)
+		return type == "Bloom"_s;
+	return true;
+}
+
 maxon::Bool IsImagerSettingUsed(const cinema::BaseContainer& data, maxon::Int32 layer, maxon::Int32 field)
 {
 	const ImagerEffect* const effect = field >= IMAGERLAYER_SETTINGS ? GetImagerLayerEffect(data, layer) : nullptr;
-	if (!effect || effect->source != IMAGERLAYER_SOURCE_BUILT || maxon::String(effect->name) != "Distortion"_s)
+	if (!effect || effect->source != IMAGERLAYER_SOURCE_BUILT)
 		return true;
-	const ImagerSetting* const source = SettingOf(*effect, "Source");
-	if (!source)
+	const maxon::String name(effect->name);
+	const maxon::Bool distortion = name == "Distortion"_s;
+	if (!distortion && name != "Lens Glare"_s)
 		return true;
-	const maxon::Int32 chosen = FindImagerOption(*source, data.GetInt32(ImagerLayerId(layer, source->number), GetImagerOptionValue(*source, source->defaultOption)));
-	const maxon::String option = GetImagerOption(*source, chosen == NOTOK ? source->defaultOption : chosen);
 	for (maxon::Int32 i = 0; i < effect->settingCount; ++i)
 	{
 		const ImagerSetting& setting = effect->settings[i];
 		if (setting.number != field)
 			continue;
 		const maxon::String identifier(setting.identifier);
-		if (identifier == "Image"_s || identifier == "Flip Vertical"_s)
-			return option != "Noise"_s;
-		if (identifier == "Amount"_s)
-			return option != "UV Map"_s;
-		return maxon::String(setting.panel) != "Noise"_s || option == "Noise"_s;
+		if (!distortion)
+			return IsGlareSettingUsed(identifier, ChosenOption(data, layer, *effect, "Type"));
+		return IsDistortionSettingUsed(identifier, maxon::String(setting.panel) == "Noise"_s, ChosenOption(data, layer, *effect, "Source"),
+			ChosenOption(data, layer, *effect, "Noise Type"));
 	}
 	return true;
 }

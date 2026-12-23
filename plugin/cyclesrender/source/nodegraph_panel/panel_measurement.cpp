@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// The node graph panel measured and tried out (panel_measurement.h). Reading order: the drawing's times, then the gestures
-// on a real material, played as steps of a drag instead of the mouse's.
+// The node graph panel's drawing measured (panel_measurement.h), and the run as a whole; the gestures are tried in panel_checks.cpp.
 
 #include "c4d.h"
-#include "c4d_basematerial.h"
 #include "maxon/file_utilities.h"
-#include "maxon/nodesgraph.h"
 
-#include "../nodespace/cycles_nodes.h"
 #include "../platform/window_paint.h"
 #include "../session/json_writer.h"
 #include "graph_canvas.h"
-#include "material_graph.h"
+#include "panel_checks.h"
 #include "panel_measurement.h"
 #include "synthetic_graph.h"
 
@@ -27,7 +23,7 @@ static const maxon::Int REDRAWS = 30;
 // ---- Times and pictures ------------------------------------------------------------------------------------------------
 
 // Draws the canvas now: Redraw() alone only asks for it, outside a drag (measured: no DrawMsg() before the next event).
-static void DrawNow(GraphCanvas& canvas)
+void DrawNow(GraphCanvas& canvas)
 {
 	canvas.Redraw();
 	PaintWindowsNow();
@@ -35,7 +31,7 @@ static void DrawNow(GraphCanvas& canvas)
 
 // Has whoever started this take a picture of the window: writes its name into the file "picture" and waits until that is gone
 // (internal/node-graph/run_measurement.ps1 does it). Without anyone there it goes on after a moment.
-static void SavePicture(GraphCanvas& canvas, const maxon::String& folder, const maxon::String& name)
+void SavePicture(GraphCanvas& canvas, const maxon::String& folder, const maxon::String& name)
 {
 	DrawNow(canvas);
 	const maxon::Url file(folder + "/picture"_s);
@@ -48,7 +44,7 @@ static void SavePicture(GraphCanvas& canvas, const maxon::String& folder, const 
 // Pans over the middle of the graph at @p zoom, one picture a step, and writes what that took: "first" is the first picture
 // at this zoom, whose texts are not made yet; "average", "worst" the ones after it, until it is on the screen; "paint" the average of the
 // panel's own code in it.
-static void MeasureView(GraphCanvas& canvas, maxon::Float zoom, const maxon::Char* variant, const PaintOptions& options, JsonWriter& json)
+void MeasureView(GraphCanvas& canvas, maxon::Float zoom, const maxon::Char* variant, const PaintOptions& options, JsonWriter& json)
 {
 	canvas.SetPaintOptions(options);
 	const UnitRect extent = canvas.GetExtent();
@@ -58,6 +54,8 @@ static void MeasureView(GraphCanvas& canvas, maxon::Float zoom, const maxon::Cha
 	maxon::Float64 total = 0.0;
 	maxon::Float64 worst = 0.0;
 	maxon::Float64 paint = 0.0;
+	maxon::Float64 worstPaint = 0.0;
+	maxon::Int worstTexts = 0;
 	const maxon::Int before = canvas.GetStatistics().pictures;
 	for (maxon::Int i = 0; i <= REDRAWS; ++i)
 	{
@@ -71,7 +69,12 @@ static void MeasureView(GraphCanvas& canvas, maxon::Float zoom, const maxon::Cha
 			continue;
 		}
 		total += took;
-		worst = maxon::Max(worst, took);
+		if (took > worst)
+		{
+			worst = took;
+			worstPaint = canvas.GetStatistics().milliseconds;
+			worstTexts = canvas.GetStatistics().texts;
+		}
 		paint += canvas.GetStatistics().milliseconds;
 	}
 	const PaintStatistics& statistics = canvas.GetStatistics();
@@ -81,6 +84,8 @@ static void MeasureView(GraphCanvas& canvas, maxon::Float zoom, const maxon::Cha
 	json.Float("first_ms", first);
 	json.Float("average_ms", total / maxon::Float64(REDRAWS));
 	json.Float("worst_ms", worst);
+	json.Float("worst_paint_ms", worstPaint);
+	json.Int("worst_texts_made", worstTexts);
 	json.Float("paint_ms", paint / maxon::Float64(REDRAWS));
 	json.Int("pictures", statistics.pictures - before);
 	json.Int("nodes_drawn", statistics.nodes);
@@ -145,327 +150,68 @@ static maxon::Result<void> MeasureDrawing(GraphCanvas& canvas, const maxon::Stri
 	return maxon::OK;
 }
 
-// ---- Gestures ----------------------------------------------------------------------------------------------------------
-
-//----------------------------------------------------------------------------------------
-/// The checks: each names what it looked at and what came out.
-//----------------------------------------------------------------------------------------
-class GestureCheck
+// A run, from the first measurement to the end of Cinema 4D: it goes on over several ticks of the window's timer.
+struct MeasuringRun
 {
-public:
-	GestureCheck(GraphCanvas& canvas, JsonWriter& json) : _canvas(canvas), _json(json) { }
+	JsonWriter json;
+	GestureCheck check;
+	WindowCheck windows;
+	SliderCheck slider;
+	SessionCheck session;
+	maxon::Bool windowsDone = false;
+	maxon::Bool played = false;		///< the session has begun
 
-	void Expect(const maxon::Char* name, maxon::Bool good, const maxon::String& detail = maxon::String())
-	{
-		_json.BeginObject();
-		_json.String("check", maxon::String(name));
-		_json.Bool("good", good);
-		if (detail.IsPopulated())
-			_json.String("detail", detail);
-		_json.EndObject();
-	}
-
-	/// The row called @p id of the node titled @p title.
-	RowRef Find(const maxon::Char* title, const maxon::Char* id) const
-	{
-		const PanelGraph& graph = _canvas.GetGraph();
-		RowRef ref;
-		for (maxon::Int node = 0; node < graph.nodes.GetCount() && ref.node == NOTOK; ++node)
-		{
-			if (graph.nodes[node].title == maxon::String(title))
-				ref.node = node;
-		}
-		for (maxon::Int row = 0; ref.node != NOTOK && row < graph.nodes[ref.node].rows.GetCount(); ++row)
-		{
-			if (graph.nodes[ref.node].rows[row].id == maxon::String(id))
-				ref.row = row;
-		}
-		return ref;
-	}
-
-	/// Presses at (@p x, @p y) and drags by steps to (@p toX, @p toY).
-	void Drag(cinema::Int32 channel, cinema::Int32 x, cinema::Int32 y, cinema::Int32 toX, cinema::Int32 toY, cinema::Int32 qualifier = 0, maxon::Bool escape = false)
-	{
-		CanvasPress press;
-		press.channel = channel;
-		press.x = x;
-		press.y = y;
-		press.qualifier = qualifier;
-		maxon::BaseArray<DragStep> steps;
-		for (cinema::Int32 i = 1; i <= 10; ++i)
-		{
-			DragStep step;
-			step.x = x + (toX - x) * i / 10;
-			step.y = y + (toY - y) * i / 10;
-			step.qualifier = qualifier;
-			step.moved = true;
-			steps.Append(step) iferr_ignore("A check with a shorter drag then fails.");
-		}
-		_canvas.Play(press, steps, escape);
-	}
-
-	void Click(cinema::Int32 x, cinema::Int32 y, cinema::Int32 qualifier = 0, maxon::Bool twice = false)
-	{
-		CanvasPress press;
-		press.x = x;
-		press.y = y;
-		press.qualifier = qualifier;
-		press.twice = twice;
-		_canvas.Play(press, maxon::BaseArray<DragStep>(), false);
-	}
-
-	/// Undoes or redoes one step of the document.
-	void Step(cinema::BaseDocument* doc, maxon::Bool undo)
-	{
-		if (undo)
-			doc->DoUndo();
-		else
-			doc->DoRedo();
-		_canvas.Refresh(true);
-	}
-
-	void Place(GraphCanvas::PLACE place, const RowRef& ref, cinema::Int32& x, cinema::Int32& y) const { _canvas.GetPlace(place, ref, x, y); }
-
-private:
-	GraphCanvas& _canvas;
-	JsonWriter& _json;
+	MeasuringRun(GraphCanvas& canvas, const maxon::String& folder) : check(canvas, folder, json), windows(check), slider(check), session(check) { }
 };
 
-static maxon::Result<void> CheckGestures(GraphCanvas& canvas, const maxon::String& folder, const maxon::Delegate<void()>& follow, JsonWriter& json)
+static MeasuringRun* g_run = nullptr;
+
+maxon::Bool IsSessionPlayed()
 {
-	iferr_scope;
-	const cinema::Int32 LEFT = cinema::BFM_INPUT_MOUSELEFT;
-	const cinema::Int32 RIGHT = cinema::BFM_INPUT_MOUSERIGHT;
-	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
-	cinema::BaseMaterial* const material = cinema::BaseMaterial::Alloc(Mmaterial);
-	if (!doc || !material)
-		return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
-	material->SetName("Material Name"_s);
-	static_cast<cinema::NodeMaterial*>(material)->CreateDefaultGraph(maxon::Id(CYCLES_NODESPACE_ID)) iferr_return;
-	doc->InsertMaterial(material);
-	doc->SetActiveMaterial(material);
+	return g_run && g_run->played;
+}
 
-	MaterialGraph* const source = NewObj(MaterialGraph, material) iferr_return;
-	canvas.SetSource(source, maxon::String());
-	canvas.Redraw();
-	json.BeginArray("gestures");
-	GestureCheck check(canvas, json);
-	const PanelGraph& graph = canvas.GetGraph();
-	check.Expect("the material's nodes are read", graph.nodes.GetCount() >= 2 && graph.wires.GetCount() >= 1, FormatString("@ nodes, @ wires", graph.nodes.GetCount(), graph.wires.GetCount()));
+// What was found until the session began, in a file of its own: should the session not come to its end, that is not lost.
+static void WriteFirstResults()
+{
+	const maxon::String text = g_run->json.GetText() + "]}"_s;
+	iferr (maxon::FileUtilities::WriteString(maxon::Url(g_run->check.folder + "/node_graph_before_session.json"_s), text))
+		ApplicationOutput("Cycles Render: node graph: the first results could not be written. @", err);
+}
 
-	// Two nodes more, left of the shader.
-	RowRef roughness = check.Find("Principled BSDF", "in.roughness");
-	if (!roughness.IsValid())
-	{
-		check.Expect("the default material has a Principled BSDF with a Roughness", false);
-		json.EndArray();
-		return maxon::OK;
-	}
-	const maxon::Float shaderX = graph.nodes[roughness.node].x;
-	const maxon::Float shaderY = graph.nodes[roughness.node].y;
-	const maxon::BaseArray<PanelWire> none;
-	source->AddNode(graph, "com.wolfnimations.cyclesrender.node.texnoise"_s, shaderX - 360.0, shaderY, RowRef(), none) iferr_return;
-	canvas.Refresh(true);
-	source->AddNode(graph, "com.wolfnimations.cyclesrender.node.attribute"_s, shaderX - 700.0, shaderY + 60.0, RowRef(), none) iferr_return;
-	canvas.Refresh(true);
-	canvas.Frame();
-	SavePicture(canvas, folder, "material_start"_s);
-	// Looked up again after every edit: the nodes' order may change.
-	RowRef noise;
-	RowRef metallic;
-	auto find = [&]()
-	{
-		noise = check.Find("Noise Texture", "out.fac");
-		roughness = check.Find("Principled BSDF", "in.roughness");
-		metallic = check.Find("Principled BSDF", "in.metallic");
-	};
-	find();
-	check.Expect("a node can be added", noise.node != NOTOK && noise.IsValid());
-	check.Expect("the shader has sections", graph.nodes[roughness.node].sections.GetCount() == 8, FormatString("@", graph.nodes[roughness.node].sections.GetCount()));
-	check.Expect("Roughness is a slider from 0 to 1", graph.GetRow(roughness).slider && graph.GetRow(roughness).low == 0.0 && graph.GetRow(roughness).high == 1.0);
-	if (!noise.IsValid())
-	{
-		json.EndArray();
-		return maxon::OK;
-	}
-
-	// A node by the right end of its title strip, beyond the text.
-	cinema::Int32 x = 0;
-	cinema::Int32 y = 0;
-	cinema::Int32 toX = 0;
-	cinema::Int32 toY = 0;
-	const maxon::Float zoom = canvas.GetZoom();
-	check.Place(GraphCanvas::PLACE::TITLE, noise, x, y);
-	const cinema::Int32 end = x + cinema::Int32(NODE_WIDTH * 0.45 * zoom);
-	maxon::Float was = graph.nodes[noise.node].x;
-	check.Drag(LEFT, end, y, end - 40, y + 30);
-	const maxon::Float moved = graph.nodes[noise.node].x;
-	check.Expect("a node moves by the strip above it", maxon::Abs(moved - (was - 40.0 / zoom)) < 1.5, FormatString("@ to @", was, moved));
-	check.Expect("the node moved is selected", canvas.GetSelectedNodes().GetCount() == 1);
-	check.Step(doc, true);
-	find();
-	check.Expect("one undo takes the move back", maxon::Abs(graph.nodes[noise.node].x - was) < 0.5 && graph.nodes.GetCount() == 4, FormatString("@, @ nodes", graph.nodes[noise.node].x, graph.nodes.GetCount()));
-	check.Step(doc, false);
-	find();
-	check.Expect("one redo brings it again", maxon::Abs(graph.nodes[noise.node].x - moved) < 0.5);
-	check.Place(GraphCanvas::PLACE::TITLE, noise, x, y);
-	was = graph.nodes[noise.node].x;
-	check.Drag(LEFT, x, y, x + 100, y, 0, true);
-	check.Expect("Escape leaves the node where it was", graph.nodes[noise.node].x == was);
-
-	// A slider.
-	const maxon::Float value = graph.GetRow(roughness).number;
-	check.Place(GraphCanvas::PLACE::ROW, roughness, x, y);
-	check.Drag(LEFT, x, y, x - cinema::Int32(NODE_WIDTH * 0.25 * zoom), y);
-	check.Expect("a slider follows the mouse", maxon::Abs(graph.GetRow(roughness).number - (value - 0.25)) < 0.02, FormatString("@ to @", value, graph.GetRow(roughness).number));
-	check.Step(doc, true);
-	find();
-	check.Expect("one undo takes the value back", maxon::Abs(graph.GetRow(roughness).number - value) < 0.0001, FormatString("@", graph.GetRow(roughness).number));
-	check.Step(doc, false);
-	find();
-
-	// Wires.
-	const maxon::Int wires = graph.wires.GetCount();
-	check.Place(GraphCanvas::PLACE::ROW, noise, x, y);
-	check.Place(GraphCanvas::PLACE::ROW, roughness, toX, toY);
-	check.Drag(RIGHT, x, y, toX, toY);
-	find();
-	check.Expect("a right drag from a row wires it", graph.wires.GetCount() == wires + 1 && graph.GetRow(roughness).wired);
-	SavePicture(canvas, folder, "material_wired"_s);
-	check.Step(doc, true);
-	find();
-	check.Expect("one undo takes the wire back", graph.wires.GetCount() == wires);
-	check.Step(doc, false);
-	find();
-	check.Expect("one redo brings it again, on the same nodes", graph.wires.GetCount() == wires + 1 && graph.GetRow(roughness).wired);
-	check.Place(GraphCanvas::PLACE::TAB, roughness, x, y);
-	check.Place(GraphCanvas::PLACE::ROW, metallic, toX, toY);
-	check.Drag(LEFT, x - 5, y, toX, toY);
-	find();
-	SavePicture(canvas, folder, "material_rewired"_s);
-	check.Expect("the end of a wire moves to another input", graph.wires.GetCount() == wires + 1 && !graph.GetRow(roughness).wired && graph.GetRow(metallic).wired);
-	// Halfway along the wire, twice.
-	check.Place(GraphCanvas::PLACE::TAB, noise, x, y);
-	check.Place(GraphCanvas::PLACE::TAB, metallic, toX, toY);
-	check.Click((x + toX) / 2, (y + toY) / 2, 0, true);
-	find();
-	check.Expect("a double click on a wire removes it", graph.wires.GetCount() == wires);
-	const RowRef surface = check.Find("Principled BSDF", "out.bsdf");
-	const RowRef scale = check.Find("Noise Texture", "in.scale");
-	check.Place(GraphCanvas::PLACE::ROW, surface, x, y);
-	check.Place(GraphCanvas::PLACE::ROW, scale, toX, toY);
-	check.Drag(RIGHT, x, y, toX, toY);
-	check.Expect("a shader does not go into a number", graph.wires.GetCount() == wires);
-
-	// The selection: rows in their order, a band.
-	check.Place(GraphCanvas::PLACE::ROW, metallic, x, y);
-	check.Click(x, y);
-	check.Place(GraphCanvas::PLACE::ROW, scale, x, y);
-	check.Click(x, y, cinema::QSHIFT);
-	check.Expect("rows are selected in order with Shift", canvas.GetSelectedRows().GetCount() == 2 && canvas.GetSelectedRows()[0] == metallic && canvas.GetSelectedRows()[1] == scale);
-	SavePicture(canvas, folder, "material_selected"_s);
-	check.Drag(LEFT, 2, canvas.GetHeight() - 2, canvas.GetWidth() * 2 / 3, 60);
-	check.Expect("a band selects the nodes it touches", canvas.GetSelectedNodes().GetCount() >= 2, FormatString("@", canvas.GetSelectedNodes().GetCount()));
-	check.Click(3, canvas.GetHeight() - 3);
-	check.Expect("a click on the board clears the selection", canvas.GetSelectedNodes().IsEmpty() && canvas.GetSelectedRows().IsEmpty());
-
-	// The checkbox.
-	const RowRef box = check.Find("Principled BSDF", "in.thin_wall");
-	if (box.IsValid())
-	{
-		check.Place(GraphCanvas::PLACE::CONTROL, box, x, y);
-		const maxon::Float state = graph.GetRow(box).number;
-		check.Click(x, y);
-		check.Expect("a checkbox switches", graph.GetRow(box).number != state);
-	}
-
-	// The view.
-	check.Place(GraphCanvas::PLACE::TITLE, noise, x, y);
-	check.Drag(cinema::BFM_INPUT_MOUSEMIDDLE, 300, 300, 350, 320);
-	check.Place(GraphCanvas::PLACE::TITLE, noise, toX, toY);
-	check.Expect("the middle button pans", maxon::Abs(toX - x - 50) <= 1 && maxon::Abs(toY - y - 20) <= 1);
-	was = graph.nodes[noise.node].x;
-	check.Drag(LEFT, toX, toY, toX - 50, toY - 20, cinema::QALT);
-	check.Place(GraphCanvas::PLACE::TITLE, noise, toX, toY);
-	check.Expect("Alt before the press pans, also on a node", maxon::Abs(toX - x) <= 1 && graph.nodes[noise.node].x == was);
-	check.Drag(RIGHT, 300, 300, 400, 300, cinema::QALT);
-	check.Expect("Alt and the right button zoom", canvas.GetZoom() > zoom * 1.3, FormatString("@ to @", zoom, canvas.GetZoom()));
-
-	// A node added with its wire, as from the menu a dropped wire opens.
-	find();
-	const maxon::Int nodes = graph.nodes.GetCount();
-	source->AddNode(graph, "com.wolfnimations.cyclesrender.node.math"_s, shaderX - 300.0, shaderY + 520.0, roughness, none) iferr_return;
-	canvas.Refresh(true);
-	find();
-	check.Expect("a new node is added with its wire", graph.nodes.GetCount() == nodes + 1 && graph.GetRow(roughness).wired);
-	check.Step(doc, true);
-	find();
-	check.Expect("one undo takes both back", graph.nodes.GetCount() == nodes && !graph.GetRow(roughness).wired);
-
-	// The graph changed by someone else, as Cinema 4D's Node Editor does: a group made of a node that is wired.
-	source->AddNode(graph, "com.wolfnimations.cyclesrender.node.math"_s, shaderX - 300.0, shaderY + 520.0, roughness, none) iferr_return;
-	canvas.Refresh(true);
-	check.Expect("a graph just read counts as unchanged", !source->HasChanged());
-	const maxon::nodes::NodesGraphModelRef model = static_cast<cinema::NodeMaterial*>(source->GetMaterial())->GetGraph(maxon::Id(CYCLES_NODESPACE_ID)) iferr_return;
-	check.Expect("the material is found again after undos", source->GetMaterial() != nullptr, source->GetMaterial() == material ? "the same object"_s : "another object in its place"_s);
-	const RowRef math = check.Find("Math", "out.value");
-	if (math.IsValid())
-	{
-		maxon::NodePath path;
-		model.GetViewRoot().GetChildren([&](const maxon::GraphNode& node) -> maxon::Result<maxon::Bool>
-			{
-				if (node.GetPath().ToString() == graph.nodes[math.node].key)
-					path = node.GetPath();
-				return true;
-			}, maxon::NODE_KIND::NODE) iferr_return;
-		maxon::BaseArray<maxon::GraphNode> grouped;
-		grouped.Append(model.GetNode(path)) iferr_return;
-		const maxon::TimeStamp before = model.GetModificationStamp();
-		maxon::GraphTransaction transaction = model.BeginTransaction() iferr_return;
-		model.MoveToGroup(maxon::nodes::NodeSystem(), maxon::Id("folder"), grouped) iferr_return;
-		transaction.Commit() iferr_return;
-		check.Expect("a change from outside is noticed", source->HasChanged(), FormatString("stamp @ to @, path @", before, model.GetModificationStamp(), path));
-	}
-	canvas.Refresh(false);
-	find();
-	const maxon::Int into = graph.FindWireTo(roughness);
-	check.Expect("a group shows as a node with its wire", into != NOTOK && graph.nodes[graph.wires[into].from.node].tag == NODETAG::GROUP,
-		into != NOTOK ? graph.nodes[graph.wires[into].from.node].title : "no wire"_s);
-	cinema::BaseBitmap* preview = source->GetMaterial()->GetPreview(0);
-	canvas.SetPreview(preview);
-	cinema::BaseBitmap::Free(preview);
-	canvas.Frame();
-	SavePicture(canvas, folder, "material_group"_s);
-
-	// The window's own way to the active material (this frees the source above), and an undo under it.
-	follow();
-	find();
-	check.Expect("the window shows the active material", graph.nodes.GetCount() > 0 && noise.IsValid(), graph.name);
-	canvas.Frame();
-	DrawNow(canvas);
-	if (noise.IsValid())
-	{
-		check.Place(GraphCanvas::PLACE::TITLE, noise, x, y);
-		check.Drag(LEFT, x, y, x + 60, y);
-		canvas.SetView(0.77, 0.0, 0.0);
-		doc->DoUndo();
-		follow();
-		check.Expect("an undo keeps the view and the selection", maxon::Abs(canvas.GetZoom() - 0.77) < 0.001 && canvas.GetSelectedNodes().GetCount() == 1);
-		DrawNow(canvas);
-		check.Expect("and the view after the next picture", maxon::Abs(canvas.GetZoom() - 0.77) < 0.001);
-	}
+static void FinishRun()
+{
+	JsonWriter& json = g_run->json;
 	json.EndArray();
-
-	canvas.Frame();
-	json.BeginArray("material_views");
-	MeasureView(canvas, 1.0, "the material", PaintOptions(), json);
-	json.EndArray();
-	return maxon::OK;
+	json.EndObject();
+	iferr (maxon::FileUtilities::WriteString(maxon::Url(g_run->check.folder + "/node_graph_measurement.json"_s), json.GetText()))
+		ApplicationOutput("Cycles Render: node graph: the measurement could not be written. @", err);
+	DeleteObj(g_run);
+	// Nothing of the tried material is worth a question whether to save it.
+	cinema::BaseDocument* doc = cinema::GetActiveDocument();
+	if (doc)
+		cinema::KillDocument(doc);
+	cinema::CallCommand(COMMAND_QUIT);
 }
 
 void MeasurePanel(GraphCanvas& canvas, const maxon::String& folder, const maxon::Delegate<void()>& follow)
 {
-	JsonWriter json;
+	if (g_run)
+	{
+		g_run->windowsDone = g_run->windowsDone || !g_run->windows.Next();
+		if (!g_run->played && g_run->windowsDone && !g_run->slider.Next(follow))
+		{
+			g_run->played = true;
+			WriteFirstResults();
+		}
+		if (g_run->played && !g_run->session.Next(follow))
+			FinishRun();
+		return;
+	}
+	iferr (g_run = NewObj(MeasuringRun, canvas, folder))
+		return;
+	JsonWriter& json = g_run->json;
+	GestureCheck& check = g_run->check;
 	json.BeginObject();
 	json.String("cinema_4d", maxon::String::IntToString(cinema::GetC4DVersion()));
 	json.Int("canvas_width", canvas.GetWidth());
@@ -473,16 +219,21 @@ void MeasurePanel(GraphCanvas& canvas, const maxon::String& folder, const maxon:
 	json.Int("redraws_per_figure", REDRAWS);
 	iferr (MeasureDrawing(canvas, folder, json))
 		ApplicationOutput("Cycles Render: node graph: the drawing could not be measured. @", err);
-	iferr (CheckGestures(canvas, folder, follow, json))
-		ApplicationOutput("Cycles Render: node graph: the gestures could not be tried. @", err);
-	json.EndObject();
-	iferr (maxon::FileUtilities::WriteString(maxon::Url(folder + "/node_graph_measurement.json"_s), json.GetText()))
-		ApplicationOutput("Cycles Render: node graph: the measurement could not be written. @", err);
-	// Nothing of the tried material is worth a question whether to save it.
-	cinema::BaseDocument* doc = cinema::GetActiveDocument();
-	if (doc)
-		cinema::KillDocument(doc);
-	cinema::CallCommand(COMMAND_QUIT);
+	json.BeginArray("gestures");
+	iferr (CheckGestures(check, follow))
+		check.Expect("the first checks ran to their end", false, err.GetMessage());
+	iferr (CheckCommands(check, follow))
+		check.Expect("the second checks ran to their end", false, err.GetMessage());
+	iferr (CheckHover(check))
+		check.Expect("the checks of the buttons above a node ran to their end", false, err.GetMessage());
+	iferr (CheckFolderInside(check))
+		check.Expect("the checks of folders ran to their end", false, err.GetMessage());
+	iferr (CheckRenderers(check, follow))
+		check.Expect("the checks beside another renderer ran to their end", false, err.GetMessage());
+	// The windows' checks go on with the material of the second ones.
+	cinema::BaseDocument* const doc = cinema::GetActiveDocument();
+	doc->SetActiveMaterial(doc->SearchMaterial("Checks"_s));
+	follow();
 }
 
 } // namespace cyclesrender

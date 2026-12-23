@@ -166,6 +166,23 @@ private:
 maxon::String BeginIprNavigation(IprNavigation& navigation, IPRNAV mode, maxon::Float64 imageX, maxon::Float64 imageY, maxon::Int32 shownWidth,
 	maxon::Int32 shownHeight, maxon::Float64 zoom, maxon::Bool ctrl);
 
+/// The ray that renders a pixel of the IPR's picture, in document coordinates; what the camera's clipping cuts off is not on it.
+struct PictureRay
+{
+	cinema::Vector origin;
+	cinema::Vector direction;						///< normalised
+	maxon::Float64 length = 1.0e9;			///< how far the picture reaches
+};
+
+//----------------------------------------------------------------------------------------
+/// The ray of the point (@p imageX, @p imageY) of the frame on screen, which is @p shownWidth x @p shownHeight pixels, for
+/// the focus picker (0.5.0; tags/focus_picker.h): through the camera the IPR renders through, the locked one while it is
+/// locked, as CameraRay() frames it. Main thread.
+/// @return  Empty when @p ray was found; otherwise what to say: outside the picture or its render region, or a lens whose
+///          rays are not worked out (CameraRay).
+//----------------------------------------------------------------------------------------
+maxon::String IprPictureRay(maxon::Float64 imageX, maxon::Float64 imageY, maxon::Int32 shownWidth, maxon::Int32 shownHeight, PictureRay& ray);
+
 /// The verb for the status bar: "Orbiting", "Panning", "Dollying" (or "Zooming" for a parallel view).
 maxon::String NavigationVerb(IPRNAV mode, maxon::Bool parallel);
 

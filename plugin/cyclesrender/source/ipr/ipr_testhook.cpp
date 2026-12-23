@@ -14,6 +14,7 @@
 #include "../materials/cycles_curves.h"
 #include "../nodespace/cycles_nodes.h"
 #include "../nodespace/object_link.h"
+#include "../nodespace/osl_script.h"
 #include "../nodespace/path_commands.h"
 #include "maxon/node_spaces.h"
 #include "maxon/nodeslib.h"
@@ -36,11 +37,12 @@
 #include "../scene/proxy_export.h"
 #include "../scene/scene_exporter.h"
 #include "../materials/material_export.h"
-#include "../materials/native_material.h"
+#include "../nodegraph_panel/panel_testhook.h"
 #include "../prefs/devices.h"
 #include "../prefs/settings.h"
 #include "../sdk_compat.h"
 #include "../session/blender_install.h"
+#include "../tags/focus_picker.h"
 
 MAXON_CONFIGURATION_BOOL(g_cyclesRenderIprTest, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
 	"Cycles Render: accept IPR commands from test scripts through the plugin's preferences container.");
@@ -363,9 +365,9 @@ static maxon::Result<maxon::nodes::NodesGraphModelRef> FirstCyclesGraph(maxon::S
 	return maxon::nodes::NodesGraphModelRef();
 }
 
-// "imagedrop <file>", "pathcommand relative|absolute <node id>", "path <node id>" (ipr_testhook.h):
+// "imagedrop <file>", "pathcommand relative|absolute <node id>", "path <node id>", "oslread <node id>" (ipr_testhook.h):
 // what Cinema 4D does with an image dropped on the Node Editor, as far as a script can reach it,
-// and the two path buttons of the image nodes.
+// the two path buttons of the image nodes, and the button of an OSL Script node.
 static maxon::Result<maxon::String> ImageNodeCommand(const maxon::String& command, const maxon::String& argument)
 {
 	iferr_scope;
@@ -437,6 +439,13 @@ static maxon::Result<maxon::String> ImageNodeCommand(const maxon::String& comman
 		{
 			const maxon::String result = InvokePathCommand(relative, model, node) iferr_return;
 			json.String("result", result);
+		}
+		if (command == "oslread"_s)
+		{
+			const maxon::String result = InvokeReadOslScript(model, node) iferr_return;
+			json.String("result", result);
+			json.EndObject();
+			return json.GetText();
 		}
 		const maxon::GraphNode inputs = node.GetInputs() iferr_return;
 		const maxon::GraphNode file = inputs.FindChild(maxon::Id("prop.image_file")) iferr_return;
@@ -1010,8 +1019,6 @@ static maxon::String Execute(const maxon::String& commandLine)
 	else if (command == "tick"_s)
 	{
 		ipr.Tick();
-		// Without a window no timer runs either: the materials open in Blender's Shader Editor.
-		NativeMaterialEditTick();
 	}
 	else if (command == "changed"_s)
 	{
@@ -1181,7 +1188,6 @@ static maxon::String Execute(const maxon::String& commandLine)
 	}
 	else if (command == "free"_s)
 	{
-		FreeNativeMaterialEditing();   // the material editor's Blender as well
 		IprController::Free();
 		fetched = Frame();
 		return "{\"state\":\"freed\"}"_s;
@@ -1277,7 +1283,7 @@ static maxon::String Execute(const maxon::String& commandLine)
 		json.EndObject();
 		return json.GetText();
 	}
-	else if (command == "imagedrop"_s || command == "pathcommand"_s || command == "path"_s)
+	else if (command == "imagedrop"_s || command == "pathcommand"_s || command == "path"_s || command == "oslread"_s)
 	{
 		iferr (const maxon::String answer = ImageNodeCommand(command, argument))
 			return FormatString("{\"problem\":@}", JsonQuoted(err.GetMessage()));
@@ -1481,6 +1487,7 @@ maxon::Bool RunIprTestCommand()
 	// (Answered here, beside Execute(), which is at the style check's limit of length.)
 	answer.SetString(KEY_ANSWER, command.StartsWith("viewport "_s) ? ViewportIprAnswer(command.GetPart(9, command.GetLength() - 9))
 		: command == "fognoise"_s ? FogNoiseAnswer()
+		: command.StartsWith("focuspick "_s) ? FocusPickAnswer(command.GetPart(10, command.GetLength() - 10))
 		: command == "scatter"_s ? ScatterAnswer(maxon::String())
 		: command.StartsWith("scatter "_s) ? ScatterAnswer(command.GetPart(8, command.GetLength() - 8))
 		: command == "proxy"_s || command == "proxyread"_s ? ProxyAnswer(maxon::String(), command == "proxyread"_s)
@@ -1496,6 +1503,7 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("cyclesview "_s) ? CyclesViewAnswer(command.GetPart(11, command.GetLength() - 11))
 		: command.StartsWith("importsurface "_s) ? ImportSurfaceAnswer(command.GetPart(14, command.GetLength() - 14))
 		: command.StartsWith("exchange "_s) ? ExchangeAnswer(command.GetPart(9, command.GetLength() - 9))
+		: command.StartsWith("nodepanel "_s) ? NodePanelAnswer(command.GetPart(10, command.GetLength() - 10))
 		: command.StartsWith("splat "_s) ? SplatAnswer(command.GetPart(6, command.GetLength() - 6))
 		: command.StartsWith("proxyfile "_s) ? CreateProxyFileAnswer(command.GetPart(10, command.GetLength() - 10))
 		: command == "proxylast"_s ? CreateProxyLastAnswer()

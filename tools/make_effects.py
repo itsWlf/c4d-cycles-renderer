@@ -182,7 +182,8 @@ BUILT_EFFECTS = {
             {"identifier": "Smoothness", "name": "Smoothness", "kind": "NodeSocketFloatFactor", "default": 0.1, "min": 0.0, "max": 1.0,
              "description": "How softly pixels near the threshold glare"},
             {"identifier": "Size", "name": "Size", "kind": "NodeSocketFloatFactor", "default": 0.5, "min": 0.0, "max": 1.0,
-             "description": "The size of a bloom or fog glow relative to the picture: 1 covers it all"},
+             "description": "The size of a bloom or fog glow relative to the picture: 1 covers it all. Of streaks and a simple star the length of "
+                            "their rays: 0.5 as Iterations and Fade make them, 1 the longest, 0 the shortest. Ghosts have none"},
             {"identifier": "Intensity", "name": "Intensity", "kind": "NodeSocketFloat", "default": 1.0, "min": 0.0, "max": 20.0,
              "slider": (0.0, 4.0), "step": 0.01, "description": "How much of the glare is added: 1 is the Glare node's own at full strength"},
             {"identifier": "Streaks", "name": "Streaks", "kind": "NodeSocketInt", "default": 4, "min": 1, "max": 16, "slider": (1, 16), "step": 1,
@@ -286,7 +287,8 @@ BUILT_EFFECTS = {
     "Distortion": {
         "label": "Distortion", "catalog": "Compositing-Transform",
         "description": "Moves the picture's pixels by a noise, by an offset map or to the places a UV map names",
-        "nodes": ["CompositorNodeImageCoordinates", "ShaderNodeVectorMath", "ShaderNodeTexNoise", "CompositorNodeRelativeToPixel", "CompositorNodeDisplace",
+        "nodes": ["CompositorNodeImageCoordinates", "ShaderNodeVectorMath", "ShaderNodeTexNoise", "ShaderNodeTexVoronoi",
+                  "ShaderNodeTexWave", "ShaderNodeTexMagic", "ShaderNodeTexGabor", "CompositorNodeRelativeToPixel", "CompositorNodeDisplace",
                   "CompositorNodeMapUV", "CompositorNodeImage", "CompositorNodeSeparateColor", "ShaderNodeCombineXYZ", "ShaderNodeMath"],
         "settings": [
             {"identifier": "Source", "name": "Source", "kind": "NodeSocketMenu", "default": "Noise", "options": ["Noise", "Offset Map", "UV Map"],
@@ -301,14 +303,18 @@ BUILT_EFFECTS = {
             {"identifier": "Border", "name": "Border", "kind": "NodeSocketMenu", "default": "Extend",
              "options_from": ["CompositorNodeDisplace", "Extension X", ["Extend", "Repeat", "Clip"]],
              "description": "What shows where a pixel comes from beyond the picture's edge: the edge drawn out, the picture again, or nothing"},
+            {"identifier": "Noise Type", "name": "Noise Type", "kind": "NodeSocketMenu", "default": "Noise",
+             "options": ["Noise", "Voronoi", "Wave", "Magic", "Gabor"], "panel": "Noise",
+             "description": "The pattern, a texture of Blender's: Noise is soft and cloudy, Voronoi moves the picture in pieces as broken glass, Wave "
+                            "ripples it, Magic swirls it, Gabor is a noise of fine even ripples"},
             {"identifier": "Scale", "name": "Scale", "kind": "NodeSocketFloat", "default": 5.0, "min": 0.0, "max": 1000.0,
              "slider": (0.0, 50.0), "step": 0.1, "panel": "Noise", "description": "How fine the noise is"},
             {"identifier": "Detail", "name": "Detail", "kind": "NodeSocketFloat", "default": 2.0, "min": 0.0, "max": 15.0,
-             "slider": (0.0, 15.0), "step": 0.1, "panel": "Noise", "description": "How many finer layers of noise are added"},
+             "slider": (0.0, 15.0), "step": 0.1, "panel": "Noise", "description": "How many finer layers of noise are added (in a wave, to what bends it). Magic and Gabor have none"},
             {"identifier": "Roughness", "name": "Roughness", "kind": "NodeSocketFloatFactor", "default": 0.5, "min": 0.0, "max": 1.0, "panel": "Noise",
-             "description": "How strong the finer layers are"},
+             "description": "How strong the finer layers are. Magic and Gabor have none"},
             {"identifier": "Evolution", "name": "Evolution", "kind": "NodeSocketFloat", "default": 0.0, "min": -100000.0, "max": 100000.0,
-             "slider": (0.0, 10.0), "step": 0.01, "panel": "Noise", "description": "Another value, another noise: animate it to make the noise move"},
+             "slider": (0.0, 10.0), "step": 0.01, "panel": "Noise", "description": "Another value, another noise: animate it to make the noise move. A wave travels, by its own length for each 1"},
         ],
     },
     # A lens's lateral chromatic aberration (0.4.0): Blender's Lens Distortion node (Radial) with its Dispersion d and a

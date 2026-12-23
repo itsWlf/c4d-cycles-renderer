@@ -30,7 +30,8 @@ public:
 
 	/// Starts Blender, connects and says hello. @p cancel, when given, is tested while Blender starts and while the
 	/// hello is awaited: a cancelled start returns maxon::OperationCancelledError and ends that Blender. So does, with
-	/// an error, a start that takes too long: 60 s until the bridge listens, 30 s for the hello.
+	/// an error, a start that takes too long: GetBlenderStartLimit() seconds (prefs/settings.h) until the bridge listens,
+	/// half as many for the hello.
 	maxon::Result<void> Open(BRIDGEMODE mode, cinema::BaseThread* cancel = nullptr);
 
 	/// Sends one request and waits for its reply, without a limit. An error reply from the bridge is
@@ -46,8 +47,9 @@ public:
 	/// unusable as after a cancelled wait. 0 waits without a limit.
 	/// With @p errorReplies an error reply of the bridge is returned as the message it is (`ok` false, `error`
 	/// with its code and message) instead of as an error: the connection stays usable after one.
+	/// @p watcher, when given, is told while the reply is awaited.
 	maxon::Result<BridgeMessage> Request(JsonWriter& header, const BlobViews& blobs = BlobViews(), cinema::BaseThread* cancel = nullptr,
-		maxon::Bool errorReplies = false, maxon::Float64 patience = 0.0);
+		maxon::Bool errorReplies = false, maxon::Float64 patience = 0.0, ExchangeWatcher* watcher = nullptr);
 
 	/// Asks the bridge to quit, waits for Blender to exit and returns its exit code. A Blender that does not answer
 	/// within a few seconds (it is busy with a request, or hangs), or whose connection an unfinished request left

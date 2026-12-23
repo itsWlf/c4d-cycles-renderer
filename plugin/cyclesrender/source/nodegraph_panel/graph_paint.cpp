@@ -3,6 +3,7 @@
 // rubber band, then what does not zoom: the graph's name, the minimap. The colours and measures are the mockup's.
 
 #include "c4d.h"
+#include "c4d_colors.h"
 #include "c4d_gui.h"
 
 #include "graph_canvas.h"
@@ -28,11 +29,34 @@ static maxon::Vector Mix(const maxon::Vector& a, const maxon::Vector& b, maxon::
 static const maxon::Vector BOARD = Gray(26.0);
 static const maxon::Vector GRID = Gray(33.0);
 static const maxon::Vector GRID_STRONG = Gray(39.0);
-static const maxon::Vector NODE = Gray(58.0);
+// A node's body, and a selected one's.
+static const maxon::Vector NODE = Gray(43.0);
+static const maxon::Vector NODE_SELECTED = Gray(56.0);
 static const maxon::Vector FIELD = Gray(28.0);
+static const maxon::Vector FIELD_UNDER = Gray(64.0);
 static const maxon::Vector FIELD_EDGE = Gray(75.0);
-static const maxon::Vector SELECTED = Rgb(48.0, 196.0, 98.0);
 static const maxon::Vector WHITE = Gray(235.0);
+static const maxon::Vector LINE_TARGET = Rgb(255.0, 200.0, 40.0);
+static const maxon::Vector SOLO_ON = Rgb(255.0, 170.0, 40.0);
+
+// How much of its colour a row's box has over the node's body: of a socket, of a number's grey, of a selected setting (of white), which has no box else, since no wire goes there;
+// and how much brighter a slider's bar is.
+static const maxon::Float ROW_TINT = 0.15;
+static const maxon::Float ROW_TINT_NUMBER = 0.11;
+static const maxon::Float ROW_TINT_SETTING = 0.1;
+static const maxon::Float ROW_BAR = 0.15;
+// The same of a drop-down's bar (of white), and of the one under the mouse.
+static const maxon::Float OPTION_BAR = 0.09;
+static const maxon::Float OPTION_BAR_UNDER = 0.16;
+// Cinema 4D's colours of a checkbox that is on (a control that is active) and of the edge of one that is off.
+static const cinema::Int32 CHECKBOX_ON = COLOR_QUICKTAB_BG_ACTIVE;
+static const cinema::Int32 CHECKBOX_EDGE = COLOR_TEXT_DISABLED;
+// The ring around the material's small picture, in pixels.
+static const maxon::Float RING_WIDTH = 3.0;
+// The names beside it: the size of the text, the space beside a name in its box, and between two boxes, where the ">" is.
+static const maxon::Float CRUMB_TEXT = 17.0;
+static const cinema::Int32 CRUMB_SPACE = 5;
+static const cinema::Int32 CRUMB_GAP = 16;
 
 // Below these zooms a node is drawn without texts and controls, and as a plain box with its bar.
 static const maxon::Float ZOOM_ROWS = 0.22;
@@ -42,7 +66,7 @@ static const maxon::Float TEXT_ROW = 15.0;
 static const maxon::Float TEXT_TITLE = 16.0;
 static const maxon::Float WIRE_WIDTH = 6.0;
 
-// A socket's colour (tab and wire). A row's tint is this mixed into the node's grey.
+// A socket's colour (tab and wire). A row's box has a little of it (ROW_TINT).
 static maxon::Vector SocketColor(SOCKET socket)
 {
 	switch (socket)
@@ -58,7 +82,7 @@ static maxon::Vector SocketColor(SOCKET socket)
 	}
 }
 
-// The bar's colour. The mockup has red for inputs and outputs and green for shaders; the others are Blender's.
+// A category's colour, full as in the mockup: the stripe at a node's top and the outline of a selected one.
 static maxon::Vector TagColor(NODETAG tag)
 {
 	switch (tag)
@@ -69,29 +93,14 @@ static maxon::Vector TagColor(NODETAG tag)
 		case NODETAG::VECTOR: return Rgb(106.0, 53.0, 217.0);
 		case NODETAG::CONVERTER: return Rgb(62.0, 130.0, 190.0);
 		case NODETAG::GROUP: return Rgb(60.0, 150.0, 140.0);
-		default: return Rgb(217.0, 88.0, 88.0);
+		default: return Rgb(217.0, 88.0, 88.0);   // inputs and outputs
 	}
-}
-
-// A linear value as a screen shows it: the sRGB curve, for the swatches.
-static maxon::Vector Shown(const maxon::Vector& linear)
-{
-	maxon::Vector shown;
-	for (maxon::Int i = 0; i < 3; ++i)
-	{
-		const maxon::Float value = maxon::Clamp01(linear[i]);
-		shown[i] = value <= 0.0031308 ? value * 12.92 : 1.055 * maxon::Pow(value, 1.0 / 2.4) - 0.055;
-	}
-	return shown;
 }
 
 static maxon::String ValueText(const PanelRow& row)
 {
 	if (row.control == CONTROL::NUMBER)
 		return row.whole ? maxon::String::IntToString(maxon::Int(row.number)) : maxon::String::FloatToString(row.number, -1, 3);
-	if (row.control == CONTROL::VECTOR)
-		return FormatString("@  @  @", maxon::String::FloatToString(row.vector.x, -1, 2), maxon::String::FloatToString(row.vector.y, -1, 2),
-			maxon::String::FloatToString(row.vector.z, -1, 2));
 	return row.text;
 }
 
@@ -123,6 +132,23 @@ void GraphCanvas::FillPixels(const WidgetRect& rect, const maxon::Vector& color)
 		return;
 	DrawSetPen(color);
 	DrawRectangle(rect.x1, rect.y1, rect.x2 - 1, rect.y2 - 1);
+}
+
+void GraphCanvas::FillRounded(const WidgetRect& rect, const maxon::Vector& color, maxon::Float radius)
+{
+	if (rect.GetWidth() <= 0 || rect.GetHeight() <= 0)
+		return;
+	const maxon::Float r = maxon::Min(radius, maxon::Float(rect.GetHeight()) * 0.5);
+	const maxon::Vector2d corners[4] = { maxon::Vector2d(rect.x2 - r, rect.y1 + r), maxon::Vector2d(rect.x2 - r, rect.y2 - r), maxon::Vector2d(rect.x1 + r, rect.y2 - r), maxon::Vector2d(rect.x1 + r, rect.y1 + r) };
+	static const maxon::Int PIECES = 3;
+	maxon::Vector2d outline[4 * (PIECES + 1)];
+	for (maxon::Int i = 0; i < 4 * (PIECES + 1); ++i)
+	{
+		const maxon::Float angle = (maxon::Float(i / (PIECES + 1)) - 1.0 + maxon::Float(i % (PIECES + 1)) / maxon::Float(PIECES)) * maxon::PI05;
+		outline[i] = corners[i / (PIECES + 1)] + maxon::Vector2d(maxon::Cos(angle), maxon::Sin(angle)) * r;
+	}
+	DrawSetPen(color);
+	DrawPolyFill(maxon::Block<const maxon::Vector2d>(outline, 4 * (PIECES + 1)), true);
 }
 
 void GraphCanvas::Fill(const UnitRect& rect, const maxon::Vector& color)
@@ -222,34 +248,103 @@ void GraphCanvas::PaintWires(const UnitRect& view)
 	if (!_options.wires)
 		return;
 	const maxon::Float width = maxon::Max(WIRE_WIDTH * _zoom, 1.5);
-	const maxon::Vector2d moved(_moveX, _moveY);
-	for (maxon::Int i = 0; i < _graph.wires.GetCount(); ++i)
+	const maxon::Vector2d moved(_move.x, _move.y);
+	maxon::BaseArray<maxon::Bool> dragged;
+	if (_move.active && !_move.copying)
+	{
+		iferr (dragged.Resize(_graph.nodes.GetCount()))
+			return;
+		for (const maxon::Int node : _move.nodes)
+			dragged[node] = true;
+	}
+	// (With Alt as they would be without the dragged nodes.)
+	const maxon::BaseArray<PanelWire>& wires = _move.pulling ? _move.wires : _graph.wires;
+	for (maxon::Int i = 0; i < wires.GetCount(); ++i)
 	{
 		if (_pull.active && _pull.taken == i)
 			continue;
-		const PanelWire& wire = _graph.wires[i];
-		maxon::Vector2d a = GetSocketPoint(_graph.nodes[wire.from.node], _layouts[wire.from.node], wire.from.row);
-		maxon::Vector2d b = GetSocketPoint(_graph.nodes[wire.to.node], _layouts[wire.to.node], wire.to.row);
-		if (_moving)
-		{
-			if (IsSelected(wire.from.node))
-				a += moved;
-			if (IsSelected(wire.to.node))
-				b += moved;
-		}
-		const WireCurve curve(a, b);
+		const PanelWire& wire = wires[i];
+		WireCurve curve = GetCurve(wire);
+		if (dragged.IsPopulated() && (dragged[wire.from.node] || dragged[wire.to.node]))
+			curve = WireCurve(dragged[wire.from.node] ? curve.a + moved : curve.a, dragged[wire.to.node] ? curve.b + moved : curve.b);
 		if (_options.cull && !curve.GetBounds().Touches(view))
 			continue;
-		const maxon::Bool under = _hover.part == PART::WIRE && _hover.wire == i;
+		const maxon::Bool under = _hover.part == PART::WIRE && _hover.wire == i && !_move.active;
 		const maxon::Vector color = Mix(SocketColor(_graph.GetRow(wire.from).socket), WHITE, under ? 0.5 : 0.12);
 		PaintWire(curve, color, width);
 		++_statistics.wires;
 	}
 }
 
+// The wire the dragged node would go into, above everything.
+void GraphCanvas::PaintLine()
+{
+	if (_move.pulling && _move.target != NOTOK)
+		PaintWire(GetCurve(_move.wires[_move.target]), LINE_TARGET, maxon::Max(WIRE_WIDTH * 1.5 * _zoom, 3.0));
+}
+
+// With Ctrl: the copies, as boxes with their names.
+void GraphCanvas::PaintGhosts()
+{
+	if (!_move.active || !_move.copying)
+		return;
+	for (const maxon::Int index : _move.nodes)
+	{
+		const PanelNode& node = _graph.nodes[index];
+		UnitRect rect = GetNodeRect(node, _layouts[index]);
+		rect = { rect.x1 + _move.x, rect.y1 + _move.y, rect.x2 + _move.x, rect.y2 + _move.y };
+		Fill({ rect.x1, rect.y1, rect.x2, rect.y1 + NODE_BAR }, TagColor(node.tag));
+		Outline(ToPixels(rect), TagColor(node.tag), 2);
+		if (TEXT_ROW * _zoom >= TEXT_SMALLEST)
+			Write(ToPixels({ rect.x1, rect.y1 - NODE_TITLE, rect.x2, rect.y1 - 4.0 }), "+ "_s + node.title, TEXT_TITLE * _zoom, TEXTCOLOR::TITLE, DRAWTEXT_HALIGN_LEFT);
+	}
+}
+
 // ---- A node ----------------------------------------------------------------------------------------------------------
 
-void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, maxon::Int index, maxon::Bool texts)
+// As Cinema 4D's own, in its colours: a rounded box, empty with a grey edge, or filled with the colour of what is on with a white tick.
+void GraphCanvas::PaintCheckbox(const WidgetRect& box, maxon::Bool checked, maxon::Bool under)
+{
+	const maxon::Float width = box.GetWidth();
+	const maxon::Float height = box.GetHeight();
+	const maxon::Float radius = width * 0.17;
+	const cinema::Int32 edge = cinema::Int32(maxon::Max(1.0, width * 0.14 + 0.5));
+	const maxon::Vector light = under ? Gray(22.0) : maxon::Vector();
+	if (!checked)
+	{
+		FillRounded(box, cinema::GetGuiWorldColor(CHECKBOX_EDGE) + light, radius);
+		FillRounded({ box.x1 + edge, box.y1 + edge, box.x2 - edge, box.y2 - edge }, cinema::GetGuiWorldColor(COLOR_BG), radius * 0.6);
+		return;
+	}
+	// (Cinema 4D draws it a little lighter than the scheme has it: 91, 97, 166 for 84, 90, 153, measured.)
+	FillRounded(box, cinema::GetGuiWorldColor(CHECKBOX_ON) * 1.08 + light, radius);
+	const maxon::Vector2d tick[3] = { maxon::Vector2d(box.x1 + width * 0.24, box.y1 + height * 0.51), maxon::Vector2d(box.x1 + width * 0.43, box.y1 + height * 0.69), maxon::Vector2d(box.x1 + width * 0.78, box.y1 + height * 0.32) };
+	DrawSetPen(Gray(255.0));
+	DrawPolyLine(maxon::Block<const maxon::Vector2d>(tick, 3), false, maxon::Max(1.0, width * 0.12));
+}
+
+void GraphCanvas::PaintNumber(const WidgetRect& box, maxon::Float number, maxon::Bool whole, maxon::Int digits, maxon::Bool under, maxon::Bool text)
+{
+	FillRounded(box, under ? FIELD_UNDER : FIELD, 3.0 * _zoom);
+	if (!text)
+		return;
+	const maxon::Float size = TEXT_ROW * (whole || digits > 2 ? 1.0 : 0.85) * _zoom;
+	const cinema::Int32 margin = cinema::Int32(3.0 * _zoom);
+	const WidgetRect inner = { box.x1 + margin, box.y1, box.x2 - margin, box.y2 };
+	maxon::String shown = whole ? maxon::String::IntToString(maxon::Int(number)) : maxon::String::FloatToString(number, -1, cinema::Int32(digits));
+	auto fits = [&]() { return _texts.Get(shown, cinema::Int32(size + 0.5), TEXTCOLOR::NORMAL).width <= inner.GetWidth(); };
+	// Fewer digits before it is cut, and at last the power of ten.
+	for (maxon::Int left = digits - 1; !whole && left >= 0 && !fits(); --left)
+		shown = maxon::String::FloatToString(number, -1, cinema::Int32(left));
+	if (!fits() && number != 0.0)
+	{
+		const maxon::Float power = maxon::Floor(maxon::Log10(maxon::Abs(number)));
+		shown = maxon::String::FloatToString(number / maxon::Pow(10.0, power), -1, 0) + "e"_s + maxon::String::IntToString(maxon::Int(power));
+	}
+	Write(inner, shown, size, TEXTCOLOR::NORMAL, DRAWTEXT_HALIGN_RIGHT);
+}
+
+void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, maxon::Int index, const maxon::Vector& body, maxon::Bool texts)
 {
 	const PanelRow& row = node.rows[index];
 	const WidgetRect box = ToPixels(GetRowRect(node, layout, index));
@@ -259,10 +354,26 @@ void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, 
 	const cinema::Int32 margin = cinema::Int32(14.0 * _zoom);
 	switch (row.control)
 	{
-		case CONTROL::NUMBER:
 		case CONTROL::VECTOR:
 		{
-			if (texts)
+			const maxon::Bool here = _hover.at.IsValid() && &_graph.GetRow(_hover.at) == &row;
+			for (maxon::Int i = 0; i < 3; ++i)
+			{
+				const UnitRect cell = GetComponentRect(node, layout, index, i);
+				PaintNumber(ToPixels({ cell.x1 + 1.0, cell.y1 + 3.0, cell.x2 - 1.0, cell.y2 - 3.0 }), row.vector[i], false, 2, here && _hover.component == i, texts);
+			}
+			break;
+		}
+		case CONTROL::NUMBER:
+		{
+			if (row.socket == SOCKET::NONE)
+			{
+				// On the node's body itself: in a field, as in the Attribute Manager.
+				const maxon::Bool here = _hover.at.IsValid() && &_graph.GetRow(_hover.at) == &row;
+				const UnitRect cell = GetRowRect(node, layout, index);
+				PaintNumber(ToPixels({ cell.x1 + NODE_WIDTH * 0.69, cell.y1 + 2.0, cell.x2 - NODE_MARGIN, cell.y2 - 2.0 }), row.number, row.whole, 3, here, texts);
+			}
+			else if (texts)
 			{
 				WidgetRect right = box;
 				right.x2 -= margin;
@@ -273,40 +384,30 @@ void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, 
 		}
 		case CONTROL::SWITCH:
 		{
-			const maxon::Vector color = row.socket == SOCKET::NONE ? Gray(190.0) : SocketColor(SOCKET::SWITCH);
-			Outline(field, color, 2 * line);
-			if (row.number != 0.0)
-			{
-				const maxon::Float w = field.GetWidth();
-				const maxon::Float h = field.GetHeight();
-				const maxon::Vector2d points[3] = { maxon::Vector2d(field.x1 + w * 0.22, field.y1 + h * 0.52), maxon::Vector2d(field.x1 + w * 0.42, field.y1 + h * 0.74),
-					maxon::Vector2d(field.x1 + w * 0.78, field.y1 + h * 0.28) };
-				DrawSetPen(WHITE);
-				DrawPolyLine(maxon::Block<const maxon::Vector2d>(points, 3), false, 2.0 * _zoom);
-			}
+			PaintCheckbox(field, row.number != 0.0, _hover.part == PART::CONTROL && _hover.at.IsValid() && &_graph.GetRow(_hover.at) == &row);
 			break;
 		}
 		case CONTROL::COLOR:
 		{
-			FillPixels(field, Shown(row.vector));
+			FillPixels(field, LinearToShown(row.vector));
 			Outline(field, FIELD, line);
 			break;
 		}
 		case CONTROL::OPTION:
 		{
-			FillPixels(field, FIELD);
-			Outline(field, FIELD_EDGE, 1);
-			// The arrow at the right.
-			const maxon::Float x = maxon::Float(field.x2) - 14.0 * _zoom;
+			// As Cinema 4D's: a bar a little lighter than what it lies on, its corners rounded, a small arrow at the right.
+			const maxon::Bool under = _hover.part == PART::CONTROL && _hover.at.IsValid() && &_graph.GetRow(_hover.at) == &row;
+			FillRounded(field, Mix(body, WHITE, under ? OPTION_BAR_UNDER : OPTION_BAR), 3.0 * _zoom);
+			const maxon::Float x = maxon::Float(field.x2) - 11.0 * _zoom;
 			const maxon::Float y = maxon::Float(field.y1 + field.y2) * 0.5;
-			const maxon::Vector2d arrow[3] = { maxon::Vector2d(x - 6.0 * _zoom, y - 3.0 * _zoom), maxon::Vector2d(x + 6.0 * _zoom, y - 3.0 * _zoom), maxon::Vector2d(x, y + 4.0 * _zoom) };
+			const maxon::Vector2d arrow[3] = { maxon::Vector2d(x - 4.0 * _zoom, y - 2.0 * _zoom), maxon::Vector2d(x + 4.0 * _zoom, y - 2.0 * _zoom), maxon::Vector2d(x, y + 2.5 * _zoom) };
 			DrawSetPen(Gray(200.0));
 			DrawPolyFill(maxon::Block<const maxon::Vector2d>(arrow, 3), true);
 			if (texts)
 			{
 				WidgetRect left = field;
-				left.x1 += cinema::Int32(6.0 * _zoom);
-				left.x2 -= cinema::Int32(24.0 * _zoom);
+				left.x1 += cinema::Int32(8.0 * _zoom);
+				left.x2 -= cinema::Int32(20.0 * _zoom);
 				Write(left, OptionLabel(row), size, TEXTCOLOR::NORMAL, DRAWTEXT_HALIGN_LEFT);
 			}
 			break;
@@ -314,7 +415,10 @@ void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, 
 		case CONTROL::TEXT:
 		{
 			// A field beside its name, or over the whole width while it is empty.
-			const WidgetRect whole = { box.x1 + margin, box.y1, box.x2 - margin / 2, box.y2 };
+			WidgetRect whole = { box.x1 + margin, box.y1, box.x2 - margin / 2, box.y2 };
+			const maxon::Bool input = row.side == ROWSIDE::INPUT;
+			if (input)
+				whole = { box.x1 + cinema::Int32(NODE_WIDTH * INPUT_FIELD * _zoom), box.y1 + 2 * line, box.x2 - margin / 2, box.y2 - 2 * line };
 			FillPixels(whole, FIELD);
 			Outline(whole, FIELD_EDGE, 1);
 			if (texts)
@@ -322,8 +426,16 @@ void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, 
 				WidgetRect inner = whole;
 				inner.x1 += cinema::Int32(6.0 * _zoom);
 				inner.x2 -= cinema::Int32(6.0 * _zoom);
-				Write(inner, row.text.IsPopulated() ? row.text : row.label, size, row.text.IsPopulated() ? TEXTCOLOR::NORMAL : TEXTCOLOR::DIM, DRAWTEXT_HALIGN_LEFT);
+				Write(inner, row.text.IsPopulated() ? row.text : input ? maxon::String() : row.label, size, row.text.IsPopulated() ? TEXTCOLOR::NORMAL : TEXTCOLOR::DIM, DRAWTEXT_HALIGN_LEFT);
 			}
+			break;
+		}
+		case CONTROL::BUTTON:
+		{
+			const maxon::Bool under = _hover.part == PART::CONTROL && _hover.at.IsValid() && &_graph.GetRow(_hover.at) == &row;
+			FillRounded(field, Mix(body, WHITE, under ? OPTION_BAR_UNDER : OPTION_BAR), 3.0 * _zoom);
+			if (texts)
+				Write(field, row.label, size, TEXTCOLOR::NORMAL, DRAWTEXT_HALIGN_CENTER);
 			break;
 		}
 		case CONTROL::NONE:
@@ -340,22 +452,25 @@ void GraphCanvas::PaintRow(maxon::Int nodeIndex, maxon::Int index, maxon::Bool t
 	const WidgetRect box = ToPixels(GetRowRect(node, layout, index));
 	const maxon::Vector color = SocketColor(row.socket);
 	const maxon::Bool chosen = IsRowSelected(ref);
-	const maxon::Bool target = _pull.active && _pull.target == ref;
+	const maxon::Bool target = IsPullTarget(ref);
 	const maxon::Bool under = _hover.at == ref && (_hover.part == PART::ROW || _hover.part == PART::TAB || _hover.part == PART::CONTROL);
 	// A value applies only while nothing is wired in.
-	const maxon::Bool value = row.side != ROWSIDE::OUTPUT && !(row.side == ROWSIDE::INPUT && row.wired);
-	const maxon::Bool fielded = row.side == ROWSIDE::SETTING && (row.control == CONTROL::OPTION || row.control == CONTROL::TEXT);
+	const maxon::Bool value = ShowsValue(row);
+	const maxon::Bool fielded = row.side == ROWSIDE::SETTING && (row.control == CONTROL::OPTION || row.control == CONTROL::TEXT || row.control == CONTROL::BUTTON);
+	const maxon::Bool beside = row.control == CONTROL::OPTION || row.control == CONTROL::TEXT;
 
-	if (!fielded)
+	// (A row without a box is one no wire goes to.)
+	if (!fielded && (row.socket != SOCKET::NONE || chosen))
 	{
-		const maxon::Vector base = row.socket == SOCKET::NONE ? Gray(72.0) : Mix(NODE, color, row.socket == SOCKET::NUMBER ? 0.2 : 0.26);
-		const maxon::Vector tint = Mix(base, row.socket == SOCKET::NONE ? WHITE : color, target ? 0.55 : chosen ? 0.4 : under ? 0.16 : 0.0);
+		const maxon::Vector body = IsSelected(nodeIndex) ? NODE_SELECTED : NODE;
+		const maxon::Vector base = row.socket == SOCKET::NONE ? Mix(body, WHITE, ROW_TINT_SETTING) : Mix(body, color, row.socket == SOCKET::NUMBER ? ROW_TINT_NUMBER : ROW_TINT);
+		const maxon::Vector tint = Mix(base, row.socket == SOCKET::NONE ? WHITE : color, target ? 0.55 : chosen ? (row.socket == SOCKET::NONE ? 0.1 : 0.4) : under ? 0.16 : 0.0);
 		FillPixels(box, tint);
-		if (value && row.control == CONTROL::NUMBER && row.slider && row.high > row.low)
+		if (value && row.control == CONTROL::NUMBER && row.socket != SOCKET::NONE && row.slider && row.high > row.low)
 		{
 			WidgetRect bar = box;
 			bar.x2 = box.x1 + cinema::Int32(maxon::Float(box.GetWidth()) * maxon::Clamp01((row.number - row.low) / (row.high - row.low)) + 0.5);
-			FillPixels(bar, Mix(tint, Gray(200.0), 0.24));
+			FillPixels(bar, Mix(tint, Gray(200.0), ROW_BAR));
 		}
 	}
 	if (row.socket != SOCKET::NONE)
@@ -375,14 +490,32 @@ void GraphCanvas::PaintRow(maxon::Int nodeIndex, maxon::Int index, maxon::Bool t
 		name.x2 -= cinema::Int32(14.0 * _zoom);
 		// The name gives way to the value beside it.
 		if (value && row.control != CONTROL::NONE)
-			name.x2 = box.x1 + cinema::Int32(NODE_WIDTH * (row.control == CONTROL::VECTOR ? 0.44 : 0.68) * _zoom);
-		Write(name, row.label, TEXT_ROW * _zoom, TEXTCOLOR::NORMAL, row.side == ROWSIDE::OUTPUT ? DRAWTEXT_HALIGN_RIGHT : DRAWTEXT_HALIGN_LEFT);
+			name.x2 = box.x1 + cinema::Int32((row.control == CONTROL::VECTOR ? NODE_VECTOR_LEFT : NODE_WIDTH * (beside ? INPUT_FIELD - 0.02 : 0.68)) * _zoom);
+		Write(name, row.fresh ? "+ "_s + row.label : row.label, TEXT_ROW * _zoom, row.fresh ? TEXTCOLOR::DIM : TEXTCOLOR::NORMAL, row.side == ROWSIDE::OUTPUT ? DRAWTEXT_HALIGN_RIGHT : DRAWTEXT_HALIGN_LEFT);
 	}
 	// (Where no text shows, a control would be a few pixels.)
 	if (value && (texts || !_options.detail || !_options.texts))
-		PaintControl(node, layout, index, texts);
+		PaintControl(node, layout, index, IsSelected(nodeIndex) ? NODE_SELECTED : NODE, texts);
 	if (chosen || target)
 		Outline(box, Mix(row.socket == SOCKET::NONE ? WHITE : color, WHITE, target ? 0.5 : 0.1), cinema::Int32(maxon::Max(1.0, 2.0 * _zoom)));
+}
+
+// A small node's two spots: all inputs at the left, all outputs at the right, in the colour of the first or of the wired one.
+void GraphCanvas::PaintTabs(maxon::Int index)
+{
+	const PanelNode& node = _graph.nodes[index];
+	for (const ROWSIDE side : { ROWSIDE::INPUT, ROWSIDE::OUTPUT })
+	{
+		const RowRef ref = FindHiddenRow(index, side);
+		if (!ref.IsValid())
+			continue;
+		const maxon::Float y = GetSocketPoint(node, _layouts[index], ref.row).y;
+		const maxon::Float x = side == ROWSIDE::INPUT ? node.x : node.x + NODE_WIDTH - NODE_TAB;
+		const maxon::Bool under = _hover.part == PART::TAB && _hover.at == ref;
+		Fill({ x, y - 9.0, x + NODE_TAB, y + 9.0 }, Mix(SocketColor(_graph.GetRow(ref).socket), WHITE, under ? 0.5 : 0.0));
+	}
+	if (_pull.active && _pull.target.node == index)
+		Outline(ToPixels(GetNodeRect(node, _layouts[index])), WHITE, 2);
 }
 
 void GraphCanvas::PaintSection(maxon::Int nodeIndex, maxon::Int index, maxon::Bool texts)
@@ -412,7 +545,7 @@ void GraphCanvas::PaintNode(maxon::Int index)
 	const NodeLayout& layout = _layouts[index];
 	const maxon::Bool selected = IsSelected(index);
 	const WidgetRect box = ToPixels(GetNodeRect(node, layout));
-	FillPixels(box, NODE);
+	FillPixels(box, selected ? NODE_SELECTED : NODE);
 	Fill({ node.x, node.y, node.x + NODE_WIDTH, node.y + NODE_BAR }, TagColor(node.tag));
 
 	const maxon::Bool texts = !_options.detail || TEXT_ROW * _zoom >= TEXT_SMALLEST;
@@ -424,37 +557,63 @@ void GraphCanvas::PaintNode(maxon::Int index)
 				PaintRow(index, row, texts);
 		}
 		for (maxon::Int section = 0; section < node.sections.GetCount(); ++section)
-			PaintSection(index, section, texts);
+		{
+			if (layout.sections[section] >= 0.0)
+				PaintSection(index, section, texts);
+		}
+		if (node.size == NODESIZE::SMALL)
+			PaintTabs(index);
 	}
 	if (texts)
 	{
 		WidgetRect title = ToPixels({ node.x, node.y - NODE_TITLE, node.x + NODE_WIDTH, node.y - 4.0 });
 		Write(title, node.title, TEXT_TITLE * _zoom, TEXTCOLOR::TITLE, DRAWTEXT_HALIGN_LEFT);
 	}
-	if (selected)
-		Outline(box, SELECTED, 2);
+	if (_move.pulling && IsDragged(index))
+		Outline(box, LINE_TARGET, 2);
+	else if (selected)
+		Outline(box, TagColor(node.tag), 2);
 	else if (_hover.part != PART::BOARD && _hover.part != PART::WIRE && _hover.at.node == index)
 		Outline(box, Gray(110.0), 1);
 	++_statistics.nodes;
 }
 
+void DrawFolderIcon(cinema::GeUserArea& area, const maxon::Vector2d& middle)
+{
+	const maxon::Float x = middle.x;
+	const maxon::Float y = middle.y;
+	const maxon::Vector2d outline[6] = { maxon::Vector2d(x - 7.0, y + 5.0), maxon::Vector2d(x - 7.0, y - 5.0), maxon::Vector2d(x - 2.0, y - 5.0), maxon::Vector2d(x + 0.0, y - 3.0), maxon::Vector2d(x + 7.0, y - 3.0), maxon::Vector2d(x + 7.0, y + 5.0) };
+	area.DrawPolyLine(maxon::Block<const maxon::Vector2d>(outline, 6), true, 1.3);
+}
+
 void GraphCanvas::PaintButtons(maxon::Int node)
 {
-	for (maxon::Int button = 0; button < 2; ++button)
+	const maxon::Int size = maxon::Int(_graph.nodes[node].size);
+	const maxon::Vector solo = _graph.nodes[node].solo ? SOLO_ON : Gray(170.0);
+	for (maxon::Int button = 0; button < GetButtonCount(node); ++button)
 	{
 		const WidgetRect box = GetButtonRect(node, button);
-		const maxon::Bool under = _hover.at.node == node && _hover.part == (button ? PART::SIZE : PART::SOLO);
+		const maxon::Bool under = _hover.at.node == node && _hover.part == (button == 0 ? PART::SOLO : button == 1 ? PART::SIZE : PART::ENTER);
 		FillPixels(box, under ? Gray(70.0) : Gray(38.0));
 		Outline(box, Gray(95.0), 1);
 		const maxon::Vector2d middle(maxon::Float(box.x1 + box.x2) * 0.5, maxon::Float(box.y1 + box.y2) * 0.5);
-		if (button)
+		if (button == 2)
 		{
-			for (cinema::Int32 line = -1; line <= 1; ++line)
-				FillPixels({ box.x1 + 7, cinema::Int32(middle.y) + line * 4 - 1, box.x2 - 7, cinema::Int32(middle.y) + line * 4 + 1 }, WHITE);
+			DrawSetPen(WHITE);
+			DrawFolderIcon(*this, middle);
+		}
+		else if (button)
+		{
+			// As many lines as the size: 3, 2, 1.
+			for (cinema::Int32 line = 0; line < size; ++line)
+			{
+				const cinema::Int32 y = cinema::Int32(middle.y) + line * 4 - (cinema::Int32(size) - 1) * 2;
+				FillPixels({ box.x1 + 7, y - 1, box.x2 - 7, y + 1 }, WHITE);
+			}
 		}
 		else
 		{
-			DrawSetPen(Gray(170.0));
+			DrawSetPen(solo);
 			DrawEllipseLine(middle, maxon::Vector2d(6.0, 6.0), 1.5);
 			DrawEllipseFill(middle, maxon::Vector2d(2.0, 2.0));
 		}
@@ -468,18 +627,49 @@ void GraphCanvas::PaintPull()
 	if (!_pull.active)
 		return;
 	const maxon::Bool landed = _pull.target.IsValid();
-	const maxon::Vector2d end = landed ? GetSocketPoint(_graph.nodes[_pull.target.node], _layouts[_pull.target.node], _pull.target.row) : _pull.end;
-	for (const RowRef& from : _pull.from)
+	auto place = [this](const RowRef& row) { return GetSocketPoint(_graph.nodes[row.node], _layouts[row.node], row.row); };
+	const maxon::Vector2d end = landed ? place(_pull.target) : _pull.end;
+	const maxon::Float thick = maxon::Max(WIRE_WIDTH * _zoom, 1.5);
+	const maxon::Bool forward = _graph.GetRow(_pull.from[0]).side == ROWSIDE::OUTPUT;
+	auto draw = [&](const RowRef& from, const maxon::Vector2d& to, maxon::Bool made)
 	{
-		const PanelRow& row = _graph.GetRow(from);
-		const maxon::Vector2d start = GetSocketPoint(_graph.nodes[from.node], _layouts[from.node], from.row);
-		const maxon::Vector color = Mix(SocketColor(row.socket), WHITE, landed ? 0.4 : 0.12);
-		PaintWire(row.side == ROWSIDE::OUTPUT ? WireCurve(start, end) : WireCurve(end, start), color, maxon::Max(WIRE_WIDTH * _zoom, 1.5));
+		const maxon::Vector color = Mix(SocketColor(_graph.GetRow(from).socket), WHITE, made ? 0.4 : 0.12);
+		PaintWire(forward ? WireCurve(place(from), to) : WireCurve(to, place(from)), color, thick);
+	};
+	// From each value to the first node it runs through, from node to node, and on to the mouse.
+	const maxon::Int links = _pull.links.GetCount();
+	for (const RowRef& from : _pull.from)
+		draw(from, links ? place(_pull.links[0].in) : end, landed || links);
+	for (maxon::Int i = 0; i < links; ++i)
+	{
+		const maxon::Bool last = i + 1 == links;
+		const RowRef out = FindLinkOut(_pull.links[i], last ? _pull.target : _pull.links[i + 1].in);
+		if (out.IsValid() && (!last || _pull.away))
+			draw(out, last ? end : place(_pull.links[i + 1].in), !last || landed);
 	}
-	if (!landed)
+	if (landed)
+		PaintTargetName(_pull.target);
+}
+
+void GraphCanvas::PaintDrop()
+{
+	if (_drop.input.IsValid())
+		PaintTargetName(_drop.input);
+	if (_drop.node == NOTOK)
 		return;
-	// The target's name beside it, at one size whatever the zoom, kept inside the window.
-	const PanelRow& target = _graph.GetRow(_pull.target);
+	const PanelNode& node = _graph.nodes[_drop.node];
+	const WidgetRect box = ToPixels(GetNodeRect(node, _layouts[_drop.node]));
+	Outline(box, LINE_TARGET, 3);
+	const WidgetRect said = { box.x1, (box.y1 + box.y2) / 2 - 13, box.x2, (box.y1 + box.y2) / 2 + 13 };
+	FillPixels(said, Gray(20.0));
+	Write(said, "Replace the picture"_s, 14.0, TEXTCOLOR::TITLE, DRAWTEXT_HALIGN_CENTER);
+}
+
+// At one size whatever the zoom, kept inside the window.
+void GraphCanvas::PaintTargetName(const RowRef& row)
+{
+	const maxon::Vector2d end = GetSocketPoint(_graph.nodes[row.node], _layouts[row.node], row.row);
+	const PanelRow& target = _graph.GetRow(row);
 	const CachedText name = _texts.Get(target.label, 14, TEXTCOLOR::TITLE);
 	const cinema::Int32 width = name.width + 16;
 	const cinema::Int32 height = name.height + 8;
@@ -534,9 +724,9 @@ void GraphCanvas::PaintMinimap()
 	for (maxon::Int i = 0; i < _graph.nodes.GetCount(); ++i)
 	{
 		UnitRect rect = GetNodeRect(_graph.nodes[i], _layouts[i]);
-		if (_moving && IsSelected(i))
-			rect = { rect.x1 + _moveX, rect.y1 + _moveY, rect.x2 + _moveX, rect.y2 + _moveY };
-		FillPixels(place(rect), IsSelected(i) ? SELECTED : Mix(TagColor(_graph.nodes[i].tag), Gray(60.0), 0.45));
+		if (IsDragged(i))
+			rect = { rect.x1 + _move.x, rect.y1 + _move.y, rect.x2 + _move.x, rect.y2 + _move.y };
+		FillPixels(place(rect), IsSelected(i) ? Mix(TagColor(_graph.nodes[i].tag), WHITE, 0.35) : Mix(TagColor(_graph.nodes[i].tag), Gray(60.0), 0.45));
 	}
 	Outline(place({ FromX(0.0), FromY(0.0), FromX(maxon::Float(GetWidth())), FromY(maxon::Float(GetHeight())) }), Gray(150.0), 1);
 	Outline(map, Gray(60.0), 1);
@@ -548,8 +738,30 @@ void GraphCanvas::PaintHeader()
 	if (_preview)
 		DrawBitmap(_preview, 10, 13, 22, 22, 0, 0, _preview->GetBw(), _preview->GetBh(), cinema::BMP_NORMALSCALED | cinema::BMP_ALLOWALPHA | cinema::BMP_TRANSPARENTALPHA);
 	DrawSetPen(Gray(200.0));
-	DrawEllipseLine(middle, maxon::Vector2d(11.0, 11.0), 1.5);
-	Write({ 42, 10, GetWidth(), 38 }, _graph.name, 17.0, TEXTCOLOR::NORMAL, DRAWTEXT_HALIGN_LEFT);
+	DrawEllipseLine(middle, maxon::Vector2d(11.0, 11.0), RING_WIDTH);
+	// The material and the open folders; inside a folder a click on one goes there.
+	for (maxon::Int i = 0; i <= _graph.folders.GetCount(); ++i)
+	{
+		const WidgetRect box = GetCrumb(i);
+		const maxon::Bool under = _hover.part == PART::HEADER && _hover.section == i;
+		if (under)
+			FillRounded(box, Gray(58.0), 4.0);
+		Write({ box.x1 + CRUMB_SPACE, box.y1, GetWidth(), box.y2 }, i ? _graph.folders[i - 1] : _graph.name, CRUMB_TEXT, under ? TEXTCOLOR::TITLE : TEXTCOLOR::NORMAL, DRAWTEXT_HALIGN_LEFT);
+		if (i < _graph.folders.GetCount())
+			Write({ box.x2, box.y1, box.x2 + CRUMB_GAP, box.y2 }, ">"_s, CRUMB_TEXT, TEXTCOLOR::DIM, DRAWTEXT_HALIGN_CENTER);
+	}
+}
+
+WidgetRect GraphCanvas::GetCrumb(maxon::Int index) const
+{
+	cinema::Int32 x = 42 - CRUMB_SPACE;
+	for (maxon::Int i = 0; ; ++i)
+	{
+		const cinema::Int32 width = _texts.Get(i ? _graph.folders[i - 1] : _graph.name, cinema::Int32(CRUMB_TEXT), TEXTCOLOR::NORMAL).width + 2 * CRUMB_SPACE;
+		if (i == index)
+			return { x, 10, x + width, 38 };
+		x += width + CRUMB_GAP;
+	}
 }
 
 void GraphCanvas::DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, cinema::Int32 y2, const cinema::BaseContainer& msg)
@@ -558,6 +770,7 @@ void GraphCanvas::DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, 
 	const maxon::Int pictures = _statistics.pictures + 1;
 	_statistics = PaintStatistics();
 	_statistics.pictures = pictures;
+	const maxon::Int texts = _texts.GetCount();
 	OffScreenOn();
 	if (_frameNext && GetWidth() > 1 && GetHeight() > 1 && _graph.nodes.IsPopulated())
 	{
@@ -582,15 +795,15 @@ void GraphCanvas::DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, 
 			if (IsSelected(i) != (pass == 1))
 				continue;
 			UnitRect rect = GetNodeRect(_graph.nodes[i], _layouts[i]);
-			const maxon::Bool moved = _moving && pass == 1;
+			const maxon::Bool moved = pass == 1 && IsDragged(i);
 			if (moved)
-				rect = { rect.x1 + _moveX, rect.y1 + _moveY, rect.x2 + _moveX, rect.y2 + _moveY };
+				rect = { rect.x1 + _move.x, rect.y1 + _move.y, rect.x2 + _move.x, rect.y2 + _move.y };
 			rect.y1 -= NODE_TITLE;
 			if (_options.cull && !rect.Touches(view))
 				continue;
 			// A node in a drag is drawn where it is, with the view moved for it.
-			_panX = panX + (moved ? _moveX * _zoom : 0.0);
-			_panY = panY + (moved ? _moveY * _zoom : 0.0);
+			_panX = panX + (moved ? _move.x * _zoom : 0.0);
+			_panY = panY + (moved ? _move.y * _zoom : 0.0);
 			PaintNode(i);
 			_panX = panX;
 			_panY = panY;
@@ -598,16 +811,21 @@ void GraphCanvas::DrawMsg(cinema::Int32 x1, cinema::Int32 y1, cinema::Int32 x2, 
 	}
 	if (!_dragging)
 	{
-		for (const maxon::Int node : _selected)
-			PaintButtons(node);
-		if (_hover.part != PART::BOARD && _hover.part != PART::WIRE && _hover.at.node != NOTOK && !IsSelected(_hover.at.node))
-			PaintButtons(_hover.at.node);
+		for (maxon::Int node = 0; node < _graph.nodes.GetCount(); ++node)
+		{
+			if (HasButtons(node))
+				PaintButtons(node);
+		}
 	}
+	PaintLine();
+	PaintGhosts();
 	PaintPull();
+	PaintDrop();
 	if (_banding)
 		Outline(ToPixels(_band), Gray(200.0), 1);
 	PaintHeader();
 	PaintMinimap();
+	_statistics.texts = _texts.GetCount() - texts;
 	_statistics.milliseconds = (maxon::TimeValue::GetTime() - started).GetMilliseconds();
 }
 

@@ -21,8 +21,9 @@ enum
 	CYCLESCAMERA_GROUP_PANORAMA = 2003,        // a group inside the Lens tab
 	CYCLESCAMERA_GROUP_IMAGER = 2004,
 	CYCLESCAMERA_GROUP_IMAGER_BUTTONS = 2005,  // the row of buttons below the list
-	CYCLESCAMERA_GROUP_COLOR = 2006,           // (0.3.0) between the Lens and the Imager tab
+	CYCLESCAMERA_GROUP_COLOR = 2006,           // (0.3.0) between the Depth of Field and the Imager tab
 	CYCLESCAMERA_GROUP_CUSTOM = 2007,          // (0.5.0) a group inside the Lens tab: the custom lens's script
+	CYCLESCAMERA_GROUP_OVERRIDE = 2008,        // (0.5.0) a group inside the Lens tab: what the camera supplies unless overridden
 
 	// Depth of field (Blender's camera, Depth of Field panel)
 	// Checked: on, with this tab's values, whatever the render settings say. Unchecked (the
@@ -36,6 +37,7 @@ enum
 	CYCLESCAMERA_DOF_ROTATION = 1005,          // radians
 	CYCLESCAMERA_DOF_RATIO = 1006,             // anamorphic bokeh
 	CYCLESCAMERA_DOF_TAKE_FOCUS = 1007,        // button (0.3.0): the camera's own focus distance into 1002
+	CYCLESCAMERA_DOF_PICK_FOCUS = 1008,        // button (0.5.0): the next click in a view puts the distance to the surface there into 1002
 
 	// Lens (Blender's camera, Lens panel)
 	CYCLESCAMERA_LENS_TYPE = 1100,
@@ -79,6 +81,27 @@ enum
 	CYCLESCAMERA_LENS_CUSTOM_FILE = 1120,      // an .osl file (Blender compiles it and writes the .oso beside it) or an .oso file
 	CYCLESCAMERA_LENS_CUSTOM_CODE = 1121,      // text: the script
 	CYCLESCAMERA_LENS_CUSTOM_PARAMETERS = 1122, // text: the parameters' values
+	// What the Cinema 4D camera supplies to every lens type (0.5.0): with the switch off (the default, and a tag saved before)
+	// from the camera, on from the values below, which are Blender's own settings of a camera. A type shows those Blender reads
+	// for it, "As the Camera's Projection" those of the projection the camera has; a parallel one takes its width from
+	// CYCLESCAMERA_LENS_ORTHO_SCALE then.
+	CYCLESCAMERA_LENS_OVERRIDE = 1123,
+	CYCLESCAMERA_LENS_TAKE_CAMERA = 1124,      // button: the camera's values into the ones below
+	CYCLESCAMERA_LENS_UNIT = 1125,             // which of the two below counts
+		CYCLESCAMERA_LENS_UNIT_MILLIMETERS = 0,
+		CYCLESCAMERA_LENS_UNIT_FOV = 1,
+	CYCLESCAMERA_LENS_FOCAL_LENGTH = 1126,     // millimetres
+	CYCLESCAMERA_LENS_FIELD_OF_VIEW = 1127,    // radians, across the side Sensor Fit names
+	CYCLESCAMERA_LENS_SENSOR_FIT = 1128,       // the side of the picture the sensor's size, the orthographic scale and a shift of 1 span
+		CYCLESCAMERA_SENSOR_FIT_AUTO = 0,        // the longer one, with the sensor's width
+		CYCLESCAMERA_SENSOR_FIT_HORIZONTAL = 1,
+		CYCLESCAMERA_SENSOR_FIT_VERTICAL = 2,    // with the sensor's height
+	CYCLESCAMERA_LENS_SENSOR_WIDTH = 1129,     // millimetres
+	CYCLESCAMERA_LENS_SENSOR_HEIGHT = 1130,
+	CYCLESCAMERA_LENS_SHIFT_X = 1131,          // positive moves the view right: the picture's contents go left
+	CYCLESCAMERA_LENS_SHIFT_Y = 1132,          // positive moves the view up
+	CYCLESCAMERA_LENS_CLIP_START = 1133,       // document units; 0 with a parallel lens: nothing is clipped, not even behind the camera
+	CYCLESCAMERA_LENS_CLIP_END = 1134,
 
 	// The Color tab (0.3.0; the four after Exposure as in the Imager of
 	// OctaneRender's camera tag): the camera's base colour correction, applied to the scene-linear

@@ -253,6 +253,9 @@ public:
 	/// While locked the render keeps the camera it has, whatever happens to it in Cinema 4D.
 	void SetCameraLock(maxon::Bool locked);
 	maxon::Bool IsCameraLocked() const { return _cameraLocked; }
+	/// The camera the picture is rendered through now: the locked one's values, else those of the camera the IPR follows
+	/// in @p doc (0.5.0, for a click in the picture). Main thread. False when there is none.
+	maxon::Bool GetShownCamera(cinema::BaseDocument* doc, CameraValues& camera) const;
 
 	/// The passes of the engine in use, and the one shown.
 	maxon::Block<const IprPass> GetPasses() const;

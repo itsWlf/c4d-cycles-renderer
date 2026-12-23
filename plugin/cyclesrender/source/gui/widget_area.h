@@ -24,6 +24,21 @@ namespace cyclesrender
 
 class WidgetArea;
 
+/// Notices during a drag that the button was let go although Cinema 4D goes on saying that it is held (WidgetArea::DragWithKeys).
+class ReleaseWatch
+{
+public:
+	explicit ReleaseWatch(cinema::Int32 channel);
+	/// To be asked at every turn of the loop. @p moved: the mouse has moved since the last one.
+	/// @return  True: the button is up and the drag is over.
+	maxon::Bool IsReleased(maxon::Bool moved);
+
+private:
+	cinema::Int32 _channel;
+	maxon::Bool _held = false;			///< the system has said that the button is down since the drag began
+	maxon::Float64 _since = 0.0;		///< when it was down last, or while it never was, when the mouse moved last
+};
+
 /// A rectangle in an area's pixels. The right and bottom edges are exclusive.
 struct WidgetRect
 {
@@ -54,7 +69,51 @@ struct DragStep
 	cinema::Int32 x = 0;						///< the mouse in the area's pixels
 	cinema::Int32 y = 0;						///< the mouse in the area's pixels
 	cinema::Int32 qualifier = 0;		///< the modifier keys held now: QSHIFT, QCTRL, QALT
-	maxon::Bool moved = false;			///< the mouse moved; false: only the keys changed
+	maxon::Bool moved = false;			///< the mouse moved; false: only the keys changed, or time passed (its parameter tick)
+};
+
+//----------------------------------------------------------------------------------------
+/// How far a content higher than its view is scrolled, in pixels, and where the thumb of its scrollbar lies. Numbers
+/// only: WidgetArea draws the bar (DrawScrollbar), follows the mouse on it (PressScrollbar) and moves the content
+/// smoothly to where it is headed (ScrollSmoothly).
+//----------------------------------------------------------------------------------------
+class ScrollState
+{
+public:
+	/// The heights of the content and of the part of it that shows. Keeps the scrolling within them.
+	void SetExtent(cinema::Int32 content, cinema::Int32 view);
+
+	/// Whether the content is higher than its view: a scrollbar is wanted.
+	maxon::Bool IsNeeded() const { return _content > _view; }
+
+	/// The pixel of the content at the view's top.
+	cinema::Int32 GetOffset() const { return cinema::Int32(_position + 0.5); }
+
+	/// Goes to @p offset at once, ending a movement.
+	void Jump(maxon::Float offset);
+
+	/// Heads for a place @p pixels further than where it is headed now. False when that is the end already.
+	maxon::Bool Head(maxon::Float pixels);
+
+	/// Moves so far, at once, that the content from @p top to @p bottom is seen.
+	void Show(cinema::Int32 top, cinema::Int32 bottom);
+
+	/// One step of the movement: a share of what is left. False when it has arrived.
+	maxon::Bool Step();
+
+	/// The thumb in the bar @p bar: as long as the seen share of the content, but never too short to be taken.
+	WidgetRect GetThumb(const WidgetRect& bar) const;
+
+	/// The offset that puts the thumb's top at the height @p top of @p bar.
+	maxon::Float GetOffsetForThumb(const WidgetRect& bar, cinema::Int32 top) const;
+
+private:
+	maxon::Float GetEnd() const { return maxon::Float(maxon::Max(_content - _view, cinema::Int32(0))); }
+
+	cinema::Int32 _content = 0;
+	cinema::Int32 _view = 0;
+	maxon::Float _position = 0.0;		///< now
+	maxon::Float _target = 0.0;			///< where it is headed; the same at rest
 };
 
 //----------------------------------------------------------------------------------------
@@ -115,7 +174,16 @@ public:
 	/// Forgets the command: a new value has arrived.
 	void ClearCommand() { _command = maxon::String(); }
 
+	/// Moves what ScrollSmoothly() was asked to. (A class that has a timer of its own calls this one's too.)
+	virtual void Timer(const cinema::BaseContainer& msg) override;
+
+	/// Asks GetCursor() for the pointer over the area.
+	virtual cinema::Int32 Message(const cinema::BaseContainer& msg, cinema::BaseContainer& result) override;
+
 protected:
+	/// The pointer to show at (@p x, @p y) of the area: a MOUSE_... number; NOTOK, the default, for the usual one.
+	virtual cinema::Int32 GetCursor(cinema::Int32 x, cinema::Int32 y) const { return NOTOK; }
+
 	/// Sends a command to the parameter's owner. @p inDrag: one step of a drag that goes on; the last step
 	/// is sent once more with false, which ends the undo step.
 	/// @return  False when the area was freed by it: return at once and touch no member.
@@ -136,7 +204,10 @@ protected:
 	/// As Drag(), for a drag that means something else with Shift, Ctrl or Alt: calls @p step(const DragStep&) for every
 	/// move, and also while the mouse rests when a modifier key was pressed or let go.
 	/// @param[in] qualifier  The keys at the press (BFM_INPUT_QUALIFIER of its message).
-	template <typename STEP> DRAGEND DragWithKeys(cinema::Int32 channel, cinema::Int32 x, cinema::Int32 y, cinema::Int32 qualifier, STEP&& step)
+	/// @param[in] tick  Milliseconds; above 0, @p step is also called this often while the mouse rests (DragStep::moved
+	///                  false): for a list that scrolls while the mouse is held at its edge.
+	template <typename STEP> DRAGEND DragWithKeys(cinema::Int32 channel, cinema::Int32 x, cinema::Int32 y, cinema::Int32 qualifier, STEP&& step,
+		cinema::Int32 tick = 0)
 	{
 		AreaGuard guard(*this);
 		maxon::Float moveX = 0.0;
@@ -144,9 +215,13 @@ protected:
 		maxon::Float mouseX = maxon::Float(x);
 		maxon::Float mouseY = maxon::Float(y);
 		DragStep at;
+		at.x = x;
+		at.y = y;
 		at.qualifier = qualifier;
+		cinema::Int32 lastStep = cinema::GeGetTimer();
 		cinema::BaseContainer channels;
 		cinema::MOUSEDRAGRESULT result = cinema::MOUSEDRAGRESULT::CONTINUE;
+		ReleaseWatch release(channel);
 		// NOMOVE: MouseDrag() comes back also while the mouse rests, or a key pressed then would not be seen.
 		MouseDragStart(channel, mouseX, mouseY, cinema::MOUSEDRAGFLAGS::DONTHIDEMOUSE | cinema::MOUSEDRAGFLAGS::NOMOVE);
 		while ((result = MouseDrag(&moveX, &moveY, &channels)) == cinema::MOUSEDRAGRESULT::CONTINUE)
@@ -154,9 +229,15 @@ protected:
 			if (!guard.IsAlive())
 				return DRAGEND::GONE;
 			at.moved = moveX != 0.0 || moveY != 0.0;
+			if (release.IsReleased(at.moved))
+				break;
 			const cinema::Int32 keys = GetDragKeys(channel, channels, at.moved);
-			if (!at.moved && keys == at.qualifier)
+			const maxon::Bool due = tick > 0 && cinema::GeGetTimer() - lastStep >= tick;
+			if (!at.moved && keys == at.qualifier && !due)
 			{
+				DragRests();
+				if (!guard.IsAlive())
+					return DRAGEND::GONE;
 				// Without a pause the loop would keep one core busy while the mouse rests.
 				cinema::GeSleep(1);
 				continue;
@@ -168,6 +249,7 @@ protected:
 			at.x = cinema::Int32(mouseX);
 			at.y = cinema::Int32(mouseY);
 			at.qualifier = keys;
+			lastStep = cinema::GeGetTimer();
 			step(at);
 			if (!guard.IsAlive())
 				return DRAGEND::GONE;
@@ -177,6 +259,9 @@ protected:
 		const maxon::Bool escaped = MouseDragEnd() == cinema::MOUSEDRAGRESULT::ESCAPE || result == cinema::MOUSEDRAGRESULT::ESCAPE;
 		return escaped ? DRAGEND::CANCELLED : DRAGEND::DROPPED;
 	}
+
+	/// Called again and again during a drag while the mouse rests.
+	virtual void DragRests() { }
 
 	/// Opens a context menu at the mouse. Entries have ids from FIRST_POPUP_ID on; "&d&" at the end of a
 	/// name greys it out, "&c&" checks it. The area may be gone afterwards (AreaGuard).
@@ -212,6 +297,56 @@ protected:
 	/// The value, 0 to 1, a slider drawn in @p rect has with the mouse at @p x.
 	static maxon::Float GetSliderValue(const WidgetRect& rect, cinema::Int32 x);
 
+	/// From here on only what lies inside @p rect is drawn, until EndClip(): for rows cut at a list's edge.
+	void BeginClip(const WidgetRect& rect);
+	/// The whole area is drawn to again.
+	void EndClip();
+
+	/// Width of a scrollbar and height of a grip bar, in pixels.
+	static constexpr cinema::Int32 SCROLLBAR_WIDTH = 11;
+	static constexpr cinema::Int32 GRIP_HEIGHT = 9;
+
+	/// Draws the scrollbar of @p scroll into @p bar.
+	void DrawScrollbar(const WidgetRect& bar, const ScrollState& scroll);
+
+	/// A press at (@p x, @p y) of the scrollbar @p bar: on the thumb it is dragged, above or below it the content moves
+	/// smoothly by nearly a view, @p page pixels.
+	/// @return  False when the area was freed meanwhile: return at once and touch no member.
+	maxon::Bool PressScrollbar(const WidgetRect& bar, ScrollState& scroll, cinema::Int32 page, cinema::Int32 x, cinema::Int32 y);
+
+	/// The wheel over a content of rows: heads for a place some pixels further, smoothly.
+	/// @return  Whether the wheel was used: false with all of the content in view, when it is the page's.
+	maxon::Bool ScrollByWheel(const cinema::BaseContainer& msg, ScrollState& scroll);
+
+	/// Moves @p scroll in small steps to where it is headed, with a timer of the area's. @p scroll is a member of the area.
+	void ScrollSmoothly(ScrollState& scroll);
+
+	/// Draws the bar at an area's lower edge by which it is dragged higher or lower.
+	void DrawGrip(const WidgetRect& grip);
+
+	/// A press at (@p x, @p y) of the grip bar: calls @p resize(height), a height for the area between @p minimum and
+	/// @p maximum, for every move; @p resize keeps it and calls LayoutChanged(). Escape gives the height from before.
+	/// @return  False when the area was freed meanwhile.
+	template <typename RESIZE> maxon::Bool DragGrip(cinema::Int32 x, cinema::Int32 y, cinema::Int32 minimum, cinema::Int32 maximum, RESIZE&& resize)
+	{
+		AreaGuard guard(*this);
+		const cinema::Int32 before = GetHeight();
+		cinema::Int32 height = before;
+		const DRAGEND end = Drag(cinema::BFM_INPUT_MOUSELEFT, x, y, [&](cinema::Int32, cinema::Int32 mouseY)
+			{
+				const cinema::Int32 wanted = maxon::ClampValue(before + mouseY - y, minimum, maximum);
+				if (wanted == height)
+					return;
+				height = wanted;
+				resize(height);
+			});
+		if (end == DRAGEND::GONE)
+			return false;
+		if (end == DRAGEND::CANCELLED && height != before)
+			resize(before);
+		return guard.IsAlive();
+	}
+
 private:
 	friend class AreaGuard;
 
@@ -220,6 +355,7 @@ private:
 	cinema::Int32 GetDragKeys(cinema::Int32 channel, const cinema::BaseContainer& channels, maxon::Bool moved) const;
 
 	AreaGuard* _guard = nullptr;	///< the innermost guard watching this area
+	ScrollState* _moving = nullptr;	///< what ScrollSmoothly() moves; nullptr at rest
 	maxon::String _command;				///< GetCommand()
 };
 

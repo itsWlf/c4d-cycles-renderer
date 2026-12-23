@@ -526,6 +526,21 @@ void IprController::SetCameraLock(maxon::Bool locked)
 	}
 }
 
+maxon::Bool IprController::GetShownCamera(cinema::BaseDocument* doc, CameraValues& camera) const
+{
+	const IprLocked held(_lock);
+	if (UsesLockedCamera())
+	{
+		camera = _lockedCamera;
+		return true;
+	}
+	const cinema::BaseObject* const object = ResolveCamera(doc);
+	if (!object)
+		return false;
+	camera = CameraValues::Read(object, _exportSettings.cycles4dTags);
+	return true;
+}
+
 cinema::BaseObject* IprController::ResolveCamera(cinema::BaseDocument* doc) const
 {
 	cinema::BaseDraw* view = nullptr;

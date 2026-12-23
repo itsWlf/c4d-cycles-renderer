@@ -345,8 +345,122 @@ static maxon::Result<NodeOutput> BuildLensVignetting(ImagerBuildContext& context
 // its first step down by 1 / (1 + its brightness), which then stays within 1 % of 1 up to a brightness of 100 (measured: a disc
 // of 20 at a radius of 8 pixels bloomed 2.1 times as much against a spot of 50 at 2 pixels as Octane's does, without it).
 // The two factors are there off too (1), so that the switch is a value and never another tree.
+//
+// Size of a bloom: Blender halves the picture int(log2(shorter side x Size)) times, so its bloom only changes where Size passes a
+// power of two of the picture (at 1080 lines nothing changes from 0.48 to 0.94). Two Glare nodes at the halves on either side of
+// Size, mixed by where it lies between them, make it even: nothing at 1, 0.5, 0.25 ... is another picture than Blender's.
+//
+// Size of streaks and of a simple star, for which Blender has no input: how long their rays are, 0.5 as Iterations and Fade give
+// them, with Blender's one node (so a layer saved before renders as it did). GetStreakPasses() and GetStarPasses() say how.
+//
+// Smoothness: Blender's knee reaches Smoothness x Threshold to either side of the threshold, and the light it lets through grows
+// with its square, so most of the slider does next to nothing. Above SMOOTHNESS_KEPT, the default, the knee is widened so that
+// equal steps of the slider let equal amounts of light through; up to there, and at 1, it is Blender's.
 //----------------------------------------------------------------------------------------
 static const maxon::Float64 LINEAR_SCALE = 1e-4;
+static const maxon::Float64 SMOOTHNESS_KEPT = 0.1;
+// Halvings of Size below which a bloom has no reach at any picture size.
+static const maxon::Float64 SIZE_HALVINGS = 16.0;
+
+static maxon::Float64 KneeOfSmoothness(maxon::Float64 smoothness)
+{
+	const maxon::Float64 value = maxon::Clamp01(smoothness);
+	const maxon::Float64 kept = SMOOTHNESS_KEPT * SMOOTHNESS_KEPT;
+	return value <= SMOOTHNESS_KEPT ? value : maxon::Sqrt(kept + (1.0 - kept) * (value - SMOOTHNESS_KEPT) / (1.0 - SMOOTHNESS_KEPT));
+}
+
+// What one Glare node of the two a Size can take is given.
+struct GlarePass
+{
+	maxon::Float64 size = 0.5;
+	maxon::Float64 fade = 0.9;
+	maxon::Int32 iterations = 3;
+	maxon::String quality;
+	maxon::Float64 gain = 1.0;	///< times what the node adds
+};
+
+// The two nodes and how much of the second one: none at 0, which then is not made.
+struct GlarePasses
+{
+	GlarePass first;
+	GlarePass second;
+	maxon::Float64 share = 0.0;
+};
+
+// The Glare node's own limits (get_number_of_iterations(), get_fade() of node_composite_glare.cc, 5.0 to 5.3).
+static const maxon::Int32 GLARE_ITERATIONS_LEAST = 2;
+static const maxon::Int32 GLARE_ITERATIONS_MOST = 5;
+static const maxon::Float64 GLARE_FADE_LEAST = 0.75;
+
+// A streak's light falls by Fade from pixel to pixel and ends after 4^Iterations pixels (the filter of node_composite_glare.cc,
+// measured). A length k times as long is therefore Fade^(1 / k) and one iteration more for k = 4: at Size 1 both, at Size 0 one
+// iteration less and Fade^4, no lower than Blender takes; between, k goes by equal ratios for equal steps of Size, and the end of
+// the streak by a mix of the two iterations. Blender weakens a streak by its iterations, 1 / (2^i (6 - i)): the gain of the second
+// node takes that back, so that Size changes the length and not the brightness beside the light.
+static GlarePasses GetStreakPasses(const GlarePass& given, maxon::Float64 size)
+{
+	GlarePasses passes;
+	passes.first = given;
+	const maxon::Float64 way = 2.0 * size - 1.0;
+	if (way == 0.0)
+		return passes;
+	maxon::Float64 longest = 4.0;
+	if (way < 0.0 && given.fade < 1.0)
+		longest = maxon::ClampValue(maxon::Ln(GLARE_FADE_LEAST) / maxon::Ln(given.fade), 1.0, 4.0);
+	passes.first.fade = maxon::Pow(given.fade, 1.0 / maxon::Pow(longest, way));
+	passes.second = passes.first;
+	passes.second.iterations += way > 0.0 ? 1 : -1;
+	if (passes.second.iterations < GLARE_ITERATIONS_LEAST || passes.second.iterations > GLARE_ITERATIONS_MOST)
+		return passes;
+	const auto weakened = [](maxon::Int32 iterations) { return maxon::Pow(2.0, maxon::Float64(iterations)) * maxon::Float64(6 - iterations); };
+	passes.second.gain = weakened(passes.second.iterations) / weakened(given.iterations);
+	passes.share = maxon::Abs(way);
+	return passes;
+}
+
+// A simple star's rays hardly follow Fade; they grow with the iterations (measured: to 9, 16, 24 and 33 pixels at 2 to 5), and
+// beyond 5 by calculating it on a picture of half the size (to twice that). Size goes along that row of stars from the one
+// Iterations gives, up to its end at 1 and down to 2 iterations at 0, mixed between two neighbours.
+static const maxon::Float64 STAR_SHARE_RATE = 4.0;
+
+static GlarePasses GetStarPasses(const GlarePass& given, maxon::Float64 size)
+{
+	GlarePasses passes;
+	passes.first = given;
+	const maxon::Float64 way = 2.0 * size - 1.0;
+	const maxon::Int32 up = GLARE_ITERATIONS_MOST - given.iterations + 1;
+	const maxon::Int32 down = given.iterations - GLARE_ITERATIONS_LEAST;
+	const auto along = [&given](maxon::Int32 steps)
+	{
+		GlarePass pass = given;
+		pass.iterations = maxon::Min(given.iterations + steps, GLARE_ITERATIONS_MOST);
+		if (given.iterations + steps > GLARE_ITERATIONS_MOST)
+			pass.quality = "Medium"_s;
+		return pass;
+	};
+	const maxon::Float64 place = way > 0.0 ? way * up : way * down;
+	const maxon::Float64 whole = maxon::Floor(place);
+	passes.first = along(maxon::Int32(whole));
+	// The longer star shows at its full length with a small share already: its share grows by equal ratios.
+	passes.share = (maxon::Exp(STAR_SHARE_RATE * (place - whole)) - 1.0) / (maxon::Exp(STAR_SHARE_RATE) - 1.0);
+	if (passes.share > 0.0)
+		passes.second = along(maxon::Int32(whole) + 1);
+	return passes;
+}
+
+// Bloom: see "Size of a bloom" above.
+static GlarePasses GetBloomPasses(const GlarePass& given, maxon::Float64 size)
+{
+	GlarePasses passes;
+	const maxon::Float64 halvings = size > 0.0 ? maxon::Min(-maxon::Log2(size), SIZE_HALVINGS) : SIZE_HALVINGS;
+	const maxon::Float64 whole = maxon::Floor(halvings);
+	passes.first = given;
+	passes.first.size = maxon::Pow(2.0, -whole);
+	passes.second = given;
+	passes.second.size = maxon::Pow(2.0, -whole - 1.0);
+	passes.share = halvings - whole;
+	return passes;
+}
 
 static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
 	const NodeOutput& picture)
@@ -355,25 +469,57 @@ static maxon::Result<NodeOutput> BuildLensGlare(ImagerBuildContext& context, con
 	NodeGraph& graph = context.graph;
 	const maxon::Float64 scale = Number(effect, values, "Linear", 0.0) != 0.0 ? LINEAR_SCALE : 1.0;
 	const maxon::Int down = MixColours(graph, "MULTIPLY", picture, NodeOutput(), cinema::Vector(scale), 1.0) iferr_return;
-	const maxon::Int glare = graph.Add("CompositorNodeGlare") iferr_return;
-	graph.SetInputJson(glare, "Type", JsonQuoted(Option(effect, values, "Type", "Bloom"_s)));
-	// (A setting an effect does not have is at its fallback here: Lens Glare has no Quality and calculates at High, Lens Bloom no Type.)
-	graph.SetInputJson(glare, "Quality", JsonQuoted(Option(effect, values, "Quality", "High"_s)));
-	graph.SetInput(glare, "Highlights Threshold", maxon::Max(Number(effect, values, "Threshold", 1.0), 0.0) * scale);
-	graph.SetInput(glare, "Highlights Smoothness", maxon::Clamp01(Number(effect, values, "Smoothness", 0.1)));
-	graph.SetInput(glare, "Strength", 1.0);
-	graph.SetInput(glare, "Size", maxon::Clamp01(Number(effect, values, "Size", 0.5)));
-	graph.SetInput(glare, "Saturation", maxon::Clamp01(Number(effect, values, "Saturation", 1.0)));
-	graph.SetInput(glare, "Tint", context.colors.Input(Colour(effect, values, "Tint", cinema::Vector(1.0))));
-	// (Held to the ranges of tags/imager_effects_table.h, the node's own: Redshift's count and a value set by a script come as they are.)
-	graph.SetInputJson(glare, "Streaks", maxon::String::IntToString(maxon::Int64(maxon::ClampValue(Number(effect, values, "Streaks", 4.0), 1.0, 16.0))));
-	graph.SetInput(glare, "Streaks Angle", Number(effect, values, "Streaks Angle", 0.0));
-	graph.SetInputJson(glare, "Iterations", maxon::String::IntToString(maxon::Int64(maxon::ClampValue(Number(effect, values, "Iterations", 3.0), 2.0, 5.0))));
-	graph.SetInput(glare, "Fade", maxon::ClampValue(Number(effect, values, "Fade", 0.9), 0.75, 1.0));
-	graph.SetInput(glare, "Color Modulation", maxon::Clamp01(Number(effect, values, "Color Modulation", 0.25)));
-	graph.SetInputJson(glare, "Diagonal Star", Number(effect, values, "Diagonal", 1.0) != 0.0 ? "true"_s : "false"_s);
-	graph.Link({ down, "Result_Color"_s }, glare, "Image") iferr_return;
-	const maxon::Int up = MixColours(graph, "MULTIPLY", { glare, "Image"_s }, NodeOutput(), cinema::Vector(1.0 / scale), 1.0) iferr_return;
+	const maxon::String type = Option(effect, values, "Type", "Bloom"_s);
+	auto addGlare = [&](const GlarePass& pass) -> maxon::Result<NodeOutput>
+	{
+		iferr_scope;
+		const maxon::Int glare = graph.Add("CompositorNodeGlare") iferr_return;
+		graph.SetInputJson(glare, "Type", JsonQuoted(type));
+		// (A setting an effect does not have is at its fallback here: Lens Glare has no Quality and calculates at High, Lens Bloom no Type.)
+		graph.SetInputJson(glare, "Quality", JsonQuoted(pass.quality));
+		graph.SetInput(glare, "Highlights Threshold", maxon::Max(Number(effect, values, "Threshold", 1.0), 0.0) * scale);
+		graph.SetInput(glare, "Highlights Smoothness", KneeOfSmoothness(Number(effect, values, "Smoothness", 0.1)));
+		graph.SetInput(glare, "Strength", 1.0);
+		graph.SetInput(glare, "Size", pass.size);
+		graph.SetInput(glare, "Saturation", maxon::Clamp01(Number(effect, values, "Saturation", 1.0)));
+		graph.SetInput(glare, "Tint", context.colors.Input(Colour(effect, values, "Tint", cinema::Vector(1.0))));
+		// (Held to the ranges of tags/imager_effects_table.h, the node's own: Redshift's count and a value set by a script come as they are.)
+		graph.SetInputJson(glare, "Streaks", maxon::String::IntToString(maxon::Int64(maxon::ClampValue(Number(effect, values, "Streaks", 4.0), 1.0, 16.0))));
+		graph.SetInput(glare, "Streaks Angle", Number(effect, values, "Streaks Angle", 0.0));
+		graph.SetInputJson(glare, "Iterations", maxon::String::IntToString(maxon::Int64(pass.iterations)));
+		graph.SetInput(glare, "Fade", pass.fade);
+		graph.SetInput(glare, "Color Modulation", maxon::Clamp01(Number(effect, values, "Color Modulation", 0.25)));
+		graph.SetInputJson(glare, "Diagonal Star", Number(effect, values, "Diagonal", 1.0) != 0.0 ? "true"_s : "false"_s);
+		graph.Link({ down, "Result_Color"_s }, glare, "Image") iferr_return;
+		if (pass.gain == 1.0)
+			return NodeOutput{ glare, "Image"_s };
+		const maxon::Int gained = MixColours(graph, "MIX", { down, "Result_Color"_s }, { glare, "Image"_s }, cinema::Vector(), pass.gain) iferr_return;
+		graph.SetProperty(gained, "clamp_factor", false);
+		return NodeOutput{ gained, "Result_Color"_s };
+	};
+
+	const maxon::Float64 size = maxon::Clamp01(Number(effect, values, "Size", 0.5));
+	GlarePass given;
+	given.size = size;
+	given.fade = maxon::ClampValue(Number(effect, values, "Fade", 0.9), GLARE_FADE_LEAST, 1.0);
+	given.iterations = maxon::Int32(maxon::ClampValue(Number(effect, values, "Iterations", 3.0), maxon::Float64(GLARE_ITERATIONS_LEAST), maxon::Float64(GLARE_ITERATIONS_MOST)));
+	given.quality = Option(effect, values, "Quality", "High"_s);
+	GlarePasses passes;
+	passes.first = given;
+	if (type == "Bloom"_s)
+		passes = GetBloomPasses(given, size);
+	else if (type == "Streaks"_s)
+		passes = GetStreakPasses(given, size);
+	else if (type == "Simple Star"_s)
+		passes = GetStarPasses(given, size);
+	NodeOutput glared = addGlare(passes.first) iferr_return;
+	if (passes.share > 0.0)
+	{
+		const NodeOutput second = addGlare(passes.second) iferr_return;
+		const maxon::Int between = MixColours(graph, "MIX", glared, second, cinema::Vector(), passes.share) iferr_return;
+		glared = NodeOutput{ between, "Result_Color"_s };
+	}
+	const maxon::Int up = MixColours(graph, "MULTIPLY", glared, NodeOutput(), cinema::Vector(1.0 / scale), 1.0) iferr_return;
 	const maxon::Int mix = MixColours(graph, "MIX", picture, { up, "Result_Color"_s }, cinema::Vector(), maxon::Max(Number(effect, values, "Intensity", 1.0), 0.0)) iferr_return;
 	graph.SetProperty(mix, "clamp_factor", false);
 	return NodeOutput{ mix, "Result_Color"_s };
@@ -552,6 +698,7 @@ static maxon::Result<NodeOutput> BuildGrain(ImagerBuildContext& context, const I
 //
 //   Noise       d = (noise - 0.5) 4, two channels of Blender's Noise Texture at the picture's uniform coordinates, with
 //               Evolution as the third: the Displace node moves the picture by d x Amount x the picture's width in pixels.
+//               Another Noise Type takes another of Blender's textures (BuildNoiseOffset).
 //   Offset Map  d = (red, green - 0.5) 2 of the file, the same way.
 //   UV Map      (red, green) is the place, 0 to 1 across the picture from its lower left corner: the Map UV node. The third
 //               number of its input is the alpha: 1.
@@ -559,6 +706,119 @@ static maxon::Result<NodeOutput> BuildGrain(ImagerBuildContext& context, const I
 // A file of any size fits: a Map UV node of its own reads it at the picture's normalized coordinates. Flip Vertical turns the
 // green round (1 - green). The source and the file make another tree; everything else is a value.
 //----------------------------------------------------------------------------------------
+
+// The offset d of a distortion by a noise, by its Noise Type. The textures are registered for the compositor in Blender 5.0 to 5.3.
+//
+//   Noise    two channels of the Noise Texture's colour (fBM), which stay near the middle: (c - 0.5) 4
+//   Voronoi  two channels of the colour a cell has: a cell moves as one piece; (c - 0.5) 2, all of the range being used alike
+//   Wave     two Wave Textures, bands across the way they move: across by one, up by the other; (c - 0.5) 2
+//   Magic    two channels of the colour: (c - 0.5) 2
+//   Gabor    two Gabor Textures far apart in the third dimension, without a direction: (c - 0.5) 4
+//
+// Blender's waves are 20 times as fine as its noise at the same Scale, its Gabor noise about twice: the shares bring them near it.
+static const maxon::Float64 WAVE_SCALE_SHARE = 0.25;
+static const maxon::Float64 GABOR_SCALE_SHARE = 0.5;
+// How far a noise bends the waves, and the frequency of the Gabor noise (Blender's default).
+static const maxon::Float64 WAVE_BEND = 2.0;
+static const maxon::Float64 GABOR_FREQUENCY = 2.0;
+static const maxon::Float64 GABOR_APART = 57.0;
+
+static maxon::Result<NodeOutput> BuildNoiseOffset(NodeGraph& graph, const ImagerEffect& effect, const ImagerChain::Value* values, const NodeOutput& uniform)
+{
+	iferr_scope;
+	const maxon::String type = Option(effect, values, "Noise Type", "Noise"_s);
+	const maxon::Float64 evolution = Number(effect, values, "Evolution", 0.0);
+	const maxon::Float64 scale = Number(effect, values, "Scale", 5.0);
+	const maxon::Float64 detail = maxon::ClampValue(Number(effect, values, "Detail", 2.0), 0.0, 15.0);
+	const maxon::Float64 roughness = maxon::Clamp01(Number(effect, values, "Roughness", 0.5));
+	// The texture @p kind at the picture's coordinates, moved by @p depth in the third dimension.
+	auto add = [&](const maxon::Char* kind, maxon::Float64 depth, maxon::Float64 share) -> maxon::Result<maxon::Int>
+	{
+		iferr_scope;
+		const NodeOutput place = VectorMath(graph, "ADD", uniform, cinema::Vector(0.0, 0.0, depth)) iferr_return;
+		const maxon::Int node = graph.Add(kind) iferr_return;
+		graph.Link(place, node, "Vector") iferr_return;
+		graph.SetInput(node, "Scale", scale * share);
+		return node;
+	};
+	// Centred at 0 and stretched; the third number, which moves nothing, is 0.
+	auto centred = [&](const NodeOutput& value, maxon::Float64 stretch) -> maxon::Result<NodeOutput>
+	{
+		const cinema::Vector centre(-0.5 * stretch, -0.5 * stretch, 0.0);
+		return VectorMath(graph, "MULTIPLY_ADD", value, cinema::Vector(stretch, stretch, 0.0), NodeOutput(), &centre);
+	};
+	auto both = [&](const NodeOutput& across, const NodeOutput& up) -> maxon::Result<NodeOutput>
+	{
+		iferr_scope;
+		const maxon::Int combined = graph.Add("ShaderNodeCombineXYZ") iferr_return;
+		graph.Link(across, combined, "X") iferr_return;
+		graph.Link(up, combined, "Y") iferr_return;
+		return NodeOutput{ combined, "Vector"_s };
+	};
+
+	if (type == "Voronoi"_s)
+	{
+		const maxon::Int cells = add("ShaderNodeTexVoronoi", evolution, 1.0) iferr_return;
+		graph.SetProperty(cells, "voronoi_dimensions", "3D"_s);
+		graph.SetProperty(cells, "feature", "F1"_s);
+		graph.SetProperty(cells, "distance", "EUCLIDEAN"_s);
+		graph.SetInput(cells, "Detail", detail);
+		graph.SetInput(cells, "Roughness", roughness);
+		graph.SetInput(cells, "Lacunarity", 2.0);
+		graph.SetInput(cells, "Randomness", 1.0);
+		return centred({ cells, "Color"_s }, 2.0);
+	}
+	if (type == "Wave"_s)
+	{
+		NodeOutput waves[2];
+		for (maxon::Int32 i = 0; i < 2; ++i)
+		{
+			const maxon::Int wave = add("ShaderNodeTexWave", 0.0, WAVE_SCALE_SHARE) iferr_return;
+			graph.SetProperty(wave, "wave_type", "BANDS"_s);
+			graph.SetProperty(wave, "bands_direction", i == 0 ? "Y"_s : "X"_s);
+			graph.SetProperty(wave, "wave_profile", "SIN"_s);
+			graph.SetInput(wave, "Distortion", WAVE_BEND);
+			graph.SetInput(wave, "Detail", detail);
+			graph.SetInput(wave, "Detail Scale", 1.0);
+			graph.SetInput(wave, "Detail Roughness", roughness);
+			graph.SetInput(wave, "Phase Offset", evolution * maxon::PI2);
+			waves[i] = NodeOutput{ wave, "Fac"_s };
+		}
+		const NodeOutput offset = both(waves[0], waves[1]) iferr_return;
+		return centred(offset, 2.0);
+	}
+	if (type == "Magic"_s)
+	{
+		const maxon::Int magic = add("ShaderNodeTexMagic", evolution, 1.0) iferr_return;
+		graph.SetPropertyJson(magic, "turbulence_depth", "2"_s);
+		graph.SetInput(magic, "Distortion", 1.0);
+		return centred({ magic, "Color"_s }, 2.0);
+	}
+	if (type == "Gabor"_s)
+	{
+		NodeOutput ripples[2];
+		for (maxon::Int32 i = 0; i < 2; ++i)
+		{
+			const maxon::Int gabor = add("ShaderNodeTexGabor", evolution + GABOR_APART * i, GABOR_SCALE_SHARE) iferr_return;
+			graph.SetProperty(gabor, "gabor_type", "3D"_s);
+			graph.SetInput(gabor, "Frequency", GABOR_FREQUENCY);
+			graph.SetInput(gabor, "Anisotropy", 0.0);
+			ripples[i] = NodeOutput{ gabor, "Value"_s };
+		}
+		const NodeOutput offset = both(ripples[0], ripples[1]) iferr_return;
+		return centred(offset, 4.0);
+	}
+	const maxon::Int noise = add("ShaderNodeTexNoise", evolution, 1.0) iferr_return;
+	graph.SetProperty(noise, "noise_dimensions", "3D"_s);
+	graph.SetProperty(noise, "noise_type", "FBM"_s);
+	graph.SetProperty(noise, "normalize", true);
+	graph.SetInput(noise, "Detail", detail);
+	graph.SetInput(noise, "Roughness", roughness);
+	graph.SetInput(noise, "Lacunarity", 2.0);
+	graph.SetInput(noise, "Distortion", 0.0);
+	return centred({ noise, "Color"_s }, 4.0);
+}
+
 static maxon::Result<NodeOutput> BuildDistortion(ImagerBuildContext& context, const ImagerEffect& effect, const ImagerChain::Value* values,
 	const maxon::String& layerName, const NodeOutput& picture)
 {
@@ -590,19 +850,7 @@ static maxon::Result<NodeOutput> BuildDistortion(ImagerBuildContext& context, co
 	NodeOutput offset;
 	if (source == "Noise"_s)
 	{
-		const NodeOutput place = VectorMath(graph, "ADD", { coordinates, "Uniform"_s }, cinema::Vector(0.0, 0.0, Number(effect, values, "Evolution", 0.0))) iferr_return;
-		const maxon::Int noise = graph.Add("ShaderNodeTexNoise") iferr_return;
-		graph.SetProperty(noise, "noise_dimensions", "3D"_s);
-		graph.SetProperty(noise, "noise_type", "FBM"_s);
-		graph.SetProperty(noise, "normalize", true);
-		graph.Link(place, noise, "Vector") iferr_return;
-		graph.SetInput(noise, "Scale", Number(effect, values, "Scale", 5.0));
-		graph.SetInput(noise, "Detail", maxon::ClampValue(Number(effect, values, "Detail", 2.0), 0.0, 15.0));
-		graph.SetInput(noise, "Roughness", maxon::Clamp01(Number(effect, values, "Roughness", 0.5)));
-		graph.SetInput(noise, "Lacunarity", 2.0);
-		graph.SetInput(noise, "Distortion", 0.0);
-		const cinema::Vector centre(-2.0, -2.0, 0.0);
-		offset = VectorMath(graph, "MULTIPLY_ADD", { noise, "Color"_s }, cinema::Vector(4.0, 4.0, 0.0), NodeOutput(), &centre) iferr_return;
+		offset = BuildNoiseOffset(graph, effect, values, { coordinates, "Uniform"_s }) iferr_return;
 	}
 	else
 	{

@@ -136,6 +136,16 @@ public:
 				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 				return true;
 
+			case PREF_CYCLES_START_LIMIT:
+				data = cinema::GeData(GetBlenderStartLimit());
+				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+				return true;
+
+			case PREF_CYCLES_LIVE_PICTURE_VIEWER:
+				data = cinema::GeData(GetLivePictureViewerRender());
+				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+				return true;
+
 			case PREF_CYCLES_IPR_LIVE_UPDATES:
 				data = cinema::GeData(GetIprLiveUpdates());
 				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
@@ -211,6 +221,18 @@ public:
 
 			case PREF_CYCLES_IPR_NAVIGATE:
 				SetIprNavigate(data.GetInt32() != 0);
+				flags |= cinema::DESCFLAGS_SET::PARAM_SET;
+				return true;
+
+			case PREF_CYCLES_START_LIMIT:
+				// The next start of a Blender reads it.
+				SetBlenderStartLimit(data.GetInt32());
+				flags |= cinema::DESCFLAGS_SET::PARAM_SET;
+				return true;
+
+			case PREF_CYCLES_LIVE_PICTURE_VIEWER:
+				// The next frame that begins reads it.
+				SetLivePictureViewerRender(data.GetInt32() != 0);
 				flags |= cinema::DESCFLAGS_SET::PARAM_SET;
 				return true;
 

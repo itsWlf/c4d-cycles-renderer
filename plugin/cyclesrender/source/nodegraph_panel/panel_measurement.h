@@ -13,10 +13,13 @@ namespace cyclesrender
 
 class GraphCanvas;
 
-/// Measures @p canvas, which has to be open, and writes node_graph_measurement.json and pictures of it into @p folder. Quits Cinema 4D
-/// at the end. Changes the graph shown and the active document.
+/// Measures @p canvas, which has to be open, tries it out, and writes node_graph_measurement.json and pictures of it into @p folder. To be
+/// called at every tick of the window's timer: the first call does most, the further ones what needs time in between, and the last quits Cinema 4D. Changes the graph shown and the active document.
 /// @param[in] follow  Has the panel show the active material, as its timer does.
 void MeasurePanel(GraphCanvas& canvas, const maxon::String& folder, const maxon::Delegate<void()>& follow);
+
+/// Whether the measurement has come to the session of mixed edits (SessionCheck), in which the window follows the material as it always does.
+maxon::Bool IsSessionPlayed();
 
 } // namespace cyclesrender
 

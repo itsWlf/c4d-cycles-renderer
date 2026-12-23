@@ -11,6 +11,7 @@
 #define CYCLESRENDER_GRAPH_MODEL_H__
 
 #include "c4d.h"
+#include "maxon/url.h"
 
 namespace cyclesrender
 {
@@ -46,8 +47,9 @@ enum class CONTROL
 	SWITCH,				///< a checkbox
 	OPTION,				///< a drop-down
 	COLOR,				///< a swatch
-	VECTOR,				///< three numbers, only shown
-	TEXT					///< a text, only shown
+	VECTOR,				///< three numbers
+	TEXT,					///< a text
+	BUTTON				///< no value: something the node does (GraphSource::PressButton)
 } MAXON_ENUM_LIST(CONTROL);
 
 /// Blender's colour tag of a node: the colour of the bar below its title.
@@ -83,6 +85,8 @@ struct PanelRow
 	maxon::String options;					///< CONTROL::OPTION: "IDENTIFIER|Label;IDENTIFIER|Label"
 	maxon::Int section = NOTOK;			///< the section of the node the row is in
 	maxon::Bool wired = false;			///< a wire ends or starts here: an input then shows no value
+	maxon::Bool shownOnly = false;	///< the value cannot be typed here (a file, an object of the scene, a script)
+	maxon::Bool fresh = false;			///< the empty place below a folder's own inputs or outputs: each wire into it makes a new one
 };
 
 /// A foldable part of a node.
@@ -91,7 +95,16 @@ struct PanelSection
 	maxon::String id;
 	maxon::String title;
 	maxon::Bool open = false;
+	maxon::Bool standard = false;	///< whether it is open on a new node
 };
+
+/// How much of itself a node shows: its size, as in Cinema 4D's Node Editor.
+enum class NODESIZE
+{
+	SMALL = 1,		///< a small box: all inputs in one spot, all outputs in another
+	WIRED = 2,		///< only the rows with a wire
+	FULL = 3			///< everything
+} MAXON_ENUM_LIST(NODESIZE);
 
 /// A node.
 struct PanelNode
@@ -103,6 +116,11 @@ struct PanelNode
 	maxon::Float y = 0.0;						///< the upper edge of the coloured bar
 	maxon::BaseArray<PanelRow> rows;	///< from top to bottom; a section's rows follow each other
 	maxon::BaseArray<PanelSection> sections;
+	NODESIZE size = NODESIZE::FULL;
+	maxon::Bool solo = false;				///< it is shown alone
+	maxon::Bool folder = false;			///< GraphSource::Enter() goes into it
+	maxon::Bool picture = false;		///< it holds a picture file
+	maxon::Bool border = false;			///< the inputs or the outputs of the folder that is open: no node of its own, it can only be moved
 };
 
 /// A row of a node in the graph loaded last.
@@ -121,12 +139,15 @@ struct PanelWire
 {
 	RowRef from;
 	RowRef to;
+
+	maxon::Bool operator ==(const PanelWire& other) const { return from == other.from && to == other.to; }
 };
 
 /// A graph as it was read last.
 struct PanelGraph
 {
 	maxon::String name;							///< the material's
+	maxon::BaseArray<maxon::String> folders;	///< the names of the open folder, last, and those it is in; empty at the top
 	maxon::BaseArray<PanelNode> nodes;
 	maxon::BaseArray<PanelWire> wires;
 
@@ -143,9 +164,23 @@ struct PanelGraph
 	maxon::Bool CanConnect(const RowRef& a, const RowRef& b) const;
 };
 
+/// Whether what @p from gives reaches @p to through @p wires, in a graph of @p count nodes.
+maxon::Bool WiresReach(const maxon::BaseArray<PanelWire>& wires, maxon::Int count, maxon::Int from, maxon::Int to);
+
 /// Whether Blender takes a wire from a socket of kind @p from into one of kind @p to: numbers, colours, vectors and
 /// switches turn into each other, a shader only goes into a shader, a text into a text.
 maxon::Bool AreSocketsCompatible(SOCKET from, SOCKET to);
+
+/// The distance from a node to the one it feeds, for nodes placed by themselves, and the height kept for one.
+static const maxon::Float NODE_COLUMN = 260.0;
+static const maxon::Float NODE_ROOM = 340.0;
+
+/// The name of a category of nodes: "Shader", "Texture", ...
+maxon::String GetTagName(NODETAG tag);
+
+/// A colour as the material holds it (linear light) as a screen shows it, and back: the sRGB curve, for swatches and the colour dialog.
+maxon::Vector LinearToShown(const maxon::Vector& linear);
+maxon::Vector ShownToLinear(const maxon::Vector& shown);
 
 /// The options of a row (PanelRow::options) as pairs of identifier and label.
 maxon::Result<void> SplitOptions(const maxon::String& options, maxon::BaseArray<maxon::Tuple<maxon::String, maxon::String>>& pairs);
@@ -157,6 +192,48 @@ struct AddableNode
 	maxon::String label;
 	NODETAG tag = NODETAG::CONVERTER;
 };
+
+/// Keys of nodes (PanelNode::key) an edit has made.
+using NodeKeys = maxon::BaseArray<maxon::String>;
+
+/// A change of places and wires. Carried out in this order: wires out, nodes deleted, wires in, places.
+struct GraphEdit
+{
+	maxon::BaseArray<PanelWire> remove;
+	maxon::BaseArray<maxon::Int> erase;		///< nodes to delete
+	maxon::BaseArray<PanelWire> add;			///< a wire put into an input replaces the one there; at a PanelRow::fresh each makes its own input or output
+	maxon::BaseArray<maxon::Int> move;		///< nodes whose places are stored as they are in the graph
+
+	maxon::Bool IsEmpty() const { return remove.IsEmpty() && erase.IsEmpty() && add.IsEmpty() && move.IsEmpty(); }
+};
+
+/// What a picture is for in the input it is wired to, which decides how it is read and what goes between.
+enum class PICTUREUSE
+{
+	COLOR = 0,		///< a colour, as a new node reads it
+	DATA,					///< numbers: read without a colour space
+	ALPHA,				///< its alpha
+	NORMAL,				///< through a Normal Map node, as data
+	DISPLACEMENT	///< through a Displacement node, as data
+} MAXON_ENUM_LIST(PICTUREUSE);
+
+/// What a picture would be for in the input @p row of a node. False: it takes none.
+maxon::Bool FindPictureUse(const PanelNode& node, const PanelRow& row, PICTUREUSE& use);
+
+/// Where dropped pictures go: into a node, into the wire of an input, or neither (new nodes by themselves).
+struct PictureTarget
+{
+	maxon::Int node = NOTOK;				///< the node whose picture the first one replaces
+	RowRef input;										///< the input the first one's node is wired to
+};
+
+/// Which part of a change of a value this is.
+enum class VALUESTEP
+{
+	WHOLE = 0,		///< all of it
+	FIRST,				///< a drag's first value
+	NEXT					///< a further one
+} MAXON_ENUM_LIST(VALUESTEP);
 
 //----------------------------------------------------------------------------------------
 /// Where a graph comes from and how it is changed. Everything runs on the main thread. Each edit is one undo step, and
@@ -176,22 +253,53 @@ public:
 	/// Whether the graph may be another than Load() read last. Cheap: asked after every change of the document.
 	virtual maxon::Bool HasChanged() const = 0;
 
-	/// Stores the places of @p nodes as they are in @p graph.
-	virtual maxon::Result<void> MoveNodes(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) = 0;
+	/// Changes places and wires, and deletes nodes.
+	virtual maxon::Result<void> Apply(const PanelGraph& graph, const GraphEdit& edit) = 0;
 
-	/// Stores the value of a row as it is in @p graph.
-	virtual maxon::Result<void> SetValue(const PanelGraph& graph, const RowRef& row) = 0;
+	/// Stores the value of a row as it is in @p graph. The steps of one drag are one undo step.
+	virtual maxon::Result<void> SetValue(const PanelGraph& graph, const RowRef& row, VALUESTEP step) = 0;
 
-	/// Takes wires out and puts wires in, in this order. A wire put into an input replaces the one there.
-	virtual maxon::Result<void> ChangeWires(const PanelGraph& graph, const maxon::BaseArray<PanelWire>& remove, const maxon::BaseArray<PanelWire>& add) = 0;
+	/// Ends a drag that began with VALUESTEP::FIRST without a change: the value from before is back.
+	virtual maxon::Result<void> CancelValue() = 0;
+
+	/// Does what the button in @p row says. The node may have other rows afterwards.
+	virtual maxon::Result<void> PressButton(const PanelGraph& graph, const RowRef& row) = 0;
+
+	/// Stores the size of @p nodes and which of their sections are open, as they are in @p graph.
+	virtual maxon::Result<void> StoreDisplay(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) = 0;
+
+	/// Shows the node alone, or with NOTOK the whole graph again.
+	virtual maxon::Result<void> SetSolo(const PanelGraph& graph, maxon::Int node) = 0;
 
 	/// The kinds of node AddNode() can add: all, or with @p match those with a socket that a wire from this kind of
 	/// socket fits (@p side: the side the wire's loose end looks for).
 	virtual maxon::Result<void> GetAddable(const SOCKET* match, ROWSIDE side, maxon::BaseArray<AddableNode>& nodes) const = 0;
 
 	/// Adds a node at (@p x, @p y). With @p wireFrom, a row of @p graph, the first fitting socket of the new node is wired to it, and
-	/// @p remove is taken out: all one step.
-	virtual maxon::Result<void> AddNode(const PanelGraph& graph, const maxon::String& id, maxon::Float x, maxon::Float y, const RowRef& wireFrom, const maxon::BaseArray<PanelWire>& remove) = 0;
+	/// @p remove is taken out: all one step. @p made gets the new node's key.
+	virtual maxon::Result<void> AddNode(const PanelGraph& graph, const maxon::String& id, maxon::Float x, maxon::Float y, const RowRef& wireFrom, const maxon::BaseArray<PanelWire>& remove, NodeKeys& made) = 0;
+
+	/// Copies @p nodes with the wires among them, (@p dx, @p dy) beside the originals. A wire that comes in from another
+	/// node comes to the copy too; one that goes out does not: the input at its end takes only one.
+	virtual maxon::Result<void> Duplicate(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes, maxon::Float dx, maxon::Float dy, NodeKeys& made) = 0;
+
+	/// Puts @p nodes into a new folder, or the nodes of a folder back beside it.
+	virtual maxon::Result<void> MakeFolder(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes, NodeKeys& made) = 0;
+	virtual maxon::Result<void> DissolveFolder(const PanelGraph& graph, maxon::Int node, NodeKeys& made) = 0;
+
+	/// Goes into a folder, or out of the open ones but for the outermost @p depth (0: to the top). No edit: the next Load() reads the graph
+	/// there.
+	virtual void Enter(const PanelGraph& graph, maxon::Int node) = 0;
+	virtual void Leave(maxon::Int depth) = 0;
+
+	/// Makes a node for each thing of the scene that was dropped at (@p x, @p y) and that a node can name. What cannot be
+	/// made is said in the console.
+	virtual maxon::Result<void> Drop(const PanelGraph& graph, const cinema::AtomArray& things, maxon::Float x, maxon::Float y, NodeKeys& made) = 0;
+
+	/// The same for files: a picture makes a node that reads it, but for the first one if @p target says so. What is no picture is said in the
+	/// console. @p places: for the new nodes, as many as files; the first of them for a node between the picture and the input, if one is
+	/// needed, one column further right.
+	virtual maxon::Result<void> DropFiles(const PanelGraph& graph, const maxon::BaseArray<maxon::Url>& files, const PictureTarget& target, const maxon::BaseArray<maxon::Vector2d>& places, NodeKeys& made) = 0;
 };
 
 } // namespace cyclesrender
