@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The model "Adjustable" of the Cycles Camera tag's lens type "Lens Simulation": a thin lens with the faults of old lenses as
+// parameters. A camera shader for Cycles (Blender 5.0 and later; the CPU and OptiX). The plugin sends this text as it is and the
+// tag's values as its parameters (source/scene/lens_simulation.cpp), so a changed slider compiles nothing anew.
+//
+// Where it comes from: written for this project from the textbook thin lens and its third-order (Seidel) faults. It holds no
+// measured data and nothing of another product, of a paper's code or of a shader that comes with Blender.
+//
+// What a camera shader gets (docs/reference/blender.md, "Lens simulation"): the place in the picture, two random numbers, the
+// sensor, the focus distance in metres and the aperture as 1 / (2 f-stop). The focal length, the blades, their rotation and the
+// ratio do not reach it: they are parameters, which the plugin fills from the camera and the tag's Depth of Field tab. Everything
+// at its default is Blender's own perspective camera with those settings.
+//
+// How it works: an ideal thin lens sends the sensor point t (as a tangent, the sensor's place over the focal length) through the
+// lens point L in the direction (t - L / F, 1), F the focus distance. A fault moves the place the ray belongs to by a small tangent d
+// that depends on where the ray passes the lens (q, the lens point as a share of the aperture's radius) and on how far the point is
+// from the picture's middle (h, 1 in the corner). The d of the five classic faults:
+//   spherical aberration  q |q|^2            the same all over the picture
+//   coma                  h (|q|^2 (2 + cos 2a), |q|^2 sin 2a)
+//   astigmatism           h^2 (q_radial, -q_tangential)
+//   field curvature       h^2 q
+//   distortion            h^3, applied to t itself
+// They are given for f/2 and shrink with the aperture as in a real lens: spherical aberration with its cube, coma with its square.
+// At 1 and f/2 a fault puts the focus of the rim's rays off by one per cent of the focal length.
+
+#define PI 3.14159265358979
+
+shader cr_thin_lens(
+    float focal_length = 50.0 [[ float min = 1.0 ]],                    // millimetres: the camera's
+    // The camera's picture on the sensor, millimetres: h is 1 in its corner. 0: the whole image (which is larger in a live view
+    // that shows more than the camera's picture).
+    float picture_width = 0.0, float picture_height = 0.0,
+    // The aperture's shape. Blades, rotation and ratio as Blender's depth of field has them: a corner of the polygon half a side
+    // from the rotation's angle, the aperture's width divided by the ratio.
+    int blades = 0 [[ int min = 0, int max = 16 ]],
+    float blade_rotation = 0.0,                                         // radians
+    float ratio = 1.0 [[ float min = 0.01 ]],
+    float roundness = 0.0 [[ float min = 0.0, float max = 1.0 ]],        // 1: the blades' edges bent to the circle
+    float edge = 1.0 [[ float min = 0.1, float max = 4.0 ]],             // above 1: more light at the rim of the disc, below: in its middle
+    float obstruction = 0.0 [[ float min = 0.0, float max = 0.95 ]],     // the radius of a dark middle, as in a mirror lens
+    // The faults
+    float spherical = 0.0, float coma = 0.0, float astigmatism = 0.0, float field_curvature = 0.0,
+    float swirl = 0.0,                                                  // the discs drawn round the middle, the focus unharmed
+    // Distortion: how far the corner is off, as a share. Positive: barrel
+    float barrel = 0.0, float barrel_corners = 0.0,
+    // Vignetting
+    float vignetting = 0.0 [[ float min = 0.0 ]],                        // how far the barrel's opening has moved in the corner (aperture radii)
+    float vignetting_scale = 1.0 [[ float min = 0.1 ]],                  // the barrel's opening over the aperture's
+    float natural_vignetting = 0.0 [[ float min = 0.0, float max = 1.0 ]], // 1: the fourth power of the cosine
+    // Colour: per cent between the middle and an end of the spectrum, of the picture's size and of the focal length
+    float chromatic_lateral = 0.0, float chromatic_longitudinal = 0.0,
+    int exact_fringes = 0,                                              // 1: every ray is tinted; 0: only where the colours part visibly
+    // Focus
+    float breathing = 0.0,                                              // 1: a lens that focuses by moving as a whole
+    float tilt_x = 0.0, float tilt_y = 0.0,                             // radians: the focus farther away towards the right, the top
+    int split = 0,                                                      // a split diopter: a second focus distance for one side
+    float split_distance = 1.0,                                         // metres
+    float split_rotation = 0.0,                                         // radians: 0, the upper side
+    float split_position = 0.0,                                         // where the line lies: -1 the lower edge, 1 the upper
+    float split_softness = 0.5 [[ float min = 0.0, float max = 1.0 ]],
+    output point position = 0.0, output vector direction = 0.0, output color throughput = 1.0,
+    output vector dPdx = 0.0, output vector dPdy = 0.0, output vector dDdx = 0.0, output vector dDdy = 0.0)
+{
+  vector sensor = 0.0;
+  getattribute("cam:sensor_size", sensor);
+  vector raster = camera_shader_raster_position() - point(0.5, 0.5, 0.0);
+  vector chance = camera_shader_random_sample();
+  float c1 = chance[0], c2 = chance[1];
+
+  float wide = picture_width > 0.0 ? picture_width : sensor[0], high = picture_height > 0.0 ? picture_height : sensor[1];
+  float tx = raster[0] * sensor[0] / focal_length, ty = raster[1] * sensor[1] / focal_length;
+  float corner = 0.5 * hypot(wide, high) / focal_length;
+  float off = hypot(tx, ty);
+  float h = off / corner;
+  float rx = off > 0.0 ? tx / off : 1.0, ry = off > 0.0 ? ty / off : 0.0;   // outwards in the picture
+
+  float aperture = 0.0, focus = 0.0;
+  getattribute("cam:aperture_size", aperture);      // 1 / (2 f-stop) for a custom camera, 0 without depth of field
+  getattribute("cam:focal_distance", focus);
+  float per_focus = focus > 1e-4 ? 1.0 / focus : 0.0;      // (without depth of field Cycles says 1e-5, not 0: no focus, so infinity)
+  float opening = aperture * 4.0;                   // against f/2
+  float radius = aperture * focal_length * 1e-3;
+
+  // A colour for this ray, only where a colour matters: a place in the spectrum from -1 (red) to 1 (blue).
+  float w = 0.0;
+  if (chromatic_lateral != 0.0 || chromatic_longitudinal != 0.0) {
+    float cell = floor(c2 * 32.0);                  // (one of 32 colours, taken from the lens sample's own digits: no noise function, which
+    c2 = c2 * 32.0 - cell;                          // OptiX may lack, and the samples stay evenly spread)
+    w = (cell + 0.5) / 16.0 - 1.0;
+  }
+
+  // The point on the aperture, as a share of its radius.
+  float qx = 0.0, qy = 0.0;
+  if (radius > 0.0) {
+    float shift = vignetting * h;
+    float r = obstruction == 0.0 && edge == 1.0 ? sqrt(c1) : pow(mix(pow(obstruction, 2.0 * edge), 1.0, c1), 0.5 / edge);
+    float a = 2.0 * PI * c2;
+    if (blades >= 3) {
+      // The rim at the angle a: a straight edge between two corners, or bent towards the circle. The light of a disc stays the same.
+      float part = PI / blades;
+      float straight = cos(part) / cos(mod(a - blade_rotation + part, 2.0 * part) - part);
+      float rim = mix(straight, 1.0, roundness), k = 1.0 - roundness;
+      float mean2 = k * k * sin(2.0 * part) / (2.0 * part) +
+                    2.0 * roundness * k * cos(part) * log((1.0 + sin(part)) / cos(part)) / part + roundness * roundness;
+      throughput *= rim * rim / mean2;
+      r *= rim;
+    }
+    qx = r * cos(a);
+    qy = r * sin(a);
+    if (shift > 0.0 && hypot(qx + shift * rx, qy + shift * ry) > vignetting_scale) {
+      throughput = 0.0;
+      return;
+    }
+  }
+
+  // Distortion, breathing and the shift of the colours: where in the scene the point belongs.
+  float scale = 1.0 + h * h * (barrel + h * h * barrel_corners);
+  scale *= 1.0 - breathing * focal_length * 1e-3 * per_focus;
+  float fx = tx * scale * 0.01 * chromatic_lateral, fy = ty * scale * 0.01 * chromatic_lateral;     // the shift from the middle to an end of the spectrum
+  scale *= 1.0 + 0.01 * chromatic_lateral * w;
+  float gx = tx * scale, gy = ty * scale;
+
+  // The faults, in the picture's own axes: outwards from the middle and across.
+  float dr = 0.0, dt = 0.0;
+  if (radius > 0.0) {
+    float qr = qx * rx + qy * ry, qt = qy * rx - qx * ry, q2 = qr * qr + qt * qt;
+    float k = 0.0025 * opening;
+    float sa = spherical * k * opening * opening * (q2 - 2.0 / 3.0);      // (less 2/3: the sharpest place stays at the focus distance)
+    float co = coma * k * opening * h;
+    float fc = field_curvature * k * h * h, as = astigmatism * k * h * h;
+    dr = qr * (sa + fc + as) + co * (2.0 * q2 - 1.0 + qr * qr - qt * qt);   // (less 1, its mean: coma alone moves nothing)
+    dt = qt * (sa + fc - as) + co * 2.0 * qr * qt;
+    if (swirl != 0.0) {
+      float g = 1.0 + swirl * h * h;
+      qr /= g;
+      qt *= g;
+      qx = qr * rx - qt * ry;
+      qy = qr * ry + qt * rx;
+    }
+  }
+  gx += dr * rx - dt * ry;
+  gy += dr * ry + dt * rx;
+
+  // The focus of this ray.
+  if (split) {
+    float nx = -sin(split_rotation), ny = cos(split_rotation);
+    float side = 2.0 * (raster[0] * sensor[0] * nx + raster[1] * sensor[1] * ny) / high - split_position;
+    if (side + 0.5 * split_softness * (qx * nx + qy * ny) > 0.0) {
+      per_focus = split_distance > 0.0 ? 1.0 / split_distance : 0.0;
+    }
+  }
+  per_focus -= (gx * sin(tilt_x) + gy * sin(tilt_y)) / (focal_length * 1e-3);
+  per_focus += 0.01 * chromatic_longitudinal * w / (focal_length * 1e-3);
+
+  float lx = qx * radius / ratio, ly = qy * radius;
+  if (w != 0.0) {
+    // Tint the ray only as far as the colours part here at all: within a fraction of a pixel nobody sees them, and a ray that stays
+    // white brings no coloured noise. Each channel is 1 on average whatever "visible" is, so the picture keeps its colours.
+    fx -= lx * 0.01 * chromatic_longitudinal / (focal_length * 1e-3);
+    fy -= ly * 0.01 * chromatic_longitudinal / (focal_length * 1e-3);
+    float visible = exact_fringes ? 1.0 : smoothstep(0.2, 0.8, hypot(fx, fy) * focal_length / (sensor[0] * length(Dx(raster))));
+    throughput *= mix(color(1.0), color(max(0.0, -4.0 * w), 2.0 * (1.0 - abs(w)), max(0.0, 4.0 * w)), visible);
+  }
+  position = point(lx, ly, 0.0);
+  direction = normalize(vector(gx - lx * per_focus, gy - ly * per_focus, 1.0));
+
+  if (natural_vignetting > 0.0) {
+    throughput *= pow(1.0 + gx * gx + gy * gy, -2.0 * natural_vignetting);
+  }
+
+  // How the ray changes from pixel to pixel (Cycles picks the detail of textures by it), said outright: that spares OSL
+  // differentiating all of the above.
+  float per = scale / (focal_length * sqrt(1.0 + gx * gx + gy * gy));
+  vector sx = Dx(raster), sy = Dy(raster);
+  dDdx = vector(sx[0] * sensor[0] * per, sx[1] * sensor[1] * per, 0.0);
+  dDdy = vector(sy[0] * sensor[0] * per, sy[1] * sensor[1] * per, 0.0);
+}

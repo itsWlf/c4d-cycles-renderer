@@ -275,6 +275,14 @@ static void ReadTagLens(const cinema::BaseContainer& data, const cinema::BaseObj
 		values.custom.parameters = data.GetString(CYCLESCAMERA_LENS_CUSTOM_PARAMETERS);
 		return;
 	}
+	if (type == CYCLESCAMERA_LENS_TYPE_SIMULATION)
+	{
+		// The lens simulation (0.5.0): the camera's focal length and sensor (or the tag's under "Override") with the faults the
+		// tag sets (scene/lens_simulation.h).
+		values.kind = CAMERAKIND::LENS_SIMULATION;
+		values.simulation = LensSimulation::Read(data);
+		return;
+	}
 
 	values.kind = CAMERAKIND::PANORAMIC;
 	PanoramaValues& panorama = values.panorama;
@@ -416,7 +424,8 @@ CameraValues CameraValues::Read(const cinema::BaseObject* camera, maxon::Bool cy
 		ReadTagLens(data, camera, withOverride, values);
 		// The depth of field read above was for a perspective lens: gone when the tag's lens is another one (an f-number means
 		// another aperture on Blender's orthographic camera). The tag's own still counts.
-		if (values.kind != CAMERAKIND::PERSPECTIVE && values.dof == CAMERADOF::ON)
+		// (A simulated lens is a perspective one with faults: it keeps it.)
+		if (values.kind != CAMERAKIND::PERSPECTIVE && values.kind != CAMERAKIND::LENS_SIMULATION && values.dof == CAMERADOF::ON)
 		{
 			values.dof = CAMERADOF::RENDER_SETTINGS;
 			values.autoFocus = false;
@@ -447,7 +456,7 @@ CameraFilm CameraFilm::Of(const CameraValues& camera, const CameraFraming& frami
 	if (camera.blenderShift)
 	{
 		// Blender counts a shift in the side the sensor is fitted to, for a panorama and a custom lens always in the width.
-		const maxon::Bool flat = camera.kind == CAMERAKIND::PERSPECTIVE || camera.kind == CAMERAKIND::ORTHOGRAPHIC;
+		const maxon::Bool flat = camera.kind == CAMERAKIND::PERSPECTIVE || camera.kind == CAMERAKIND::ORTHOGRAPHIC || camera.kind == CAMERAKIND::LENS_SIMULATION;
 		const maxon::Float64 widths = upright && flat ? 1.0 / shape : 1.0;
 		film.offsetX = camera.shiftX * widths;
 		film.offsetY = -camera.shiftY * widths * shape;
@@ -720,7 +729,34 @@ static void WriteCustomLens(JsonWriter& json, const CustomLens& lens)
 	json.EndObject();
 }
 
-void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing, const cinema::Matrix* motion)
+LensFrame GetLensFrame(const Coords& coords, const CameraValues& camera, const CameraFraming& framing)
+{
+	const CameraFilm film = CameraFilm::Of(camera, framing);
+	const maxon::Float64 imageWidth = framing.width > 0 ? maxon::Float64(framing.width) : 1.0;
+	const maxon::Float64 imageHeight = framing.height > 0 ? maxon::Float64(framing.height) : 1.0;
+	const maxon::Float64 pixelAspect = framing.pixelAspect > 0.0 ? framing.pixelAspect : 1.0;
+	LensFrame frame;
+	frame.focalLength = camera.focalLength;
+	// The sensor spans the image's width; its height follows from the image's shape as it is seen.
+	frame.imageWidth = film.sensorWidth * SensorScale(framing);
+	frame.imageHeight = frame.imageWidth * imageHeight / (imageWidth * pixelAspect);
+	frame.pictureWidth = film.sensorWidth;
+	frame.pictureHeight = framing.frameWidth > 0.0 ? film.sensorWidth * framing.frameHeight / (framing.frameWidth * pixelAspect) : frame.imageHeight;
+	frame.shiftX = film.offsetX * framing.frameWidth / imageWidth;
+	frame.shiftY = -film.offsetY * framing.frameHeight / imageHeight;
+	// (A simulated lens is the tag's, so the render setting "Depth of Field" does not count: CameraValues::HasDepthOfField.)
+	frame.depthOfField = camera.dof == CAMERADOF::ON;
+	frame.fStop = camera.fStop;
+	frame.focusDistance = frame.depthOfField ? coords.Length(camera.focusDistance) : 0.0;
+	frame.blades = frame.depthOfField && camera.blades >= 3 ? camera.blades : 0;
+	frame.bladeRotation = camera.bladeRotation;
+	frame.ratio = camera.ratio;
+	frame.metresPerUnit = coords.GetScale();
+	return frame;
+}
+
+void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing, const cinema::Matrix* motion,
+	LENSTARGET lensTarget)
 {
 	const CameraFilm film = CameraFilm::Of(camera, framing);
 	const maxon::Float64 sensorScale = SensorScale(framing);
@@ -741,15 +777,41 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 		coords.AimedMatrix(MovedBack(ViewMatrix(camera, motion[1]), back), moved + 16);
 		json.Floats("motion", moved, 32);
 	}
-	const maxon::String type = camera.kind == CAMERAKIND::PANORAMIC ? "PANO"_s : camera.kind == CAMERAKIND::CUSTOM ? "CUSTOM"_s : orthographic ? "ORTHO"_s : "PERSP"_s;
+	maxon::String type = camera.kind == CAMERAKIND::PANORAMIC ? "PANO"_s : camera.kind == CAMERAKIND::CUSTOM ? "CUSTOM"_s : orthographic ? "ORTHO"_s : "PERSP"_s;
+	// Blender's shift of a perspective camera: both in image widths (the comment below).
+	const maxon::Float64 shiftX = film.offsetX * framing.frameWidth / imageWidth;
+	maxon::Float64 shiftY = -film.offsetY * framing.frameHeight / (imageWidth * framing.pixelAspect);
+	// A lens simulation (0.5.0): its shader as Blender's custom camera, or the camera that stands in for it.
+	const maxon::Bool simulated = camera.kind == CAMERAKIND::LENS_SIMULATION;
+	LensFrame lensFrame;
+	LensStandIn standIn;
+	if (simulated)
+	{
+		lensFrame = GetLensFrame(coords, camera, framing);
+		if (lensTarget == LENSTARGET::SHADER && !HasLensShader(camera.simulation))
+			lensTarget = LENSTARGET::STAND_IN;	// (named by WarnLensSimulation)
+		standIn = LensStandIn::Of(camera.simulation, lensFrame, lensTarget);
+		type = lensTarget == LENSTARGET::SHADER ? "CUSTOM"_s : standIn.panoramic ? "PANO"_s : "PERSP"_s;
+	}
 	json.String("type", type);
-	json.Float("lens", camera.focalLength);
+	// (The camera that stands in for a lens design focused near has a longer lens: LensStandIn.)
+	json.Float("lens", simulated && lensTarget != LENSTARGET::SHADER ? standIn.focalLength : camera.focalLength);
 	json.Float("sensor_width", film.sensorWidth * sensorScale);
 	json.Float("ortho_scale", coords.Length(film.parallelWidth) * sensorScale);
 	if (camera.kind == CAMERAKIND::PANORAMIC)
 		WritePanorama(json, Framed(camera.panorama, framing));
 	if (camera.kind == CAMERAKIND::CUSTOM)
 		WriteCustomLens(json, camera.custom);
+	if (simulated && lensTarget == LENSTARGET::SHADER)
+		WriteLensShader(json, camera.simulation, lensFrame, standIn, shiftY);
+	else if (simulated && standIn.panoramic)
+		WriteLensPanorama(json, standIn);
+	// Blender adds the shift of a custom or a panoramic camera to the place in the picture as it stands, so an upward shift
+	// counts in image heights there (measured against the perspective camera: docs/reference/blender.md, "Lens simulation").
+	// So for the lens types "Custom (OSL)" and "Panoramic" too (since 0.5.0; before, their upward film offset was sent as a
+	// perspective camera's and moved the picture by its height over its width of what it should).
+	if (simulated ? (lensTarget == LENSTARGET::SHADER || standIn.panoramic) : (camera.kind == CAMERAKIND::CUSTOM || camera.kind == CAMERAKIND::PANORAMIC))
+		shiftY = -film.offsetY * framing.frameHeight / (framing.height > 0 ? maxon::Float64(framing.height) : 1.0);
 
 	// Cinema 4D gives the film offset as a fraction of the width (X) and height (Y) of the
 	// camera's picture, with positive Y moving the picture up. Blender's shift is a fraction
@@ -757,8 +819,8 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 	// pixels wider than high an image width spans that many times more of the view than as many
 	// pixels of height do (measured: an offset Y of 0.2 moves the picture by 0.2 of its height at
 	// any pixel aspect).
-	json.Float("shift_x", film.offsetX * framing.frameWidth / imageWidth);
-	json.Float("shift_y", -film.offsetY * framing.frameHeight / (imageWidth * framing.pixelAspect));
+	json.Float("shift_x", shiftX);
+	json.Float("shift_y", shiftY);
 
 	if (unclipped)
 	{
@@ -780,10 +842,22 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 }
 
 maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, const CameraValues& camera,
-	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion, maxon::Bool eeveeEngine)
+	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion, maxon::Bool eeveeEngine,
+	const LensPasses& passes)
 {
 	iferr_scope;
 	const maxon::Bool unclipped = camera.kind == CAMERAKIND::ORTHOGRAPHIC && !camera.clipsBehind;
+
+	// The lens simulation (0.5.0): Cycles gets its shader; Eevee the camera of Blender's own that stands in for it, a panoramic
+	// one only from the Blender on whose Eevee renders those and only without depth of field, which Eevee gives no panoramic
+	// camera. What that leaves out, and what the shader does not do, is named.
+	LENSTARGET lensTarget = eeveeEngine ? (eevee ? LENSTARGET::PERSPECTIVE : LENSTARGET::EEVEE) : LENSTARGET::SHADER;
+	if (camera.kind == CAMERAKIND::LENS_SIMULATION)
+	{
+		if (lensTarget == LENSTARGET::SHADER && !HasLensShader(camera.simulation))
+			lensTarget = LENSTARGET::STAND_IN;
+		WarnLensSimulation(writer, camera.name, camera.simulation, GetLensFrame(coords, camera, framing), lensTarget, passes);
+	}
 
 	// The custom lens (0.5.0): Eevee renders it as the camera's perspective (measured); lines of its parameters that say nothing
 	// readable. Where Cycles' device cannot run the script the bridge says so.
@@ -817,6 +891,9 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 	}
 	if (eevee && camera.kind == CAMERAKIND::PANORAMIC)
 		writer.Warn(FormatString("Camera \"@\": Eevee has no panoramic camera; Eevee renders it as a perspective camera. Choose Cycles to render the panorama.", camera.name));
+	// An Eevee that has one (Blender 5.3 and later) renders it sharp whatever its depth of field says (measured, 5.3.1).
+	if (eeveeEngine && !eevee && camera.kind == CAMERAKIND::PANORAMIC && camera.HasDepthOfField(depthOfField))
+		writer.Warn(FormatString("Camera \"@\": Eevee renders a panoramic camera without depth of field; the picture is sharp. Choose Cycles to render the blur.", camera.name));
 	if (camera.HasDepthOfField(depthOfField))
 	{
 		if ((camera.notes & CAMERANOTE::BOKEH_IMAGE) != CAMERANOTE::NONE)
@@ -839,14 +916,15 @@ maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, cons
 	}
 
 	JsonWriter& json = writer.BeginItem("camera", "camera"_s);
-	WriteCameraFields(json, coords, camera, framing, motion);
+	WriteCameraFields(json, coords, camera, framing, motion, lensTarget);
 
 	if (camera.HasDepthOfField(depthOfField))
 	{
 		json.BeginObject("dof");
 		// Measured from Blender's camera, which stands back where nothing is clipped.
 		json.Float("focus_distance", coords.Length(camera.focusDistance) + (unclipped ? UNCLIPPED_DEPTH : 0.0));
-		json.Float("fstop", camera.fStop);
+		// (A lens design opens no wider than it was made: so that the camera which stands in for it does not either.)
+		json.Float("fstop", camera.kind == CAMERAKIND::LENS_SIMULATION ? GetLensFStop(camera.simulation, camera.fStop) : camera.fStop);
 		if (camera.dof == CAMERADOF::ON)
 		{
 			// Blender's aperture is round with fewer than three blades.

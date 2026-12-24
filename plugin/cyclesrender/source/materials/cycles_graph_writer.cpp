@@ -228,6 +228,7 @@ private:
 	maxon::Result<maxon::Bool> Numbers(PlannedNode& node, const JsonValue& value, maxon::BaseArray<maxon::Float64>& numbers, maxon::Bool& isList);
 	maxon::Result<maxon::Float64> Texel(PlannedNode& node, const JsonValue& placeholder);
 	maxon::Result<void> Image(PlannedNode& node, const JsonValue& value);
+	maxon::Result<void> Sequence(PlannedNode& node, const ImageSequence& sequence);
 	maxon::Result<maxon::Url> ImageUrl(const maxon::String& path) const;
 	maxon::Result<void> Ramp(PlannedNode& node, const JsonValue& value);
 	maxon::Result<void> Curves(PlannedNode& node, const JsonValue& value);
@@ -791,6 +792,34 @@ maxon::Result<maxon::Url> GraphPlan::ImageUrl(const maxon::String& path) const
 	return MakeImageUrl(_exporter.GetDocument(), path);
 }
 
+// The source of the node's picture, and the settings of one that plays, where the node has them.
+maxon::Result<void> GraphPlan::Sequence(PlannedNode& node, const ImageSequence& sequence)
+{
+	iferr_scope;
+	if (sequence.IsSingle())
+		return maxon::OK;
+	if (sequence.timing.IsPopulated())
+		return Note(FormatString("the @ node plays its files in a way the node cannot say (ping-pong, a range of time or a frame rate of its own); it names the one file.", NodeName(node)));
+	PortValue source;
+	source.text = sequence.source == IMAGESOURCE::TILED ? "TILED"_s : sequence.source == IMAGESOURCE::MOVIE ? "MOVIE"_s : "SEQUENCE"_s;
+	Set(node, "image:source", source) iferr_return;
+	if (!sequence.Plays())
+		return maxon::OK;
+	const struct
+	{
+		const maxon::Char* name;
+		maxon::Float64 value;
+	} settings[] = { { "image:frames", maxon::Float64(sequence.frames) }, { "image:start", maxon::Float64(sequence.start) }, { "image:offset", maxon::Float64(sequence.offset) },
+		{ "image:cyclic", sequence.cyclic ? 1.0 : 0.0 }, { "image:refresh", sequence.refresh ? 1.0 : 0.0 } };
+	for (const auto& setting : settings)
+	{
+		PortValue number;
+		number.number = setting.value;
+		Set(node, setting.name, number) iferr_return;
+	}
+	return maxon::OK;
+}
+
 maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 {
 	iferr_scope;
@@ -849,6 +878,7 @@ maxon::Result<void> GraphPlan::Image(PlannedNode& node, const JsonValue& value)
 		file.url = ImageUrl(path) iferr_return;
 	}
 	Set(node, "image", file) iferr_return;
+	Sequence(node, image->sequence) iferr_return;
 
 	// The colour space: "Non-Color" is DATA; "Color" stands for what the reader chooses for this file and the document
 	// (MaterialExporter::GetFileColorSpace), where that is the space the image is read in; any other space by its name

@@ -27,6 +27,8 @@ namespace cyclesrender
 
 // The Node Editor's units to the panel's: its nodes are 128 wide and 158 apart at least, the panel's 200 wide.
 static const maxon::Float PLACE_SCALE = 1.6;
+// And the panel's width of a node to the editor's: the two of a new node.
+static const maxon::Float WIDTH_SCALE = NODE_WIDTH / NODE_PLACE_WIDTH;
 
 // The attribute on a node that keeps its size and sections: "<size>|<section>,<section>", the sections that are not as on a new
 // node. An attribute of a node goes where the node goes: into a copy, a folder, a saved scene (measured).
@@ -403,7 +405,7 @@ maxon::Result<void> MaterialGraph::ReadKnownNode(const maxon::GraphNode& node, c
 		values.Insert(row.id, row.control == CONTROL::SWITCH ? (row.number != 0.0 ? "1"_s : "0"_s) : row.text) iferr_return;
 		settings.Append(std::move(row)) iferr_return;
 		const maxon::String* const source = last ? values.FindValue("prop.image_source"_s) : nullptr;
-		if (source && *source == "SEQUENCE"_s)
+		if (source && (*source == "SEQUENCE"_s || *source == "MOVIE"_s))
 		{
 			PanelRow detect;
 			detect.id = maxon::String(CYCLES_COMMAND_DETECT_FRAMES);
@@ -567,6 +569,16 @@ maxon::Result<void> MaterialGraph::ReadPorts(const maxon::GraphNode& list, ROWSI
 			return true;
 		}, maxon::NODE_KIND::PORT_MASK) iferr_return;
 	return maxon::OK;
+}
+
+static maxon::Float ReadWidth(const maxon::String& text)
+{
+	iferr_scope_handler
+	{
+		return NODE_WIDTH;
+	};
+	const maxon::Int width = text.ToInt() iferr_return;
+	return maxon::ClampValue(maxon::Float(width), NODE_NARROWEST, NODE_WIDEST);
 }
 
 // The size and the open sections (DISPLAY_ATTRIBUTE).
@@ -752,7 +764,7 @@ static maxon::Result<maxon::InternedId> BordersAttribute()
 }
 
 // The place of the inputs (@p index 0) or the outputs (1) of @p folder. False: none is stored.
-static maxon::Result<maxon::Bool> ReadBorderPlace(const maxon::GraphNode& folder, maxon::Int index, maxon::Float& x, maxon::Float& y)
+static maxon::Result<maxon::Bool> ReadBorderPlace(const maxon::GraphNode& folder, maxon::Int index, PanelNode& entry)
 {
 	iferr_scope;
 	const maxon::InternedId attribute = BordersAttribute() iferr_return;
@@ -765,12 +777,14 @@ static maxon::Result<maxon::Bool> ReadBorderPlace(const maxon::GraphNode& folder
 		return false;
 	maxon::BaseArray<maxon::String> numbers;
 	places[index].Split(" "_s, true, numbers) iferr_return;
-	if (numbers.GetCount() != 2)
+	if (numbers.GetCount() < 2)
 		return false;
 	const maxon::Int left = numbers[0].ToInt() iferr_return;
 	const maxon::Int top = numbers[1].ToInt() iferr_return;
-	x = maxon::Float(left);
-	y = maxon::Float(top);
+	entry.x = maxon::Float(left);
+	entry.y = maxon::Float(top);
+	if (numbers.GetCount() > 2)
+		entry.width = ReadWidth(numbers[2]);
 	return true;
 }
 
@@ -786,7 +800,7 @@ maxon::Result<void> MaterialGraph::ReadBorders(const maxon::nodes::NodesGraphMod
 	{
 		const PanelNode& node = graph.nodes[i];
 		left = i ? maxon::Min(left, node.x) : node.x;
-		right = i ? maxon::Max(right, node.x) : node.x;
+		right = i ? maxon::Max(right, node.x + node.width) : node.x + node.width;
 		top = i ? maxon::Min(top, node.y) : node.y;
 	}
 	for (const BORDER border : { BORDER::INPUTS, BORDER::OUTPUTS })
@@ -796,7 +810,7 @@ maxon::Result<void> MaterialGraph::ReadBorders(const maxon::nodes::NodesGraphMod
 		entry.title = border == BORDER::INPUTS ? "Folder Inputs"_s : "Folder Outputs"_s;
 		entry.tag = NODETAG::GROUP;
 		entry.border = true;
-		entry.x = border == BORDER::INPUTS ? left - COLUMN_WIDTH : right + COLUMN_WIDTH;
+		entry.x = border == BORDER::INPUTS ? left - COLUMN_WIDTH : right + COLUMN_WIDTH - NODE_WIDTH;
 		entry.y = top;
 		const maxon::GraphNode list = (border == BORDER::INPUTS ? folder.GetInputs() : folder.GetOutputs()) iferr_return;
 		// What comes into the folder goes out of its node in here.
@@ -808,7 +822,7 @@ maxon::Result<void> MaterialGraph::ReadBorders(const maxon::nodes::NodesGraphMod
 		more.socket = SOCKET::OTHER;
 		more.fresh = true;
 		entry.rows.Append(std::move(more)) iferr_return;
-		iferr (const maxon::Bool placed = ReadBorderPlace(folder, border == BORDER::INPUTS ? 0 : 1, entry.x, entry.y))
+		iferr (const maxon::Bool placed = ReadBorderPlace(folder, border == BORDER::INPUTS ? 0 : 1, entry))
 			return err;
 		_paths.Append(folder.GetPath()) iferr_return;
 		_placed.Append(placed) iferr_return;
@@ -839,7 +853,9 @@ maxon::Result<void> MaterialGraph::Load(PanelGraph& graph)
 			iferr_scope;
 			PanelNode entry;
 			ReadNode(node, entry) iferr_return;
-			const maxon::Bool placed = GetNodePlace(node, entry.x, entry.y);
+			maxon::Float width = NODE_WIDTH / WIDTH_SCALE;
+			const maxon::Bool placed = GetNodePlace(node, entry.x, entry.y, &width);
+			entry.width = maxon::ClampValue(maxon::Floor(width * WIDTH_SCALE + 0.5), NODE_NARROWEST, NODE_WIDEST);
 			entry.x *= PLACE_SCALE;
 			entry.y *= PLACE_SCALE;
 			missing = missing || !placed;
@@ -970,7 +986,7 @@ template <typename EDIT> maxon::Result<void> MaterialGraph::Change(EDIT&& edit, 
 	return maxon::OK;
 }
 
-maxon::Result<void> MaterialGraph::StorePlaces(const maxon::nodes::NodesGraphModelRef& model, const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) const
+maxon::Result<void> MaterialGraph::StorePlaces(const maxon::nodes::NodesGraphModelRef& model, const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes, maxon::Bool widths) const
 {
 	iferr_scope;
 	maxon::Bool borders = false;
@@ -984,7 +1000,7 @@ maxon::Result<void> MaterialGraph::StorePlaces(const maxon::nodes::NodesGraphMod
 			continue;
 		// (One that was deleted in the same step.)
 		const maxon::GraphNode node = model.GetNode(_paths[i]);
-		if (node.IsValid() && !SetNodePlace(node, graph.nodes[i].x / PLACE_SCALE, graph.nodes[i].y / PLACE_SCALE))
+		if (node.IsValid() && !SetNodePlace(node, graph.nodes[i].x / PLACE_SCALE, graph.nodes[i].y / PLACE_SCALE, widths ? graph.nodes[i].width / WIDTH_SCALE : 0.0))
 			return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, "the node's place could not be stored"_s);
 	}
 	if (!borders)
@@ -997,6 +1013,8 @@ maxon::Result<void> MaterialGraph::StorePlaces(const maxon::nodes::NodesGraphMod
 			continue;
 		places += (places.IsEmpty() ? maxon::String() : "|"_s) + maxon::String::IntToString(maxon::Int(maxon::Floor(graph.nodes[i].x + 0.5))) + " "_s +
 			maxon::String::IntToString(maxon::Int(maxon::Floor(graph.nodes[i].y + 0.5)));
+		if (graph.nodes[i].width != NODE_WIDTH)
+			places += " "_s + maxon::String::IntToString(maxon::Int(graph.nodes[i].width));
 	}
 	const maxon::InternedId attribute = BordersAttribute() iferr_return;
 	model.GetViewRoot().SetValue(attribute, maxon::MoveDataPtr(std::move(places))) iferr_return;
@@ -1123,6 +1141,18 @@ maxon::Result<void> MaterialGraph::Apply(const PanelGraph& graph, const GraphEdi
 		});
 }
 
+// The name of the file of an image node, empty without one.
+static maxon::Result<maxon::String> GetImageFileName(const maxon::GraphNode& node)
+{
+	iferr_scope;
+	const maxon::GraphNode inputs = node.GetInputs() iferr_return;
+	const maxon::GraphNode port = inputs.FindChild(maxon::Id(IMAGE_PORT)) iferr_return;
+	if (!port.IsValid())
+		return maxon::String();
+	const maxon::Url file = port.GetEffectivePortValue<maxon::Url>().GetValueOr(maxon::Url()) iferr_return;
+	return file.IsPopulated() ? file.GetName() : maxon::String();
+}
+
 maxon::Result<void> MaterialGraph::SetValue(const PanelGraph& graph, const RowRef& ref, VALUESTEP step)
 {
 	iferr_scope;
@@ -1161,6 +1191,18 @@ maxon::Result<void> MaterialGraph::SetValue(const PanelGraph& graph, const RowRe
 					}
 					const maxon::Id option = MakeId(row.text) iferr_return;
 					port.SetPortValue(option) iferr_return;
+					if (row.id == "prop.image_source"_s)
+					{
+						const maxon::GraphNode image = FindNode(model, ref.node) iferr_return;
+						ImageSequence sequence = GetImageSequence(image) iferr_return;
+						// (Until the transaction ends the graph still gives the source from before.)
+						sequence.source = row.text == "MOVIE"_s ? IMAGESOURCE::MOVIE : IMAGESOURCE::FILE;
+						const maxon::String file = GetImageFileName(image) iferr_return;
+						if (FollowMovie(file, false, GetMaterial()->GetDocument(), sequence))
+						{
+							SetImageSequence(image, sequence) iferr_return;
+						}
+					}
 					break;
 				}
 				case CONTROL::COLOR:
@@ -1238,6 +1280,14 @@ maxon::Result<void> MaterialGraph::StoreDisplay(const PanelGraph& graph, const m
 				node.SetValue(attribute, maxon::MoveDataPtr(std::move(text))) iferr_return;
 			}
 			return maxon::OK;
+		});
+}
+
+maxon::Result<void> MaterialGraph::StoreWidth(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes)
+{
+	return Change([&](const maxon::nodes::NodesGraphModelRef& model) -> maxon::Result<void>
+		{
+			return StorePlaces(model, graph, nodes, true);
 		});
 }
 
@@ -1383,15 +1433,17 @@ maxon::Result<void> MaterialGraph::Drop(const PanelGraph& graph, const cinema::A
 // Whether Cinema 4D reads @p file as a picture: asked by reading it, since a name can say anything.
 static maxon::Bool IsPicture(const maxon::Url& file)
 {
+	if (IsMovieFile(file.GetName()))
+		return true;
 	cinema::AutoAlloc<cinema::BaseBitmap> picture;
 	return picture && picture->Init(cinema::MaxonConvert(file)) == cinema::IMAGERESULT::OK;
 }
 
-// A picture to drop, and the sequence it is one of.
+// A picture to drop, and what it is: one of a sequence or of UDIM tiles, a movie.
 struct DroppedPicture
 {
 	maxon::Url file;
-	PictureSequence sequence;
+	DetectedImage found;
 };
 
 // Puts @p picture into a node that holds one, with the settings of its sequence, or with nothing left of one the node had.
@@ -1403,7 +1455,7 @@ static maxon::Result<void> SetPicture(const maxon::GraphNode& node, const Droppe
 	if (!port.IsValid())
 		return maxon::UnexpectedError(MAXON_SOURCE_LOCATION, "the node has no picture file"_s);
 	port.SetPortValue(picture.file) iferr_return;
-	return SetImageSequence(node, picture.sequence, cinema::GetActiveDocument());
+	return SetImageSequence(node, MakeImageSequence(picture.found, cinema::GetActiveDocument()));
 }
 
 // Wires @p output of @p from into @p input of @p to, both named by their ids.
@@ -1429,18 +1481,19 @@ maxon::Result<void> MaterialGraph::DropFiles(const PanelGraph& graph, const maxo
 		{
 			DroppedPicture picture;
 			picture.file = file;
-			picture.sequence = FindPictureSequence(file) iferr_return;
-			// Several files of one sequence are one picture.
-			const PictureSequence& sequence = picture.sequence;
+			picture.found = DetectImage(file) iferr_return;
+			// Several files of one sequence, or of one set of tiles, are one picture.
+			const DetectedImage& found = picture.found;
 			maxon::Bool known = false;
 			for (const DroppedPicture& other : pictures)
-				known = known || (sequence.found && other.sequence.found && other.sequence.key == sequence.key);
+				known = known || (found.key.IsPopulated() && other.found.key == found.key);
 			if (known)
 				continue;
-			if (sequence.found)
+			if (found.text.IsPopulated())
 			{
-				const maxon::String said = FormatString("\"@\" is one of a sequence: @.", file.GetName(), DescribeSequence(sequence));
-				ApplicationOutput("Cycles Render: node graph: @ Its first file shows at the document's first frame (Start Frame and Offset on the node).", said);
+				const maxon::String said = FormatString("\"@\" is @.", file.GetName(), found.text);
+				ApplicationOutput("Cycles Render: node graph: @ @", said, found.source == IMAGESOURCE::TILED ? "For a file per frame set the Source of its node to Image Sequence."_s :
+					"Its first picture shows at the document's first frame (Start Frame on the node)."_s);
 				cinema::StatusSetText("Cycles Render: "_s + said);
 			}
 			pictures.Append(std::move(picture)) iferr_return;

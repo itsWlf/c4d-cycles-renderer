@@ -27,6 +27,30 @@ void WindowCheck::Ask(const maxon::String& what)
 	_wait = -PATIENCE_TICKS;
 }
 
+maxon::Bool WindowCheck::IsFieldReady()
+{
+	if (!_check.canvas.IsFieldReady() && ++_patience <= PATIENCE_TICKS)
+	{
+		--_step;
+		return false;
+	}
+	if (!_check.canvas.IsFieldReady())
+		_check.Expect("the typing field takes keys", false, "the field did not open, or never got the focus"_s);
+	_patience = 0;
+	return true;
+}
+
+maxon::Bool WindowCheck::HasSettled(maxon::Bool done)
+{
+	if (!done && ++_patience <= PATIENCE_TICKS)
+	{
+		--_step;
+		return false;
+	}
+	_patience = 0;
+	return true;
+}
+
 // By a right drag, by moving the wire's end, back by undo and by moving it again; between them the window's timer runs on.
 maxon::Bool WindowCheck::WireVolume(maxon::Int round)
 {
@@ -101,34 +125,45 @@ maxon::Bool WindowCheck::Next()
 		case 0:
 			canvas.Frame();
 			canvas.OpenField(ior, 0);
-			_wait = WAIT_TICKS;
 			return true;
 		case 1:
-			Ask("screen typing_field\nkeys 1.25{ENTER}"_s);
+			if (IsFieldReady())
+				Ask("screen typing_field\nkeys 1.25{ENTER}"_s);
 			return true;
 		case 2:
+			if (!HasSettled(number(ior) == 1.25))
+				return true;
 			_check.Expect("a number typed into the field, Enter", number(ior) == 1.25, text());
 			canvas.OpenField(ior, 0);
-			_wait = WAIT_TICKS;
 			return true;
 		case 3:
-			Ask("keys 9{ESC}"_s);
+			if (IsFieldReady())
+				Ask("keys 9{ESC}"_s);
 			return true;
 		case 4:
+			if (!HasSettled(!canvas.IsFieldReady()))
+				return true;
 			_check.Expect("Escape leaves the value", number(ior) == 1.25, text());
 			canvas.OpenField(ior, 0);
-			_wait = WAIT_TICKS;
 			return true;
 		case 5:
-			Ask("keys 1.75{TAB}\nwait 700\nscreen typing_after_tab\nkeys 0.5{ENTER}"_s);
+			if (IsFieldReady())
+				Ask("keys 1.75{TAB}"_s);
 			return true;
 		case 6:
+			// The next value's field.
+			if (IsFieldReady())
+				Ask("screen typing_after_tab\nkeys 0.5{ENTER}"_s);
+			return true;
+		case 7:
+			if (!HasSettled(number(ior) == 1.75 && number(alpha) == 0.5))
+				return true;
 			_check.Expect("Tab stores the value and opens the next one's field", number(ior) == 1.75 && number(alpha) == 0.5, text());
 			_check.Step(doc, true);
 			_check.Expect("each typed value is a step of its own", number(ior) == 1.75 && number(alpha) == 1.0, text());
 			_wait = WAIT_TICKS;
 			return true;
-		case 7:
+		case 8:
 		{
 			// A press and a release posted to the window: from Windows' message to the hit test. (A drag cannot be tried so: Cinema 4D asks
 			// for the button's state itself, and a posted message does not change that.)
@@ -139,13 +174,13 @@ maxon::Bool WindowCheck::Next()
 			Ask(FormatString("drag @ @ @ @", x, y, x, y));
 			return true;
 		}
-		case 8:
+		case 9:
 			_check.Expect("a posted click selects the value it is on", canvas.GetSelectedRows().GetCount() == 1 && canvas.GetSelectedRows()[0] == weight, text());
 			// The colour dialog waits inside this call until the script closes it.
 			Ask("wait 2500\nscreen color_dialog\nkeys {ESC}"_s);
 			canvas.ChooseColor(_check.Find("Principled BSDF", "in.base_color"));
 			return true;
-		case 9:
+		case 10:
 			// The material's own page in the Attribute Manager, with the button.
 			doc->GetActiveRenderData()->SetParameter(ConstDescIDLevel(RDATA_RENDERENGINE), ID_CYCLES_VIDEOPOST, cinema::DESCFLAGS_SET::NONE);
 			doc->SetActiveMaterial(nullptr);
@@ -153,13 +188,24 @@ maxon::Bool WindowCheck::Next()
 			cinema::EventAdd();
 			_wait = 3 * WAIT_TICKS;
 			return true;
-		case 10:
+		case 11:
 			Ask("picture material_page - Main"_s);
 			return true;
-		case 11:
+		case 12:
 		{
 			iferr (MakeMaterial(_check, "Beside"_s))
 				_check.Expect("a material for the picture of both editors", false, err.GetMessage());
+			// A wide and a narrow node: the editor has the same widths.
+			for (const cinema::Int32 way : { cinema::Int32(80), cinema::Int32(-500) })
+			{
+				const RowRef row = _check.Find(way > 0 ? "Noise Texture" : "Mapping", "in.vector");
+				cinema::Int32 x = 0;
+				cinema::Int32 y = 0;
+				_check.Place(GraphCanvas::PLACE::ROW, row, x, y);
+				x += cinema::Int32(NODE_WIDTH * canvas.GetZoom() * 0.5 - 1.5);
+				_check.Drag(cinema::BFM_INPUT_MOUSELEFT, x, y, x + way, y);
+			}
+			_check.Expect("a wide and a narrow node for both editors", graph.nodes[_check.Find("Noise Texture", "").node].width > NODE_WIDTH && graph.nodes[_check.Find("Mapping", "").node].width == NODE_NARROWEST);
 			_before = _check.GetFingerprint();
 			const maxon::NimbusBaseRef nimbus = doc->SearchMaterial("Beside"_s)->GetNimbusRef(maxon::Id(CYCLES_NODESPACE_ID));
 			iferr (nimbus.OpenInEditor())
@@ -167,22 +213,22 @@ maxon::Bool WindowCheck::Next()
 			_wait = 4 * WAIT_TICKS;
 			return true;
 		}
-		case 12:
+		case 13:
 			Ask("screen both_editors\npicture node_editor Node Editor"_s);
 			return true;
-		case 13:
+		case 14:
 		{
 			canvas.Refresh(true);
 			const maxon::String after = _check.GetFingerprint();
-			_check.Expect("the Node Editor leaves the nodes where the panel put them", after == _before, after == _before ? maxon::String() : after);
+			_check.Expect("the Node Editor leaves the nodes where the panel put them, and as wide", after == _before, after == _before ? maxon::String() : after);
 			canvas.Frame();
 			_wait = WAIT_TICKS;
 			return true;
 		}
-		case 14:
+		case 15:
 			Ask("picture panel_beside Node Graph"_s);
 			return true;
-		case 15:
+		case 16:
 		{
 			// A double click on a wire, as messages.
 			cinema::Int32 x = 0;
@@ -197,9 +243,11 @@ maxon::Bool WindowCheck::Next()
 			Ask(FormatString("double @ @", x, y));
 			return true;
 		}
-		case 16:
+		case 17:
 		{
 			const maxon::Bool gone = !_check.IsWired("Principled BSDF", "out.bsdf", "Material Output", "in.surface");
+			if (!HasSettled(gone))
+				return true;
 			_check.Expect("a posted double click removes the wire it is on", gone);
 			if (gone)
 				_check.Step(doc, true);
@@ -223,7 +271,7 @@ maxon::Bool WindowCheck::Next()
 			Ask(FormatString("down @ @\nwait 2000", x, y));
 			return true;
 		}
-		case 17:
+		case 18:
 		{
 			const maxon::Float64 took = cinema::GeGetMilliSeconds() - _since;
 			_check.Expect("a press without a release does not hold up the panel", took < 8000.0, FormatString("@ ms", took));
@@ -234,23 +282,23 @@ maxon::Bool WindowCheck::Next()
 			return true;
 		}
 		// The list of a drop-down: opened as a click does, then keys and a click beside it as messages.
-		case 18:
-		case 20:
-		case 22:
+		case 19:
+		case 21:
+		case 23:
 			_before = graph.GetRow(_check.Find("Principled BSDF", "prop.distribution")).text;
 			canvas.OpenOptions(_check.Find("Principled BSDF", "prop.distribution"));
 			_wait = WAIT_TICKS;
 			return true;
-		case 19:
+		case 20:
 			// ("&" and "(" have the numbers of the keys Up and Down.)
 			_check.Expect("a drop-down's list opens", canvas.HasOptionsOpen());
 			Ask(_before == "GGX"_s ? "screen option_list\nkeys ({ENTER}"_s : "screen option_list\nkeys &{ENTER}"_s);
 			return true;
-		case 21:
+		case 22:
 			_check.Expect("the arrow keys and Enter choose the next option", !canvas.HasOptionsOpen() || graph.GetRow(_check.Find("Principled BSDF", "prop.distribution")).text == _before);
 			Ask("keys ({ESC}"_s);
 			return true;
-		case 23:
+		case 24:
 		{
 			_check.Expect("Escape leaves the option", graph.GetRow(_check.Find("Principled BSDF", "prop.distribution")).text == _before && canvas.HasOptionsOpen(), graph.GetRow(_check.Find("Principled BSDF", "prop.distribution")).text);
 			cinema::Int32 x = 20;
@@ -259,10 +307,10 @@ maxon::Bool WindowCheck::Next()
 			Ask(FormatString("click @ @", x, y));
 			return true;
 		}
-		case 24:
+		case 25:
 			_check.Expect("a click beside the list closes it without a choice", !canvas.HasOptionsOpen() && graph.GetRow(_check.Find("Principled BSDF", "prop.distribution")).text == _before);
 			return true;
-		case 25:
+		case 26:
 			// The entry that opens the panel, with its icon: only when a file "menu" asks for it, since the open menu ends the run.
 			if (maxon::Url(_check.folder + "/menu"_s).IoDetect() == maxon::IODETECT::FILE)
 				Ask("menu\nwait 1200\nscreen icon_in_menu\nkeys {ESC}"_s);

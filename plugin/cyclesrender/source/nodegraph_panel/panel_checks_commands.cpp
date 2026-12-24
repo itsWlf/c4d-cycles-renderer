@@ -444,6 +444,12 @@ static maxon::Result<void> CheckSaving(GestureCheck& check)
 	const UnitRect section = canvas.GetSection(shader.node, 1);
 	check.Edit("a section opens", [&]() { check.Click(cinema::Int32(section.x1 + 40.0), cinema::Int32((section.y1 + section.y2) * 0.5)); }, [&]() -> maxon::Bool { return graph.nodes[check.Find("Principled BSDF", "in.metallic").node].sections[1].open; });
 	check.ClickOn(PLACE::TITLE, noise);
+	cinema::Int32 x = 0;
+	cinema::Int32 y = 0;
+	check.Place(PLACE::TITLE, noise, x, y);
+	x += cinema::Int32(NODE_WIDTH * canvas.GetZoom() * 0.5 - 1.5);
+	check.Drag(LEFT, x, y, x + 50, y);
+	check.Expect("the width to be saved is set", graph.nodes[noise.node].width > NODE_WIDTH + 5.0);
 	check.ClickOn(PLACE::SIZE, noise);
 	check.ClickOn(PLACE::SOLO, noise);
 	check.Expect("the size and the solo to be saved are set", SizeOf(check, noise) == NODESIZE::WIRED && graph.nodes[noise.node].solo);
@@ -461,7 +467,7 @@ static maxon::Result<void> CheckSaving(GestureCheck& check)
 	MaterialGraph* const source = NewObj(MaterialGraph, material) iferr_return;
 	canvas.SetSource(source, maxon::String());
 	const maxon::String after = check.GetFingerprint();
-	check.Expect("sizes, sections, solo and places are saved with the material", after == before, after == before ? maxon::String() : after);
+	check.Expect("sizes, widths, sections, solo and places are saved with the material", after == before, after == before ? maxon::String() : after);
 	canvas.SetSource(nullptr, maxon::String());
 	cinema::SetActiveDocument(doc);
 	cinema::KillDocument(loaded);

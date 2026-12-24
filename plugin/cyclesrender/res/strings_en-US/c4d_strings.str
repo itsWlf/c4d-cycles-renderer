@@ -28,4 +28,5 @@ STRINGTABLE
 	IDS_CRS_LOADER_NAME "Cycles Render Scene (*.crs)";
 	IDS_SPLAT_OBJECT_NAME "Cycles Splat";
 	IDS_NODE_GRAPH_COMMAND_NAME "Cycles Node Graph";
+	IDS_IMPORT_TEXTURE_FOLDERS_NAME "Import Texture Folders...";
 }

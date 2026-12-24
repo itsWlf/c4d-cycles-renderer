@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The "Cycles Camera" tag: Blender's depth of field and lens settings, the camera's base colour
 // correction (its Color tab: exposure, highlight compression, gamma, saturation, saturate to white) and its Imager effects, on a camera.
+// (What the Lens tab shows of the lens type "Lens Simulation" is tags/lens_tab.h.)
 
 #ifndef CYCLESRENDER_CAMERA_TAG_H__
 #define CYCLESRENDER_CAMERA_TAG_H__

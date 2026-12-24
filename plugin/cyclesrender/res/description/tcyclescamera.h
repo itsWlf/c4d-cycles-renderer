@@ -24,6 +24,14 @@ enum
 	CYCLESCAMERA_GROUP_COLOR = 2006,           // (0.3.0) between the Depth of Field and the Imager tab
 	CYCLESCAMERA_GROUP_CUSTOM = 2007,          // (0.5.0) a group inside the Lens tab: the custom lens's script
 	CYCLESCAMERA_GROUP_OVERRIDE = 2008,        // (0.5.0) a group inside the Lens tab: what the camera supplies unless overridden
+	CYCLESCAMERA_GROUP_LENSSIM = 2009,         // (0.5.0) a group inside the Lens tab: the lens simulation; the ones below lie inside it
+	CYCLESCAMERA_GROUP_LENSSIM_APERTURE = 2010,
+	CYCLESCAMERA_GROUP_LENSSIM_ABERRATIONS = 2011,
+	CYCLESCAMERA_GROUP_LENSSIM_DISTORTION = 2012,
+	CYCLESCAMERA_GROUP_LENSSIM_VIGNETTING = 2013,
+	CYCLESCAMERA_GROUP_LENSSIM_COLOR = 2014,
+	CYCLESCAMERA_GROUP_LENSSIM_FOCUS = 2015,
+	CYCLESCAMERA_GROUP_LENSSIM_DESIGN = 2016,
 
 	// Depth of field (Blender's camera, Depth of Field panel)
 	// Checked: on, with this tab's values, whatever the render settings say. Unchecked (the
@@ -46,6 +54,7 @@ enum
 		CYCLESCAMERA_LENS_TYPE_ORTHOGRAPHIC = 2, // as wide as CYCLESCAMERA_LENS_ORTHO_SCALE
 		CYCLESCAMERA_LENS_TYPE_PANORAMIC = 3,    // Cycles only
 		CYCLESCAMERA_LENS_TYPE_CUSTOM = 4,       // (0.5.0) Blender's custom camera of an OSL script: Cycles on the CPU or with OptiX only
+		CYCLESCAMERA_LENS_TYPE_SIMULATION = 5,   // (0.5.0) the plugin's lens simulation (1400 and up): a custom camera of one of the plugin's own scripts
 	CYCLESCAMERA_LENS_ORTHO_SCALE = 1101,      // width of the view, document units
 	CYCLESCAMERA_LENS_PANORAMA_TYPE = 1102,
 		CYCLESCAMERA_PANORAMA_EQUIRECTANGULAR = 0,
@@ -102,6 +111,68 @@ enum
 	CYCLESCAMERA_LENS_SHIFT_Y = 1132,          // positive moves the view up
 	CYCLESCAMERA_LENS_CLIP_START = 1133,       // document units; 0 with a parallel lens: nothing is clipped, not even behind the camera
 	CYCLESCAMERA_LENS_CLIP_END = 1134,
+
+	// The lens simulation (0.5.0; the lens type CYCLESCAMERA_LENS_TYPE_SIMULATION): the look of old lenses, rendered by Cycles
+	// through a camera shader of the plugin's own (res/lenses, sent by scene/lens_simulation.cpp; docs/architecture.md, decision
+	// 77). 1400 to 1499 are kept for it. The camera supplies focal length and sensor (or the values under "Override"), the Depth of
+	// Field tab focus, f-stop, blades, rotation and ratio; without depth of field the lens is a pinhole, and what needs an aperture
+	// is greyed out. Where the shader cannot run (Eevee, a GPU without OSL) Blender's own camera stands in with the tab's depth of
+	// field and the distortion. Values are stored as the shaders take them, lengths in document units; at its default a setting
+	// does nothing, so a tag saved before has none of them and renders as it did.
+	CYCLESCAMERA_LENSSIM_MODEL = 1400,
+		CYCLESCAMERA_LENSSIM_MODEL_ADJUSTABLE = 0, // a thin lens with every fault as a setting (res/lenses/thin_lens.osl)
+		CYCLESCAMERA_LENSSIM_MODEL_DESIGN = 1,     // a real lens design as fitted polynomials (res/lenses/design_*.osl)
+	// A menu that stores nothing: it shows the preset whose values the settings of "Adjustable" have, else "Custom", and choosing
+	// one writes its values (tags/lens_tab.cpp has them). Scripts may set it: never renumber one, never reuse a retired number.
+	CYCLESCAMERA_LENSSIM_PRESET = 1401,
+		CYCLESCAMERA_LENSSIM_PRESET_CUSTOM = 0,
+		CYCLESCAMERA_LENSSIM_PRESET_NEUTRAL = 1,   // every setting at its default: Blender's own camera
+		CYCLESCAMERA_LENSSIM_PRESET_SOAP_BUBBLE = 2,
+		CYCLESCAMERA_LENSSIM_PRESET_SWIRL = 3,
+		CYCLESCAMERA_LENSSIM_PRESET_SOFT_FOCUS = 4,
+		CYCLESCAMERA_LENSSIM_PRESET_VINTAGE = 5,
+		CYCLESCAMERA_LENSSIM_PRESET_ANAMORPHIC = 6,
+		CYCLESCAMERA_LENSSIM_PRESET_MIRROR_LENS = 7,
+		CYCLESCAMERA_LENSSIM_PRESET_CATS_EYE = 8,
+		CYCLESCAMERA_LENSSIM_PRESET_TOY_CAMERA = 9,
+	CYCLESCAMERA_LENSSIM_NOTE = 1402,          // text, nothing stored: shown while the camera has no depth of field
+	// "Adjustable", the aperture (its blades, rotation and ratio are the Depth of Field tab's)
+	CYCLESCAMERA_LENSSIM_ROUNDNESS = 1410,     // 0 to 1: the blades' edges bent towards the circle
+	CYCLESCAMERA_LENSSIM_EDGE = 1411,          // 0.25 to 3: above 1 more light at the rim of a blurred disc, below 1 in its middle; 1 even
+	CYCLESCAMERA_LENSSIM_OBSTRUCTION = 1412,   // 0 to 0.95: the radius of a dark middle of the aperture, as a share of its own (a mirror lens)
+	// The aberrations, each given for f/2 (1 puts the focus of the rim's rays off by 1 % of the focal length there) and less when stopped down
+	CYCLESCAMERA_LENSSIM_SPHERICAL = 1420,     // positive: discs with a bright rim behind the focus, soft ones before it
+	CYCLESCAMERA_LENSSIM_COMA = 1421,
+	CYCLESCAMERA_LENSSIM_ASTIGMATISM = 1422,
+	CYCLESCAMERA_LENSSIM_FIELD_CURVATURE = 1423,
+	CYCLESCAMERA_LENSSIM_SWIRL = 1424,         // 0 to 1: the blurred discs squeezed round the picture's middle, the focus unharmed
+	// Distortion: how far the picture's corner is off, as a share; positive bulges (barrel)
+	CYCLESCAMERA_LENSSIM_BARREL = 1430,
+	CYCLESCAMERA_LENSSIM_BARREL_CORNERS = 1431, // the same with the fifth power: against 1430 a moustache
+	// Vignetting
+	CYCLESCAMERA_LENSSIM_VIGNETTING = 1440,    // optical: how far the lens barrel's opening has moved in the corner, in aperture radii (cat's eyes)
+	CYCLESCAMERA_LENSSIM_VIGNETTING_SCALE = 1441, // 1 to 4: that opening over the aperture's
+	CYCLESCAMERA_LENSSIM_NATURAL_VIGNETTING = 1442, // 0 to 1: 1 is the fourth power of the cosine
+	// Colour: per cent between the middle and an end of the spectrum, of the picture's size (lateral) and of the focal length (longitudinal)
+	CYCLESCAMERA_LENSSIM_CHROMATIC_LATERAL = 1450,
+	CYCLESCAMERA_LENSSIM_CHROMATIC_LONGITUDINAL = 1451,
+	CYCLESCAMERA_LENSSIM_FRINGES = 1452,       // how the colours are rendered
+		CYCLESCAMERA_LENSSIM_FRINGES_CLEAN = 0,  // a ray is tinted only where the colours part visibly: less noise, a fringe of half a pixel fades
+		CYCLESCAMERA_LENSSIM_FRINGES_EXACT = 1,  // every ray is tinted
+	// Focus
+	CYCLESCAMERA_LENSSIM_BREATHING = 1460,     // 0 to 1: 1 narrows the view as a lens that focuses by moving as a whole
+	CYCLESCAMERA_LENSSIM_TILT_X = 1461,        // radians: the focus farther away towards the picture's right
+	CYCLESCAMERA_LENSSIM_TILT_Y = 1462,        // radians: towards its top
+	CYCLESCAMERA_LENSSIM_SPLIT = 1463,         // a split diopter: one side of the picture focuses at 1464
+	CYCLESCAMERA_LENSSIM_SPLIT_DISTANCE = 1464, // document units
+	CYCLESCAMERA_LENSSIM_SPLIT_ROTATION = 1465, // radians: 0, the upper side
+	CYCLESCAMERA_LENSSIM_SPLIT_POSITION = 1466, // -1 to 1: where the line lies, from the picture's lower edge to its upper one
+	CYCLESCAMERA_LENSSIM_SPLIT_SOFTNESS = 1467, // 0 to 1: how wide the two sides run into each other
+	// "Lens Design"
+	CYCLESCAMERA_LENSSIM_DESIGN = 1480,        // the design's number in the generated table (scene/lens_designs_table.h); the menu is filled from it
+	CYCLESCAMERA_LENSSIM_DESIGN_VIGNETTING = 1481, // 0 to 1: 0, the elements' rims stop no light
+	CYCLESCAMERA_LENSSIM_DESIGN_CHROMATIC = 1482,  // 0 to 2: 1, the colours of the design's own glasses; 0 none
+	CYCLESCAMERA_LENSSIM_DESIGN_FRINGES = 1483,    // as 1452, for a design
 
 	// The Color tab (0.3.0; the four after Exposure as in the Imager of
 	// OctaneRender's camera tag): the camera's base colour correction, applied to the scene-linear

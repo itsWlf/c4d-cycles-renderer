@@ -32,7 +32,7 @@ static maxon::Result<maxon::String> RunCommand(const maxon::String& command)
 	source.Load(graph) iferr_return;
 	maxon::BaseArray<maxon::String> words;
 	command.Split(" "_s, true, words) iferr_return;
-	const maxon::Int fixed = words.IsPopulated() && words[0] == "value"_s ? 4 : 1;
+	const maxon::Int fixed = words.IsPopulated() && words[0] == "value"_s ? 4 : words.IsPopulated() && words[0] == "press"_s ? 2 : 1;
 	maxon::String title;
 	for (maxon::Int i = fixed; i < words.GetCount(); ++i)
 		title += (i > fixed ? " "_s : maxon::String()) + words[i];
@@ -65,6 +65,18 @@ static maxon::Result<maxon::String> RunCommand(const maxon::String& command)
 		edit.add.Append(wire) iferr_return;
 		source.Apply(graph, edit) iferr_return;
 	}
+	else if (words.IsPopulated() && words[0] == "drop"_s)
+	{
+		PictureTarget target;
+		for (maxon::Int i = 0; i < graph.nodes.GetCount() && target.node == NOTOK; ++i)
+			target.node = graph.nodes[i].picture ? i : NOTOK;
+		maxon::BaseArray<maxon::Url> files;
+		files.Append(cinema::MaxonConvert(cinema::Filename(title), cinema::MAXONCONVERTMODE::NONE)) iferr_return;
+		maxon::BaseArray<maxon::Vector2d> places;
+		places.Append(maxon::Vector2d()) iferr_return;
+		NodeKeys made;
+		source.DropFiles(graph, files, target, places, made) iferr_return;
+	}
 	else if (node == NOTOK)
 	{
 		return maxon::IllegalArgumentError(MAXON_SOURCE_LOCATION, FormatString("no node \"@\"", title));
@@ -72,6 +84,16 @@ static maxon::Result<maxon::String> RunCommand(const maxon::String& command)
 	else if (words[0] == "solo"_s)
 	{
 		source.SetSolo(graph, graph.nodes[node].solo ? NOTOK : node) iferr_return;
+	}
+	else if (words[0] == "press"_s && words.GetCount() > 2)
+	{
+		for (maxon::Int i = 0; i < graph.nodes[node].rows.GetCount(); ++i)
+		{
+			if (graph.nodes[node].rows[i].id == words[1])
+			{
+				source.PressButton(graph, { node, i }) iferr_return;
+			}
+		}
 	}
 	else if (words[0] == "value"_s && words.GetCount() > 4)
 	{

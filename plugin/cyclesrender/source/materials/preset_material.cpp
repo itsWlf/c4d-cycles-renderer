@@ -17,6 +17,7 @@
 #include "../nodespace/path_commands.h"
 #include "../scene/document_colors.h"
 #include "../scene/parameters.h"
+#include "image_files.h"
 #include "material_preview.h"
 #include "preset_material.h"
 
@@ -55,6 +56,78 @@ maxon::String GetPresetSettingName(maxon::Int32 map)
 			return maxon::String(entry.name);
 	}
 	return maxon::String();
+}
+
+// The rows of a picture that plays, as on a new material: Blender's own.
+static void SetSequence(cinema::BaseContainer& data, maxon::Int32 map, const ImageSequence& sequence)
+{
+	data.SetInt32(map + CYCLESPRESET_MAP_SOURCE, maxon::Int32(sequence.source));   // (the numbers of both are the same)
+	data.SetInt32(map + CYCLESPRESET_MAP_FRAMES, sequence.frames);
+	data.SetInt32(map + CYCLESPRESET_MAP_START, sequence.start);
+	data.SetInt32(map + CYCLESPRESET_MAP_OFFSET, sequence.offset);
+	data.SetBool(map + CYCLESPRESET_MAP_CYCLIC, sequence.cyclic);
+	data.SetBool(map + CYCLESPRESET_MAP_REFRESH, sequence.refresh);
+}
+
+// The settings of a map as if its source were @p source.
+static ImageSequence GetPresetSequenceAs(const cinema::BaseMaterial* material, maxon::Int32 map, maxon::Int32 source)
+{
+	const ImageSequence standard;
+	ImageSequence sequence;
+	static_assert(maxon::Int(IMAGESOURCE::SEQUENCE) == CYCLESPRESET_SOURCE_SEQUENCE && maxon::Int(IMAGESOURCE::MOVIE) == CYCLESPRESET_SOURCE_MOVIE &&
+		maxon::Int(IMAGESOURCE::TILED) == CYCLESPRESET_SOURCE_TILED, "the menu's numbers are the sources'");
+	if (source < CYCLESPRESET_SOURCE_SEQUENCE || source > CYCLESPRESET_SOURCE_TILED)
+		return sequence;
+	sequence.source = IMAGESOURCE(source);
+	if (!sequence.Plays())
+		return sequence;
+	sequence.frames = maxon::Max(GetIntParameter(material, map + CYCLESPRESET_MAP_FRAMES, standard.frames), maxon::Int32(1));
+	sequence.start = GetIntParameter(material, map + CYCLESPRESET_MAP_START, standard.start);
+	sequence.offset = GetIntParameter(material, map + CYCLESPRESET_MAP_OFFSET, standard.offset);
+	sequence.cyclic = GetBoolParameter(material, map + CYCLESPRESET_MAP_CYCLIC, standard.cyclic);
+	sequence.refresh = GetBoolParameter(material, map + CYCLESPRESET_MAP_REFRESH, standard.refresh);
+	return sequence;
+}
+
+ImageSequence GetPresetSequence(const cinema::BaseMaterial* material, maxon::Int32 map)
+{
+	return GetPresetSequenceAs(material, map, GetIntParameter(material, map + CYCLESPRESET_MAP_SOURCE, CYCLESPRESET_SOURCE_FILE));
+}
+
+// "Detect Frames" of a map: what the files beside its file give, Cyclic kept; one undo step. What was not found changes nothing.
+static void DetectPresetFrames(cinema::BaseMaterial* material, maxon::Int32 map)
+{
+	cinema::BaseDocument* const doc = material->GetDocument();
+	cinema::BaseContainer& data = material->GetDataInstanceRef();
+	const cinema::Filename name = data.GetFilename(map);
+	cinema::Filename file;
+	if (!cinema::GenerateTexturePath(doc ? doc->GetDocumentPath() : cinema::Filename(), name, cinema::Filename(), &file) || !file.IsPopulated())
+		file = name;
+	maxon::String said;
+	const maxon::Bool movie = data.GetInt32(map + CYCLESPRESET_MAP_SOURCE) == CYCLESPRESET_SOURCE_MOVIE;
+	iferr (const DetectedImage found = DetectFrames(file, movie ? IMAGESOURCE::MOVIE : IMAGESOURCE::SEQUENCE))
+	{
+		said = err.GetMessage();
+	}
+	else
+	{
+		ImageSequence sequence = MakeImageSequence(found, doc);
+		sequence.cyclic = data.GetBool(map + CYCLESPRESET_MAP_CYCLIC);
+		if (doc)
+		{
+			doc->StartUndo();
+			doc->AddUndo(cinema::UNDOTYPE::CHANGE_SMALL, material);
+		}
+		SetSequence(data, map, sequence);
+		if (doc)
+			doc->EndUndo();
+		material->Message(MSG_UPDATE);
+		cinema::EventAdd();
+		said = FormatString("\"@\" is @.", file.GetFileString(), found.text);
+	}
+	said = FormatString("Cycles Render: Detect Frames, @: @", GetPresetSettingName(map), said);
+	ApplicationOutput("@", said);
+	cinema::StatusSetText(said);
 }
 
 maxon::Bool IsPresetMaterial(const cinema::BaseMaterial* material)
@@ -157,6 +230,7 @@ static void SetStartingValues(cinema::BaseContainer& data)
 		data.SetInt32(map.id + CYCLESPRESET_MAP_SPACE, CYCLESPRESET_SPACE_AUTO);
 		data.SetInt32(map.id + CYCLESPRESET_MAP_CHANNEL, CYCLESPRESET_CHANNEL_BRIGHTNESS);
 		data.SetBool(map.id + CYCLESPRESET_MAP_INVERT, false);
+		SetSequence(data, map.id, ImageSequence());
 	}
 	struct Number
 	{
@@ -252,6 +326,15 @@ static maxon::Int32 TabOf(maxon::Int32 id)
 
 static maxon::Bool IsShown(const cinema::BaseContainer& data, maxon::Int32 id)
 {
+	// The second ten of a map: with the map's own rows, and all but the source only for a picture that plays.
+	for (const PresetMap& map : MAPS)
+	{
+		if (id >= map.id + CYCLESPRESET_MAP_SOURCE && id <= map.id + CYCLESPRESET_MAP_DETECT)
+		{
+			const maxon::Int32 source = data.GetInt32(map.id + CYCLESPRESET_MAP_SOURCE);
+			return IsShown(data, map.id + CYCLESPRESET_MAP_STRENGTH) && (id == map.id + CYCLESPRESET_MAP_SOURCE || source == CYCLESPRESET_SOURCE_SEQUENCE || source == CYCLESPRESET_SOURCE_MOVIE);
+		}
+	}
 	if (id >= CYCLESPRESET_PRESET && !IsShown(data, TabOf(id)))
 		return false;
 	const maxon::Int32 preset = data.GetInt32(CYCLESPRESET_PRESET);
@@ -422,6 +505,8 @@ public:
 		{
 			for (maxon::Int32 id = map.id + 1; id <= map.id + CYCLESPRESET_MAP_INVERT; ++id)
 				hide(id);
+			for (maxon::Int32 id = map.id + CYCLESPRESET_MAP_SOURCE; id <= map.id + CYCLESPRESET_MAP_DETECT; ++id)
+				hide(id);
 		}
 		hide(CYCLESPRESET_NORMAL_FLIP_Y);
 		return SUPER::GetDDescription(node, description, flags);
@@ -464,6 +549,26 @@ public:
 				case CYCLESPRESET_START_METAL: StartMetal(data, value.GetInt32(), item->GetDocument()); break;
 				default: break;
 			}
+			for (const PresetMap& map : MAPS)
+			{
+				const maxon::Bool source = id[0].id == map.id + CYCLESPRESET_MAP_SOURCE;
+				const maxon::Bool file = id[0].id == map.id && value.GetType() == cinema::DA_FILENAME;
+				if (!source && !file)
+					continue;
+				// A material from before the sequences has none of the other numbers.
+				if (source && data.GetInt32(map.id + CYCLESPRESET_MAP_FRAMES) < 1)
+					SetSequence(data, map.id, ImageSequence());
+				// A movie plays as soon as it is chosen or dropped, or named one. (The same file again changes nothing, and neither does the
+				// first one where a script has set the movie's numbers before it.)
+				const cinema::BaseMaterial* const preset = static_cast<cinema::BaseMaterial*>(item);
+				const cinema::Filename before = data.GetFilename(map.id);
+				const cinema::Filename after = file ? value.GetFilename() : before;
+				ImageSequence sequence = source ? GetPresetSequenceAs(preset, map.id, value.GetInt32()) : GetPresetSequence(preset, map.id);
+				if (file && (after == before || (!before.IsPopulated() && sequence.source == IMAGESOURCE::MOVIE)))
+					continue;
+				if (FollowMovie(after.GetString(), file, item->GetDocument(), sequence))
+					SetSequence(data, map.id, sequence);
+			}
 		}
 		return SUPER::SetDParameter(node, id, value, flags);
 	}
@@ -497,6 +602,17 @@ public:
 				}
 				return true;
 			}
+			case MSG_DESCRIPTION_COMMAND:
+			{
+				const cinema::DescriptionCommand* const pressed = static_cast<const cinema::DescriptionCommand*>(data);
+				const maxon::Int32 id = pressed && pressed->_descId.GetDepth() > 0 ? pressed->_descId[0].id : 0;
+				for (const PresetMap& map : MAPS)
+				{
+					if (material && id == map.id + CYCLESPRESET_MAP_DETECT)
+						DetectPresetFrames(material, map.id);
+				}
+				break;
+			}
 			case MSG_GETALLASSETS:
 			case MSG_MULTI_CLEARSUGGESTEDFOLDER:
 			{
@@ -511,9 +627,20 @@ public:
 					if (!file.IsPopulated() || HasUrlScheme(file))
 						continue;
 					if (type == MSG_MULTI_CLEARSUGGESTEDFOLDER)
+					{
 						values.SetFilename(map.id, file.GetFile());
-					else if (data)
-						static_cast<cinema::AssetData*>(data)->Add(file, material, map.id);
+						continue;
+					}
+					if (!data)
+						continue;
+					// (A name with Blender's token for the tile stands for the tiles: Cinema 4D renders nothing while an asset is missing.)
+					const cinema::Filename named(FillTileToken(file.GetString(), material->GetDocument()));
+					static_cast<cinema::AssetData*>(data)->Add(named, material, map.id);
+					maxon::BaseArray<cinema::Filename> others;
+					iferr (ListOtherImageFiles(named, material->GetDocument(), GetPresetSequence(material, map.id), others))
+						others.Flush();
+					for (const cinema::Filename& other : others)
+						static_cast<cinema::AssetData*>(data)->Add(other, material, NOTOK);
 				}
 				break;
 			}

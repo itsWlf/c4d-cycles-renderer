@@ -86,6 +86,9 @@ struct ExportSettings
 	/// Where the camera's picture lies in the image, for a custom camera of Line Art (the IPR's window may be of another
 	/// shape: its framing). Without a width: the camera's picture fills the image of width x height.
 	CameraFraming framing;
+	/// The Depth and Vector passes and the transparent film of the render settings (0.5.0): a lens simulation's camera answers
+	/// them otherwise than Blender's own, which the camera's export names (scene/lens_simulation.h).
+	LensPasses lensPasses;
 };
 
 /// What one Write() did with the meshes, for tests and measurements.

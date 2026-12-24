@@ -11,6 +11,7 @@
 #include "../scene/parameters.h"
 #include "../videopost/render_settings_map.h"
 #include "material_export.h"
+#include "image_files.h"
 #include "preset_graph.h"
 #include "preset_material.h"
 
@@ -175,7 +176,7 @@ maxon::Result<void> PresetGraph::Coordinates()
 maxon::Result<NodeOutput> PresetGraph::Image(maxon::Int32 map, maxon::Bool isColor)
 {
 	iferr_scope;
-	const cinema::Filename name = GetFilenameParameter(_material, map + CYCLESPRESET_MAP_FILE);
+	const cinema::Filename name(FillTileToken(GetFilenameParameter(_material, map + CYCLESPRESET_MAP_FILE).GetString(), _exporter.GetDocument()));
 	if (!name.IsPopulated())
 		return NodeOutput();
 	const maxon::String label = GetPresetSettingName(map);
@@ -193,17 +194,19 @@ maxon::Result<NodeOutput> PresetGraph::Image(maxon::Int32 map, maxon::Bool isCol
 			Warn(FormatString("the picture of its @, \"@\", was not found; the setting's own value is used.", label, name.GetString()));
 		return NodeOutput();
 	}
-	const cinema::Filename file(path);
-	if (file.CheckSuffix("mp4"_s) || file.CheckSuffix("mov"_s) || file.CheckSuffix("avi"_s))
-		Warn(FormatString("its @ names a movie, which is not translated; its first frame is used in every frame.", label));
+	ImageSequence sequence = GetPresetSequence(_material, map);
+	const maxon::String missing = CheckImageFiles(path, _exporter.GetFrameOf(sequence), sequence);
+	if (missing.IsPopulated())
+		Warn(FormatString("@: @", label, missing));
+	const ImageSequence* const played = sequence.IsSingle() ? nullptr : &sequence;
 
 	maxon::String image;
 	switch (GetIntParameter(_material, map + CYCLESPRESET_MAP_SPACE, CYCLESPRESET_SPACE_AUTO))
 	{
-		case CYCLESPRESET_SPACE_SRGB: image = _exporter.GetFileImageIdAs(path, "sRGB") iferr_return; break;
-		case CYCLESPRESET_SPACE_LINEAR: image = _exporter.GetFileImageIdAs(path, "Linear Rec.709") iferr_return; break;
-		case CYCLESPRESET_SPACE_DATA: image = _exporter.GetFileImageIdAs(path, "Non-Color") iferr_return; break;
-		default: image = _exporter.GetFileImageId(path, isColor) iferr_return; break;
+		case CYCLESPRESET_SPACE_SRGB: image = _exporter.GetFileImageIdAs(path, "sRGB"_s, played) iferr_return; break;
+		case CYCLESPRESET_SPACE_LINEAR: image = _exporter.GetFileImageIdAs(path, "Linear Rec.709"_s, played) iferr_return; break;
+		case CYCLESPRESET_SPACE_DATA: image = _exporter.GetFileImageIdAs(path, "Non-Color"_s, played) iferr_return; break;
+		default: image = _exporter.GetFileImageId(path, isColor, NOTOK, played) iferr_return; break;
 	}
 	Coordinates() iferr_return;
 	const maxon::Int node = _graph.Add("ShaderNodeTexImage") iferr_return;

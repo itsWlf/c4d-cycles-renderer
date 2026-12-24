@@ -12,8 +12,7 @@
 namespace cyclesrender
 {
 
-/// The measures of the mockup, in pixels at 100 %.
-static const maxon::Float NODE_WIDTH = 200.0;
+/// The measures of the mockup, in pixels at 100 %; the width is a node's own (PanelNode::width).
 static const maxon::Float NODE_BAR = 9.0;					///< the coloured bar at a node's top
 static const maxon::Float NODE_ROW = 25.0;				///< a row's box; the next one follows after ROW_PITCH
 static const maxon::Float NODE_PITCH = 29.0;
@@ -23,10 +22,9 @@ static const maxon::Float NODE_GAP = 14.0;				///< between the outputs, the sett
 static const maxon::Float NODE_FIELD_GAP = 7.0;		///< between a row with a box and a drop-down or text field below it, more than between two rows
 static const maxon::Float NODE_TITLE = 26.0;			///< the strip above the node that holds its title
 static const maxon::Float NODE_TAB = 7.0;					///< the width of a socket's tab
-static const maxon::Float NODE_FIELD_LEFT = 24.0;	///< a drop-down's distance to the node's left edge
-static const maxon::Float NODE_FIELD_WIDTH = 152.0;
+static const maxon::Float NODE_FIELD_LEFT = 24.0;	///< a drop-down's distance to the node's left and right edge
 static const maxon::Float INPUT_FIELD = 0.44;				///< where the text or the drop-down of an input begins, as a share of the width
-static const maxon::Float NODE_VECTOR_LEFT = 84.0;	///< where a vector's three fields begin
+static const maxon::Float VECTOR_FIELDS = 0.42;		///< where a vector's three fields begin, as such a share
 static const maxon::Float NODE_MARGIN = 14.0;			///< a value's distance to the node's right edge
 static const maxon::Float NODE_SMALL = 28.0;			///< the height below the bar of a node that shows no row
 

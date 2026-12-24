@@ -223,6 +223,60 @@ static maxon::Result<void> SetTextureFile(const CopiedNode& copied, const maxon:
 	return maxon::OK;
 }
 
+// The settings of the same file by which it plays, and their ports in the node space, which has the same numbers for its menus.
+struct FileSetting
+{
+	maxon::Int32 id;
+	maxon::Bool time;									// a time instead of a whole number
+	const maxon::Char* port;
+};
+
+static const FileSetting ANIMATION_SETTINGS[] =
+{
+	{ REDSHIFT_FILE_ANIMATION_MODE, false, "animation" },
+	{ REDSHIFT_FILE_ANIMATION_TIMING_MODE, false, "timing" },
+	{ REDSHIFT_FILE_ANIMATION_FRAME_START, false, "framestart" },
+	{ REDSHIFT_FILE_ANIMATION_FRAME_END, false, "frameend" },
+	{ REDSHIFT_FILE_ANIMATION_FRAME_RATE, false, "framerate" },
+	{ REDSHIFT_FILE_ANIMATION_RANGE_START, true, "rangestart" },
+	{ REDSHIFT_FILE_ANIMATION_RANGE_END, true, "rangeend" },
+	{ REDSHIFT_FILE_ANIMATION_FRAME_OFFSET, false, "startoffset" },
+	{ REDSHIFT_FILE_ANIMATION_LOOP_COUNT, false, "loops" }
+};
+
+// Sets how the same file plays. Of one that does not, nothing.
+static maxon::Result<void> CopyTextureAnimation(const CopiedNode& copied, maxon::Int32 parameter)
+{
+	iferr_scope;
+	const maxon::GraphNode inputs = copied.node.GetInputs() iferr_return;
+	maxon::Id bundleId;
+	bundleId.Init(copied.asset + ".tex0"_s) iferr_return;
+	const maxon::GraphNode bundle = inputs.FindChild(bundleId) iferr_return;
+	if (!bundle.IsValid())
+		return maxon::OK;
+	for (const FileSetting& setting : ANIMATION_SETTINGS)
+	{
+		cinema::GeData data;
+		const maxon::Bool there = copied.source->GetParameter(CreateDescID(cinema::DescLevel(parameter, REDSHIFT_FILE_TYPE, 0),
+			cinema::DescLevel(setting.id, setting.time ? cinema::DTYPE_TIME : cinema::DTYPE_LONG, 0)), data, cinema::DESCFLAGS_GET::NONE) &&
+			data.GetType() == (setting.time ? cinema::DA_TIME : cinema::DA_LONG);
+		if (setting.id == REDSHIFT_FILE_ANIMATION_MODE && (!there || data.GetInt32() == REDSHIFT_FILE_ANIMATION_MODE_OFF))
+			return maxon::OK;
+		const maxon::GraphNode port = bundle.FindChild(maxon::Id(setting.port)) iferr_return;
+		if (!there || !port.IsValid())
+			continue;
+		if (setting.time)
+		{
+			port.SetPortValue(maxon::TimeValue(maxon::Seconds(data.GetTime().Get()))) iferr_return;
+		}
+		else
+		{
+			port.SetPortValue(maxon::Int(data.GetInt32())) iferr_return;
+		}
+	}
+	return maxon::OK;
+}
+
 // The parameters of Redshift's shaders have ids from the first number on; those below are the Xpresso node's own (measured).
 static const maxon::Int32 FIRST_SHADER_PARAMETER = 10000;
 static const maxon::Int32 END_SHADER_PARAMETERS = 50000;
@@ -258,6 +312,7 @@ static maxon::Result<void> CopyParameters(MaterialExporter& exporter, const cine
 			{
 				SetTextureFile(copied, path) iferr_return;
 			}
+			CopyTextureAnimation(copied, parameter) iferr_return;
 			continue;
 		}
 		const maxon::GraphNode port = InputOf(copied, name) iferr_return;

@@ -54,7 +54,8 @@ enum
 	SETTING_IPR_VIEWPORT = 1026,	///< GetIprViewport() (0.4.0)
 	SETTING_DEFAULT_ENGINE = 1030,		///< GetDefaultEngine()
 	SETTING_LIVE_PICTURE_VIEWER = 1040,	///< GetLivePictureViewerRender() (0.5.0)
-	SETTING_BLENDER_START_LIMIT = 1041	///< GetBlenderStartLimit() (0.5.0)
+	SETTING_BLENDER_START_LIMIT = 1041,	///< GetBlenderStartLimit() (0.5.0)
+	SETTING_TEXTURE_WORDS_FIRST = 1050	///< GetTextureWords() (0.5.0): this plus the map's number, up to 1079
 };
 
 // The container is keyed by the renderer's issued plugin ID so it survives ID changes elsewhere.
@@ -460,6 +461,27 @@ void SetDefaultEngine(maxon::Int32 engine)
 	cinema::BaseContainer settings = ReadSettings();
 	settings.SetInt32(SETTING_DEFAULT_ENGINE, engine == CYCLES_ENGINE_EEVEE ? CYCLES_ENGINE_EEVEE : CYCLES_ENGINE_CYCLES);
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
+}
+
+maxon::String GetTextureWords(maxon::Int32 map)
+{
+	const cinema::BaseContainer* const stored = cinema::GetWorldPluginData(ID_CYCLES_VIDEOPOST);
+	return stored ? maxon::String(stored->GetString(SETTING_TEXTURE_WORDS_FIRST + map)) : maxon::String();
+}
+
+static maxon::Int32 g_textureWordsVersion = 0;
+
+void SetTextureWords(maxon::Int32 map, const maxon::String& words)
+{
+	cinema::BaseContainer settings = ReadSettings();
+	settings.SetString(SETTING_TEXTURE_WORDS_FIRST + map, words);
+	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, settings, false);
+	++g_textureWordsVersion;
+}
+
+maxon::Int32 GetTextureWordsVersion()
+{
+	return g_textureWordsVersion;
 }
 
 void DetectBlenderOnFirstStart()

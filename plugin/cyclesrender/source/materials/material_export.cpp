@@ -31,6 +31,7 @@
 #include "../scene/scene_exporter.h"
 #include "../sdk_compat.h"
 #include "baked_files.h"
+#include "image_files.h"
 #include "material_export.h"
 #include "preset_graph.h"
 #include "preset_material.h"
@@ -1186,13 +1187,6 @@ maxon::Result<maxon::String> MaterialExporter::GetImageId(cinema::BaseShader* sh
 	const cinema::Filename name = GetFilenameParameter(shader, BITMAPSHADER_FILENAME);
 	if (!name.IsPopulated())
 		return maxon::String();
-	if (GetIntParameter(shader, BITMAPSHADER_TIMING_TO, 0) != GetIntParameter(shader, BITMAPSHADER_TIMING_FROM, 0))
-	{
-		const cinema::BaseList2D* const main = shader->GetMain();
-		Warn(FormatString("Material \"@\": a Bitmap shader plays a movie or an image sequence, which is not translated; its file is used as one image in every frame.",
-			main ? maxon::String(main->GetName()) : maxon::String()));
-	}
-
 	// Resolve the name the way Cinema 4D does: next to the document, in its "tex" folder, in
 	// the texture search paths. An unresolved name is sent as it is; the bridge reports it.
 	cinema::Filename resolved;
@@ -1215,7 +1209,15 @@ maxon::Result<maxon::String> MaterialExporter::GetImageId(cinema::BaseShader* sh
 	const maxon::Int32 profile = GetIntParameter(shader, BITMAPSHADER_COLORPROFILE, BITMAPSHADER_COLORPROFILE_EMBEDDED);
 	if (colorData && !_colors.ImageColorSpace(IsLinearFile(resolved), profile))
 		return maxon::String();
-	return GetFileImageId(resolved.GetString(), colorData, profile);
+	// What the shader's Timing page plays (0.5.0).
+	ImageSequence sequence = GetBitmapSequence(shader, _doc);
+	const maxon::String missing = sequence.IsSingle() ? maxon::String() : CheckImageFiles(resolved.GetString(), GetFrameOf(sequence), sequence);
+	if (missing.IsPopulated())
+	{
+		const cinema::BaseList2D* const main = shader->GetMain();
+		Warn(FormatString("Material \"@\": a Bitmap shader: @", main ? maxon::String(main->GetName()) : maxon::String(), missing));
+	}
+	return GetFileImageId(resolved.GetString(), colorData, profile, sequence.IsSingle() ? nullptr : &sequence);
 }
 
 maxon::Result<maxon::String> MaterialExporter::GetPixelImageId(const maxon::BaseArray<maxon::Vector4d32>& pixels, maxon::Int32 width, maxon::Int32 height)
@@ -1312,7 +1314,7 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::Str
 	if (sequence)
 	{
 		// (Each set of settings is an image of its own; the frame is no part of the id.)
-		key += FormatString("|sequence @ @ @ @ @", sequence->frames, sequence->start, sequence->offset, sequence->cyclic, sequence->refresh);
+		key += sequence->source == IMAGESOURCE::TILED ? "|tiles"_s : sequence->timing.IsPopulated() ? "|timing "_s + sequence->timing : FormatString("|@ @ @ @ @ @", sequence->source == IMAGESOURCE::MOVIE ? "movie"_s : "sequence"_s, sequence->frames, sequence->start, sequence->offset, sequence->cyclic, sequence->refresh);
 	}
 	if (const auto* const known = _images.Find(key))
 		return known->GetValue();
@@ -1323,11 +1325,13 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::Str
 	_images.Insert(key, id) iferr_return;
 	RememberImage(id, path, colorspace, ImageInfo::ORIGIN::FILE, 0, 0, maxon::String()) iferr_return;
 	if (ImageInfo* const info = sequence ? _imageInfo.FindValue(id) : nullptr)
-		info->sequence = true;
+		info->sequence = *sequence;
 	JsonWriter& json = _writer.BeginItem("image", id);
 	json.String("path", path);
 	json.String("colorspace", colorspace);
 	if (sequence)
+		json.String("source", sequence->source == IMAGESOURCE::TILED ? "TILED"_s : sequence->source == IMAGESOURCE::MOVIE ? "MOVIE"_s : "SEQUENCE"_s);
+	if (sequence && sequence->Plays())
 	{
 		json.BeginObject("sequence");
 		json.Int("frames", sequence->frames);
@@ -1336,7 +1340,7 @@ maxon::Result<maxon::String> MaterialExporter::GetFileImageIdAs(const maxon::Str
 		json.Bool("cyclic", sequence->cyclic);
 		json.Bool("auto_refresh", sequence->refresh);
 		json.EndObject();
-		json.Int("frame", GetFrame());
+		json.Int("frame", GetFrameOf(*sequence));
 	}
 	_writer.EndItem();
 	return id;
@@ -1579,7 +1583,7 @@ static maxon::Bool BakeCopy(cinema::BaseShader* shader, const cinema::BaseDocume
 // settings: it says so itself (SHADERINFO::TIMEDEPENDENT, which the Noise shader reports when
 // its animation speed is not 0, measured), or it is a bitmap shader playing a movie or an
 // image sequence. (Such a bitmap is baked only where something else asks for it, an exposure or a
-// shader around it; by itself its file is sent as one image, and named: GetImageId.) A shader animated by keys needs no such care: its settings change, and with
+// shader around it; by itself its files are sent as they are: GetImageId.) A shader animated by keys needs no such care: its settings change, and with
 // them the fingerprint.
 //----------------------------------------------------------------------------------------
 static maxon::Bool IsTimeDependent(cinema::BaseShader* shader)

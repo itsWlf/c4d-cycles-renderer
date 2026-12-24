@@ -113,20 +113,20 @@ PATH_COMMANDS = [("com.wolfnimations.cyclesrender.command.path.relative", "Make 
 PANEL_COMMAND = [("com.wolfnimations.cyclesrender.command.nodegraph.open", "Open Node Graph")]
 PANEL_GROUP = ("group.panel", "Node Graph")
 PANEL_NODES = ("ShaderNodeOutputMaterial", "ShaderNodeOutputWorld")
-# An image sequence (since 0.5.0): the source of the image and the settings of Blender's image user, which are no properties of the node
+# An image sequence, a movie or UDIM tiles (since 0.5.0): the source of the image and the settings of Blender's image user, which are no properties of the node
 # and so not in the dump; Blender's names and defaults (measured in 5.3.1, internal/sequences/probe_sequence.py; the same since 2.8 by
 # its manual). They stand behind the file's colour space. "image:..." is no property of the node: the exporter reads them all together
 # (materials/cycles_node_material.cpp). The button fills them in from the files there are (nodespace/picture_sequence.cpp).
 IMAGE_NODES = ("ShaderNodeTexImage", "ShaderNodeTexEnvironment")
-_SEQUENCE = 'prop.image_source=="SEQUENCE"'
+_PLAYS = '(prop.image_source=="SEQUENCE" || prop.image_source=="MOVIE")'
 SEQUENCE_SETTINGS = [
     # identifier, port, label, kind, options, default, when it shows
-    ("image:source", "prop.image_source", "Source", "e", "FILE|Single Image;SEQUENCE|Image Sequence", "FILE", None),
-    ("image:frames", "prop.image_sequence_frames", "Frames", "i", "", 100, _SEQUENCE),
-    ("image:start", "prop.image_sequence_start", "Start Frame", "i", "", 1, _SEQUENCE),
-    ("image:offset", "prop.image_sequence_offset", "Offset", "i", "", 0, _SEQUENCE),
-    ("image:cyclic", "prop.image_sequence_cyclic", "Cyclic", "b", "", False, _SEQUENCE),
-    ("image:refresh", "prop.image_sequence_refresh", "Auto Refresh", "b", "", False, _SEQUENCE),
+    ("image:source", "prop.image_source", "Source", "e", "FILE|Single Image;SEQUENCE|Image Sequence;MOVIE|Movie;TILED|UDIM Tiles", "FILE", None),
+    ("image:frames", "prop.image_sequence_frames", "Frames", "i", "", 100, _PLAYS),
+    ("image:start", "prop.image_sequence_start", "Start Frame", "i", "", 1, _PLAYS),
+    ("image:offset", "prop.image_sequence_offset", "Offset", "i", "", 0, _PLAYS),
+    ("image:cyclic", "prop.image_sequence_cyclic", "Cyclic", "b", "", False, _PLAYS),
+    ("image:refresh", "prop.image_sequence_refresh", "Auto Refresh", "b", "", False, _PLAYS),
 ]
 SEQUENCE_COMMANDS = [("com.wolfnimations.cyclesrender.command.image.detectframes", "Detect Frames")]
 SEQUENCE_GROUP = ("group.sequence", "Image Sequence")
@@ -592,7 +592,7 @@ class Description:
         """The settings of an image sequence and their button."""
         for _identifier, port, label, kind, items, default, show in SEQUENCE_SETTINGS:
             self.port(port, label, kind, default, hidden=True, constant=True, options=options_of(items), show=show, number=None)
-        self.buttons(*SEQUENCE_GROUP, SEQUENCE_COMMANDS, show=_SEQUENCE)
+        self.buttons(*SEQUENCE_GROUP, SEQUENCE_COMMANDS, show=_PLAYS)
 
     def panel_button(self):
         """The button that opens the node graph panel, above everything else on the page: right behind the entries every node has."""
@@ -1083,7 +1083,7 @@ def main():
                 # Under a file: make its path relative to the document's folder, or absolute again.
                 description.buttons("group.path", "Path", PATH_COMMANDS)
             if port == SEQUENCE_SETTINGS[-1][1]:
-                description.buttons(*SEQUENCE_GROUP, SEQUENCE_COMMANDS, show=_SEQUENCE)
+                description.buttons(*SEQUENCE_GROUP, SEQUENCE_COMMANDS, show=_PLAYS)
         panels = {first: (f"group.{port_id('', title)}", title, is_open) for title, is_open, first in PANELS.get(node["type"], [])}
         group = None
         for socket, kind, label in in_ports:

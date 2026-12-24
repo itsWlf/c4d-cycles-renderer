@@ -12,6 +12,8 @@
 
 #include "c4d.h"
 
+#include "../nodespace/picture_sequence.h"
+
 namespace cyclesrender
 {
 
@@ -23,6 +25,9 @@ maxon::Bool HasPresetOpacity(const cinema::BaseMaterial* material);
 
 /// What the console calls the texture map whose numbers start at @p map (mcyclespreset.h): "Roughness Map".
 maxon::String GetPresetSettingName(maxon::Int32 map);
+
+/// Where the picture of the texture map whose numbers start at @p map comes from.
+ImageSequence GetPresetSequence(const cinema::BaseMaterial* material, maxon::Int32 map);
 
 /// The folder of the document @p material is in, or was copied from: Cinema 4D renders the thumbnail from a copy in a document without
 /// a place, and a map may be named relative to the scene file. Empty for a document never saved.

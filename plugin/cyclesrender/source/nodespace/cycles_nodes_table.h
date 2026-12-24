@@ -1111,7 +1111,7 @@ static const CyclesProperty TEXENVIRONMENT_PROPERTIES[] =
 {
 	{ "image", "prop.image_file", "File", 'u', "", "", 0.0, 500 },
 	{ "image.colorspace", "prop.image_colorspace", "Color Space", 'e', "COLOR|Color (sRGB);DATA|Non-Color;SRGB|sRGB;LINEAR_REC709|Linear Rec.709;ACESCG|ACEScg;ACES2065_1|ACES2065-1", "COLOR", 0.0, 500 },
-	{ "image:source", "prop.image_source", "Source", 'e', "FILE|Single Image;SEQUENCE|Image Sequence", "FILE", 0.0, 500 },
+	{ "image:source", "prop.image_source", "Source", 'e', "FILE|Single Image;SEQUENCE|Image Sequence;MOVIE|Movie;TILED|UDIM Tiles", "FILE", 0.0, 500 },
 	{ "image:frames", "prop.image_sequence_frames", "Frames", 'i', "", "", 100.0, 500 },
 	{ "image:start", "prop.image_sequence_start", "Start Frame", 'i', "", "", 1.0, 500 },
 	{ "image:offset", "prop.image_sequence_offset", "Offset", 'i', "", "", 0.0, 500 },
@@ -1176,7 +1176,7 @@ static const CyclesProperty TEXIMAGE_PROPERTIES[] =
 {
 	{ "image", "prop.image_file", "File", 'u', "", "", 0.0, 500 },
 	{ "image.colorspace", "prop.image_colorspace", "Color Space", 'e', "COLOR|Color (sRGB);DATA|Non-Color;SRGB|sRGB;LINEAR_REC709|Linear Rec.709;ACESCG|ACEScg;ACES2065_1|ACES2065-1", "COLOR", 0.0, 500 },
-	{ "image:source", "prop.image_source", "Source", 'e', "FILE|Single Image;SEQUENCE|Image Sequence", "FILE", 0.0, 500 },
+	{ "image:source", "prop.image_source", "Source", 'e', "FILE|Single Image;SEQUENCE|Image Sequence;MOVIE|Movie;TILED|UDIM Tiles", "FILE", 0.0, 500 },
 	{ "image:frames", "prop.image_sequence_frames", "Frames", 'i', "", "", 100.0, 500 },
 	{ "image:start", "prop.image_sequence_start", "Start Frame", 'i', "", "", 1.0, 500 },
 	{ "image:offset", "prop.image_sequence_offset", "Offset", 'i', "", "", 0.0, 500 },

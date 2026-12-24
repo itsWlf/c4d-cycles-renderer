@@ -340,12 +340,104 @@ static maxon::Result<maxon::String> ReadFrames()
 			const ImageSequence sequence = GetImageSequence(node) iferr_return;
 			const ImageSequence standard;
 			const maxon::Bool plain = sequence.frames == standard.frames && sequence.start == standard.start && sequence.offset == standard.offset && !sequence.cyclic && !sequence.refresh;
-			said = sequence.on ? FormatString("@ from @ offset @", sequence.frames, sequence.start, sequence.offset) : plain ? "-"_s : "a single image with settings of a sequence"_s;
-			if (sequence.on && !sequence.refresh)
+			said = sequence.source == IMAGESOURCE::TILED && plain ? "tiles"_s : !sequence.IsSingle() ? FormatString("@ from @ offset @", sequence.frames, sequence.start, sequence.offset) : plain ? "-"_s : "a single image with settings of a sequence"_s;
+			if (!sequence.IsSingle() && !sequence.refresh)
 				said += ", no refresh"_s;
 			return false;
 		}) iferr_return;
 	return said;
+}
+
+// The rule for UDIM tiles against what Blender 5.3.1's "Open Image" decided for the same files (internal/sequences/probe_udim_rule.py and
+// probe_tiles.py): the first file is opened, the number is how many tiles Blender found, 0 for a single image.
+static maxon::Result<void> CheckTileRule(GestureCheck& check)
+{
+	iferr_scope;
+	static const struct
+	{
+		const maxon::Char* files[4];
+		maxon::Int tiles;
+	} CASES[] = {
+		{ { "a.1001.png", "a.0999.png" }, 0 },
+		{ { "a.1001.png", "a.1000.png" }, 0 },
+		{ { "a.1001.png", "a.0001.png" }, 0 },
+		{ { "a.1001.png", "a.2001.png" }, 0 },
+		{ { "a.1001.png", "a.3001.png" }, 0 },
+		{ { "a.1001.png", "a.12345.png" }, 0 },
+		{ { "a.1001.png", "a.101.png" }, 0 },
+		{ { "a.1001.png", "a.x.png" }, 1 },
+		{ { "a.1001.png", "a.2001.jpg" }, 0 },
+		{ { "a.1001.png", "a.2001.png.bak" }, 0 },
+		{ { "a.1001.png", "a.1002.png", "ab.2001.png" }, 2 },
+		{ { "a.1001.png", "xa.2001.png" }, 1 },
+		{ { "a-1001-b.png" }, 1 },
+		{ { "a 1001.png" }, 0 },
+		{ { "a_1001b.png" }, 0 },
+		{ { "a.1001.v2.png", "a.1002.v2.png" }, 2 },
+		{ { "a.1001.v2.png", "a.2001.v3.png" }, 0 },
+		{ { "a.1001_v2.png" }, 1 },
+		{ { "a_u1_v1.png", "a_u11_v1.png" }, 2 },
+		{ { "a_u1_v1.png", "a_u0_v1.png" }, 0 },
+		{ { "a_u10_v2.png" }, 1 },
+		{ { "au1_v1.png" }, 1 },
+		{ { "a_u1_v1.color.png" }, 1 },
+		{ { "a_U1_V1.png" }, 0 },
+		{ { "a.1001.PNG", "a.1002.png" }, 2 },
+		{ { "A.1001.png", "a.2001.png" }, 1 },
+		{ { "a.1001" }, 0 },
+		{ { "a_1001_u1_v1.png" }, 1 },
+		{ { "a_u1_v1_1001.png" }, 1 },
+		{ { "a.1001.1002.png" }, 1 },
+		{ { "a.2000.png" }, 1 },
+		{ { "a.1000.png" }, 0 },
+		{ { "_1001.png" }, 1 },
+		{ { ".1001.png" }, 1 },
+		{ { "wood.1001.png", "wood.1001_rough.png", "wood.2001_rough.png" }, 0 },
+		{ { "a.1001.png" }, 1 },
+		{ { "a.1001.png", "a.1002.png" }, 2 },
+		{ { "a.1002.png", "a.1005.png" }, 2 },
+		{ { "a.0998.png", "a.0999.png", "a.1000.png", "a.1001.png" }, 0 },
+		{ { "a.1999.png", "a.2000.png", "a.2001.png" }, 0 },
+		{ { "a_2024.png" }, 0 },
+		{ { "a_1920.png" }, 1 },
+		{ { "a_1024.png", "a_2048.png" }, 0 },
+		{ { "a_1024.png" }, 1 },
+		{ { "a_2048_1001.png", "a_2048_1002.png" }, 2 },
+		{ { "a_1001_2048.png", "a_1002_2048.png" }, 0 },
+		{ { "a.1001.color.png", "a.1002.color.png" }, 2 },
+		{ { "a1001.png", "a1002.png" }, 0 },
+		{ { "a.01001.png", "a.01002.png" }, 0 },
+		{ { "a_u1_v1.png", "a_u2_v1.png" }, 2 },
+		{ { "a.0001.png", "a.0002.png" }, 0 },
+		{ { "a.101.png" }, 0 },
+		{ { "a_v1002.png", "a_v1003.png" }, 0 },
+		{ { "a_20241001.png" }, 0 },
+		{ { "1001.png", "1002.png" }, 0 },
+		{ { "a.1001.png", "b.0001.png" }, 1 },
+		{ { "a.1001.png", "a.1002.jpg" }, 2 },
+	};
+	const cinema::Filename folder = cinema::Filename(check.folder) + cinema::Filename("tiles"_s);
+	const cinema::Filename icon = cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename("stop.png"_s);
+	cinema::GeFKill(folder, GE_FKILL_DIRECTORY | GE_FKILL_RECURSIVE | GE_FKILL_FORCE);
+	cinema::GeFCreateDir(folder);
+	maxon::String wrong;
+	maxon::Int number = 0;
+	for (const auto& entry : CASES)
+	{
+		const cinema::Filename own = folder + cinema::Filename(FormatString("@", number++));
+		cinema::GeFCreateDir(own);
+		for (const maxon::Char* const file : entry.files)
+		{
+			if (file)
+				cinema::GeFCopyFile(icon, own + cinema::Filename(maxon::String(file)), GE_FCOPY_OVERWRITE);
+		}
+		const ImageTiles tiles = FindImageTiles(own + cinema::Filename(maxon::String(entry.files[0]))) iferr_return;
+		// (Blender lists a number whose file has another ending too, and shows pink there; here only the files there are count.)
+		if (tiles.IsSet() != (entry.tiles > 0) || tiles.files.GetCount() > entry.tiles && tiles.IsSet())
+			wrong += FormatString("@ (@ tiles, not @) ", maxon::String(entry.files[0]), tiles.IsSet() ? tiles.files.GetCount() : maxon::Int(0), entry.tiles);
+	}
+	check.Expect("files are taken for UDIM tiles where Blender takes them for some", wrong.IsEmpty(), wrong);
+	return maxon::OK;
 }
 
 // Dropped pictures that are one of a sequence, with files written for it beside the panel's pictures.
@@ -447,6 +539,25 @@ static maxon::Result<void> CheckSequences(GestureCheck& check)
 		{ return number("prop.image_sequence_frames") == 6.0 && number("prop.image_sequence_start") == 0.0 && number("prop.image_sequence_cyclic") == 1.0; });
 	check.Edit("Source back to Single Image", [&]() { choose("Single Image"); }, [&]() -> maxon::Bool { return !setting("prop.image_sequence_frames").IsValid(); });
 	check.Edit("and to Image Sequence, with its settings kept", [&]() { choose("Image Sequence"); }, [&]() -> maxon::Bool { return number("prop.image_sequence_offset") == 7.0; });
+
+	// Files of a set of tiles: one node, no settings of a sequence; back to frames by hand.
+	CheckTileRule(check) iferr_return;
+	for (const maxon::Char* const name : { "hall.1001.png", "hall.1002.png", "hall.1003.png" })
+	{
+		cinema::GeFCopyFile(icon, folder + cinema::Filename(maxon::String(name)), GE_FCOPY_OVERWRITE);
+	}
+	{
+		maxon::BaseArray<maxon::Url> files;
+		files.Append(url("hall.1002.png")) iferr_return;
+		files.Append(url("hall.1003.png")) iferr_return;
+		const maxon::Int nodes = graph.nodes.GetCount();
+		auto source = [&]() { return setting("prop.image_source").IsValid() ? graph.GetRow(setting("prop.image_source")).text : maxon::String(); };
+		check.Edit("tiles dropped on a sequence make it UDIM Tiles, one node for all", [&]() { drop(files, true); }, [&]() -> maxon::Bool
+			{ return source() == "TILED"_s && graph.nodes.GetCount() == nodes && !setting("prop.image_sequence_frames").IsValid() && !setting(CYCLES_COMMAND_DETECT_FRAMES).IsValid(); });
+		choose("Image Sequence");
+		check.Edit("the source set by hand to frames, Detect Frames keeps it", [&]() { check.ClickOn(PLACE::CONTROL, setting(CYCLES_COMMAND_DETECT_FRAMES)); }, [&]() -> maxon::Bool
+			{ return source() == "SEQUENCE"_s && number("prop.image_sequence_offset") == 1000.0; });
+	}
 
 	// Two files of one sequence and one of another, dropped together.
 	MakeMaterial(check, "Sequences"_s) iferr_return;

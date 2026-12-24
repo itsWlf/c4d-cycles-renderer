@@ -218,6 +218,16 @@ maxon::Int32 DefaultIprThreadsFree();
 maxon::Int32 GetDefaultEngine();
 void SetDefaultEngine(maxon::Int32 engine);
 
+//----------------------------------------------------------------------------------------
+/// Preferences > Renderer > Cycles Render > Texture Import (0.5.0): the user's own words for the texture map @p map
+/// (texture_import/map_words.h, TEXTUREMAP: its number), as typed, separated by spaces, commas or semicolons; empty at first. "Import
+/// Texture Folders" looks for them in the names of pictures before the built-in words. Main thread.
+//----------------------------------------------------------------------------------------
+maxon::String GetTextureWords(maxon::Int32 map);
+void SetTextureWords(maxon::Int32 map, const maxon::String& words);
+/// Another number after every SetTextureWords(): what was found with the old words is out of date.
+maxon::Int32 GetTextureWordsVersion();
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_SETTINGS_H__

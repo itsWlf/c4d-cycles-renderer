@@ -43,6 +43,7 @@
 #include "../sdk_compat.h"
 #include "../session/blender_install.h"
 #include "../tags/focus_picker.h"
+#include "../texture_import/import_testhook.h"
 
 MAXON_CONFIGURATION_BOOL(g_cyclesRenderIprTest, false, maxon::CONFIGURATION_CATEGORY::DEVELOPMENT,
 	"Cycles Render: accept IPR commands from test scripts through the plugin's preferences container.");
@@ -1507,6 +1508,7 @@ maxon::Bool RunIprTestCommand()
 		: command.StartsWith("splat "_s) ? SplatAnswer(command.GetPart(6, command.GetLength() - 6))
 		: command.StartsWith("proxyfile "_s) ? CreateProxyFileAnswer(command.GetPart(10, command.GetLength() - 10))
 		: command == "proxylast"_s ? CreateProxyLastAnswer()
+		: command.StartsWith("textureimport "_s) ? TextureImportAnswer(command.GetPart(14, command.GetLength() - 14))
 		: Execute(command));
 	cinema::SetWorldPluginData(ID_CYCLES_VIDEOPOST, answer, true);
 	return true;

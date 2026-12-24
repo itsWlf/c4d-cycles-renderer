@@ -34,12 +34,14 @@
 #include "prefs/settings.h"
 #include "scene/blend_saver.h"
 #include "scene/crs_loader.h"
+#include "scene/lens_simulation.h"
 #include "scene/scene_dump.h"
 #include "scene/volume_export.h"
 #include "session/selftest.h"
 #include "tags/camera_tag.h"
 #include "tags/imager_list.h"
 #include "tags/object_tag.h"
+#include "texture_import/import_dialog.h"
 #include "materials/convert_command.h"
 #include "materials/cycles_material.h"
 #include "materials/material_preview.h"
@@ -90,6 +92,8 @@ auto cinema::PluginStart() -> cinema::Bool
 			cyclesrender::ID_CONVERT_TO_REDSHIFT_MATERIAL, cyclesrender::ID_CONVERT_TO_OCTANE_MATERIAL, cyclesrender::ID_CONVERT_TO_STANDARD_NODE_MATERIAL);
 	if (!cyclesrender::RegisterPresetMaterial())
 		ApplicationOutput("Cycles Render: could not register the Cycles Preset Material (id @).", cyclesrender::ID_PRESET_MATERIAL);
+	if (!cyclesrender::RegisterImportCommand())
+		ApplicationOutput("Cycles Render: could not register the Import Texture Folders command (id @).", cyclesrender::ID_IMPORT_TEXTURE_FOLDERS);
 	if (!cyclesrender::RegisterIprCommand())
 		ApplicationOutput("Cycles Render: could not register the IPR command.");
 	if (!cyclesrender::RegisterNodeGraphCommand())
@@ -133,6 +137,7 @@ static void EndActivity()
 	cyclesrender::FreeIprDialog();
 	cyclesrender::FreeNodeGraphDialog();
 	cyclesrender::FreeConvertOptionsDialog();
+	cyclesrender::FreeImportDialog();
 	cyclesrender::FreeAddedCameraSwitches();
 	cyclesrender::FreeMaterialPreviews();
 	// Ends the IPR's worker thread, its frame thread and its Blender.
@@ -147,6 +152,8 @@ void cinema::PluginEnd()
 	// Last, once no Blender the plugin started runs any more.
 	cyclesrender::FreeBakedFiles();
 	cyclesrender::FreeVolumeFiles();
+	// The texts of the lens simulation's shaders (scene/lens_simulation.h).
+	cyclesrender::FreeLensShaders();
 }
 
 auto cinema::PluginMessage(cinema::Int32 id, void* data) -> cinema::Bool

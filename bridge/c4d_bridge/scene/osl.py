@@ -28,6 +28,8 @@ INTERFACE_VERSION = 1
 # The Cycles back ends that run OSL, besides the CPU ("NONE" renders on the CPU). Cycles builds its other shading system on
 # every other device and passes over Script nodes without a word (intern/cycles/scene/scene.cpp, `has_osl`).
 _BACKENDS = ("OPTIX", "NONE")
+# The environment variable that makes device_problem() answer as on a device without OSL, for tests.
+NO_OSL_SWITCH = "CYCLESRENDER_TEST_NO_OSL"
 # Compiled scripts, by what they were compiled from, or the ScriptProblem one came to: a script with an error is not compiled
 # again for every value that changes beside it. The oldest go first.
 _KEEP = 64
@@ -411,7 +413,13 @@ def _attach_text(node, script):
 def device_problem(scene, what="OSL scripts"):
     """Why Cycles cannot run OSL with the scene's device, or None where it can (or the engine is not Cycles, which the
     plugin names itself). `what`: the thing that needs it, for the sentence."""
-    if scene.render.engine != 'CYCLES' or scene.cycles.device != 'GPU':
+    if scene.render.engine != 'CYCLES':
+        return None
+    # For tests on a machine without a graphics card Cycles renders on: every device counts as one without OSL (read at
+    # each call, so that a test can switch it within one Blender; docs/development.md, "Development settings").
+    if os.environ.get(NO_OSL_SWITCH):
+        return f"Cycles runs {what} on the CPU or with OptiX only, and the test switch {NO_OSL_SWITCH} says that this device runs none"
+    if scene.cycles.device != 'GPU':
         return None
     try:
         preferences = bpy.context.preferences.addons["cycles"].preferences

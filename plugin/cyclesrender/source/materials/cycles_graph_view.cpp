@@ -291,8 +291,8 @@ const ImageInfo* CyclesGraphView::GetImage(maxon::Int node) const
 	if (member == NOTOK || data.properties.Kind(member) != JsonTree::KIND::TEXT)
 		return nullptr;
 	const ImageInfo* const image = _exporter->FindImage(data.properties.Text(member));
-	if (image && image->sequence)
-		_exporter->Warn(FormatString("An image sequence is not converted: the one file \"@\" is used.", cinema::Filename(image->path).GetFileString()));
+	if (image && !image->sequence.IsSingle())
+		_exporter->Warn(FormatString("An image sequence, a movie or a set of UDIM tiles is not converted: the one file \"@\" is used.", cinema::Filename(image->path).GetFileString()));
 	return image;
 }
 

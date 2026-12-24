@@ -17,6 +17,7 @@
 #include "camera_tag.h"
 #include "focus_picker.h"
 #include "imager_tab.h"
+#include "lens_tab.h"
 
 // MSG_ITEMTREE_CALLBACK of customgui_itemtree.h, the message a list of the Attribute Manager sends
 // its owner (the same number in the four SDKs; only the 2027 SDK declares what comes with it).
@@ -165,6 +166,8 @@ public:
 		data.SetFloat(CYCLESCAMERA_LENS_CYLINDER_RADIUS, CAMERATAG_DEFAULT::CYLINDER_RADIUS);
 		// The custom lens (0.5.0): a script typed in, as Blender's "Internal", until a file is chosen.
 		data.SetInt32(CYCLESCAMERA_LENS_CUSTOM_SOURCE, CYCLESCAMERA_CUSTOM_SOURCE_TEXT);
+		// The lens simulation (0.5.0): every setting where it does nothing.
+		InitLensTab(data);
 		// What the camera supplies (0.5.0): from the camera, until "Override" is ticked.
 		data.SetBool(CYCLESCAMERA_LENS_OVERRIDE, false);
 		for (const OverrideSetting& setting : OVERRIDE_SETTINGS)
@@ -219,6 +222,8 @@ public:
 			const maxon::Bool other = setting.id == (byAngle ? CYCLESCAMERA_LENS_FOCAL_LENGTH : CYCLESCAMERA_LENS_FIELD_OF_VIEW);
 			SetHidden(description, setting.id, other || (setting.lenses & now) == 0);
 		}
+		// The lens simulation (0.5.0): what its model has, and the designs' menu.
+		BuildLensDescription(static_cast<const cinema::BaseList2D*>(node), description);
 		// The Imager tab: its menus and every layer's settings come from the table of Blender's effects.
 		if (!BuildImagerDescription(static_cast<const cinema::BaseList2D*>(node), description))
 			return false;
@@ -258,6 +263,9 @@ public:
 				(parameter == CYCLESCAMERA_LENS_SENSOR_HEIGHT && !upright))
 				return false;
 		}
+		// The lens simulation's settings that do nothing as the tag stands (no aperture, the split diopter off).
+		if (item && !IsLensParameterEnabled(item, parameter))
+			return false;
 		if (item && !IsImagerParameterEnabled(item->GetDataInstanceRef(), parameter))
 			return false;
 		return SUPER::GetDEnabling(node, id, data, flags, itemdesc);
@@ -372,6 +380,12 @@ public:
 			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 			return true;
 		}
+		// The lens simulation's preset menu and note, which are not stored, and the defaults of a tag saved before it existed.
+		if (item && id.GetDepth() > 0 && GetLensParameter(item, id[0].id, data))
+		{
+			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+			return true;
+		}
 		// A tag saved before the settings under "Override" existed: their defaults.
 		const OverrideSetting* const setting = item && id.GetDepth() > 0 ? FindOverrideSetting(id[0].id) : nullptr;
 		if (setting && item->GetDataInstanceRef().GetType(setting->id) == cinema::DA_NIL)
@@ -388,6 +402,12 @@ public:
 	{
 		cinema::BaseList2D* const item = static_cast<cinema::BaseList2D*>(node);
 		if (item && id.GetDepth() > 0 && (SetImagerMenu(item, id[0].id, data) || SetImagerWidget(item, id[0].id, data, flags, _imagerUndo)))
+		{
+			flags |= cinema::DESCFLAGS_SET::PARAM_SET;
+			return true;
+		}
+		// A preset of the lens simulation writes the settings it names; the menu itself stores nothing.
+		if (item && id.GetDepth() > 0 && SetLensParameter(item, id[0].id, data))
 		{
 			flags |= cinema::DESCFLAGS_SET::PARAM_SET;
 			return true;

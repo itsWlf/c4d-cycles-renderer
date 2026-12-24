@@ -480,6 +480,7 @@ cinema::Bool IprDialog::CreateLayout()
 	MenuAddString(ID_MENU_ADD_MATERIAL, WithIcon(ID_CYCLES_MATERIAL, IDS_CYCLES_MATERIAL_NAME));
 	MenuAddCommand(ID_PRESET_MATERIAL);
 	MenuAddString(ID_MENU_ADD_WORLD_MATERIAL, WithIcon(ID_CYCLES_WORLD_MATERIAL, IDS_CYCLES_WORLD_MATERIAL_NAME));
+	MenuAddCommand(ID_IMPORT_TEXTURE_FOLDERS);
 	// The convert commands (0.4.0) below a line, those registered (materials/convert_command.h), as commands: Cinema 4D
 	// shows each with its name and icon, greys it by its state (no material selected) and runs it on the active document.
 	maxon::Bool line = false;

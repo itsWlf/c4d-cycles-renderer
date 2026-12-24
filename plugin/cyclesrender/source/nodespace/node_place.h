@@ -31,11 +31,11 @@ static const maxon::Float NODE_PLACE_HEADER = 48.0;
 static const maxon::Float NODE_PLACE_PORT = 22.0;
 
 /// Sets where the Node Editor draws @p node, in the editor's units (x to the right, y down), inside a transaction of its
-/// graph. False when nothing was written: the node is invalid, or the attribute could not be set.
-maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y);
+/// graph. @p width is how wide it draws the node (measured: it draws any width it is given); 0 leaves the one it has. False when nothing was written: the node is invalid, or the attribute could not be set.
+maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y, maxon::Float width = 0.0);
 
 /// Reads where the Node Editor draws @p node. False when it holds no place the editor would know: it has never shown the node.
-maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y);
+maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y, maxon::Float* width = nullptr);
 
 /// A node to place with PlaceNodesInColumns(): the node made (invalid: not placed), and how high the editor draws it.
 struct ColumnNode

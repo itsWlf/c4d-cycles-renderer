@@ -26,6 +26,10 @@ If you stop such a render, or it fails, the Picture Viewer keeps the last live p
 
 It has no effect on Eevee, which shows nothing before a frame is done, and none on Cinema 4D's command line, Team Render and the Render Queue: those always render without a live picture.
 
+## Texture Import
+
+**Texture Import** holds more words for *Import Texture Folders* (menu *Cycles > Materials*), a field for each map. The command knows the words the large texture sites use ("BaseColor", "diff", "nor_gl", "ORM"). When your files are named otherwise, or in another language, type your words into the field of their map, separated by spaces, commas or semicolons: with `kleur` under *Base Color*, `wood_kleur.png` is a base colour. Capitals do not matter, and a word counts only as a whole word of the name. Yours win over the built-in ones. A single letter counts at the end of a name (`wood_d.png`). An open import window follows a change at once.
+
 ## The IPR
 
 The **IPR** group has five switches, all on by default but the third, and one number; they take effect in a running IPR at once:

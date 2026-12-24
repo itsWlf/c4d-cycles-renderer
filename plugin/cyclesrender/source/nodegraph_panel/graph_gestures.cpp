@@ -215,6 +215,84 @@ void GraphCanvas::DropNodes()
 	Edited(_source->Apply(_graph, edit), "moving the nodes");
 }
 
+maxon::Result<void> GraphCanvas::GetResized(maxon::Int node, maxon::BaseArray<maxon::Int>& nodes) const
+{
+	iferr_scope;
+	if (IsSelected(node))
+	{
+		nodes.CopyFrom(_selected) iferr_return;
+	}
+	else
+	{
+		nodes.Append(node) iferr_return;
+	}
+	return maxon::OK;
+}
+
+GraphCanvas::OUTCOME GraphCanvas::DragWidth(const CanvasPress& press, maxon::Int node, maxon::Int edge)
+{
+	struct Before
+	{
+		maxon::Float x = 0.0;
+		maxon::Float width = 0.0;
+	};
+	maxon::BaseArray<maxon::Int> nodes;
+	maxon::BaseArray<Before> before;
+	iferr (GetResized(node, nodes))
+		return OUTCOME::CLICK;
+	for (const maxon::Int index : nodes)
+	{
+		iferr (before.Append(Before{ _graph.nodes[index].x, _graph.nodes[index].width }))
+			return OUTCOME::CLICK;
+	}
+	auto show = [&](maxon::Float wider)
+	{
+		for (maxon::Int i = 0; i < nodes.GetCount(); ++i)
+		{
+			PanelNode& entry = _graph.nodes[nodes[i]];
+			entry.width = wider == 0.0 ? before[i].width : maxon::ClampValue(maxon::Floor(before[i].width + wider + 0.5), NODE_NARROWEST, NODE_WIDEST);
+			// The other edge stays where it is.
+			entry.x = edge < 0 ? before[i].x + before[i].width - entry.width : before[i].x;
+		}
+		Redraw();
+	};
+	maxon::Bool started = false;
+	const DRAGEND end = Follow(press, [&](const DragStep& at)
+		{
+			if (IsFar(press, at, started))
+				show(maxon::Float(at.x - press.x) * maxon::Float(edge) / _zoom);
+		});
+	if (end == DRAGEND::GONE)
+		return OUTCOME::GONE;
+	if (!started)
+		return OUTCOME::CLICK;
+	maxon::Bool changed = false;
+	for (maxon::Int i = 0; i < nodes.GetCount(); ++i)
+		changed = changed || _graph.nodes[nodes[i]].width != before[i].width;
+	if (end == DRAGEND::CANCELLED)
+		show(0.0);
+	else if (changed)
+		Edited(_source->StoreWidth(_graph, nodes), "changing the node's width");
+	return OUTCOME::DRAGGED;
+}
+
+void GraphCanvas::ResetWidth(maxon::Int node, maxon::Int edge)
+{
+	maxon::BaseArray<maxon::Int> nodes;
+	iferr (GetResized(node, nodes))
+		return;
+	maxon::Bool changed = false;
+	for (const maxon::Int index : nodes)
+	{
+		PanelNode& entry = _graph.nodes[index];
+		changed = changed || entry.width != NODE_WIDTH;
+		entry.x += edge < 0 ? entry.width - NODE_WIDTH : 0.0;
+		entry.width = NODE_WIDTH;
+	}
+	if (changed)
+		Edited(_source->StoreWidth(_graph, nodes), "changing the node's width");
+}
+
 void GraphCanvas::DragBand(const CanvasPress& press)
 {
 	maxon::Bool started = false;
@@ -280,7 +358,7 @@ GraphCanvas::OUTCOME GraphCanvas::DragSlider(const CanvasPress& press, const Row
 	const maxon::Float start = numberOf(first);
 	maxon::Float value = start;
 	// Over its whole width a slider has its whole range; a number without one goes by its step a pixel.
-	const maxon::Float speed = ranged ? (before.high - before.low) / (NODE_WIDTH * _zoom) : before.step > 0.0 ? before.step * 0.5 : 0.01;
+	const maxon::Float speed = ranged ? (before.high - before.low) / (_graph.nodes[ref.node].width * _zoom) : before.step > 0.0 ? before.step * 0.5 : 0.01;
 	maxon::Bool waiting = false;	// a value is drawn that is not stored yet
 	maxon::Float64 next = 0.0;		// when the next one may be
 	auto store = [&]()
@@ -719,6 +797,12 @@ void GraphCanvas::HandleLeft(const CanvasPress& press, const Hit& hit)
 		case PART::SECTION:
 			if (DragNodes(press, hit.at.node) == OUTCOME::CLICK)
 				ToggleSection(hit.at.node, hit.section);
+			return;
+		case PART::EDGE:
+			if (press.twice)
+				ResetWidth(hit.at.node, hit.edge);
+			else if (DragWidth(press, hit.at.node, hit.edge) == OUTCOME::CLICK)
+				SelectNode(hit.at.node, press.qualifier);
 			return;
 		case PART::NODE:
 		{

@@ -633,6 +633,10 @@ ExportSettings GetExportSettings(const cinema::BaseContainer& data, maxon::Int32
 	const maxon::Int32 position = data.FindIndex(CYCLES_MOTION_POSITION) == NOTOK ? maxon::Int32(CYCLES_MOTION_POSITION_CENTER) : data.GetInt32(CYCLES_MOTION_POSITION);
 	settings.shutterCentre = position == CYCLES_MOTION_POSITION_START ? settings.shutter * 0.5 : position == CYCLES_MOTION_POSITION_END ? -settings.shutter * 0.5 : 0.0;
 	settings.bakeResolution = maxon::ClampValue(maxon::Int32(GetValue(data, CYCLES_BAKE_RESOLUTION)), maxon::Int32(16), maxon::Int32(8192));
+	// What a lens simulation's camera answers otherwise than Blender's own (scene/lens_simulation.h).
+	settings.lensPasses.depth = data.GetBool(CYCLES_PASS_DEPTH, false);
+	settings.lensPasses.vector = data.GetBool(CYCLES_PASS_VECTOR, false);
+	settings.lensPasses.transparent = GetValue(data, CYCLES_TRANSPARENT_FILM) != 0.0;
 	return settings;
 }
 

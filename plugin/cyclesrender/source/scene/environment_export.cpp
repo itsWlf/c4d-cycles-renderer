@@ -22,6 +22,7 @@
 #include "../ids.h"
 #include "../sdk_compat.h"
 #include "../materials/cycles_node_material.h"
+#include "../materials/image_files.h"
 #include "coords.h"
 #include "environment_export.h"
 #include "light_export.h"
@@ -326,9 +327,42 @@ static void NameDomeMapSettings(SceneWriter& writer, const cinema::BaseObject* d
 	{
 		writer.Warn(FormatString("Light \"@\": the Color Space \"@\" of its dome map is not translated; the file is read as colours.", dome->GetName(), spaceName));
 	}
-	const cinema::GeData animation = part(REDSHIFT_FILE_ANIMATION_MODE, cinema::DTYPE_LONG);
-	if (animation.GetType() == cinema::DA_LONG && animation.GetInt32() != REDSHIFT_FILE_ANIMATION_MODE_OFF)
-		writer.Warn(FormatString("Light \"@\": the animation of its dome map is not translated; the one file is used at every frame.", dome->GetName()));
+}
+
+// What the animation settings of a dome map show of the file @p path: the same settings as a Texture node's (materials/redshift_nodes.cpp).
+static ImageSequence DomeMapSequence(SceneWriter& writer, const cinema::BaseObject* dome, const maxon::String& path, const cinema::BaseDocument* doc)
+{
+	const auto part = [dome](maxon::Int32 id, maxon::Int32 type) -> cinema::GeData
+	{
+		cinema::GeData data;
+		dome->GetParameter(CreateDescID(cinema::DescLevel(REDSHIFT_LIGHT_DOME_TEX0, REDSHIFT_FILE_TYPE, 0), cinema::DescLevel(id, type, 0)), data, cinema::DESCFLAGS_GET::NONE);
+		return data;
+	};
+	const auto number = [&part](maxon::Int32 id, maxon::Int32 fallback) -> maxon::Int32
+	{
+		const cinema::GeData data = part(id, cinema::DTYPE_LONG);
+		return data.GetType() == cinema::DA_LONG ? data.GetInt32() : fallback;
+	};
+	const auto seconds = [&part](maxon::Int32 id) -> maxon::Float64
+	{
+		const cinema::GeData data = part(id, cinema::DTYPE_TIME);
+		return data.GetType() == cinema::DA_TIME ? data.GetTime().Get() : 0.0;
+	};
+	RedshiftTiming timing;
+	timing.mode = number(REDSHIFT_FILE_ANIMATION_MODE, REDSHIFT_FILE_ANIMATION_MODE_OFF);
+	timing.timing = number(REDSHIFT_FILE_ANIMATION_TIMING_MODE, 0);
+	timing.from = number(REDSHIFT_FILE_ANIMATION_FRAME_START, 0);
+	timing.to = number(REDSHIFT_FILE_ANIMATION_FRAME_END, 0);
+	timing.rate = number(REDSHIFT_FILE_ANIMATION_FRAME_RATE, 30);
+	timing.loops = number(REDSHIFT_FILE_ANIMATION_LOOP_COUNT, 0);
+	timing.shift = number(REDSHIFT_FILE_ANIMATION_FRAME_OFFSET, 0);
+	timing.begin = seconds(REDSHIFT_FILE_ANIMATION_RANGE_START);
+	timing.end = seconds(REDSHIFT_FILE_ANIMATION_RANGE_END);
+	maxon::String problem;
+	const ImageSequence sequence = GetRedshiftSequence(path, timing, doc, problem);
+	if (problem.IsPopulated())
+		writer.Warn(FormatString("Light \"@\": the animation of its dome map: @", dome->GetName(), problem));
+	return sequence;
 }
 
 // A Redshift dome light: its map as a spherical panorama turned with the light, times its Intensity and
@@ -363,7 +397,8 @@ static maxon::Result<DomeLook> AddDomeLook(MaterialExporter& materials, NodeGrap
 		writer.Warn(FormatString("Light \"@\": its dome map: @", dome->GetName(), problem));
 	if (resolved.IsEmpty())
 		return look;
-	const maxon::String image = materials.GetFileImageId(resolved, true) iferr_return;
+	const ImageSequence sequence = DomeMapSequence(writer, dome, resolved, materials.GetDocument());
+	const maxon::String image = materials.GetFileImageId(resolved, true, NOTOK, sequence.IsSingle() ? nullptr : &sequence) iferr_return;
 	NoteImage(images, image);
 	if (GetIntParameter(dome, REDSHIFT_LIGHT_DOME_ENVTYPE, 0) != 0)
 		writer.Warn(FormatString("Light \"@\": only a spherical dome map is translated; the map is used as one.", dome->GetName()));

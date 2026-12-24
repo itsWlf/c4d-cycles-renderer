@@ -150,7 +150,7 @@ maxon::String GestureCheck::GetFingerprint() const
 	};
 	for (const PanelNode& node : graph.nodes)
 	{
-		maxon::String line = FormatString("@ \"@\" @ @ size @ solo @", node.key, node.title, node.x, node.y, maxon::Int(node.size), node.solo);
+		maxon::String line = FormatString("@ \"@\" @ @ wide @ size @ solo @", node.key, node.title, node.x, node.y, node.width, maxon::Int(node.size), node.solo);
 		for (const PanelSection& section : node.sections)
 			line += section.open ? " +"_s : " -"_s;
 		for (const PanelRow& row : node.rows)

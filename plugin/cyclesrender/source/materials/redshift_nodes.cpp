@@ -18,6 +18,7 @@
 #include "../sdk_compat.h"
 #include "../scene/coords.h"
 #include "cycles_node_material.h"
+#include "image_files.h"
 #include "material_export.h"
 #include "redshift_nodes.h"
 
@@ -694,6 +695,33 @@ maxon::Result<NodeOutput> RedshiftNodes::ColorCorrection(const maxon::GraphNode&
 	return color;
 }
 
+// A whole number and a time (in seconds) in the bundle "tex0" of a node, where Redshift keeps how its file plays.
+static maxon::Int32 ReadFileNumber(const maxon::GraphNode& bundle, const maxon::Char* name, maxon::Int32 fallback)
+{
+	iferr_scope_handler
+	{
+		return fallback;
+	};
+	const maxon::GraphNode port = bundle.FindChild(maxon::Id(name)) iferr_return;
+	if (!port.IsValid())
+		return fallback;
+	const maxon::Int number = port.GetEffectivePortValue<maxon::Int>().GetValueOr(maxon::Int(fallback)) iferr_return;
+	return maxon::Int32(number);
+}
+
+static maxon::Float64 ReadFileTime(const maxon::GraphNode& bundle, const maxon::Char* name)
+{
+	iferr_scope_handler
+	{
+		return 0.0;
+	};
+	const maxon::GraphNode port = bundle.FindChild(maxon::Id(name)) iferr_return;
+	if (!port.IsValid())
+		return 0.0;
+	const maxon::TimeValue time = port.GetEffectivePortValue<maxon::TimeValue>().GetValueOr(maxon::TimeValue()) iferr_return;
+	return time.GetSeconds();
+}
+
 // The file named by a node's "tex0" bundle, as the id of an `image` item; empty with a warning
 // naming @p label when there is none.
 maxon::Result<maxon::String> RedshiftNodes::FileImage(const maxon::GraphNode& node, const maxon::String& asset, maxon::Bool colorData, const maxon::Char* what,
@@ -744,7 +772,20 @@ maxon::Result<maxon::String> RedshiftNodes::FileImage(const maxon::GraphNode& no
 			Warn(FormatString("the @ node plugged into @ names no file.", maxon::String(label), maxon::String(what)));
 		return maxon::String();
 	}
-	return _exporter.GetFileImageId(path, colorData);
+	RedshiftTiming timing;
+	timing.mode = ReadFileNumber(bundle, "animation", 0);
+	timing.timing = ReadFileNumber(bundle, "timing", 0);
+	timing.from = ReadFileNumber(bundle, "framestart", 0);
+	timing.to = ReadFileNumber(bundle, "frameend", 0);
+	timing.rate = ReadFileNumber(bundle, "framerate", 30);
+	timing.loops = ReadFileNumber(bundle, "loops", 0);
+	timing.shift = ReadFileNumber(bundle, "startoffset", 0);
+	timing.begin = ReadFileTime(bundle, "rangestart");
+	timing.end = ReadFileTime(bundle, "rangeend");
+	const ImageSequence sequence = GetRedshiftSequence(path, timing, _exporter.GetDocument(), problem);
+	if (problem.IsPopulated())
+		Warn(FormatString("the animation of the @ node plugged into @: @", maxon::String(label), maxon::String(what), problem));
+	return _exporter.GetFileImageId(path, colorData, NOTOK, sequence.IsSingle() ? nullptr : &sequence);
 }
 
 // A pair of numbers on a port of the Texture node (its scale and offset).

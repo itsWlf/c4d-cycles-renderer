@@ -15,6 +15,10 @@ static const maxon::Float WIRE_REACH = 7.0;
 // How far a socket's tab takes a click outside and inside the node, in pixels.
 static const maxon::Float TAB_OUTSIDE = 12.0;
 static const maxon::Float TAB_INSIDE = 6.0;
+// How far from a node's edge a press takes hold of it, in pixels, outside and inside (there never more than this share of the node).
+static const maxon::Float EDGE_OUTSIDE = 5.0;
+static const maxon::Float EDGE_INSIDE = 4.0;
+static const maxon::Float EDGE_SHARE = 0.08;
 // The title strip's least height and the buttons above it, in pixels.
 static const maxon::Float STRIP_LEAST = 16.0;
 static const cinema::Int32 HEADER_HEIGHT = 40;
@@ -363,6 +367,10 @@ GraphCanvas::Hit GraphCanvas::FindNodeHit(maxon::Int index, maxon::Float x, maxo
 		return hit;
 	const maxon::Bool inside = ux >= box.x1 && ux < box.x2;
 	const maxon::Float tab = maxon::Max(NODE_TAB, TAB_INSIDE / _zoom);
+	// The left or the right edge, to drag it: wherever no tab is on it. (A row has one on one side at most.)
+	const maxon::Float in = maxon::Min(EDGE_INSIDE / _zoom, node.width * EDGE_SHARE);
+	const maxon::Float out = EDGE_OUTSIDE / _zoom;
+	const maxon::Int edge = ux >= box.x1 - out && ux < box.x1 + in ? -1 : ux >= box.x2 - in && ux < box.x2 + out ? 1 : 0;
 	hit.at.node = index;
 	if (node.size == NODESIZE::SMALL && uy >= box.y1 && (ux < box.x1 + tab || ux >= box.x2 - tab))
 	{
@@ -386,6 +394,8 @@ GraphCanvas::Hit GraphCanvas::FindNodeHit(maxon::Int index, maxon::Float x, maxo
 		const ROWSIDE side = node.rows[row].side;
 		if ((side == ROWSIDE::INPUT && ux >= box.x1 - outside && ux < box.x1 + tab) || (side == ROWSIDE::OUTPUT && ux >= box.x2 - tab && ux < box.x2 + outside))
 			hit.part = PART::TAB;
+		else if (edge)
+			hit.part = PART::EDGE;
 		else if (!inside)
 			return Hit();
 		else if (GetControlHitRect(node, layout, row).Contains(ux, uy) && side != ROWSIDE::OUTPUT && !node.rows[row].wired)
@@ -394,6 +404,14 @@ GraphCanvas::Hit GraphCanvas::FindNodeHit(maxon::Int index, maxon::Float x, maxo
 			hit.part = PART::ROW;
 		if (hit.part == PART::ROW && node.rows[row].control == CONTROL::VECTOR && ShowsValue(node.rows[row]) && ux >= GetComponentRect(node, layout, row, 0).x1)
 			hit.component = FindComponent(hit.at, x);
+		if (hit.part == PART::EDGE)
+			hit.edge = edge;
+		return hit;
+	}
+	if (edge)
+	{
+		hit.part = PART::EDGE;
+		hit.edge = edge;
 		return hit;
 	}
 	if (!inside)
@@ -529,7 +547,7 @@ void GraphCanvas::GetPlace(PLACE place, const RowRef& row, cinema::Int32& x, cin
 {
 	const PanelNode& node = _graph.nodes[row.node];
 	const NodeLayout& layout = _layouts[row.node];
-	UnitRect rect = { node.x, node.y - NODE_TITLE, node.x + NODE_WIDTH, node.y };
+	UnitRect rect = { node.x, node.y - NODE_TITLE, node.x + node.width, node.y };
 	if (place == PLACE::CONTROL)
 		rect = GetControlRect(node, layout, row.row);
 	else if (place != PLACE::TITLE)
@@ -614,6 +632,8 @@ cinema::Int32 GraphCanvas::Message(const cinema::BaseContainer& msg, cinema::Bas
 		const Hit hit = _hover;
 		result.SetId(cinema::BFM_GETCURSORINFO);
 		result.SetInt32(cinema::RESULT_CURSOR, cinema::MOUSE_NORMAL);
+		if (hit.part == PART::EDGE)
+			result.SetInt32(cinema::RESULT_CURSOR, cinema::MOUSE_ARROW_H);
 		if (hit.part == PART::SOLO)
 			result.SetString(cinema::RESULT_BUBBLEHELP, "Solo: the material shows this node alone"_s);
 		else if (hit.part == PART::SIZE)

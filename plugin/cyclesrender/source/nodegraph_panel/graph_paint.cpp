@@ -371,13 +371,13 @@ void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, 
 				// On the node's body itself: in a field, as in the Attribute Manager.
 				const maxon::Bool here = _hover.at.IsValid() && &_graph.GetRow(_hover.at) == &row;
 				const UnitRect cell = GetRowRect(node, layout, index);
-				PaintNumber(ToPixels({ cell.x1 + NODE_WIDTH * 0.69, cell.y1 + 2.0, cell.x2 - NODE_MARGIN, cell.y2 - 2.0 }), row.number, row.whole, 3, here, texts);
+				PaintNumber(ToPixels({ cell.x1 + node.width * 0.69, cell.y1 + 2.0, cell.x2 - NODE_MARGIN, cell.y2 - 2.0 }), row.number, row.whole, 3, here, texts);
 			}
 			else if (texts)
 			{
 				WidgetRect right = box;
 				right.x2 -= margin;
-				right.x1 += cinema::Int32(NODE_WIDTH * 0.45 * _zoom);
+				right.x1 += cinema::Int32(node.width * 0.45 * _zoom);
 				Write(right, ValueText(row), size, TEXTCOLOR::NORMAL, DRAWTEXT_HALIGN_RIGHT);
 			}
 			break;
@@ -418,7 +418,7 @@ void GraphCanvas::PaintControl(const PanelNode& node, const NodeLayout& layout, 
 			WidgetRect whole = { box.x1 + margin, box.y1, box.x2 - margin / 2, box.y2 };
 			const maxon::Bool input = row.side == ROWSIDE::INPUT;
 			if (input)
-				whole = { box.x1 + cinema::Int32(NODE_WIDTH * INPUT_FIELD * _zoom), box.y1 + 2 * line, box.x2 - margin / 2, box.y2 - 2 * line };
+				whole = { box.x1 + cinema::Int32(node.width * INPUT_FIELD * _zoom), box.y1 + 2 * line, box.x2 - margin / 2, box.y2 - 2 * line };
 			FillPixels(whole, FIELD);
 			Outline(whole, FIELD_EDGE, 1);
 			if (texts)
@@ -490,7 +490,7 @@ void GraphCanvas::PaintRow(maxon::Int nodeIndex, maxon::Int index, maxon::Bool t
 		name.x2 -= cinema::Int32(14.0 * _zoom);
 		// The name gives way to the value beside it.
 		if (value && row.control != CONTROL::NONE)
-			name.x2 = box.x1 + cinema::Int32((row.control == CONTROL::VECTOR ? NODE_VECTOR_LEFT : NODE_WIDTH * (beside ? INPUT_FIELD - 0.02 : 0.68)) * _zoom);
+			name.x2 = box.x1 + cinema::Int32(node.width * (row.control == CONTROL::VECTOR ? VECTOR_FIELDS : beside ? INPUT_FIELD - 0.02 : 0.68) * _zoom);
 		Write(name, row.fresh ? "+ "_s + row.label : row.label, TEXT_ROW * _zoom, row.fresh ? TEXTCOLOR::DIM : TEXTCOLOR::NORMAL, row.side == ROWSIDE::OUTPUT ? DRAWTEXT_HALIGN_RIGHT : DRAWTEXT_HALIGN_LEFT);
 	}
 	// (Where no text shows, a control would be a few pixels.)
@@ -510,7 +510,7 @@ void GraphCanvas::PaintTabs(maxon::Int index)
 		if (!ref.IsValid())
 			continue;
 		const maxon::Float y = GetSocketPoint(node, _layouts[index], ref.row).y;
-		const maxon::Float x = side == ROWSIDE::INPUT ? node.x : node.x + NODE_WIDTH - NODE_TAB;
+		const maxon::Float x = side == ROWSIDE::INPUT ? node.x : node.x + node.width - NODE_TAB;
 		const maxon::Bool under = _hover.part == PART::TAB && _hover.at == ref;
 		Fill({ x, y - 9.0, x + NODE_TAB, y + 9.0 }, Mix(SocketColor(_graph.GetRow(ref).socket), WHITE, under ? 0.5 : 0.0));
 	}
@@ -546,7 +546,7 @@ void GraphCanvas::PaintNode(maxon::Int index)
 	const maxon::Bool selected = IsSelected(index);
 	const WidgetRect box = ToPixels(GetNodeRect(node, layout));
 	FillPixels(box, selected ? NODE_SELECTED : NODE);
-	Fill({ node.x, node.y, node.x + NODE_WIDTH, node.y + NODE_BAR }, TagColor(node.tag));
+	Fill({ node.x, node.y, node.x + node.width, node.y + NODE_BAR }, TagColor(node.tag));
 
 	const maxon::Bool texts = !_options.detail || TEXT_ROW * _zoom >= TEXT_SMALLEST;
 	if (!_options.detail || _zoom >= ZOOM_ROWS)
@@ -566,7 +566,7 @@ void GraphCanvas::PaintNode(maxon::Int index)
 	}
 	if (texts)
 	{
-		WidgetRect title = ToPixels({ node.x, node.y - NODE_TITLE, node.x + NODE_WIDTH, node.y - 4.0 });
+		WidgetRect title = ToPixels({ node.x, node.y - NODE_TITLE, node.x + node.width, node.y - 4.0 });
 		Write(title, node.title, TEXT_TITLE * _zoom, TEXTCOLOR::TITLE, DRAWTEXT_HALIGN_LEFT);
 	}
 	if (_move.pulling && IsDragged(index))
@@ -575,6 +575,12 @@ void GraphCanvas::PaintNode(maxon::Int index)
 		Outline(box, TagColor(node.tag), 2);
 	else if (_hover.part != PART::BOARD && _hover.part != PART::WIRE && _hover.at.node == index)
 		Outline(box, Gray(110.0), 1);
+	if (_hover.part == PART::EDGE && _hover.at.node == index)
+	{
+		// The edge that a press takes hold of.
+		const cinema::Int32 x = _hover.edge < 0 ? box.x1 : box.x2 - 2;
+		FillPixels({ x, cinema::Int32(ToY(node.y - NODE_TITLE)), x + 2, box.y2 }, WHITE);
+	}
 	++_statistics.nodes;
 }
 

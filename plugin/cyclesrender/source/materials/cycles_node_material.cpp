@@ -17,12 +17,12 @@
 #include "../nodespace/cycles_nodes.h"
 #include "../nodespace/osl_script.h"
 #include "../nodespace/picture_sequence.h"
-#include "../scene/splat_export.h"
 #include "../session/blender_install.h"
 #include "../session/json_writer.h"
 #include "../sdk_compat.h"
 #include "cycles_curves.h"
 #include "cycles_node_material.h"
+#include "image_files.h"
 #include "material_export.h"
 #include "osl_export.h"
 
@@ -449,7 +449,7 @@ static maxon::Result<void> WriteImage(MaterialExporter& exporter, NodeGraph& gra
 {
 	iferr_scope;
 	ImageSequence sequence = GetImageSequence(entry.node) iferr_return;
-	if (!sequence.on && frameEnd > frameStart)
+	if (sequence.IsSingle() && frameEnd > frameStart)
 	{
 		// (Dropped on Cinema 4D's Node Editor, which stores the two numbers only, or in a scene from before 0.5.0.)
 		exporter.Warn(FormatString("Material \"@\": the file of an @ node is one of a sequence (frames @ to @), but its Source is \"Single Image\", so it is used as one image. "
@@ -464,28 +464,27 @@ static maxon::Result<void> WriteImage(MaterialExporter& exporter, NodeGraph& gra
 		// A path relative to the document's folder, a file of the Asset Browser, or a plain one,
 		// found the way Cinema 4D finds a bitmap's (MaterialExporter::ResolveImageUrl).
 		maxon::String problem;
-		const maxon::String imagePath = exporter.ResolveImageUrl(imageUrl, problem) iferr_return;
+		maxon::Url named = imageUrl;
+		if (sequence.source == IMAGESOURCE::TILED)
+		{
+			// (With Blender's token in its name, or a tile's file.)
+			ifnoerr (const maxon::Url tile = FindImageFile(entry.node, exporter.GetDocument()))
+				named = tile;
+		}
+		const maxon::String imagePath = exporter.ResolveImageUrl(named, problem) iferr_return;
 		if (problem.IsPopulated())
 			exporter.Warn(FormatString("Material \"@\": @ node: @", materialName, maxon::String(entry.definition->label), problem));
 		if (imagePath.IsPopulated())
 		{
-			if (sequence.on)
+			const maxon::String missing = CheckImageFiles(imagePath, exporter.GetFrameOf(sequence), sequence);
+			if (missing.IsPopulated())
+				exporter.Warn(FormatString("Material \"@\": the @ node: @", materialName, maxon::String(entry.definition->label), missing));
+			if (sequence.source == IMAGESOURCE::MOVIE && sequence.IsUntouched())
 			{
-				const maxon::Int32 number = sequence.GetNumber(exporter.GetFrame());
-				const cinema::Filename shown = GetSplatSequenceFile(cinema::Filename(imagePath), number);
-				if (!shown.IsPopulated())
-				{
-					sequence.on = false;
-					exporter.Warn(FormatString("Material \"@\": the Source of an @ node is \"Image Sequence\", but the name of its file has no number: @. It is used as one image.",
-						materialName, maxon::String(entry.definition->label), imagePath));
-				}
-				else if (number < 0 || !cinema::GeFExist(shown))
-				{
-					exporter.Warn(FormatString("Material \"@\": the image sequence of an @ node has no file for frame @: @ was not found. Blender shows pink there.",
-						materialName, maxon::String(entry.definition->label), exporter.GetFrame(), shown.GetString()));
-				}
+				exporter.Warn(FormatString("Material \"@\": the @ node plays only the first @ pictures of its movie, the number a new node has. Press \"Detect Frames\" for the movie's length.",
+					materialName, maxon::String(entry.definition->label), sequence.frames));
 			}
-			const ImageSequence* const played = sequence.on ? &sequence : nullptr;
+			const ImageSequence* const played = sequence.IsSingle() ? nullptr : &sequence;
 			maxon::String image;
 			if (imageSpace.IsPopulated())
 			{
@@ -1165,19 +1164,14 @@ maxon::Result<void> AddSequenceAssets(cinema::BaseDocument* doc, cinema::AssetDa
 			{
 				iferr_scope;
 				const ImageSequence sequence = GetImageSequence(node) iferr_return;
-				if (!sequence.on)
+				if (sequence.IsSingle())
 					return true;
 				iferr (const maxon::Url url = FindImageFile(node, doc))
 					return true;
-				const cinema::Filename file = cinema::MaxonConvert(url);
-				maxon::BaseArray<maxon::Int32> numbers;
-				ListSplatSequence(file, doc, numbers) iferr_return;
-				for (const maxon::Int32 number : numbers)
-				{
-					const cinema::Filename other = GetSplatSequenceFile(file, number);
-					if (number > sequence.offset && number <= maxon::Int64(sequence.offset) + sequence.frames && other.IsPopulated() && !(other == file))
-						assets.Add(other, material, NOTOK);
-				}
+				maxon::BaseArray<cinema::Filename> others;
+				ListOtherImageFiles(cinema::MaxonConvert(url), doc, sequence, others) iferr_return;
+				for (const cinema::Filename& other : others)
+					assets.Add(other, material, NOTOK);
 				return true;
 			}) iferr_return;
 	}

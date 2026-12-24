@@ -7,6 +7,7 @@
 #include "c4d.h"
 
 #include "coords.h"
+#include "lens_simulation.h"
 #include "scene_writer.h"
 
 namespace cyclesrender
@@ -22,7 +23,11 @@ enum class CAMERAKIND
 	PERSPECTIVE,
 	ORTHOGRAPHIC,
 	PANORAMIC,
-	CUSTOM				///< (0.5.0) Blender's custom camera of an OSL script (CustomLens); Cycles only
+	CUSTOM,				///< (0.5.0) Blender's custom camera of an OSL script (CustomLens); Cycles only
+	/// (0.5.0) The tag's lens simulation (LensSimulation, scene/lens_simulation.h): a perspective lens with the faults of old
+	/// lenses. Cycles renders it as a custom camera of the plugin's own script; where it cannot, a camera of Blender's own
+	/// stands in. The camera's focal length, sensor, shift and depth of field count as for a perspective camera.
+	LENS_SIMULATION
 } MAXON_ENUM_LIST(CAMERAKIND);
 
 /// The custom lens of a Cycles Camera tag (0.5.0; CYCLESCAMERA_LENS_TYPE_CUSTOM): an OSL camera shader, from a file or typed into
@@ -139,6 +144,7 @@ struct CameraValues
 	maxon::Bool autoFocus = false;
 	PanoramaValues panorama;
 	CustomLens custom;							///< CAMERAKIND::CUSTOM's script
+	LensSimulation simulation;			///< CAMERAKIND::LENS_SIMULATION's settings
 	CAMERANOTE notes = CAMERANOTE::NONE;
 
 	/// Reads the camera, its projection, Redshift's and Octane's depth of field of it, with @p cycles4d Cycles 4D's cyCamera tag's
@@ -224,18 +230,27 @@ static constexpr maxon::Int32 EEVEE_PANORAMA_VERSION = 503;
 /// @param[in] motion        For motion blur: two matrices, the camera's view matrix (CameraValues::mg)
 ///                          when the shutter opens and when it closes; nullptr for a camera at rest.
 /// @param[in] eeveeEngine   The frame is rendered by Eevee of any version (0.5.0): a custom lens (CAMERAKIND::CUSTOM), which Eevee
-///                          renders as the camera's perspective (measured with 5.2.3), is named in a warning.
+///                          renders as the camera's perspective (measured with 5.2.3), is named in a warning, and a lens
+///                          simulation is sent as the camera of Blender's own that stands in for it (a panoramic one only
+///                          where @p eevee is false).
+/// @param[in] passes        What of the render a lens simulation's camera answers otherwise than Blender's own: named in warnings.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ExportCamera(SceneWriter& writer, const Coords& coords, const CameraValues& camera,
-	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion = nullptr, maxon::Bool eeveeEngine = false);
+	maxon::Bool depthOfField, maxon::Bool eevee, const CameraFraming& framing, const cinema::Matrix* motion = nullptr, maxon::Bool eeveeEngine = false,
+	const LensPasses& passes = LensPasses());
 
 //----------------------------------------------------------------------------------------
 /// Writes the fields of a `camera` item that place and frame @p camera (its matrix, with @p motion its
 /// `motion`, its lens, sensor, parallel width, panorama, shift and clipping) into the open object
 /// @p json: ExportCamera's, and a `lines` item's own camera (lines_export.h).
+/// @param[in] lensTarget  How a lens simulation (CAMERAKIND::LENS_SIMULATION) is written: as its shader, as the camera that
+///                        stands in, or as a perspective camera (Line Art's own camera, which knows no other).
 //----------------------------------------------------------------------------------------
 void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValues& camera, const CameraFraming& framing,
-	const cinema::Matrix* motion = nullptr);
+	const cinema::Matrix* motion = nullptr, LENSTARGET lensTarget = LENSTARGET::PERSPECTIVE);
+
+/// What a lens simulation gets from @p camera, framed by @p framing (CameraValues::kind LENS_SIMULATION).
+LensFrame GetLensFrame(const Coords& coords, const CameraValues& camera, const CameraFraming& framing);
 
 //----------------------------------------------------------------------------------------
 /// The way back from the picture to the scene, for navigating from the IPR's picture:
@@ -244,7 +259,7 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 /// parallel width) spans the camera's picture, which is centred in the image, and the film offset
 /// shifts it. In document coordinates; @p direction is normalised. A parallel view that sees
 /// behind its plane gets a ray that starts far behind it (CameraValues::clipsBehind false). False for a panoramic
-/// camera, whose rays are not worked out here.
+/// camera, whose rays are not worked out here. A lens simulation's ray is its perspective lens's, without its faults.
 //----------------------------------------------------------------------------------------
 maxon::Bool CameraRay(const CameraValues& camera, const CameraFraming& framing, maxon::Float64 x, maxon::Float64 y, cinema::Vector& origin,
 	cinema::Vector& direction);

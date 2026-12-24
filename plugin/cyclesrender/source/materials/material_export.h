@@ -172,7 +172,7 @@ struct ImageInfo
 	maxon::Url source;            ///< ASSET: the file's URL ("asset:///...")
 	maxon::Int32 width = 0;       ///< BAKED and PIXELS: the picture's size; 0 where the file was not opened
 	maxon::Int32 height = 0;
-	maxon::Bool sequence = false; ///< FILE: one of an image sequence, which a conversion cannot say
+	ImageSequence sequence;       ///< FILE: what else than a single picture it is
 	maxon::String what;           ///< BAKED: the shader, in words ("the Noise shader \"Dirt\"")
 };
 
@@ -433,6 +433,8 @@ public:
 	cinema::BaseDocument* GetDocument() const { return _doc; }
 	/// The document's frame, which is also the frame Blender's scene has where something in it plays.
 	maxon::Int32 GetFrame() const { return _doc ? _doc->GetTime().GetFrame(_doc->GetFps()) : 0; }
+	/// The frame a picture that plays is shown at: the document's, or for a thumbnail, which has no time, its first.
+	maxon::Int32 GetFrameOf(const ImageSequence& sequence) const { return _doc ? GetFrame() : sequence.start; }
 	/// The document's lights as a shader that reads the lighting sees them (ShadingLight), read once per export.
 	maxon::Result<const maxon::BaseArray<ShadingLight>*> GetShadingLights();
 	/// True once a translation of this exporter asked for them (GetShadingLights): a conversion then says that the lights are frozen

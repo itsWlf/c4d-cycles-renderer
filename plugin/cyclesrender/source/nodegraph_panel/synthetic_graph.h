@@ -33,6 +33,7 @@ public:
 	virtual maxon::Result<void> CancelValue() override { return Refuse(); }
 	virtual maxon::Result<void> PressButton(const PanelGraph& graph, const RowRef& row) override { return Refuse(); }
 	virtual maxon::Result<void> StoreDisplay(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) override { return Refuse(); }
+	virtual maxon::Result<void> StoreWidth(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) override { return maxon::OK; }
 	virtual maxon::Result<void> SetSolo(const PanelGraph& graph, maxon::Int node) override { return Refuse(); }
 	virtual maxon::Result<void> GetAddable(const SOCKET* match, ROWSIDE side, maxon::BaseArray<AddableNode>& nodes) const override { return maxon::OK; }
 	virtual maxon::Result<void> AddNode(const PanelGraph& graph, const maxon::String& id, maxon::Float x, maxon::Float y, const RowRef& wireFrom, const maxon::BaseArray<PanelWire>& remove, NodeKeys& made) override { return Refuse(); }

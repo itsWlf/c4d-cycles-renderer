@@ -146,6 +146,7 @@ namespace cyclesrender
 /// export_warnings.
 /// The node graph panel (0.5.0): nodepanel value|cancel|solo ... edits the active material as the panel does and answers as
 /// nodegraph_panel/panel_testhook.h, NodePanelAnswer, says.
+/// "Import Texture Folders" (0.5.0): textureimport find|options|drop|create|open|... answers as texture_import/import_testhook.h, TextureImportAnswer, says.
 /// "Create Cycles Proxy" (0.4.0; objects/proxy_command.h): proxyfile ask|refuse|<file> answers its file question without
 /// a dialog (CreateProxyFileAnswer), proxylast tells what its last run did (CreateProxyLastAnswer).
 /// The viewport IPR (0.4.0): viewport start [<view index>]|toggle|stop|window|scale <factor>|status|image <file>|redraw|reset

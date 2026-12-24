@@ -30,6 +30,9 @@ public:
 	/// Opens it at a place on the screen with @p text selected. @p left is called once, when it has been closed.
 	maxon::Bool Show(cinema::Int32 x, cinema::Int32 y, cinema::Int32 width, cinema::Int32 height, const maxon::String& text, maxon::Delegate<void(TYPED, const maxon::String&)>&& left);
 
+	/// Whether it is open and has the focus: keys go into it.
+	maxon::Bool IsReady() const { return _open && _focused && _away == 0; }
+
 	virtual cinema::Bool CreateLayout() override;
 	virtual cinema::Bool InitValues() override;
 	virtual cinema::Bool Command(cinema::Int32 id, const cinema::BaseContainer& msg) override;
@@ -43,6 +46,7 @@ private:
 	cinema::Int32 _width = 0;
 	cinema::Int32 _height = 0;
 	maxon::Bool _open = false;
+	maxon::Bool _focused = false;	///< it had the focus at least once
 	maxon::Int _away = 0;					///< ticks without the focus
 	maxon::Delegate<void(TYPED, const maxon::String&)> _left;
 };

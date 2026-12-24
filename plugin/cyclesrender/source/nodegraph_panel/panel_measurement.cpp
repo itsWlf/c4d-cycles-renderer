@@ -226,6 +226,8 @@ void MeasurePanel(GraphCanvas& canvas, const maxon::String& folder, const maxon:
 		check.Expect("the second checks ran to their end", false, err.GetMessage());
 	iferr (CheckHover(check))
 		check.Expect("the checks of the buttons above a node ran to their end", false, err.GetMessage());
+	iferr (CheckWidths(check))
+		check.Expect("the checks of the widths ran to their end", false, err.GetMessage());
 	iferr (CheckFolderInside(check))
 		check.Expect("the checks of folders ran to their end", false, err.GetMessage());
 	iferr (CheckRenderers(check, follow))

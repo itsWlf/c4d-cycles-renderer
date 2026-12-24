@@ -48,6 +48,7 @@ public:
 	virtual maxon::Result<void> CancelValue() override;
 	virtual maxon::Result<void> PressButton(const PanelGraph& graph, const RowRef& row) override;
 	virtual maxon::Result<void> StoreDisplay(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) override;
+	virtual maxon::Result<void> StoreWidth(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) override;
 	virtual maxon::Result<void> SetSolo(const PanelGraph& graph, maxon::Int node) override;
 	virtual maxon::Result<void> GetAddable(const SOCKET* match, ROWSIDE side, maxon::BaseArray<AddableNode>& nodes) const override { return GetAddableCyclesNodes(match, side, nodes); }
 	virtual maxon::Result<void> AddNode(const PanelGraph& graph, const maxon::String& id, maxon::Float x, maxon::Float y, const RowRef& wireFrom, const maxon::BaseArray<PanelWire>& remove, NodeKeys& made) override;
@@ -83,7 +84,7 @@ private:
 	/// The same, invalid when the port is gone.
 	maxon::Result<maxon::GraphNode> LookUpPort(const maxon::nodes::NodesGraphModelRef& model, const PanelGraph& graph, const RowRef& row) const;
 	/// Stores the place of @p node as it is in @p graph, and of every node that was arranged by Load(): it would jump else.
-	maxon::Result<void> StorePlaces(const maxon::nodes::NodesGraphModelRef& model, const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) const;
+	maxon::Result<void> StorePlaces(const maxon::nodes::NodesGraphModelRef& model, const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes, maxon::Bool widths = false) const;
 	maxon::Result<void> CollectNodes(const maxon::nodes::NodesGraphModelRef& model, const maxon::BaseArray<maxon::Int>& nodes, maxon::BaseArray<maxon::GraphNode>& found) const;
 	/// Runs @p edit(model) as one undo step of the document, or without @p undo as a further part of the last one; an error in it
 	/// leaves the graph as it was.

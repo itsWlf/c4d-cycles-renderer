@@ -30,14 +30,38 @@ static maxon::Result<maxon::InternedId> PlaceAttribute()
 	return id;
 }
 
-static maxon::Result<void> WritePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y)
+static maxon::Result<maxon::Bool> FindPlace(const maxon::GraphNode& node, NodePlaceValue& found)
+{
+	iferr_scope;
+	const maxon::InternedId attribute = PlaceAttribute() iferr_return;
+	const maxon::Opt<const maxon::DataDictionary&> outer = node.GetValue<maxon::DataDictionary>(attribute) iferr_return;
+	if (!outer)
+		return false;
+	// The named entry first: it is the one the editor changes.
+	for (const maxon::Bool named : { true, false })
+	{
+		const maxon::DataDictionary inner = ResultOr<maxon::DataDictionary>(outer->Get<maxon::DataDictionary>(named ? maxon::Id(PLACE_OUTER) : maxon::Id()), maxon::DataDictionary());
+		const maxon::Result<NodePlaceValue> place = inner.Get<NodePlaceValue>(named ? maxon::Id(PLACE_INNER) : maxon::Id());
+		if (place == maxon::FAILED)
+			continue;
+		found = place.GetValue();
+		return true;
+	}
+	return false;
+}
+
+static maxon::Result<void> WritePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y, maxon::Float width)
 {
 	iferr_scope;
 	const maxon::InternedId attribute = PlaceAttribute() iferr_return;
 	const maxon::Vector2d32 at = maxon::Vector2d32(maxon::Float32(x), maxon::Float32(y));
 	NodePlaceValue place;
 	place.first = at;
-	place.second = maxon::Float32(NODE_PLACE_WIDTH);
+	NodePlaceValue stored;
+	if (width > 0.0)
+		place.second = maxon::Float32(width);
+	else
+		place.second = ResultOr<maxon::Bool>(FindPlace(node, stored), false) && stored.second > 0.0f ? stored.second : maxon::Float32(NODE_PLACE_WIDTH);
 	maxon::DataDictionary inner;
 	inner.Set(maxon::Id(), place) iferr_return;
 	maxon::DataDictionary outer;
@@ -49,11 +73,11 @@ static maxon::Result<void> WritePlace(const maxon::GraphNode& node, maxon::Float
 	return maxon::OK;
 }
 
-maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y)
+maxon::Bool SetNodePlace(const maxon::GraphNode& node, maxon::Float x, maxon::Float y, maxon::Float width)
 {
 	if (!node.IsValid())
 		return false;
-	iferr (WritePlace(node, x, y))
+	iferr (WritePlace(node, x, y, width))
 		return false;
 	return true;
 }
@@ -147,30 +171,16 @@ maxon::Result<void> PlaceNodesInColumns(const maxon::BaseArray<ColumnNode>& node
 	return maxon::OK;
 }
 
-static maxon::Result<maxon::Bool> FindPlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y)
+maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y, maxon::Float* width)
 {
-	iferr_scope;
-	const maxon::InternedId attribute = PlaceAttribute() iferr_return;
-	const maxon::Opt<const maxon::DataDictionary&> outer = node.GetValue<maxon::DataDictionary>(attribute) iferr_return;
-	if (!outer)
+	NodePlaceValue place;
+	if (!node.IsValid() || !ResultOr<maxon::Bool>(FindPlace(node, place), false))
 		return false;
-	// The named entry first: it is the one the editor changes.
-	for (const maxon::Bool named : { true, false })
-	{
-		const maxon::DataDictionary inner = ResultOr<maxon::DataDictionary>(outer->Get<maxon::DataDictionary>(named ? maxon::Id(PLACE_OUTER) : maxon::Id()), maxon::DataDictionary());
-		const maxon::Result<NodePlaceValue> place = inner.Get<NodePlaceValue>(named ? maxon::Id(PLACE_INNER) : maxon::Id());
-		if (place == maxon::FAILED)
-			continue;
-		x = maxon::Float(place.GetValue().first.x);
-		y = maxon::Float(place.GetValue().first.y);
-		return true;
-	}
-	return false;
-}
-
-maxon::Bool GetNodePlace(const maxon::GraphNode& node, maxon::Float& x, maxon::Float& y)
-{
-	return node.IsValid() && ResultOr<maxon::Bool>(FindPlace(node, x, y), false);
+	x = maxon::Float(place.first.x);
+	y = maxon::Float(place.first.y);
+	if (width && place.second > 0.0f)
+		*width = maxon::Float(place.second);
+	return true;
 }
 
 static maxon::Result<maxon::String> ReadPlace(const maxon::GraphNode& node)

@@ -29,6 +29,7 @@ class Scene:
         self.curves = {}
         self.pointclouds = {}
         self.light_links = {}
+        self.custom_lenses = {}     # camera item id -> (the item, whether the device ran scripts), where it has a custom (OSL) lens: what stands in for it follows the device (cameras.py)
         self.node_objects = {}      # material or world id -> (its node tree, {node name: item id}): objects nodes name (materials.py)
         self.osl_trees = {}         # material, light or world id -> its node tree, where it was built with a Script node (osl.py)
         self.osl_before = None      # the Open Shading Language setting before the bridge switched it on for them, None while it has not
@@ -64,6 +65,7 @@ class Scene:
         self.curves.clear()
         self.pointclouds.clear()
         self.light_links.clear()
+        self.custom_lenses.clear()
         self.node_objects.clear()
         self.osl_trees.clear()
         self.sequences.clear()
@@ -117,6 +119,7 @@ class Scene:
             splats.remove_splats(self, item_id)
             self._remove_object(item_id)
         for item_id in item_ids:
+            self.custom_lenses.pop(item_id, None)
             self.node_objects.pop(item_id, None)
             self.osl_trees.pop(item_id, None)
             self.sequences.pop(item_id, None)

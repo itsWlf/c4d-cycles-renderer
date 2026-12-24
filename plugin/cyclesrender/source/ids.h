@@ -144,6 +144,11 @@ static const cinema::Int32 ID_IMAGER_LIST_GUI = 1076828;
 /// layout.
 static const cinema::Int32 ID_NODE_GRAPH_COMMAND = 1076832;
 
+/// The command "Import Texture Folders..." (0.5.0; texture_import/import_dialog.h): opens the window that makes materials of Cycles nodes from folders of
+/// pictures. A command, so it has a number of its own; also the window's place in a layout, and the key of its options in Cinema 4D's
+/// preferences.
+static const cinema::Int32 ID_IMPORT_TEXTURE_FOLDERS = 1076968;
+
 } // namespace cyclesrender
 
 #endif // CYCLESRENDER_IDS_H__

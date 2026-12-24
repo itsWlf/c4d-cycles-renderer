@@ -106,6 +106,12 @@ enum class NODESIZE
 	FULL = 3			///< everything
 } MAXON_ENUM_LIST(NODESIZE);
 
+/// The width of a node nobody has resized, in the canvas's units, and how far it can be dragged: at the narrowest the three numbers of a
+/// vector can still be read, each with two digits.
+static const maxon::Float NODE_WIDTH = 200.0;
+static const maxon::Float NODE_NARROWEST = 160.0;
+static const maxon::Float NODE_WIDEST = 800.0;
+
 /// A node.
 struct PanelNode
 {
@@ -114,6 +120,7 @@ struct PanelNode
 	NODETAG tag = NODETAG::CONVERTER;
 	maxon::Float x = 0.0;						///< the left edge, in the canvas's units: a pixel at 100 %
 	maxon::Float y = 0.0;						///< the upper edge of the coloured bar
+	maxon::Float width = NODE_WIDTH;	///< NODE_NARROWEST to NODE_WIDEST
 	maxon::BaseArray<PanelRow> rows;	///< from top to bottom; a section's rows follow each other
 	maxon::BaseArray<PanelSection> sections;
 	NODESIZE size = NODESIZE::FULL;
@@ -267,6 +274,9 @@ public:
 
 	/// Stores the size of @p nodes and which of their sections are open, as they are in @p graph.
 	virtual maxon::Result<void> StoreDisplay(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) = 0;
+
+	/// Stores the width of @p nodes and where they are, as they are in @p graph: one undo step. (Dragged at its left edge a node moves too.)
+	virtual maxon::Result<void> StoreWidth(const PanelGraph& graph, const maxon::BaseArray<maxon::Int>& nodes) = 0;
 
 	/// Shows the node alone, or with NOTOK the whole graph again.
 	virtual maxon::Result<void> SetSolo(const PanelGraph& graph, maxon::Int node) = 0;

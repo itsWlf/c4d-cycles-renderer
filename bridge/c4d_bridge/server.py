@@ -18,7 +18,7 @@ import bpy
 from . import BRIDGE_VERSION, final, protocol
 from .errors import RequestError
 from .render import devices, settings
-from .scene import Scene, compositor, lines, osl
+from .scene import Scene, cameras, compositor, lines, osl, sequences
 
 CONNECT_TIMEOUT_SECONDS = 60.0
 
@@ -55,6 +55,7 @@ class Bridge:
             "blend_info": self.handle_blend_info,
             "blend_effects": self.handle_blend_effects,
             "osl_info": lambda header, blobs: osl.info(header),
+            "movie_info": lambda header, blobs: (sequences.movie_info(header), ()),
             "render": self.handle_render,
             "material_preview": self.handle_material_preview,
             "save_blend": self.handle_save_blend,
@@ -284,6 +285,8 @@ class Bridge:
             proxies.relink_all(self.scene)
             compositor.after_working_space(self.scene)
         osl.after_settings(self.scene, header, reply[0]["warnings"])
+        # A custom (OSL) camera, or what stands in for it, as the device now allows (scene/cameras.py).
+        cameras.after_settings(self.scene, header, reply[0]["warnings"])
         # The passes the compositor's tree reads stay on whatever the settings say (scene/compositor.py).
         compositor.after_settings(self.scene)
         # A property set from Python notifies nobody; the tag makes a live viewport pick it up.

@@ -42,7 +42,7 @@ static maxon::Bool HasSubmenu(const cinema::BaseContainer& menu, const maxon::St
 }
 
 // The one list of the plugin's commands and objects, for the Extensions menu's submenu and the main menu's "Cycles", so that
-// the two cannot drift apart: the IPR window, the viewport IPR (0.4.0), the node graph panel (0.5.0), then the material types with the convert
+// the two cannot drift apart: the IPR window, the viewport IPR (0.4.0), the node graph panel (0.5.0), then the material types with the import of texture folders (0.5.0) and the convert
 // commands, and the objects, in the order of the IPR window's menus, and below a line "Create Cycles Proxy" (0.4.0).
 static cinema::BaseContainer PluginMenu(const maxon::String& title)
 {
@@ -51,6 +51,7 @@ static cinema::BaseContainer PluginMenu(const maxon::String& title)
 	AddCommand(materials, ID_CYCLES_MATERIAL);
 	AddCommand(materials, ID_PRESET_MATERIAL);
 	AddCommand(materials, ID_CYCLES_WORLD_MATERIAL);
+	AddCommand(materials, ID_IMPORT_TEXTURE_FOLDERS);
 
 	// The convert commands (0.4.0), below a line: those registered, in their order (convert_command.h), so that the
 	// commands converting the other way appear here once they are registered.

@@ -3777,7 +3777,7 @@ maxon::Result<void> SceneExporter::Write(SceneWriter& writer)
 		// (A Blender whose version is not known is taken for one that can, as everywhere: ExportSettings::blenderVersion.)
 		const maxon::Bool noPanorama = _settings.eevee && _settings.blenderVersion != 0 && _settings.blenderVersion < EEVEE_PANORAMA_VERSION;
 		ExportCamera(writer, _coords, camera, _settings.depthOfField, noPanorama, CameraFraming::Full(_settings.width, _settings.height, _settings.pixelAspect),
-			moves ? cameraMotion : nullptr, _settings.eevee) iferr_return;
+			moves ? cameraMotion : nullptr, _settings.eevee, _settings.lensPasses) iferr_return;
 		// The camera's effects (the Imager tab of its Cycles Camera tag). Without any there is no item,
 		// and Blender's compositor stays off.
 		const ImagerChain imager = ImagerChain::Read(_camera, _settings.redshiftEffects, _settings.octaneImager, _settings.octanePost,
@@ -3877,8 +3877,11 @@ maxon::Result<void> SceneExporter::WriteLines(SceneWriter& writer, const maxon::
 		if (values.custom && !values.camera)
 			writer.Warn(FormatString("Line Art of \"@\": \"Custom\" is chosen but no camera is linked; the lines follow the active camera.", name));
 		const cinema::BaseObject* const seen = values.camera ? values.camera : _camera;
-		if (seen && CameraValues::Read(seen).kind == CAMERAKIND::PANORAMIC)
+		const CAMERAKIND seenKind = seen ? CameraValues::Read(seen).kind : CAMERAKIND::PERSPECTIVE;
+		if (seenKind == CAMERAKIND::PANORAMIC)
 			writer.Warn(FormatString("Line Art of \"@\": Blender's Line Art has no panoramic camera; the lines are computed as through a perspective camera of the same lens.", name));
+		if (seenKind == CAMERAKIND::LENS_SIMULATION)
+			writer.Warn(FormatString("Line Art of \"@\": Blender's Line Art knows no lens simulation; the lines are computed as through a perspective camera of the same lens, without its distortion.", name));
 		if (_settings.motionBlur)
 			writer.Warn(FormatString("Line Art of \"@\": the lines get no motion blur; they are drawn at the frame's moment.", name));
 		ExportLines(writer, _coords, _colors, KeyId("lines_", lines.key), values, lines.objects, ignore, framing) iferr_return;

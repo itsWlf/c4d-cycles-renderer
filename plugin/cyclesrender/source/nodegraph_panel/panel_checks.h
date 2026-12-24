@@ -80,6 +80,9 @@ maxon::Result<void> CheckGestures(GestureCheck& check, const maxon::Delegate<voi
 /// Sizes, copies, lines, chains, several values, the arrow keys, menus, folders, typed values, drops, the solo.
 maxon::Result<void> CheckCommands(GestureCheck& check, const maxon::Delegate<void()>& follow);
 
+/// The width of nodes: both edges, how far it goes, the rows, what keeps it.
+maxon::Result<void> CheckWidths(GestureCheck& check);
+
 /// The buttons above a node stay while the mouse goes up to them.
 maxon::Result<void> CheckHover(GestureCheck& check);
 
@@ -162,12 +165,19 @@ public:
 
 private:
 	void Ask(const maxon::String& what);
+	/// Whether the typing field takes keys by now. False: the step is to be tried again at the next tick; after a while it goes on without, and
+	/// the check says that the field did not open.
+	maxon::Bool IsFieldReady();
+	/// Whether what the script's keys or clicks should bring about is there (@p done). False: the step is to be tried again at the next tick. After
+	/// a while it is true all the same, and the check says what is wrong: on a busy machine a posted message arrives late, not never.
+	maxon::Bool HasSettled(maxon::Bool done);
 	/// Wires the shader into the output's Volume and back.
 	maxon::Bool WireVolume(maxon::Int round);
 
 	GestureCheck& _check;
 	maxon::Int _step = 0;
 	maxon::String _before;		///< the graph before the Node Editor was opened, or the option before a list was
+	maxon::Int _patience = 0;		///< ticks a step has been waited for
 	maxon::Float64 _since = 0.0;		///< when something was asked for
 	maxon::Int _wait = 0;			///< ticks until the next step, for what was asked to arrive
 };

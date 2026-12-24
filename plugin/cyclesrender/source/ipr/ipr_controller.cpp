@@ -1305,7 +1305,7 @@ maxon::Result<void> IprController::SyncCamera(cinema::BaseDocument* doc)
 	task->kind = IprTask::KIND::SCENE;
 	task->scene = NewObj(SceneWriter, false) iferr_return;
 	ExportCamera(*task->scene, Coords::FromDocument(doc), camera, _exportSettings.depthOfField,
-		_exportSettings.eevee && _exportSettings.blenderVersion < EEVEE_PANORAMA_VERSION, _framing, nullptr, _exportSettings.eevee) iferr_return;
+		_exportSettings.eevee && _exportSettings.blenderVersion < EEVEE_PANORAMA_VERSION, _framing, nullptr, _exportSettings.eevee, _exportSettings.lensPasses) iferr_return;
 	// Said once per session, also when the camera itself did not change (another engine chosen).
 	for (const maxon::String& warning : task->scene->GetWarnings())
 		ReportOnce(warning);

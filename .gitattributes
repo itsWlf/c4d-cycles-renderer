@@ -12,4 +12,6 @@ plugin/cyclesrender/res/nodes/*.json                                    linguist
 plugin/cyclesrender/source/videopost/render_settings_table.h            linguist-generated
 plugin/cyclesrender/source/nodespace/cycles_nodes_table.h               linguist-generated
 plugin/cyclesrender/source/tags/imager_effects_table.h                  linguist-generated
+plugin/cyclesrender/source/scene/lens_designs_table.h                   linguist-generated
+plugin/cyclesrender/res/lenses/design_*.osl                             linguist-generated
 docs/reference/cycles-nodes.md                                          linguist-generated

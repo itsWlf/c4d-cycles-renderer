@@ -11,6 +11,7 @@
 
 #include "../ids.h"
 #include "../session/blender_install.h"
+#include "../texture_import/map_words.h"
 #include "devices.h"
 #include "prefs_page.h"
 #include "settings.h"
@@ -27,6 +28,13 @@ static maxon::BaseArray<CyclesDevice> ShownDevices()
 	iferr (shown = DevicesOfType(settings, settings.type))
 		return maxon::BaseArray<CyclesDevice>();
 	return shown;
+}
+
+// The map whose words the parameter @p id holds ("Texture Import"), or NOTOK.
+static maxon::Int32 WordsMapOf(maxon::Int32 id)
+{
+	const maxon::Int32 map = id - PREF_CYCLES_WORDS_COLOR;
+	return map >= 0 && map < maxon::Int32(TEXTUREMAP_COUNT) ? map : maxon::Int32(NOTOK);
 }
 
 // What the page says under the button about the list.
@@ -175,6 +183,19 @@ public:
 				data = cinema::GeData(GetDefaultEngine());
 				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
 				return true;
+
+			case PREF_CYCLES_WORDS_NOTE:
+				// (Short, as the devices' note.)
+				data = cinema::GeData("More words for each map, separated by spaces: \"wood_kleur.png\" is a Base Color with kleur."_s);
+				flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+				return true;
+		}
+		const maxon::Int32 map = WordsMapOf(id[0].id);
+		if (map != NOTOK)
+		{
+			data = cinema::GeData(GetTextureWords(map));
+			flags |= cinema::DESCFLAGS_GET::PARAM_GET;
+			return true;
 		}
 		const maxon::Int32 index = id[0].id - PREF_CYCLES_DEVICE_FIRST;
 		if (index >= 0 && id[0].id <= PREF_CYCLES_DEVICE_LAST)
@@ -200,6 +221,7 @@ public:
 			case PREF_CYCLES_BLENDER_STATUS:
 			case PREF_CYCLES_DEVICES_STATUS:
 			case PREF_CYCLES_DEVICE_NOTE:
+			case PREF_CYCLES_WORDS_NOTE:
 				flags |= cinema::DESCFLAGS_SET::PARAM_SET; // Read-only.
 				return true;
 
@@ -275,6 +297,14 @@ public:
 				SetDefaultEngine(data.GetInt32());
 				flags |= cinema::DESCFLAGS_SET::PARAM_SET;
 				return true;
+		}
+		const maxon::Int32 map = WordsMapOf(id[0].id);
+		if (map != NOTOK)
+		{
+			// The import window reads them again by itself (GetTextureWordsVersion).
+			SetTextureWords(map, data.GetString());
+			flags |= cinema::DESCFLAGS_SET::PARAM_SET;
+			return true;
 		}
 		const maxon::Int32 index = id[0].id - PREF_CYCLES_DEVICE_FIRST;
 		if (index >= 0 && id[0].id <= PREF_CYCLES_DEVICE_LAST)

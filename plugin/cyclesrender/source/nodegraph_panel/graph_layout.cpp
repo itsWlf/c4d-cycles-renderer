@@ -83,19 +83,19 @@ maxon::Result<void> LayoutNode(const PanelNode& node, NodeLayout& layout)
 
 UnitRect GetNodeRect(const PanelNode& node, const NodeLayout& layout)
 {
-	return { node.x, node.y, node.x + NODE_WIDTH, node.y + layout.height };
+	return { node.x, node.y, node.x + node.width, node.y + layout.height };
 }
 
 UnitRect GetRowRect(const PanelNode& node, const NodeLayout& layout, maxon::Int row)
 {
 	const maxon::Float y = node.y + layout.rows[row];
-	return { node.x, y, node.x + NODE_WIDTH, y + NODE_ROW };
+	return { node.x, y, node.x + node.width, y + NODE_ROW };
 }
 
 UnitRect GetSectionRect(const PanelNode& node, const NodeLayout& layout, maxon::Int section)
 {
 	const maxon::Float y = node.y + layout.sections[section];
-	return { node.x, y, node.x + NODE_WIDTH, y + NODE_SECTION };
+	return { node.x, y, node.x + node.width, y + NODE_SECTION };
 }
 
 UnitRect GetControlRect(const PanelNode& node, const NodeLayout& layout, maxon::Int row)
@@ -108,9 +108,9 @@ UnitRect GetControlRect(const PanelNode& node, const NodeLayout& layout, maxon::
 		case CONTROL::OPTION:
 			// (Of an input, which a script's node has: beside its name.)
 			if (entry.side == ROWSIDE::INPUT)
-				return { box.x1 + NODE_WIDTH * INPUT_FIELD, box.y1 + 2.0, box.x2 - NODE_MARGIN, box.y2 - 2.0 };
-			return { box.x1 + NODE_FIELD_LEFT, box.y1, box.x1 + NODE_FIELD_LEFT + NODE_FIELD_WIDTH, box.y2 };
-		case CONTROL::BUTTON: return { box.x1 + NODE_FIELD_LEFT, box.y1, box.x1 + NODE_FIELD_LEFT + NODE_FIELD_WIDTH, box.y2 };
+				return { box.x1 + node.width * INPUT_FIELD, box.y1 + 2.0, box.x2 - NODE_MARGIN, box.y2 - 2.0 };
+			return { box.x1 + NODE_FIELD_LEFT, box.y1, box.x2 - NODE_FIELD_LEFT, box.y2 };
+		case CONTROL::BUTTON: return { box.x1 + NODE_FIELD_LEFT, box.y1, box.x2 - NODE_FIELD_LEFT, box.y2 };
 		case CONTROL::SWITCH: return { box.x2 - NODE_MARGIN - CHECKBOX, middle - CHECKBOX * 0.5, box.x2 - NODE_MARGIN, middle + CHECKBOX * 0.5 };
 		case CONTROL::COLOR: return { box.x2 - NODE_MARGIN - SWATCH_WIDTH, middle - SWATCH_HEIGHT * 0.5, box.x2 - NODE_MARGIN, middle + SWATCH_HEIGHT * 0.5 };
 		default: return UnitRect();
@@ -127,14 +127,14 @@ UnitRect GetControlHitRect(const PanelNode& node, const NodeLayout& layout, maxo
 UnitRect GetComponentRect(const PanelNode& node, const NodeLayout& layout, maxon::Int row, maxon::Int index)
 {
 	const UnitRect box = GetRowRect(node, layout, row);
-	const maxon::Float width = (NODE_WIDTH - NODE_MARGIN * 0.5 - NODE_VECTOR_LEFT) / 3.0;
-	const maxon::Float x = box.x1 + NODE_VECTOR_LEFT + maxon::Float(index) * width;
+	const maxon::Float width = (node.width * (1.0 - VECTOR_FIELDS) - NODE_MARGIN * 0.5) / 3.0;
+	const maxon::Float x = box.x1 + node.width * VECTOR_FIELDS + maxon::Float(index) * width;
 	return { x, box.y1, x + width, box.y2 };
 }
 
 maxon::Vector2d GetSocketPoint(const PanelNode& node, const NodeLayout& layout, maxon::Int row)
 {
-	return maxon::Vector2d(node.rows[row].side == ROWSIDE::OUTPUT ? node.x + NODE_WIDTH : node.x, node.y + layout.sockets[row]);
+	return maxon::Vector2d(node.rows[row].side == ROWSIDE::OUTPUT ? node.x + node.width : node.x, node.y + layout.sockets[row]);
 }
 
 WireCurve::WireCurve(const maxon::Vector2d& from, const maxon::Vector2d& to) : a(from), b(to)

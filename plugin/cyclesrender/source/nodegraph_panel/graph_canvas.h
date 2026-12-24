@@ -136,6 +136,8 @@ public:
 	/// What the next menus and typed fields that Play() opens are answered with: the name of a menu's entry, or the text typed. Empty: nothing
 	/// is chosen.
 	void SetAnswer(const maxon::String& answer) { _answer = answer; }
+	/// Whether the field for typing a value is open and has the focus.
+	maxon::Bool IsFieldReady() const { return _field.IsReady(); }
 	/// Run once at the end of the next drag Play() makes, before the button is let go: for a picture of it.
 	void SetPause(maxon::Delegate<void()>&& pause) { _pause = std::move(pause); }
 	/// Opens the field over a value as a double click does; for a vector over its component @p component.
@@ -200,6 +202,7 @@ private:
 		CONTROL,				///< a row's checkbox, swatch or drop-down
 		ROW,
 		SECTION,				///< a section's title
+		EDGE,						///< the left or the right edge where no tab is, to change the width; Hit::edge says which
 		NODE,						///< the title strip, the bar, the space between the rows
 		WIRE
 	} MAXON_ENUM_LIST_CLASS(PART);
@@ -211,8 +214,9 @@ private:
 		maxon::Int section = NOTOK;
 		maxon::Int wire = NOTOK;
 		maxon::Int component = NOTOK;	///< of a row with several numbers, the one it is on
+		maxon::Int edge = 0;					///< -1 the left edge, 1 the right one
 
-		maxon::Bool operator ==(const Hit& other) const { return part == other.part && at == other.at && section == other.section && component == other.component; }
+		maxon::Bool operator ==(const Hit& other) const { return part == other.part && at == other.at && section == other.section && component == other.component && edge == other.edge; }
 	};
 
 	/// What became of a press that may start a drag.
@@ -311,6 +315,11 @@ private:
 	void ZoomView(const CanvasPress& press);
 	void DragMinimap(const CanvasPress& press);
 	OUTCOME DragNodes(const CanvasPress& press, maxon::Int node);
+	/// Drags the left (@p edge -1) or the right edge (1) of @p node; with several selected and it one of them, of each by as much.
+	OUTCOME DragWidth(const CanvasPress& press, maxon::Int node, maxon::Int edge);
+	/// Gives the nodes DragWidth() would drag the width of a new node again, the other edge where it is.
+	void ResetWidth(maxon::Int node, maxon::Int edge);
+	maxon::Result<void> GetResized(maxon::Int node, maxon::BaseArray<maxon::Int>& nodes) const;
 	void StartMove(maxon::Int node, cinema::Int32 qualifier);
 	maxon::Result<void> FindLine(maxon::Int node);
 	void DropNodes();

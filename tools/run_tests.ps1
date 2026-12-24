@@ -931,6 +931,7 @@ $noTests = @(
   @{ Pattern = "tests/c4d/viewport_render.py"; Why = "a script run by hand, not in the baseline" }, @{ Pattern = "tests/c4d/pyro.py"; Why = "not in the baseline (failing, see its first comment)" },
   @{ Pattern = "tests/c4d/measure_c4d_lights.py"; Why = "a measurement run by hand, not in the baseline" },
   @{ Pattern = "plugin/cyclesrender/source/nodegraph_panel/*"; Why = "the node graph panel has no test in the baseline: it measures and checks itself with g_cyclesRenderNodeGraphMeasure, docs/development.md"; Smoke = $true },
+  @{ Pattern = "plugin/cyclesrender/source/texture_import/*"; Why = "the import of texture folders has no test in the baseline yet: its own are in internal/texture-folder-import/tests, docs/roadmap.md"; Smoke = $true },
   @{ Pattern = "plugin/cyclesrender/source/platform/window_paint*"; Why = "used by the node graph panel's measurement only"; Smoke = $true },
   @{ Pattern = "tests/README*"; Why = "a document" }
 )
