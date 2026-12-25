@@ -200,6 +200,8 @@ STRINGTABLE VPcyclesrender
 	EEVEE_FAST_GI_DISTANCE "Distance (m)";
 	EEVEE_FAST_GI_THICKNESS "Thickness (m)";
 	EEVEE_FAST_GI_BIAS "Bias";
+	EEVEE_GROUP_ENVIRONMENTS "Linked Environments";
+	EEVEE_ENVIRONMENTS_APART "One Render per Linked Environment";
 	CYCLES_GROUP_SCENE "General Settings";
 	CYCLES_GROUP_FILM "Film";
 	CYCLES_FILM_EXPOSURE "Exposure";

@@ -4,6 +4,7 @@
 
 import numpy as np
 
+from . import traces
 from .values import number
 
 # Mesh attributes Blender keeps for itself or that the `mesh` item says in its own fields.
@@ -72,7 +73,7 @@ def write_mesh(state, obj, owner):
         floats = []
         for attribute in mesh.attributes:
             name = attribute.name
-            if name.startswith(".") or name in _MESH_BUILT_IN or name in uv_names or name in colour_names or attribute.is_internal:
+            if name.startswith((".", traces.MARK_PREFIX)) or name in _MESH_BUILT_IN or name in uv_names or name in colour_names or attribute.is_internal:
                 continue
             if attribute.data_type == "FLOAT" and attribute.domain == "POINT":
                 floats.append({"name": name, "domain": "POINT", "data": state.blob(_get(attribute.data, point_count, 1, "value"), base, np.float32)})
@@ -147,7 +148,7 @@ def write_pointcloud(state, obj, item):
         item["radius"] = number(0.01)       # Blender's radius of a point without one
     attributes = []
     for attribute in data.attributes:
-        if attribute.name.startswith(".") or attribute.name in _POINTCLOUD_RESERVED or attribute.is_internal:
+        if attribute.name.startswith((".", traces.MARK_PREFIX)) or attribute.name in _POINTCLOUD_RESERVED or attribute.is_internal:
             continue
         kind = _POINTCLOUD_TYPES.get(attribute.data_type)
         if kind is None or attribute.domain != "POINT":

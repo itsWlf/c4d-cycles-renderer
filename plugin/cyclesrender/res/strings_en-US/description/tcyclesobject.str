@@ -19,12 +19,21 @@ STRINGTABLE Tcyclesobject
 	CYCLESOBJECT_LINKING_MODE             "Mode";
 	CYCLESOBJECT_LINKING_MODE_EXCLUDE     "Exclude: these lights do not light the object";
 	CYCLESOBJECT_LINKING_MODE_INCLUDE     "Include: only these lights light the object";
-	CYCLESOBJECT_LINKING_LIGHTS           "Lights";
+	CYCLESOBJECT_LINKING_LIGHTS           "Lights, Environments";
 	CYCLESOBJECT_SHADOW_LINKING_ENABLE    "Override Shadow Linking";
 	CYCLESOBJECT_SHADOW_LINKING_MODE      "Mode";
 	CYCLESOBJECT_SHADOW_LINKING_MODE_EXCLUDE "Exclude: the object casts no shadow of these lights";
 	CYCLESOBJECT_SHADOW_LINKING_MODE_INCLUDE "Include: the object casts shadows of these lights only";
 	CYCLESOBJECT_SHADOW_LINKING_LIGHTS    "Shadow Lights";
+
+	CYCLESOBJECT_GROUP_TRACE              "Trace Sets";
+	CYCLESOBJECT_TRACE_ENABLE             "Override Trace Sets";
+	CYCLESOBJECT_TRACE_MODE               "Mode";
+	CYCLESOBJECT_TRACE_MODE_EXCLUDE       "Exclude: the object does not see these objects";
+	CYCLESOBJECT_TRACE_MODE_INCLUDE       "Include: the object sees only these objects";
+	CYCLESOBJECT_TRACE_SWITCHES           "Switches: Reflection, Refraction, GI, Shadow (lamps), Environment Shadow, Hierarchy";
+	CYCLESOBJECT_TRACE_OSL                "OSL: exact on the CPU (slower), approximate on a GPU or with a simulated lens";
+	CYCLESOBJECT_TRACE_OBJECTS            "Objects";
 
 	CYCLESOBJECT_GROUP_INSTANCES          "Instances";
 	CYCLESOBJECT_INSTANCES_ENABLE         "Instance Objects on Particles or Matrices";

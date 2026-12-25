@@ -699,9 +699,10 @@ static maxon::Result<void> ParseLensParameters(const maxon::String& text, maxon:
 }
 
 // The `custom` of a `camera` item (0.5.0): the script from its file or its code, and the parameters' values.
-static void WriteCustomLens(JsonWriter& json, const CustomLens& lens)
+static void WriteCustomLens(JsonWriter& json, const CustomLens& lens, const maxon::String& camera)
 {
 	json.BeginObject("custom");
+	json.String("camera", camera);
 	json.String("source", lens.fromFile ? "FILE"_s : "TEXT"_s);
 	if (lens.fromFile)
 		json.String("filepath", lens.file);
@@ -801,9 +802,9 @@ void WriteCameraFields(JsonWriter& json, const Coords& coords, const CameraValue
 	if (camera.kind == CAMERAKIND::PANORAMIC)
 		WritePanorama(json, Framed(camera.panorama, framing));
 	if (camera.kind == CAMERAKIND::CUSTOM)
-		WriteCustomLens(json, camera.custom);
+		WriteCustomLens(json, camera.custom, camera.name);
 	if (simulated && lensTarget == LENSTARGET::SHADER)
-		WriteLensShader(json, camera.simulation, lensFrame, standIn, shiftY);
+		WriteLensShader(json, camera.name, camera.simulation, lensFrame, standIn, shiftY);
 	else if (simulated && standIn.panoramic)
 		WriteLensPanorama(json, standIn);
 	// Blender adds the shift of a custom or a panoramic camera to the place in the picture as it stands, so an upward shift

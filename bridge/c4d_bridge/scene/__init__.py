@@ -29,10 +29,18 @@ class Scene:
         self.curves = {}
         self.pointclouds = {}
         self.light_links = {}
-        self.custom_lenses = {}     # camera item id -> (the item, whether the device ran scripts), where it has a custom (OSL) lens: what stands in for it follows the device (cameras.py)
+        self.environments = {}      # `environment` items by id: their lights and node group (environments.py)
+        self.material_items = {}    # material items as they were sent, for the copies trace sets make of them (trace_sets.py)
+        self.trace = trace_sets.TraceState()
+        self.custom_lenses = {}     # camera item id -> (the item, what decided whether its custom (OSL) lens is used), for the cameras that have one (cameras.py)
         self.node_objects = {}      # material or world id -> (its node tree, {node name: item id}): objects nodes name (materials.py)
         self.osl_trees = {}         # material, light or world id -> its node tree, where it was built with a Script node (osl.py)
         self.osl_before = None      # the Open Shading Language setting before the bridge switched it on for them, None while it has not
+        self.osl_names = {}         # (material, light or world id, node name) -> what warnings call that Script node
+        self.osl_told = ()          # why Open Shading Language was on when the user was last told (osl.tell), and what was said
+        self.osl_notice = ""
+        self.osl_fresh = True       # the scene is a new one, whose user has not been told
+        self.osl_reply = None       # what the last request's reply says of it
         self.sequences = {}         # image item id -> its image sequence and frame (sequences.py)
         self.sequence_nodes = {}    # material, light or world id -> (its node tree, {node name: image id}) where one shows a sequence
         self.proxies = {}           # proxy items by id (proxies.py)
@@ -65,13 +73,18 @@ class Scene:
         self.curves.clear()
         self.pointclouds.clear()
         self.light_links.clear()
+        self.environments.clear()
         self.custom_lenses.clear()
         self.node_objects.clear()
         self.osl_trees.clear()
+        self.osl_names.clear()
+        self.osl_fresh = True
         self.sequences.clear()
         self.sequence_nodes.clear()
         lines.clear(self)
         splats.clear(self)
+        self.material_items.clear()
+        trace_sets.clear(self)
 
     def apply(self, header, blobs):
         """Build every item of one request. Returns (item count, warnings)."""
@@ -96,12 +109,15 @@ class Scene:
             except KeyError as missing:
                 raise RequestError("bad_request",
                                    f"{item.get('kind')} {item.get('id')!r} lacks the field {missing}") from missing
+        cameras.after_items(self)
+        trace_sets.after_items(self, header)
         lights.apply_links(self)
         lines.after_items(self)
         materials.resolve_objects(self)
         osl.after_request(self)
         sequences.after_request(self)
         proxies.after_items(self, header)
+        osl.tell(self, self.warnings)
         return len(items), self.warnings
 
     def warn(self, message):
@@ -117,11 +133,14 @@ class Scene:
             proxies.remove_proxy(self, item_id)
             compositor.remove_compositor(self, item_id)
             splats.remove_splats(self, item_id)
+            environments.remove_environment(self, item_id)
+            trace_sets.remove(self, item_id)
             self._remove_object(item_id)
         for item_id in item_ids:
             self.custom_lenses.pop(item_id, None)
             self.node_objects.pop(item_id, None)
             self.osl_trees.pop(item_id, None)
+            self.material_items.pop(item_id, None)
             self.sequences.pop(item_id, None)
             self.sequence_nodes.pop(item_id, None)
             for collection, store in ((bpy.data.meshes, self.meshes), (bpy.data.materials, self.materials),
@@ -156,7 +175,7 @@ class Scene:
     def link(self, item_id, data):
         """Create or replace the object that carries `data` and put it in the scene."""
         old = self.objects.get(item_id)
-        if old is not None and old.data == data:
+        if old is not None and (old.data == data or trace_sets.stands_for(self, old.data, data)):
             return old
         self._remove_object(item_id)
         obj = bpy.data.objects.new(item_id, data)
@@ -165,7 +184,7 @@ class Scene:
         return obj
 
 
-from . import cameras, compositor, curves, instancers, lights, lines, materials, meshes, objects, osl, pointclouds, proxies, sequences, splats, volumes, world  # noqa: E402
+from . import cameras, compositor, curves, environments, instancers, lights, lines, materials, meshes, objects, osl, pointclouds, proxies, sequences, splats, trace_sets, volumes, world  # noqa: E402
 
 BUILDERS = {
     "mesh": meshes.build_mesh,
@@ -180,9 +199,11 @@ BUILDERS = {
     "splats": splats.build_splats,
     "camera": cameras.build_camera,
     "light": lights.build_light,
+    "environment": environments.build_environment,
     "image": materials.build_image,
     "material": materials.build_material,
     "world": world.build_world,
     "compositor": compositor.build_compositor,
     "lines": lines.build_lines,
+    "trace_sets": trace_sets.build,
 }

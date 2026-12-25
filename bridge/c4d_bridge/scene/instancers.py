@@ -244,6 +244,11 @@ def _join(scene, item, parts, sources):
         if obj.data != mesh:
             obj.data = mesh
         assign_materials(scene, obj, {"kind": "instancer", "id": item["id"], "materials": fields.get("materials", ())})
+    follow_materials(parts)
+
+
+def follow_materials(parts):
+    """The nodes that set the materials of an instancer's parts, as the parts' objects have them (none for one mesh)."""
     for index, slot, setter in parts["setters"]:
         slots = parts["part_objects"][index].material_slots
         material = slots[slot].material if slot < len(slots) else None

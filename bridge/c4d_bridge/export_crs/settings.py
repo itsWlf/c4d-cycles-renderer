@@ -5,6 +5,7 @@ settings (and a few of the scene's) that differs from Blender's default, by its 
 
 import bpy
 
+from . import traces
 from .graphs import differing
 from .values import number
 
@@ -37,6 +38,10 @@ def read(state, scene, view_layer):
     settings["working_space"] = bpy.data.colorspace.working_space
     values = {}
     values.update(differing(scene.cycles, _all(scene.cycles, _NOT_SCENE), "cycles."))
+    held = traces.record(scene)
+    for name in ("transparent_max_bounces", "shading_system") if held is not None else ():
+        # Trace sets raise the one and switch the other on: the scene's own values.
+        values["cycles." + name] = held.get(name)
     curves = getattr(scene, "cycles_curves", None)
     if curves is not None:
         values.update(differing(curves, _all(curves), "cycles_curves."))

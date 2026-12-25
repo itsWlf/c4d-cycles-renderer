@@ -107,6 +107,17 @@ static const maxon::Int32 REDSHIFT_LIST_ILLUMINATION = 1;
 static const maxon::Int32 REDSHIFT_LIST_SHADOWS = 2;
 static const maxon::Int32 REDSHIFT_LIST_HIERARCHY = 4;
 
+/// The Exclusion tab of the Redshift Object tag (REDSHIFT_OBJECT_TRACESETS_* of Redshift's res/description/trsobject.h, 2024's
+/// Redshift 3.6.04; in no SDK): its mode, its list and its Override, and the three switches of each object in the list
+/// (trsobject.res names their icons: NUM_FLAGS 3, INIT_STATE 7).
+static const maxon::Int32 REDSHIFT_OBJECT_TRACESETS_MODE = 8000;
+static const maxon::Int32 REDSHIFT_OBJECT_TRACESETS_MODE_INCLUDE = 0;
+static const maxon::Int32 REDSHIFT_OBJECT_TRACESETS_LIST = 8001;
+static const maxon::Int32 REDSHIFT_OBJECT_TRACESETS_OVERRIDE = 8999;
+static const maxon::Int32 REDSHIFT_TRACESET_REFRACTION = 1;
+static const maxon::Int32 REDSHIFT_TRACESET_REFLECTION = 2;
+static const maxon::Int32 REDSHIFT_TRACESET_HIERARCHY = 4;
+
 /// A Redshift light's units "Luminous Intensity (cd)" and "Luminous Exitance (lm/m2)": values of
 /// REDSHIFT_LIGHT_PHYSICAL_UNITSTYPE that no SDK's orslight.h lists (Redshift's own description of the
 /// light lists them in Cinema 4D 2026 and 2027; Redshift 3.6.04, Cinema 4D 2024's, has neither).

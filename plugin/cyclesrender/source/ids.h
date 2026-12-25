@@ -55,7 +55,7 @@ static const cinema::Int32 ID_CYCLES_WORLD_MATERIAL = 1074759;
 /// The "Cycles Preset Material": tabs of settings instead of nodes (materials/preset_material.h; 0.5.0).
 /// Stored in scene files. The command that makes one is registered with the same number. (The number was issued
 /// for the Cycles Native Material, which no release offered and the preset material replaced; 1073918, issued for that
-/// material's timer, is free.)
+/// material's timer, is the number of an icon now: ICON_TRACE_FAR_SHADOW_ON.)
 static const cinema::Int32 ID_PRESET_MATERIAL = 1073916;
 
 /// The "Cycles Camera" tag: depth of field and lens settings of a Blender camera, on a camera
@@ -148,6 +148,13 @@ static const cinema::Int32 ID_NODE_GRAPH_COMMAND = 1076832;
 /// pictures. A command, so it has a number of its own; also the window's place in a layout, and the key of its options in Cinema 4D's
 /// preferences.
 static const cinema::Int32 ID_IMPORT_TEXTURE_FOLDERS = 1076968;
+
+/// The pictures of a switch in the Cycles Object tag's trace sets list (0.5.0; tcyclesobject.res names them by number). Icons are a
+/// namespace of their own (measured in 2024: neither number was an icon before), in which every command, tag and object with an icon
+/// has its own number; these two issued numbers belong to nothing with an icon: 1073918 was issued for a timer that is gone, the other
+/// is the scene hook's.
+static const cinema::Int32 ICON_TRACE_FAR_SHADOW_ON = 1073918;
+static const cinema::Int32 ICON_TRACE_FAR_SHADOW_OFF = ID_IPR_SCENE_HOOK;
 
 } // namespace cyclesrender
 

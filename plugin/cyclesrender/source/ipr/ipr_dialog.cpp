@@ -157,15 +157,15 @@ static void CollectCameras(cinema::BaseObject* first, maxon::BaseArray<cinema::B
 }
 
 //----------------------------------------------------------------------------------------
-/// The texts at the left of the status line (the time, the memory, the graphics memory, and what
-/// renders as Blender reports it), drawn in columns. A static text would not let the window get
+/// The texts at the left of the status line (the time, the memory, the graphics memory, that Open Shading Language is on,
+/// and what renders as Blender reports it), drawn in columns. A static text would not let the window get
 /// narrower than its text; this area can shrink to nothing: a text that does not fit is cut off
 /// with "..." and shown whole in a bubble while the pointer rests on it.
 //----------------------------------------------------------------------------------------
 class IprStatusArea : public cinema::GeUserArea
 {
 public:
-	enum { TIME, RAM, VRAM, DEVICE, COUNT };
+	enum { TIME, RAM, VRAM, OSL, DEVICE, COUNT };
 
 	virtual cinema::Bool GetMinSize(cinema::Int32& w, cinema::Int32& h) override
 	{
@@ -181,22 +181,26 @@ public:
 		const cinema::Int32 height = GetHeight();
 		DrawSetPen(COLOR_BG);
 		DrawRectangle(0, 0, width, height);
-		DrawSetTextCol(COLOR_TEXT, COLOR_BG);
 		// Where there is room, each text has its column, so that nothing moves when a number changes. In a
 		// narrow window the columns close up to their texts, and what still does not fit is cut off.
 		cinema::Int32 needed = 0;
 		for (maxon::Int i = 0; i < COUNT; ++i)
-			needed += i == DEVICE ? DrawGetTextWidth(_texts[i]) : COLUMN_WIDTHS[i] + COLUMN_GAP;
+			needed += COLUMN_WIDTHS[i] == 0 ? DrawGetTextWidth(_texts[i]) + (i != DEVICE && _texts[i].IsPopulated() ? COLUMN_GAP : 0) : COLUMN_WIDTHS[i] + COLUMN_GAP;
 		const maxon::Bool packed = needed > width;
 		cinema::Int32 x = 0;
 		for (maxon::Int i = 0; i < COUNT; ++i)
 		{
-			const cinema::Int32 column = packed || i == DEVICE ? DrawGetTextWidth(_texts[i]) : COLUMN_WIDTHS[i];
+			const cinema::Int32 column = packed || COLUMN_WIDTHS[i] == 0 ? DrawGetTextWidth(_texts[i]) : COLUMN_WIDTHS[i];
 			const cinema::Int32 room = maxon::Max(cinema::Int32(0), maxon::Min(column, width - x));
 			_left[i] = x;
 			_right[i] = x + room;
 			const maxon::String shown = Fit(_texts[i], room);
 			_cut[i] = shown != _texts[i];
+			// (Open Shading Language makes the whole scene slower: meant to be noticed.)
+			if (i == OSL)
+				DrawSetTextCol(cinema::Vector(1.0, 0.72, 0.25), COLOR_BG);
+			else
+				DrawSetTextCol(COLOR_TEXT, COLOR_BG);
 			if (shown.IsPopulated())
 				DrawText(shown, x, height / 2, DRAWTEXT_HALIGN_LEFT | DRAWTEXT_VALIGN_CENTER);
 			if (_texts[i].IsPopulated())
@@ -208,16 +212,17 @@ public:
 	{
 		if (msg.GetId() == cinema::BFM_GETCURSORINFO)
 		{
-			// The whole text of the column under the pointer, when it is cut off there.
+			// What there is to say of the column under the pointer, or its whole text when it is cut off there.
 			cinema::Int32 x = msg.GetInt32(cinema::BFM_DRAG_SCREENX);
 			cinema::Int32 y = msg.GetInt32(cinema::BFM_DRAG_SCREENY);
 			Screen2Local(&x, &y);
 			for (maxon::Int i = 0; i < COUNT; ++i)
 			{
-				if (_cut[i] && x >= _left[i] && x < maxon::Max(_right[i], _left[i] + COLUMN_GAP))
+				const maxon::String& help = _helps[i].IsPopulated() ? _helps[i] : _texts[i];
+				if ((_cut[i] || _helps[i].IsPopulated()) && x >= _left[i] && x < maxon::Max(_right[i], _left[i] + COLUMN_GAP))
 				{
 					result.SetId(cinema::BFM_GETCURSORINFO);
-					result.SetString(cinema::RESULT_BUBBLEHELP, _texts[i]);
+					result.SetString(cinema::RESULT_BUBBLEHELP, help);
 					return true;
 				}
 			}
@@ -225,9 +230,13 @@ public:
 		return cinema::GeUserArea::Message(msg, result);
 	}
 
-	void Set(maxon::Int which, const maxon::String& text)
+	/// @param[in] help  What the bubble over the text says; empty: the text itself where it is cut off.
+	void Set(maxon::Int which, const maxon::String& text, const maxon::String& help = maxon::String())
 	{
-		if (which < 0 || which >= COUNT || _texts[which] == text)
+		if (which < 0 || which >= COUNT)
+			return;
+		_helps[which] = help;
+		if (_texts[which] == text)
 			return;
 		_texts[which] = text;
 		Redraw();
@@ -256,11 +265,12 @@ private:
 		return low > 0 ? text.GetLeftPart(low) + dots : maxon::String();
 	}
 
-	static constexpr cinema::Int32 COLUMN_WIDTHS[COUNT] = { 170, 190, 190, 0 };
+	static constexpr cinema::Int32 COLUMN_WIDTHS[COUNT] = { 170, 190, 190, 0, 0 };	// 0: as wide as its text
 	static constexpr cinema::Int32 COLUMN_GAP = 12;
 	static constexpr cinema::Int32 PACKED_GAP = 16;
 
-	maxon::String _texts[COUNT] = { "Time:  00:00:00"_s, "RAM:  0.0 GB"_s, "VRAM:  0.0 GB"_s, maxon::String() };
+	maxon::String _texts[COUNT] = { "Time:  00:00:00"_s, "RAM:  0.0 GB"_s, "VRAM:  0.0 GB"_s, maxon::String(), maxon::String() };
+	maxon::String _helps[COUNT];
 	cinema::Int32 _left[COUNT] = {};
 	cinema::Int32 _right[COUNT] = {};
 	maxon::Bool _cut[COUNT] = {};
@@ -342,6 +352,7 @@ public:
 	IprImageArea& GetImage() { return _image; }
 	/// The device text the status line shows (RefreshStatus).
 	maxon::String GetShownDevice() const { return _shownDevice; }
+	maxon::String GetShownOsl() const { return _shownOsl; }
 	void SendSnapshot();
 	maxon::Bool SaveImage(const cinema::Filename& file);
 	/// File > "Export Blender File..." once the file is chosen: the export is asked for, and how it goes is said in
@@ -404,6 +415,7 @@ private:
 	maxon::String _shownRam;
 	maxon::String _shownVram;
 	maxon::String _shownDevice;
+	maxon::String _shownOsl;
 	maxon::Float64 _shownZoom = 0.0;	///< the zoom last written into the zoom field
 	maxon::Int _ticks = 0;
 };
@@ -748,6 +760,13 @@ void IprDialog::RefreshStatus()
 	{
 		_shownVram = vram;
 		_status.Set(IprStatusArea::VRAM, vram);
+	}
+
+	const maxon::String osl = ipr.GetOslNotice();
+	if (osl != _shownOsl)
+	{
+		_shownOsl = osl;
+		_status.Set(IprStatusArea::OSL, osl.IsPopulated() ? "OSL on (slower)"_s : maxon::String(), osl);
 	}
 
 	// (The manual mode: a change that was not sent is said where the device is named, until Reload. An export of a
@@ -1344,6 +1363,11 @@ maxon::String GetIprDialogMessage()
 maxon::String GetIprDialogDeviceText()
 {
 	return g_dialog && g_dialog->IsOpen() ? g_dialog->GetShownDevice() : maxon::String();
+}
+
+maxon::String GetIprDialogOslNotice()
+{
+	return g_dialog && g_dialog->IsOpen() ? g_dialog->GetShownOsl() : maxon::String();
 }
 
 void GetIprDialogInfo(maxon::Float64& zoom, maxon::Float64& zoomField, maxon::Float64& convertMilliseconds, maxon::Bool& open)

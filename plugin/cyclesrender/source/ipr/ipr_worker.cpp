@@ -158,6 +158,12 @@ IprDeviceInfo IprWorker::GetDeviceInfo()
 	return _device;
 }
 
+IprOslInfo IprWorker::GetOslInfo()
+{
+	maxon::ScopedLock guard(_lock);
+	return _osl;
+}
+
 maxon::Float64 IprWorker::GetLastSceneAnswerTime()
 {
 	maxon::ScopedLock guard(_lock);
@@ -183,6 +189,7 @@ void IprWorker::DropSession()
 	_token = maxon::String();
 	_processId = 0;
 	_device = IprDeviceInfo();
+	_osl = IprOslInfo();
 }
 
 void IprWorker::Fail(const maxon::String& message)
@@ -282,6 +289,12 @@ maxon::Result<void> IprWorker::Run(IprTask& task)
 			{
 				_warnings.Append(warning) iferr_return;
 			}
+			const maxon::String osl = GetJsonString(reply.header, "osl_notice"_s);
+			if (osl.IsPopulated())
+			{
+				_osl.on = GetJsonBool(reply.header, "osl"_s, false);
+				_osl.notice = osl;
+			}
 			// The reply to `settings` says what renders.
 			if (GetJsonString(reply.header, "device"_s).IsPopulated())
 			{
@@ -305,6 +318,11 @@ maxon::Result<void> IprWorker::Run(IprTask& task)
 			_scenesSent.SwapIncrement();
 			maxon::ScopedLock guard(_lock);
 			_sceneAnswerTime = platform::UnixTime();
+			if (task.scene->GetOslNotice().IsPopulated())
+			{
+				_osl.on = task.scene->IsOslOn();
+				_osl.notice = task.scene->GetOslNotice();
+			}
 			for (const maxon::String& warning : task.scene->GetWarnings())
 			{
 				_warnings.Append(warning) iferr_return;

@@ -15,6 +15,7 @@ import os
 
 import bpy
 
+from . import traces
 from .values import number, numbers
 
 # Output nodes a tree is evaluated from.
@@ -447,7 +448,7 @@ def material_id(state, material, object_id):
     """The id of the `material` item of a Blender material, written once; None for an empty slot."""
     if material is None:
         return None
-    material = material.original if material.original is not None else material
+    material = traces.base_material(material.original if material.original is not None else material)
     materials = state.material_ids
     key = material.as_pointer()
     if key in materials:

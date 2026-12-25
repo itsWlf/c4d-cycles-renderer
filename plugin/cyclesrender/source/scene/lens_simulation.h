@@ -141,7 +141,8 @@ maxon::Bool HasLensShader(const LensSimulation& lens);
 /// @param[in] perspectiveShiftY  The item's `shift_y` as a perspective camera counts it (in image widths), which a
 ///                               perspective stand-in gets: the item itself carries a custom camera's.
 //----------------------------------------------------------------------------------------
-void WriteLensShader(JsonWriter& json, const LensSimulation& lens, const LensFrame& frame, const LensStandIn& standIn, maxon::Float64 perspectiveShiftY);
+void WriteLensShader(JsonWriter& json, const maxon::String& camera, const LensSimulation& lens, const LensFrame& frame, const LensStandIn& standIn,
+	maxon::Float64 perspectiveShiftY);
 
 /// The `panorama` object of a stand-in camera that is panoramic, into the open item or object @p json.
 void WriteLensPanorama(JsonWriter& json, const LensStandIn& standIn);

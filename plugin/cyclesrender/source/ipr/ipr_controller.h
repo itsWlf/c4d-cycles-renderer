@@ -442,6 +442,10 @@ public:
 	/// "Eevee on NVIDIA GeForce RTX 4090". Empty while nothing renders or no reply has come.
 	//----------------------------------------------------------------------------------------
 	maxon::String GetDeviceText() const;
+
+	/// Whether the whole scene is shaded through Open Shading Language because something in it needs that, and why: the
+	/// sentence the console got; empty while it is not, and while nothing renders. For the window's status line.
+	maxon::String GetOslNotice() const;
 	/// What the window says while a request has been waiting for Blender's reply for longer than usual
 	/// (WAITING_SECONDS in the .cpp): for how long, and how to start another Blender. Empty otherwise.
 	maxon::String GetWaitingText() const;
@@ -511,7 +515,7 @@ public:
 		LINKING = 8,							///< items came or went while a light has an include or exclude list
 		LIGHT_GONE = 9,						///< a light of the last whole export is gone
 		MESH_NOT_HELD = 10,				///< a mesh kept as Blender holds it was not held (never seen)
-		ENVIRONMENT = 11,					///< an environment the world was written from is gone, switched off, asks for other roles, or the world reads other images
+		ENVIRONMENT = 11,					///< an environment the world was written from is gone, switched off, asks for other roles, has another Light Linking list, or reads other images
 		NAMED_GONE = 12						///< an object a node of a material names (an `empty` of the last whole export) is gone
 	} MAXON_ENUM_LIST_CLASS(WHOLE);
 	WHOLE GetLastWholeReason() const { const IprLocked held(_lock); return _lastWhole; }
@@ -709,7 +713,29 @@ private:
 	maxon::Bool _worldAlone = false;
 	cinema::BaseLink* _worldLinks[3] = { nullptr, nullptr, nullptr };
 	SceneExporter::WrittenWorld _writtenWorld;
-	/// Forgets the world's links.
+	/// An environment linked to objects (SceneExporter::TakeWrittenEnvironments, 0.5.0), found again through a link: written
+	/// again by every step, as a light is.
+	struct FollowedEnvironment
+	{
+		FollowedEnvironment() = default;
+		FollowedEnvironment(FollowedEnvironment&& other) : link(other.link), written(std::move(other.written)) { other.link = nullptr; }
+		FollowedEnvironment& operator =(FollowedEnvironment&& other)
+		{
+			if (this != &other)
+			{
+				cinema::BaseLink::Free(link);
+				link = other.link;
+				other.link = nullptr;
+				written = std::move(other.written);
+			}
+			return *this;
+		}
+		~FollowedEnvironment() { cinema::BaseLink::Free(link); }
+		cinema::BaseLink* link = nullptr;
+		WrittenEnvironment written;
+	};
+	maxon::BaseArray<FollowedEnvironment> _environments;
+	/// Forgets the world's links and the linked environments'.
 	void ForgetWorld();
 	/// An object of the document as the last whole export saw it, in the order of a walk from the top
 	/// (each object before the objects below it): what FollowStep() compares.
@@ -822,6 +848,7 @@ private:
 	maxon::Bool _windowShown = false;
 
 	maxon::BaseArray<maxon::String> _reportedWarnings;
+	maxon::String _oslNotice;							///< what Blender said last of Open Shading Language, as ReportWarnings() saw it
 	maxon::Float64 _dirtySince = 0.0;			///< when the document was first reported changed since the last export
 	maxon::Float64 _changeTime = 0.0;			///< start of the latency measurement in progress
 	maxon::Bool _latencyArmed = false;

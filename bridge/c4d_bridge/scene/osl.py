@@ -9,7 +9,10 @@ made is: the sockets here follow the rules of Cycles' add-on (`cycles/osl.py`, s
 attached to the node, for whoever opens a saved .blend.
 
 Cycles runs a Script node only while the scene's Open Shading Language setting is on, for every shader of the scene, and
-only on some devices. The bridge switches it on while a Script node stands in the scene, and off again after the last.
+only on some devices. The bridge switches it on while a Script node stands in the scene, or a trace set asks for it
+(trace_sets.py), and off again after the last; the user is told of both (tell).
+
+An OSL camera (cameras.py) and a shader that casts a ray under that setting end Blender together: casting_rays() finds those.
 """
 
 import hashlib
@@ -21,6 +24,7 @@ import tempfile
 import bpy
 
 from ..errors import RequestError
+from . import trace_sets
 
 NODE = "ShaderNodeScript"
 # Of the text `osl_info` answers with, which scene files keep: raised when a reader of the present one could not read it.
@@ -33,6 +37,10 @@ NO_OSL_SWITCH = "CYCLESRENDER_TEST_NO_OSL"
 # Compiled scripts, by what they were compiled from, or the ScriptProblem one came to: a script with an error is not compiled
 # again for every value that changes beside it. The oldest go first.
 _KEEP = 64
+# In compiled code: a call of trace(), which casts a ray.
+_TRACE_CALL = re.compile(r"^\s*trace\s", re.MULTILINE)
+# How many names a notice lists.
+_NAMES = 3
 _compiled = {}
 # How many scripts were compiled since Blender started, for tests (`osl_compiled` of a `scene` reply).
 compiled_count = 0
@@ -364,6 +372,7 @@ def fill_node(scene, node, spec, owner):
         if new or gone:
             changes = [f"{what} {', '.join(names)}" for what, names in (("it now has", new), ("it no longer has", gone)) if names]
             scene.warn(f"{name}: its OSL script was changed since it was read: {'; '.join(changes)}. Read the script again to see its parameters.")
+    scene.osl_names[owner, node.name] = name
     for warning in script.words:
         scene.warn(f"{name}: the compiler of its OSL script warns: {warning}.")
     problem = device_problem(bpy.context.scene)
@@ -432,7 +441,7 @@ def device_problem(scene, what="OSL scripts"):
     return f"Cycles runs {what} on the CPU or with OptiX only, and renders on {backend} here"
 
 
-def _in_use(scene):
+def in_use(scene):
     """The Script nodes that hold compiled code, of the trees that had one when they were built (Scene.osl_trees)."""
     found = []
     for owner, tree in list(scene.osl_trees.items()):
@@ -443,15 +452,78 @@ def _in_use(scene):
     return found
 
 
+def chosen(scene):
+    """Whether Open Shading Language is on in the render settings, whatever the scene needs."""
+    return bool(scene.osl_before if scene.osl_before is not None else bpy.context.scene.cycles.shading_system)
+
+
+def casting_rays(scene):
+    """What casts rays in the shaders of the file while they run as Open Shading Language, in words, or None: a Raycast node (a
+    script's trace() to Cycles) or a script that calls trace(), in the user's own nodes and in linked files. Not the copies trace
+    sets make, which take another way (trace_sets.py). Together with an OSL camera one of them ends Blender (5.3.1; in the sources
+    of 5.0 to 5.3: preparing the camera's script clears the pointer the ray is written to)."""
+    if bpy.context.scene.render.engine != 'CYCLES' or not (chosen(scene) or in_use(scene)):
+        return None
+    trees = [data.node_tree for store in (bpy.data.materials, bpy.data.lights, bpy.data.worlds) for data in store
+             if data.users and data.node_tree is not None and data.session_uid not in scene.trace.wrapped]
+    for tree in trees + [group for group in bpy.data.node_groups if group.users and group.bl_idname == "ShaderNodeTree"]:
+        for node in tree.nodes:
+            if node.mute or not any(socket.is_linked for socket in node.outputs):
+                continue
+            if node.bl_idname == "ShaderNodeRaycast":
+                return "a Raycast node"
+            if node.bl_idname == NODE and _TRACE_CALL.search(node.bytecode):
+                return "an OSL script that casts rays (trace)"
+    return None
+
+
 def after_request(scene):
     """After a `scene` request: the Open Shading Language setting follows whether a Script node is there, and the texts of
     scripts no node uses go."""
-    nodes = _in_use(scene)
-    follow(scene, bool(nodes))
+    nodes = in_use(scene)
+    follow(scene, bool(nodes) or trace_sets.needs_osl(scene))
     texts = {node.script for node in nodes if node.script is not None}
     unused = [text for text in bpy.data.texts if text.get(_TEXT_KEY) and text not in texts]
     if unused:
         bpy.data.batch_remove(unused)
+
+
+def tell(scene, warnings):
+    """After a request: whether the bridge has Open Shading Language on for the scene, told when that changes: what switched it on
+    and what it means. Again in a new scene, and when something of another kind needs it too. The reply's `osl` and `osl_notice` say it as well,
+    for a window that shows it (protocol.md, "OSL scripts")."""
+    render = bpy.context.scene
+    scene.osl_reply = None
+    causes = {}
+    # (Switched on in the render settings it is the user's own doing, and off where the device or the engine runs none.)
+    if scene.osl_before is False and render.render.engine == 'CYCLES' and device_problem(render) is None:
+        nodes = in_use(scene)
+        if nodes:
+            present = {(owner, node.name) for owner, tree in scene.osl_trees.items() for node in tree.nodes}
+            causes["nodes"] = "OSL nodes need it: " + short_list(sorted({name for key, name in scene.osl_names.items() if key in present}))
+        if trace_sets.needs_osl(scene):
+            causes["traces"] = trace_sets.why_osl(scene)
+    before, scene.osl_told = scene.osl_told, tuple(causes)
+    fresh, scene.osl_fresh = scene.osl_fresh, False
+    if causes:
+        where = "on the CPU only" if "traces" in causes else "on the CPU or with OptiX only"
+        notice = f"Open Shading Language (OSL) is on for the whole scene: {'; '.join(causes.values())}. Every material is shaded through it, which renders slower and works {where}."
+        if fresh or set(causes) - set(before):
+            warnings.append(notice)
+    elif before:
+        notice = "Open Shading Language (OSL) is off again: the scene renders without it."
+        if not fresh:
+            warnings.append(notice)
+    else:
+        return
+    if fresh or notice != scene.osl_notice:
+        scene.osl_reply = {"osl": bool(causes), "osl_notice": notice}
+    scene.osl_notice = notice
+
+
+def short_list(names):
+    """Some names for a sentence: the first few, and how many more there are."""
+    return ", ".join(names[:_NAMES]) + (f" and {len(names) - _NAMES} more" if len(names) > _NAMES else "")
 
 
 def follow(scene, wanted):
@@ -478,6 +550,6 @@ def after_settings(scene, header, warnings):
     if any(path == "cycles.shading_system" for path, _value in header.get("values", ())):
         scene.osl_before = settings.shading_system
         settings.shading_system = True
-    problem = device_problem(bpy.context.scene) if "device" in header else None
+    problem = device_problem(bpy.context.scene) if "device" in header and in_use(scene) else None
     if problem:
         warnings.append(f"The scene has OSL Script nodes: {problem}. What the nodes are wired into takes its own value.")

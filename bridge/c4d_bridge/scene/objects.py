@@ -2,6 +2,7 @@
 """Object builders: one instance of a mesh in the scene, and an empty a node names."""
 
 from ..errors import RequestError
+from . import trace_sets
 from .common import give_name, place
 
 
@@ -12,6 +13,7 @@ def build_object(scene, item, blobs):
     if mesh is None:
         raise RequestError("bad_request", f"object {item['id']!r} refers to unknown mesh {item['mesh']!r}")
     obj = scene.link(item["id"], mesh)
+    trace_sets.note_object(scene, item, obj)
     give_name(obj, item.get("name"))
     place(obj, item)
     assign_materials(scene, obj, item)
@@ -93,5 +95,5 @@ def assign_materials(scene, obj, item):
         slot = obj.material_slots[index]
         if slot.link != 'OBJECT':
             slot.link = 'OBJECT'
-        if slot.material != material:
+        if slot.material != material and not trace_sets.stands_for(scene, slot.material, material):
             slot.material = material

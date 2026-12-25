@@ -151,6 +151,41 @@ def gear(x, y):
     return 0.14 <= radius <= (0.44 if tooth else 0.33)
 
 
+# The marks of the trace sets' list (the Cycles Object tag), which shows its icons 16 pixels high: letters of 3 x 5 of those
+# pixels, so that they stay letters when Cinema 4D shrinks the icon. The colours are those of Cinema 4D's own icons there.
+SWITCH_ON, SWITCH_OFF = (140, 140, 140), (222, 111, 98)
+LETTERS = {"O": ("###", "#.#", "#.#", "#.#", "###"), "S": ("###", "#..", "###", "..#", "###"), "L": ("#..", "#..", "#..", "#..", "###")}
+
+
+def small_text(x, y, text, left, top):
+    """Whether a point lies on a letter of `text`, whose first letter begins at (left, top) of a 16 x 16 grid."""
+    column, row = int(x * 16) - left, int(y * 16) - top
+    if column < 0 or not 0 <= row < 5 or column % 4 == 3 or column // 4 >= len(text):
+        return False
+    return LETTERS[text[column // 4]][row][column % 4] == "#"
+
+
+def far_shadow(on):
+    """The switch "Environment Shadow": a ball and its shadow below the dome of a sky, and "OSL", which it needs. Off: crossed out,
+    as Cinema 4D's own switches are, but not the letters."""
+    def inside(x, y):
+        if small_text(x, y, "OSL", 2, 11):
+            return SWITCH_ON if on else SWITCH_OFF
+        if y >= 0.66:
+            return None
+        if not on:
+            across = abs((x - 0.18) * 0.6 - (y - 0.02) * 0.64) / math.hypot(0.6, 0.64)
+            if across < 0.045 and 0.15 < x < 0.84:
+                return SWITCH_OFF
+            if across < 0.09:
+                return None
+        dome = 0.41 <= math.hypot(x - 0.5, y - 0.5) <= 0.47 and y <= 0.5
+        ball = math.hypot(x - 0.46, y - 0.38) <= 0.15
+        shadow = ((x - 0.58) / 0.26) ** 2 + ((y - 0.57) / 0.055) ** 2 <= 1.0
+        return (SWITCH_ON if on else SWITCH_OFF) if dome or ball or shadow else None
+    return inside
+
+
 def app(x, y):
     """The command's icon: a blue hexagon with a lighter sphere, after the mock-up's title bar."""
     dx, dy = abs(x - 0.5), abs(y - 0.5)
@@ -338,6 +373,7 @@ if __name__ == "__main__":
                              ("frame", frame), ("settings", gear), ("cyclesrender", app), ("cyclesrender_grey", app_grey),
                              ("camera_tag", camera_tag), ("light_object", light), ("light_tag", light), ("fog_object", fog),
                              ("environment_object", environment), ("scatter_object", scatter), ("proxy_object", proxy),
-                             ("splat_object", splat), ("node_graph", node_graph(*GRAPH_SHADER))):
+                             ("splat_object", splat), ("node_graph", node_graph(*GRAPH_SHADER)),
+                             ("trace_far_shadow_on", far_shadow(True)), ("trace_far_shadow_off", far_shadow(False))):
         render(icon_name, shape)
     print("icons written to", os.path.normpath(OUT))

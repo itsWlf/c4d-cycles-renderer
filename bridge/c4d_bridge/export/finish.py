@@ -18,6 +18,7 @@ did into the plan's result file: {"warnings": [...], "packed": [paths of the pic
     lines                    [{"object", "modifier", "render_camera", "radius"}]: Line Art as the file needs it
     resolution               [width, height, pixel aspect] or None
     motion_blur_shutter      the shutter in frames, centred on the frame, as the session renders motion blur
+    trace_sets               what the trace sets made of materials and lamps (scene/trace_sets.py, describe_for_file), or None
     bookkeeping              custom properties of the bridge's own, removed from every object
 """
 
@@ -70,6 +71,11 @@ def finish(plan, result):
 
     if plan.get("camera"):
         _build_camera(scene, plan["camera"], warnings)
+
+    if plan.get("trace_sets"):
+        # What the trace sets' materials and lamps stand for, for an export from the file (export_crs/traces.py).
+        from c4d_bridge.export_crs import traces
+        traces.stamp(bpy.data, scene, plan["trace_sets"])
 
     _rename(plan["renames"])
 

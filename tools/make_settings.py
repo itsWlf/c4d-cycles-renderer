@@ -382,6 +382,12 @@ PAGE = [
                 F(1422, "EEVEE_FAST_GI_BIAS", "Bias", 0.05, "eevee.fast_gi_bias", min=0.0, max=0.5, step=0.01, enable=("EEVEE_RAYTRACING", 1), advanced=ADV),
             ]),
         ], engine="EEVEE"),
+        # 0.5.0: Cycles Environments that light only some objects (their Light Linking tab, or a Cycles Object tag's list). Eevee
+        # has one world: on, a final frame is rendered once more for each and added up (bridge, final/apart.py); off, and always
+        # in the IPR, the scene's environment lights every object. Read by the plugin, never sent as a property (path None).
+        group(2155, "EEVEE_GROUP_ENVIRONMENTS", "Linked Environments", [
+            B(1455, "EEVEE_ENVIRONMENTS_APART", "One Render per Linked Environment", True, None),
+        ], engine="EEVEE"),
     ]),
 
     group(2004, "CYCLES_GROUP_SCENE", "General Settings", [

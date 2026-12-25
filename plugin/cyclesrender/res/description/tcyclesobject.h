@@ -19,6 +19,7 @@ enum
 	CYCLESOBJECT_GROUP_LINEART = 2004,             // 0.3.0
 	CYCLESOBJECT_GROUP_LINEART_EDGES = 2005,
 	CYCLESOBJECT_GROUP_PARTICLES = 2006,           // 0.4.0
+	CYCLESOBJECT_GROUP_TRACE = 2007,               // 0.5.0
 
 	// Volume shading (objects that produce volume grids)
 	CYCLESOBJECT_VOLUME_DENSITY = 1000,
@@ -94,7 +95,16 @@ enum
 	// tag on the emitter or the group itself counts, and on an X-Particles emitter it decides before a Redshift Object tag or
 	// Cycles 4D's Instance tag.
 	CYCLESOBJECT_PARTICLES_SPHERES = 1500,          // on: each particle a sphere of its radius times the multiplier; off: none
-	CYCLESOBJECT_PARTICLES_SIZE = 1501              // multiplies every particle's radius
+	CYCLESOBJECT_PARTICLES_SIZE = 1501,             // multiplies every particle's radius
+
+	// Trace Sets (0.5.0): what the object does not see (scene/trace_sets.h).
+	CYCLESOBJECT_TRACE_ENABLE = 1600,
+	CYCLESOBJECT_TRACE_MODE = 1601,
+		CYCLESOBJECT_TRACE_MODE_EXCLUDE = 0,          // the listed objects do not affect the object
+		CYCLESOBJECT_TRACE_MODE_INCLUDE = 1,          // only the listed objects do
+	CYCLESOBJECT_TRACE_OBJECTS = 1602,              // six switches per object: reflection 1, refraction 2, GI 4, shadow (of lamps) 8, environment shadow 16, hierarchy 32
+	CYCLESOBJECT_TRACE_SWITCHES = 1603,             // a line of text: the switches' names
+	CYCLESOBJECT_TRACE_OSL = 1604                   // a line of text: what the mark "OSL" on a switch means
 };
 
 #endif // TCYCLESOBJECT_H__

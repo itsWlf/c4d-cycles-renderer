@@ -6,6 +6,7 @@ import os
 
 import bpy
 
+from . import traces
 from .graphs import graph
 from .values import number, numbers
 
@@ -134,6 +135,10 @@ def _light_linking(state, original, item, object_id):
     touch the shadows, so then `shadow_linking` says "all of them cast shadows" (no object excluded)."""
     linking = getattr(original, "light_linking", None)
     if linking is None:
+        return
+    before = traces.light_linking(bpy.context.scene, original, object_id)
+    if before is not None:
+        item.update(before)     # what trace sets made of it is said by them
         return
     receivers, blockers = linking.receiver_collection, linking.blocker_collection
     if receivers is not None:

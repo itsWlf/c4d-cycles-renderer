@@ -465,6 +465,8 @@ maxon::Result<void> SceneWriter::Send(BridgeClient& client, cinema::BaseThread* 
 	// The bridge reports problems that do not stop the render, such as a missing texture file.
 	for (const maxon::String& warning : GetJsonStrings(reply.header, "warnings"_s))
 		Warn(warning);
+	_oslNotice = GetJsonString(reply.header, "osl_notice"_s);
+	_oslOn = GetJsonBool(reply.header, "osl"_s, false);
 	return maxon::OK;
 }
 

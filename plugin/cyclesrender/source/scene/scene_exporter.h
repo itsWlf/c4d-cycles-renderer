@@ -16,16 +16,26 @@
 #include "document_colors.h"
 #include "element_data.h"
 #include "environment_export.h"
+#include "environment_lights.h"
 #include "light_export.h"
 #include "proxy_export.h"
 #include "redshift_camera.h"
 #include "scene_writer.h"
 #include "splat_export.h"
+#include "trace_sets.h"
 #include "volume_export.h"
 #include "xparticles_export.h"
 
 namespace cyclesrender
 {
+
+/// What a render by Eevee does with Cycles Environments that light only some objects, which its one world cannot (0.5.0).
+enum class EEVEEENVIRONMENTS
+{
+	NOT_HERE,                ///< the IPR, a Blender file: the scene's environment lights every object
+	OFF,                     ///< a final frame with "One Render per Linked Environment" off: the same
+	APART                    ///< a final frame: one render more for each, added by the bridge (protocol.md, "Linked environments")
+} MAXON_ENUM_LIST(EEVEEENVIRONMENTS);
 
 /// The render settings that change what is exported.
 struct ExportSettings
@@ -35,6 +45,9 @@ struct ExportSettings
 	maxon::Float64 pixelAspect = 1.0;                  ///< width of a pixel over its height (Cinema 4D's Pixel Aspect)
 	maxon::Bool depthOfField = false;                 ///< send the camera's focus and f-stop
 	maxon::Bool eevee = false;                         ///< the engine is Eevee (no panoramic camera there before Blender 5.3)
+	EEVEEENVIRONMENTS eeveeEnvironments = EEVEEENVIRONMENTS::NOT_HERE;
+	/// Whether environments that light only some objects are sent as items of their own.
+	maxon::Bool LinksEnvironments() const { return !eevee || eeveeEnvironments == EEVEEENVIRONMENTS::APART; }
 	/// The Blender that renders, as BlenderVersionCode() (503 for 5.3; session/blender_install.h), and
 	/// as Blender writes it. What it lacks is left out with a warning: nodes, sockets, settings and
 	/// options of the Cycles node space (cycles_node_material.cpp). 0: not known, nothing is left out.
@@ -322,7 +335,7 @@ public:
 	maxon::BaseArray<OwnedItem> TakeOwnedItems() { return std::move(_ownedItems); }
 	MaterialIdTable TakeMaterialIds() { return std::move(_materialIds); }
 	/// After a whole Write(): a light was written with an include or exclude list (of lighting or of
-	/// shadows), which names items.
+	/// shadows), or trace sets were (0.5.0): both name items.
 	maxon::Bool HasLightLinking() const { return _lightLinking; }
 
 	//----------------------------------------------------------------------------------------
@@ -348,8 +361,21 @@ public:
 		const cinema::BaseObject* objects[3] = { nullptr, nullptr, nullptr };   ///< what the camera sees, what lights the scene, the fog; nullptr: none
 		EnvironmentRoles roles[3];      ///< the roles each of them asked for
 		maxon::String images;           ///< the `image` items the world read, joined
+		maxon::UInt64 listKeys[3] = { 0, 0, 0 };   ///< their Light Linking lists (EnvironmentListKey)
+		maxon::Bool backgroundOnly = false;        ///< ExportWorldItem's
 	};
 	const WrittenWorld& GetWrittenWorld() const { return _writtenWorld; }
+
+	/// After a whole Write(): the environments linked to objects that a step can write by itself (WriteEnvironmentAlone). Any
+	/// other linked one is noted as fixed (GetFixedOwners). Hands them over.
+	maxon::BaseArray<WrittenEnvironment> TakeWrittenEnvironments() { return std::move(_writtenEnvironments); }
+	//----------------------------------------------------------------------------------------
+	/// Writes one of them again, @p environment being its object found again (nullptr: gone), at its place formed as the walk
+	/// forms it: the IPR's update of its values and its turn.
+	/// @return  False when only a whole export can write it right: gone, switched off, another list, a role changed, another image.
+	//----------------------------------------------------------------------------------------
+	static maxon::Result<maxon::Bool> WriteEnvironmentAlone(SceneWriter& writer, cinema::BaseDocument* doc, const ExportSettings& settings,
+		const cinema::BaseObject* environment, const WrittenEnvironment& written);
 
 	//----------------------------------------------------------------------------------------
 	/// Writes the world of the last whole Write() again by itself from @p environments, the objects of
@@ -520,6 +546,7 @@ private:
 		/// The Octane Object tag that counts for it (its own or the nearest above; 0.5.0): its general visibility, instance ID and
 		/// light pass mask (scene/octane_object.h); nullptr without one.
 		const cinema::BaseTag* octaneTag = nullptr;
+		TraceTags trace;                     ///< the tags whose trace sets count for it (0.5.0; scene/trace_sets.h)
 		/// The Cycles 4D light object whose screen this mesh is (0.4.0: IsCycles4DLightScreen): it emits that light's radiance
 		/// whatever it wears (Resolve); nullptr for any other mesh.
 		const cinema::BaseObject* cycles4dLight = nullptr;
@@ -571,6 +598,7 @@ private:
 		const cinema::BaseTag* lineTag = nullptr;
 		maxon::UInt64 lineKey = 0;
 		const cinema::BaseTag* octaneTag = nullptr;   ///< Leaf::octaneTag
+		TraceTags trace;                     ///< Leaf::trace
 		maxon::Bool forceVisible = false;   ///< the next object is shown whatever its render dot says (instanced by a Cycles Object tag)
 		maxon::Bool deformed = false;        ///< inside a deform cache
 		/// Inside the cache of a Cycles 4D light object that is switched on (0.4.0), with "Lights and World" on: that object.
@@ -693,6 +721,9 @@ private:
 	/// only, since 0.3.0), or a Redshift dome light or Sun & Sky (kind DOME: the roles of GetDomeRoles, since 0.3.0) as a
 	/// candidate for the world (Write()), noted fixed.
 	maxon::Result<void> AddWorldSource(WORLDPART kind, cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited);
+	/// The same for a Cycles Environment, walked under @p key; whether it is noted fixed is decided in WriteWorld(), when the ones used
+	/// are known. @p own: it is an object of the document itself.
+	maxon::Result<void> AddEnvironmentSource(cinema::BaseObject* op, const cinema::Matrix& mg, const Inherited& inherited, maxon::UInt64 key, maxon::Bool own);
 	/// The display colour an object without a material renders in, for the mesh @p op of a leaf whose object in the
 	/// document is @p owner; false when it renders in the default grey (MaterialExporter::GetDisplayColorMaterialId).
 	maxon::Bool GetDisplayColor(const cinema::BaseObject* op, const cinema::BaseObject* owner, cinema::Vector& color) const;
@@ -716,7 +747,28 @@ private:
 	maxon::Result<void> FinishWrite(SceneWriter& writer, WriteState& state);
 	/// What a whole Write() writes after the lights, volumes and camera: the `world` item from the environments the walk
 	/// found, by roles (_worlds; the highest per role, a Background object behind the rest), naming the ones not used.
-	maxon::Result<void> WriteWorld(SceneWriter& writer, WriteState& state);
+	/// Before it the environments linked to objects (@p itemIds: the item of each leaf), one `environment` item each.
+	maxon::Result<void> WriteWorld(SceneWriter& writer, WriteState& state, const maxon::BaseArray<maxon::String>& itemIds);
+	//----------------------------------------------------------------------------------------
+	/// The Cycles Environments that are not (or not only) Blender's world, in the walk's order (environment_lights.cpp). Of those that
+	/// light the scene:
+	/// - One with a Light Linking list, or that a Cycles Object tag's light list names, lights beside the scene's environment.
+	/// - Of the others the highest is the scene's, as without any list. It is linked too once a tag keeps it from an object.
+	/// - Without such a one, the highest of the first kind that is kept from nothing is the world, and left out here.
+	/// @param[out] tagIncludes  A Cycles Object tag's include list names an environment: its objects want no other one.
+	//----------------------------------------------------------------------------------------
+	maxon::Result<void> FindLinkedEnvironments(const maxon::BaseArray<maxon::String>& itemIds, maxon::BaseArray<LinkedEnvironment>& linked, maxon::Bool& tagIncludes) const;
+	/// Takes from @p roles (per environment of the walk) what the linked ones are not candidates for: lighting as the world (in
+	/// Cycles, and in Eevee where each gets a render of its own; else it cannot link, which is named), and everything for one made
+	/// for the objects of its list.
+	/// @return  False when no other environment lights as the world: the scene's own is among the linked ones.
+	maxon::Bool TakeLinkedRoles(SceneWriter& writer, const maxon::BaseArray<LinkedEnvironment>& linked, maxon::BaseArray<EnvironmentRoles>& roles) const;
+	/// Writes their `environment` items; one whose list includes nothing that renders is named instead.
+	maxon::Result<void> WriteLinkedEnvironments(MaterialExporter& materials, const maxon::BaseArray<LinkedEnvironment>& linked);
+	/// A light's or an environment's own list (@p include, @p listed) less what the tags keep away (@p kept): it reaches an
+	/// object only when both agree.
+	static maxon::Result<void> CombineLinking(maxon::Bool include, const maxon::BaseArray<maxon::String>& listed, const maxon::BaseArray<maxon::String>& kept,
+		maxon::Bool& resultInclude, maxon::BaseArray<maxon::String>& result);
 	/// Writes the `volume` items of a whole Write(), one per object of the document, @p owners their keys: each in the Redshift
 	/// volume material or the material of Cycles nodes it wears (MaterialExporter::GetVolumeMaterialId) unless a Cycles Object
 	/// tag's Volume tab is switched on (then the material is named as unused), else in its own material (ExportVolume).
@@ -727,6 +779,9 @@ private:
 	/// (@p itemIds, per leaf), and with every one the items Line Art leaves out (a Cycles Fog's box, what the camera does not
 	/// see). What draws no lines (hair, particles, volumes, fog) is named in the console.
 	maxon::Result<void> WriteLines(SceneWriter& writer, const maxon::BaseArray<maxon::String>& itemIds);
+	maxon::Result<void> WriteTraces(SceneWriter& writer, const maxon::BaseArray<maxon::String>& itemIds);
+	/// The tags that count for a leaf, handed down to it.
+	static void TakeTags(Leaf& leaf, const Inherited& inherited);
 	/// What the mesh leaf @p leaf needs in Blender (@p resolved): its material slots from the texture tags that apply, its
 	/// `mesh` and `points` items (written unless an equal mesh was written already or Blender holds it unchanged), and its
 	/// material items. @p resolved has no mesh id when the object has no polygons.
@@ -825,8 +880,10 @@ private:
 		const cinema::BaseObject* owner = nullptr;         ///< the object of the document it belongs to
 		maxon::Bool own = false;                           ///< it is an object of the document itself (not made by a generator)
 		EnvironmentRoles roles;                            ///< a Sky and a dome light: the camera's and the light's
+		maxon::UInt64 key = 0;                             ///< a Cycles Environment's: identifies it from one export to the next
 	};
 	maxon::BaseArray<WorldSource> _worlds;
+	maxon::BaseArray<WrittenEnvironment> _writtenEnvironments;
 	WrittenWorld _writtenWorld;
 	cinema::OcioConverter* _ocio = nullptr;   ///< for MoGraph colours; made when first needed
 	maxon::Bool _ocioTried = false;

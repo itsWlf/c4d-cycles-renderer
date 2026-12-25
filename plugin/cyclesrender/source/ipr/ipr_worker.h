@@ -30,6 +30,14 @@ struct IprDeviceInfo
 	maxon::String displayGpu;			///< the graphics card Blender draws with (and Eevee renders on)
 };
 
+/// Whether the IPR's Blender shades the whole scene through Open Shading Language because something in it needs that, and the
+/// sentence that says why (protocol/protocol.md, "OSL scripts"). For the console and the window's status line.
+struct IprOslInfo
+{
+	maxon::Bool on = false;
+	maxon::String notice;					///< empty until Blender said something of it
+};
+
 /// One piece of work for the worker, done in the order posted.
 struct IprTask
 {
@@ -108,6 +116,9 @@ public:
 	/// What renders, from Blender's reply to the last `settings` request (IprDeviceInfo).
 	IprDeviceInfo GetDeviceInfo();
 
+	/// What Blender said last of Open Shading Language (IprOslInfo).
+	IprOslInfo GetOslInfo();
+
 	/// When the last `scene` request was answered by Blender (Unix seconds), for latency measurements.
 	maxon::Float64 GetLastSceneAnswerTime();
 
@@ -133,6 +144,7 @@ private:
 	maxon::BaseArray<maxon::String> _warnings;
 	maxon::Float64 _sceneAnswerTime = 0.0;
 	IprDeviceInfo _device;
+	IprOslInfo _osl;
 	maxon::Int32 _awaited = 0;						///< the number of the answer a request was posted for (PostRequest), 0: none
 	maxon::Bool _answered = false;				///< it has come
 	maxon::DataDictionary _answer;

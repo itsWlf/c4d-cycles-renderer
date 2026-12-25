@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The builder of crs_builder.h, shared by its two source files: crs_builder.cpp (the file's header, the hierarchy, meshes,
+// The builder of crs_builder.h, shared by its source files: crs_builder.cpp (the file's header, the hierarchy, meshes,
 // objects, instancers, volumes, curves, points) and crs_builder_items.cpp (lights, cameras, materials, the world, the render
-// settings). Not for anything else to include.
+// settings), with crs_builder_traces.cpp (trace sets). Not for anything else to include.
 
 #ifndef CYCLESRENDER_CRS_BUILDER_IMPL_H__
 #define CYCLESRENDER_CRS_BUILDER_IMPL_H__
@@ -145,6 +145,8 @@ private:
 	maxon::Result<void> LightItem(maxon::Int item);
 	maxon::Bool PlainLightTree(maxon::Int item, cinema::Vector& tint, maxon::Float64& strength) const;
 	maxon::Result<void> LightLinking(const CrsPendingLinking& pending);
+	/// The `trace_sets` item as Cycles Object tags (crs_builder_traces.cpp); nothing without one.
+	maxon::Result<void> TraceSets();
 	maxon::Result<void> CameraItem(maxon::Int item);
 	maxon::Result<void> MaterialItem(maxon::Int item);
 	maxon::Result<void> WorldItem(maxon::Int item);
@@ -175,6 +177,7 @@ private:
 	maxon::HashSet<maxon::String> _parents;                            ///< ids some item names as its parent
 	maxon::HashMap<cinema::BaseObject*, cinema::BaseObject*> _lastChild;
 	maxon::BaseArray<CrsPendingLinking> _linking;
+	maxon::Int _traceSets = NOTOK;   ///< the file's `trace_sets` item
 	cinema::BaseObject* _lastTop = nullptr;
 	cinema::BaseMaterial* _lastMaterial = nullptr;
 	cinema::BaseMaterial* _defaultMaterial = nullptr;                  ///< DefaultMaterial(), in the document

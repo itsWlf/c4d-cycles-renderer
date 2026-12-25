@@ -72,6 +72,10 @@ maxon::String GetIprDialogMessage();
 /// when the window is closed. For tests.
 maxon::String GetIprDialogDeviceText();
 
+/// Why the window's status line says "OSL on" (IprController::GetOslNotice()); empty while it does not, and when the window
+/// is closed. For tests.
+maxon::String GetIprDialogOslNotice();
+
 /// Where the window's picture is on the screen, in screen pixels, and the image point shown in its
 /// middle (render pixels). False while the window is closed. For tests that post mouse messages to it.
 maxon::Bool GetIprImageScreenRect(maxon::Int32& left, maxon::Int32& top, maxon::Int32& width, maxon::Int32& height, maxon::Float64& centerX, maxon::Float64& centerY);

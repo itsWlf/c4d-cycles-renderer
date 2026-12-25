@@ -644,6 +644,7 @@ maxon::Result<void> CyclesVideoPost::RenderFrame(const cinema::BaseContainer& se
 		exportSettings.pixelAspect = pixelAspect;
 		exportSettings.blenderVersion = _client->GetBlenderVersion();
 		exportSettings.blenderVersionText = _client->GetBlenderVersionText();
+		exportSettings.eeveeEnvironments = settings.GetBool(EEVEE_ENVIRONMENTS_APART, true) ? EEVEEENVIRONMENTS::APART : EEVEEENVIRONMENTS::OFF;
 		exportSettings.itemNames = _writesFile && BlenderFileNeedsNames(settings);
 
 		SceneWriter writer(_sync.GetItemCount() == 0);

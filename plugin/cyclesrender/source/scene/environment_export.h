@@ -98,10 +98,22 @@ DomeContributions GetDomeContributions(const cinema::BaseObject* dome);
 /// @param[out] images  If given: the ids of the `image` items the world reads, joined by ";".
 /// @param[in] lightMultiplier  The "Light Multiplier" render setting: it counts for the sun light of a Redshift Sun & Sky,
 ///                     a light as every other, not for the world itself.
+/// @param[in] backgroundOnly  Every environment that lights is linked to objects (scene/environment_lights.h) and sent as an item of
+///                     its own: the world is what the camera sees, black without a part for it, and lights nothing.
 //----------------------------------------------------------------------------------------
 maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart& camera, const WorldPart& lighting, const WorldPart& fog,
 	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images = nullptr,
-	maxon::Float64 lightMultiplier = 1.0);
+	maxon::Float64 lightMultiplier = 1.0, maxon::Bool backgroundOnly = false);
+
+//----------------------------------------------------------------------------------------
+/// Writes a Cycles Environment that lights only some objects as an `environment` item: the graph the world would have of it,
+/// the items it lights (@p linking) and, for an HDRI that is a panorama, the picture and how many pieces it may be cut into (its
+/// "Light Linking" tab). Names in the console what cannot be cut. For Eevee nothing is cut: the item says that it is rendered
+/// apart (`apart`), as a world of its own.
+/// @param[out] images  The ids of the `image` items it reads, joined by ";".
+//----------------------------------------------------------------------------------------
+maxon::Result<void> ExportEnvironmentItem(MaterialExporter& materials, const cinema::BaseObject* environment, const cinema::Matrix& mg, const maxon::String& id,
+	const struct LightLinking& linking, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String& images);
 
 /// One setting of the Cycles Environment object that is a setting of one of Blender's nodes: its
 /// parameter id (res/description/ocyclesenvironment.h) and the node and setting in the node table.

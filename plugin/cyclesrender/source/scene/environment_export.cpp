@@ -25,6 +25,7 @@
 #include "../materials/image_files.h"
 #include "coords.h"
 #include "environment_export.h"
+#include "environment_lights.h"
 #include "light_export.h"
 #include "cycles4d_lights.h"
 #include "octane_environment.h"
@@ -757,6 +758,7 @@ struct WorldVisibility
 	maxon::Bool diffuse = true;
 	maxon::Bool glossy = true;
 	maxon::Bool transmission = true;
+	maxon::Bool volumeScatter = true;
 };
 
 // Diffuse off is Redshift's Diffuse 0 exactly (its GI is Diffuse times GI). Glossy and transmission off also take the
@@ -1393,7 +1395,8 @@ maxon::Bool IsSetUpForRedshift(const cinema::BaseDocument* doc)
 }
 
 maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart& camera, const WorldPart& lighting, const WorldPart& fog,
-	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images, maxon::Float64 lightMultiplier)
+	const maxon::Block<const WorldPart>& domes, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String* images, maxon::Float64 lightMultiplier,
+	maxon::Bool backgroundOnly)
 {
 	iferr_scope;
 
@@ -1403,13 +1406,19 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	const maxon::Int output = graph.Add("ShaderNodeOutputWorld") iferr_return;
 	NodeOutput surface;
 	WorldVisibility visibility;
+	// What the camera alone sees is one part with every other ray kind off (measured: exact, where a Light Path node lets a little
+	// through). Domes and Octane's visible environment have rules of their own for the other rays: joined with black, as ever.
+	// (Eevee's world has no ray visibility: joined with black too.)
+	const maxon::Bool seenOnly = backgroundOnly && !materials.IsEevee() && camera.kind != WORLDPART::DOME && camera.kind != WORLDPART::OCTANE;
+	if (seenOnly)
+		visibility.diffuse = visibility.glossy = visibility.transmission = visibility.volumeScatter = false;
 	if ((camera.kind == WORLDPART::DOME || lighting.kind == WORLDPART::DOME) && domes.GetCount() > 0)
 	{
 		surface = AddDomeWorld(materials, graph, camera, lighting, domes, defaultColor, defaultStrength, read, lightMultiplier) iferr_return;
 		if (lighting.kind == WORLDPART::DOME && !materials.IsEevee())
 			visibility = DomeVisibility(domes);
 	}
-	else if (camera.kind == WORLDPART::NONE && lighting.kind == WORLDPART::NONE)
+	else if (!backgroundOnly && camera.kind == WORLDPART::NONE && lighting.kind == WORLDPART::NONE)
 	{
 		// (Set up for Octane, 0.4.0: Octane's default environment, a uniform white, unless the Render Settings' world is set.)
 		// No environment for either role: the Render Settings' world (a colour parameter, read as any). A scene set up
@@ -1434,7 +1443,7 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 			surface = AddBackground(graph, materials.GetColors().Input(defaultColor), defaultStrength) iferr_return;
 		}
 	}
-	else if (camera.object == lighting.object)
+	else if (seenOnly || camera.object == lighting.object)
 	{
 		surface = AddPart(materials, graph, camera, defaultColor, defaultStrength, read) iferr_return;
 	}
@@ -1442,7 +1451,7 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 	{
 		// Two environments: the camera's for camera rays, the other one for every other ray. In a scene set up for Octane a role
 		// nothing fills is Octane's default white (an Octane visible environment without a primary one: 0.4.0), else black.
-		const maxon::Bool octaneDefault = defaultColor == RENDER_SETTINGS_WORLD_COLOR && defaultStrength == 1.0 && !IsSetUpForRedshift(materials.GetDocument()) &&
+		const maxon::Bool octaneDefault = !backgroundOnly && defaultColor == RENDER_SETTINGS_WORLD_COLOR && defaultStrength == 1.0 && !IsSetUpForRedshift(materials.GetDocument()) &&
 			IsSetUpForOctane(materials.GetDocument());
 		const auto part = [&](const WorldPart& one) -> maxon::Result<NodeOutput>
 		{
@@ -1468,7 +1477,7 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 
 	JsonWriter& json = writer.BeginItem("world", "world"_s);
 	graph.Write(json);
-	if (!visibility.diffuse || !visibility.glossy || !visibility.transmission)
+	if (!visibility.diffuse || !visibility.glossy || !visibility.transmission || !visibility.volumeScatter)
 	{
 		// Cycles' ray visibility of the world (protocol.md, `world`): only when a ray kind is off, so that every other world
 		// is written as before.
@@ -1476,11 +1485,54 @@ maxon::Result<void> ExportWorldItem(MaterialExporter& materials, const WorldPart
 		json.Bool("diffuse", visibility.diffuse);
 		json.Bool("glossy", visibility.glossy);
 		json.Bool("transmission", visibility.transmission);
+		if (!visibility.volumeScatter)
+			json.Bool("volume_scatter", false);
 		json.EndObject();
 	}
 	writer.EndItem();
 	if (images)
 		*images = read;
+	return maxon::OK;
+}
+
+maxon::Result<void> ExportEnvironmentItem(MaterialExporter& materials, const cinema::BaseObject* environment, const cinema::Matrix& mg, const maxon::String& id,
+	const LightLinking& linking, const cinema::Vector& defaultColor, maxon::Float64 defaultStrength, maxon::String& images)
+{
+	iferr_scope;
+	SceneWriter& writer = materials.GetWriter();
+	images = maxon::String();
+	NodeGraph graph;
+	const maxon::Int output = graph.Add("ShaderNodeOutputWorld") iferr_return;
+	const NodeOutput surface = AddEnvironment(materials, graph, environment, mg, defaultColor, defaultStrength, images) iferr_return;
+	graph.Link(surface, output, "Surface") iferr_return;
+
+	JsonWriter& json = writer.BeginItem("environment", id);
+	json.String("name", environment->GetName());
+	graph.Write(json);
+	WriteLinking(json, &linking);
+	if (materials.IsEevee())
+	{
+		json.Bool("apart", true);
+	}
+	else if (GetIntParameter(environment, CYCLESENV_LINKING_HDRI, CYCLESENV_LINKING_HDRI_PIECES) == CYCLESENV_LINKING_HDRI_PIECES)
+	{
+		const maxon::Int32 type = GetIntParameter(environment, CYCLESENV_TYPE, CYCLESENV_TYPE_SKY);
+		const maxon::String projection = HdriOption(environment, CYCLESENV_HDRI_PROJECTION) iferr_return;
+		if (type == CYCLESENV_TYPE_HDRI && images.IsPopulated() && (projection.IsEmpty() || projection == "EQUIRECTANGULAR"_s))
+		{
+			json.String("image", images);
+			json.Int("pieces", maxon::ClampValue(GetIntParameter(environment, CYCLESENV_LINKING_PIECES, ENVIRONMENT_DEFAULT_PIECES), ENVIRONMENT_MINIMUM_PIECES, ENVIRONMENT_MAXIMUM_PIECES));
+		}
+		else if (type == CYCLESENV_TYPE_HDRI && images.IsPopulated())
+		{
+			writer.Warn(FormatString("Environment \"@\": a Mirror Ball HDRI is not cut into pieces; it is lit whole, and small bright lights in it are noisy.", environment->GetName()));
+		}
+		else if (type == CYCLESENV_TYPE_MATERIAL)
+		{
+			writer.Warn(FormatString("Environment \"@\": a world material is not cut into pieces; it is lit whole, and small bright lights in it are noisy.", environment->GetName()));
+		}
+	}
+	writer.EndItem();
 	return maxon::OK;
 }
 

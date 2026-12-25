@@ -6,7 +6,7 @@
 // never reuse a retired number.
 //
 // Blocks: 1000 the type, strength and roles, 1100 Color, 1200 Sky Texture, 1300 HDRI, 1400 World Fog,
-// 2000 tabs and groups.
+// 1500 Light Linking, 2000 tabs and groups.
 // The Sky Texture's and the HDRI's settings are Blender's own: their names, options and defaults come
 // from the generated node table at run time (scene/environment_export.h, GetEnvironmentNodeSettings),
 // in the order of Blender's nodes. An option is stored as its position in the table's list of that
@@ -18,6 +18,7 @@ enum
 	CYCLESENV_GROUP_SKY = 2001,
 	CYCLESENV_GROUP_HDRI = 2002,
 	CYCLESENV_GROUP_FOG = 2003,                  // the World Fog tab
+	CYCLESENV_GROUP_LINKING = 2004,              // the Light Linking tab (0.5.0)
 
 	CYCLESENV_TYPE = 1000,
 		CYCLESENV_TYPE_COLOR = 0,
@@ -61,7 +62,19 @@ enum
 	CYCLESENV_FOG_ANISOTROPY = 1403,
 	CYCLESENV_FOG_ABSORPTION_COLOR = 1404,
 	CYCLESENV_FOG_EMISSION_STRENGTH = 1405,
-	CYCLESENV_FOG_EMISSION_COLOR = 1406
+	CYCLESENV_FOG_EMISSION_COLOR = 1406,
+
+	// Light Linking (0.5.0), as the Cycles Light's: which objects the environment lights (scene/environment_lights.h). An empty
+	// list, in either mode, is an environment of the whole scene.
+	CYCLESENV_LINKING_MODE = 1500,
+		CYCLESENV_LINKING_MODE_EXCLUDE = 0,
+		CYCLESENV_LINKING_MODE_INCLUDE = 1,
+	CYCLESENV_LINKING_LIST = 1501,
+	// How the HDRI of an environment that lights only some objects becomes lights. Not used while it lights the whole scene.
+	CYCLESENV_LINKING_HDRI = 1502,
+		CYCLESENV_LINKING_HDRI_PIECES = 0,
+		CYCLESENV_LINKING_HDRI_WHOLE = 1,
+	CYCLESENV_LINKING_PIECES = 1503              // the most pieces: the cutting stops earlier where more gain nothing
 };
 
 #endif // OCYCLESENVIRONMENT_H__

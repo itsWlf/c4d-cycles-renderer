@@ -57,7 +57,7 @@ CONTAINER Tcyclesobject
 			BIG_MODE_SIZE 160;
 			NUM_FLAGS 0;
 			INIT_STATE 0;
-			ACCEPT { Olight; 1036751; 1073987; };
+			ACCEPT { Olight; 1036751; 1073987; 1074730; };
 		}
 		SEPARATOR { LINE; }
 		BOOL CYCLESOBJECT_SHADOW_LINKING_ENABLE { ANIM OFF; }
@@ -78,6 +78,44 @@ CONTAINER Tcyclesobject
 			NUM_FLAGS 0;
 			INIT_STATE 0;
 			ACCEPT { Olight; 1036751; 1073987; };
+		}
+	}
+
+	// Trace Sets (0.5.0). The switches per object, from the left: seen in reflections, seen in refractions, bounced light (GI),
+	// shadow of lamps, shadow of the environment and of glowing objects (off for a new entry: it needs OSL, as its icon says), the
+	// objects below it. A list of Cinema 4D has no tips for its icons, so two lines of text name them.
+	GROUP CYCLESOBJECT_GROUP_TRACE
+	{
+		DEFAULT 1;
+		SCALE_V;
+
+		BOOL CYCLESOBJECT_TRACE_ENABLE { ANIM OFF; }
+		SEPARATOR { LINE; }
+		LONG CYCLESOBJECT_TRACE_MODE
+		{
+			ANIM OFF;
+			CYCLE
+			{
+				CYCLESOBJECT_TRACE_MODE_EXCLUDE;
+				CYCLESOBJECT_TRACE_MODE_INCLUDE;
+			}
+		}
+		STATICTEXT CYCLESOBJECT_TRACE_SWITCHES { ANIM OFF; }
+		STATICTEXT CYCLESOBJECT_TRACE_OSL { ANIM OFF; }
+		IN_EXCLUDE CYCLESOBJECT_TRACE_OBJECTS
+		{
+			SCALE_V;
+			SMALL_MODE_SIZE 80;
+			BIG_MODE_SIZE 160;
+			NUM_FLAGS 6;
+			INIT_STATE 47;
+			IMAGE_01_ON 300000105; IMAGE_01_OFF 300000102;
+			IMAGE_02_ON 300000104; IMAGE_02_OFF 300000101;
+			IMAGE_03_ON 1009315; IMAGE_03_OFF 1009319;
+			IMAGE_04_ON 1009314; IMAGE_04_OFF 1009318;
+			IMAGE_05_ON 1073918; IMAGE_05_OFF 1074340;
+			IMAGE_06_ON 1009316; IMAGE_06_OFF 1009320;
+			ACCEPT { Obase; };
 		}
 	}
 

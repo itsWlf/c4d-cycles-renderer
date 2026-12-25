@@ -3,8 +3,10 @@
 
 import bpy
 
+from . import environments
 from .common import matrix_from
 from .materials import build_nodes
+from . import trace_lamps
 
 # Optional fields that map one to one onto properties of the light datablock. Which ones a light
 # has depends on its type (spot_size only on a spot, spread only on an area, ...).
@@ -20,6 +22,11 @@ _CYCLES = ("max_bounces", "use_multiple_importance_sampling", "is_caustics_light
 # Fields of the item's `visibility` object: the light object's ray visibility.
 _VISIBILITY = {"camera": "visible_camera", "diffuse": "visible_diffuse", "glossy": "visible_glossy",
                "transmission": "visible_transmission", "volume_scatter": "visible_volume_scatter"}
+
+
+# Blender keeps this many light linking collections apart per scene, receivers and blockers each; beyond it, objects are lit by
+# the wrong lights and only Blender's own console says so (measured, docs/reference/blender.md, "Linked environments").
+_COLLECTIONS_MAXIMUM = 64
 
 
 def _set(scene, owner, name, value, what):
@@ -66,12 +73,15 @@ def apply_links(scene):
     request, because an object that was sent again is a new object. Without a `shadow_linking` the
     shadows follow the `linking`, which is what an object excluded from a light of Cinema 4D does
     (measured): Blender keeps the two apart (an object that is not lit still casts a shadow unless it
-    is also left out of the blockers; docs/reference/blender.md, "Light and shadow linking")."""
+    is also left out of the blockers; docs/reference/blender.md, "Light and shadow linking"). All lights
+    of an environment (environments.py) share its collection: Blender takes 64 of them per scene. Trace sets divide the
+    lights further where there is room for it (trace_lamps.py, which counts what is linked here)."""
+    made = {"light": 0, "shadow": 0}
     for light_id in list(scene.light_links):
-        obj = scene.objects.get(light_id)
-        if obj is None:
+        lit_by = environments.lights_of(scene, light_id)
+        specs = scene.light_links[light_id] if lit_by else None
+        if light_id not in scene.objects and light_id not in scene.environments:
             del scene.light_links[light_id]
-        specs = scene.light_links.get(light_id) if obj is not None else None
         for role, prefix in (("light", "links_"), ("shadow", "shadow_links_")):
             name = prefix + light_id
             old = bpy.data.collections.get(name)
@@ -80,6 +90,7 @@ def apply_links(scene):
             spec = specs.get(role) if specs else None
             collection = None
             if spec:
+                made[role] += 1
                 collection = bpy.data.collections.new(name)
                 for object_id in spec.get("objects", ()):
                     member = scene.objects.get(object_id)
@@ -88,9 +99,13 @@ def apply_links(scene):
                 if spec.get("mode") == "EXCLUDE":
                     for entry in collection.collection_objects:
                         entry.light_linking.link_state = 'EXCLUDE'
-            if obj is None:
-                continue
-            if role == "light":
-                obj.light_linking.receiver_collection = collection
-            else:
-                obj.light_linking.blocker_collection = collection
+            for obj in lit_by:
+                if role == "light":
+                    obj.light_linking.receiver_collection = collection
+                else:
+                    obj.light_linking.blocker_collection = collection
+    most = max(made.values())
+    waiting = trace_lamps.split_lamps(scene, most <= _COLLECTIONS_MAXIMUM)
+    if most > _COLLECTIONS_MAXIMUM:
+        scene.warn(f"{most} lights and environments have a list of the objects they light or shadow; Blender keeps {_COLLECTIONS_MAXIMUM} "
+                   "such lists apart, and beyond that objects are lit by the wrong ones. Use fewer lists." + (" The shadows and lights trace sets keep away stay." if waiting else ""))

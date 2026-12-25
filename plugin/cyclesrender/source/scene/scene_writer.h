@@ -142,6 +142,11 @@ public:
 	void Warn(const maxon::String& message);
 	const maxon::BaseArray<maxon::String>& GetWarnings() const { return _warnings; }
 
+	/// After Send(): what the reply said of Open Shading Language, which the bridge switches on for the whole scene where
+	/// something needs it. The sentence for the user, empty when nothing changed; it is among the warnings where it is news.
+	const maxon::String& GetOslNotice() const { return _oslNotice; }
+	maxon::Bool IsOslOn() const { return _oslOn; }
+
 	//----------------------------------------------------------------------------------------
 	/// Delta sync: drops every item @p state says Blender already holds unchanged, and lists
 	/// for removal every item of @p state that this request no longer contains. @p state then
@@ -216,6 +221,8 @@ private:
 	maxon::BaseArray<maxon::String> _removed;
 	maxon::BaseArray<maxon::String> _toRemove;     ///< RemoveItem(): checked against the state by KeepChanges()
 	maxon::BaseArray<maxon::String> _warnings;
+	maxon::String _oslNotice;
+	maxon::Bool _oslOn = false;
 	maxon::BaseArray<maxon::String> _bakedFiles;   ///< image item ids of baked files the request names
 	maxon::Int _itemFirstBlob = 0;   ///< index of the first blob of the item being written
 	maxon::Bool _itemOpen = false;

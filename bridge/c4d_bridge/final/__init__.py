@@ -18,7 +18,7 @@ import numpy as np
 
 from ..errors import RequestError
 from ..scene.common import MOTION_SHUTTER_FRAMES
-from . import files, live
+from . import apart, files, live
 
 _captured = {}
 _wanted = []
@@ -202,9 +202,10 @@ def _full_frame(image, scene, width, height):
     return full
 
 
-def render(header, block=None):
+def render(header, block=None, items=None):
     """Handle a `render` request. Returns (reply fields, blobs). With a frame block the picture is
-    published there while Cycles renders it (live.py)."""
+    published there while Cycles renders it (live.py). `items`: the bridge's Scene, whose environments
+    that are rendered apart are added to the picture (apart.py)."""
     scene = bpy.context.scene
     if scene.camera is None:
         raise RequestError("bad_request", "the scene has no active camera")
@@ -246,9 +247,15 @@ def render(header, block=None):
     # (Eevee has no unfinished picture to show.)
     shown = live.Live(block, scene) if block is not None and scene.render.engine == 'CYCLES' else contextlib.nullcontext()
     started = time.perf_counter()
+    delivered, warnings, light, in_tree = [], [], {}, None
+    if apart.environments_of(items):
+        everything = wanted or composited or file_output is not None
+        light = apart.render_light(items, scene, lambda: _render_through_file(scene, everything), warnings)
     try:
         if file_output is not None:
             file_output.attach()
+        if light and scene.compositing_node_group is not None and scene.render.use_compositing:
+            in_tree = apart.InTree(scene.compositing_node_group, {name: _full_frame(part, scene, width, height) for name, part in light.items()})
         with shown:
             if scene.render.engine != 'CYCLES':
                 images = _render_through_file(scene, wanted)
@@ -259,9 +266,13 @@ def render(header, block=None):
         if file_output is not None:
             written = file_output.finish()
     finally:
+        if in_tree is not None:
+            in_tree.remove()
         if file_output is not None:
             file_output.detach()
     seconds = time.perf_counter() - started
+    # (Out of a tree the picture has the light in it already; what the engine rendered has not.)
+    apart.add_to(images, light if in_tree is None else {UNCOMPOSITED if name == "Combined" else name: part for name, part in light.items()})
     # Asked for as a pass, "Combined" is the picture before the compositor.
     uncomposited = images.get(UNCOMPOSITED, images["Combined"])
 
@@ -270,7 +281,6 @@ def render(header, block=None):
         return np.ascontiguousarray(_full_frame(_rgba(image), scene, width, height)[::-1], dtype=np.float32)
 
     blobs = [blob(images["Combined"])]
-    delivered, warnings = [], []
     for name in wanted:
         if name == "Combined":
             delivered.append(name)

@@ -18,7 +18,7 @@ import bpy
 from . import BRIDGE_VERSION, final, protocol
 from .errors import RequestError
 from .render import devices, settings
-from .scene import Scene, cameras, compositor, lines, osl, sequences
+from .scene import Scene, cameras, compositor, environments, lines, osl, sequences, trace_sets
 
 CONNECT_TIMEOUT_SECONDS = 60.0
 
@@ -253,6 +253,9 @@ class Bridge:
             reply["compositor"] = action
         if self.scene.osl_trees:
             reply["osl_compiled"] = osl.compiled_count
+        reply.update(self.scene.osl_reply or {})
+        if self.scene.environments:
+            reply["environments"] = environments.counts(self.scene)
         if self.scene.splat_results:
             reply["splats"] = self.scene.splat_results
         if viewport is not None:
@@ -287,6 +290,10 @@ class Bridge:
         osl.after_settings(self.scene, header, reply[0]["warnings"])
         # A custom (OSL) camera, or what stands in for it, as the device now allows (scene/cameras.py).
         cameras.after_settings(self.scene, header, reply[0]["warnings"])
+        # Which way trace sets work hangs on the device and on the camera chosen just now (scene/trace_sets.py).
+        trace_sets.after_settings(self.scene, header, reply[0]["warnings"])
+        osl.tell(self.scene, reply[0]["warnings"])
+        reply[0].update(self.scene.osl_reply or {})
         # The passes the compositor's tree reads stay on whatever the settings say (scene/compositor.py).
         compositor.after_settings(self.scene)
         # A property set from Python notifies nobody; the tag makes a live viewport pick it up.
@@ -312,7 +319,7 @@ class Bridge:
                 self.live_block = final.live.make_block(self.token)
             except OSError as error:
                 problem = f"The picture is not shown while it renders: {error}"
-        reply, reply_blobs = final.render(header, self.live_block if header.get("live") else None)
+        reply, reply_blobs = final.render(header, self.live_block if header.get("live") else None, self.scene)
         if problem:
             reply["warnings"].append(problem)
         return reply, reply_blobs

@@ -13,6 +13,7 @@
 #include "../ids.h"
 #include "../nodespace/path_commands.h"
 #include "../scene/environment_export.h"
+#include "../scene/environment_lights.h"
 #include "../scene/parameters.h"
 #include "environment_object.h"
 
@@ -78,6 +79,9 @@ public:
 		data.SetBool(CYCLESENV_SEEN_BY_CAMERA, true);
 		data.SetBool(CYCLESENV_LIGHTS_SCENE, true);
 		data.SetVector(CYCLESENV_COLOR, cinema::Vector(0.05));
+		data.SetInt32(CYCLESENV_LINKING_MODE, CYCLESENV_LINKING_MODE_EXCLUDE);
+		data.SetInt32(CYCLESENV_LINKING_HDRI, CYCLESENV_LINKING_HDRI_PIECES);
+		data.SetInt32(CYCLESENV_LINKING_PIECES, ENVIRONMENT_DEFAULT_PIECES);
 		data.SetBool(CYCLESENV_FOG_ENABLE, false);
 		data.SetFloat(CYCLESENV_FOG_DENSITY, ENVIRONMENT_DEFAULT_FOG_DENSITY);
 		data.SetVector(CYCLESENV_FOG_COLOR, cinema::Vector(0.5));
@@ -164,7 +168,8 @@ public:
 		return SUPER::GetDDescription(node, description, flags);
 	}
 
-	// Greyed: the Sky Texture's own sun while a light places it; the World Fog's values while it is off.
+	// Greyed: the Sky Texture's own sun while a light places it; the World Fog's values while it is off; the cutting of what is no
+	// HDRI, and the number of pieces of one lit whole.
 	virtual cinema::Bool GetDEnabling(const cinema::GeListNode* node, const cinema::DescID& id, const cinema::GeData& data,
 		cinema::DESCFLAGS_ENABLE flags, const cinema::BaseContainer* itemdesc) const override
 	{
@@ -178,6 +183,15 @@ public:
 		}
 		if (op && parameter > CYCLESENV_FOG_ENABLE && parameter <= CYCLESENV_FOG_EMISSION_COLOR && !op->GetDataInstanceRef().GetBool(CYCLESENV_FOG_ENABLE))
 			return false;
+		// How a linked HDRI is cut: only an HDRI is, and only while cutting is chosen.
+		if (op && (parameter == CYCLESENV_LINKING_HDRI || parameter == CYCLESENV_LINKING_PIECES))
+		{
+			const cinema::BaseContainer& values = op->GetDataInstanceRef();
+			if (values.GetInt32(CYCLESENV_TYPE, CYCLESENV_TYPE_SKY) != CYCLESENV_TYPE_HDRI)
+				return false;
+			if (parameter == CYCLESENV_LINKING_PIECES && values.GetInt32(CYCLESENV_LINKING_HDRI, CYCLESENV_LINKING_HDRI_PIECES) != CYCLESENV_LINKING_HDRI_PIECES)
+				return false;
+		}
 		return SUPER::GetDEnabling(node, id, data, flags, itemdesc);
 	}
 

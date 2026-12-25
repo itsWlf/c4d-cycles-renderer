@@ -20,6 +20,20 @@ Work on `main` since 0.4.0. What is approximate, untested or still open is in [d
 - A new material without a node graph: tabs of sliders, colours and texture maps, in the menu "Cycles" > Materials, the Extensions menu and the IPR window's menu. Seven presets decide which tabs show: Diffuse, Glossy, Transparent, Metallic, Hair, Toon (Eevee) and Toon (Cycles). Glass, water, a window pane, frosted glass and five metals are there as starting values. Every map has a strength; colours and numbers have a colour space, numbers also a channel and an invert switch. "Convert to Cycles Material" turns one into nodes.
 - It takes the place of the Cycles Native Material, which was never offered in a release and is removed.
 
+**Several environments in one scene.**
+
+- The Cycles Environment has a tab "Light Linking", as the Cycles Light has: an Include or Exclude list of the objects it lights. A product can have a studio HDRI of its own while a sky lights the rest. Environments with a list add to each other and to the scene's environment, as Redshift's dome lights do: exclude the object from the scene's environment for the studio alone. Reflections and refractions follow the list too; every object still casts its shadow in every environment.
+- The light list of the Cycles Object tag takes Cycles Environments as well as lights.
+- "Linked HDRI" on the tab: "Cut into Pieces" keeps small bright lights in the picture from making the render noisy, with a "Maximum Pieces" (32; fewer are used where more gain nothing), "Whole HDRI" does not cut. 32 pieces take about twice the time of a plain environment, 64 more than three times for little less noise. An environment without a list renders as before, at the speed it had.
+- The background is the scene's environment, or one with an Include list where the camera sees no other.
+- In Eevee a final frame is rendered once more for each environment with a list, and the light added up, so a frame takes that many renders more. "One Render per Linked Environment" in the Eevee page of the Render Settings switches it off; then, and always in the live render, the scene's environment lights every object, and the console says so. In Eevee objects of different lists see each other black in reflections.
+
+**Trace sets.**
+
+- A tab "Trace Sets" on the Cycles Object tag: chosen objects do not affect the tag's object. Exclude or include a list of objects, each with switches for Reflection, Refraction, GI, Shadow (of lamps), Environment Shadow and Hierarchy. Environment Shadow, which keeps the shadows of an environment and of glowing objects away, carries the mark "OSL": on the CPU it is exact and slower, because the whole scene is then shaded through Open Shading Language; on a graphics card and together with the lens simulation it is approximate (the box around each object stands for it), which the console says. For an environment that lights only some objects it is exact on every device and needs no Open Shading Language.
+- The Exclusion list of a **Redshift Object tag** is translated (0.4.0 ignored it without a word), and so is that of Cinema 4D's **Compositing tag**, except its Transparency switch (0.4.0 named the list and ignored it). A scene that has such a list renders differently from 0.4.0: as the list says.
+- Cycles shows all of it; Eevee follows the shadows of lamps. A saved Blender file has it built in, and a Cycles Render Scene written from that file brings the lists back.
+
 **Cycles Light tag.**
 
 - The checkbox at the top of each tab is called "Override": ticked, the tab's values replace the light's own. (Under Settings that includes Cast Shadow, which then decides instead of the light's shadow type.)
@@ -49,6 +63,8 @@ Work on `main` since 0.4.0. What is approximate, untested or still open is in [d
 **OSL shaders in materials (a first version).**
 
 - A new Cycles node, "OSL Script" (Nodes > Cycles Nodes in the Node Editor): Blender's Script node. Choose Text or File, type or paste an Open Shading Language shader or name an .osl or .oso file, and press "Read Script": the node gets the script's inputs and outputs, which are set and wired like any other node's. Pressing it again after a change keeps the values and wires of what is still there.
+- When Cycles Render switches Open Shading Language on for the scene (for an OSL Script node or for Environment Shadow of a trace set), it says so in the console: what needs it, and that the whole scene renders slower. The IPR window shows "OSL on (slower)" in its status line, with the reason when the pointer rests on it.
+- A lens simulation (or an OSL lens of your own) in a scene that is shaded through Open Shading Language and has a Raycast node, or a script that casts rays, is switched off with a line in the console: Blender crashes with both.
 - A slider of such a node renders at once in the live render window; the script is compiled only when it changes.
 - Cycles renders OSL on the CPU and with OptiX. In Eevee, on other GPUs, and where a script does not compile or its file is missing, the console says why (with the compiler's line) and what the node is wired into takes its own value. While a scene has such a node, Cycles shades the whole scene through OSL, which is slower; with OptiX, Blender's manual says, the Ambient Occlusion and Bevel nodes do not work then.
 - A script written for another renderer often takes its texture coordinate from `u` and `v`, which Cycles does not fill with the UV map: wire a UV Map node into that input. With Blender 5.2 and newer it also shows pictures upside down when it reads them with `1 - v`. "Read Script" says both.

@@ -230,6 +230,7 @@ void IprController::ForgetWorld()
 {
 	for (cinema::BaseLink*& link : _worldLinks)
 		cinema::BaseLink::Free(link);
+	_environments.Reset();
 	_worldAlone = false;
 	_writtenWorld = SceneExporter::WrittenWorld();
 }
@@ -344,6 +345,17 @@ void IprController::ReportWarnings()
 		return;
 	maxon::BaseArray<maxon::String> warnings;
 	_worker->TakeWarnings(warnings);
+	// Open Shading Language that goes on, off and on again is said each time, not once per session.
+	const maxon::String notice = _worker->GetOslInfo().notice;
+	if (notice != _oslNotice)
+	{
+		_oslNotice = notice;
+		for (maxon::Int i = _reportedWarnings.GetCount() - 1; i >= 0; --i)
+		{
+			if (_reportedWarnings[i] == notice)
+				_reportedWarnings.Erase(i) iferr_ignore("It is then said once.");
+		}
+	}
 	for (const maxon::String& warning : warnings)
 		ReportOnce(warning);
 }
@@ -1570,6 +1582,14 @@ maxon::String IprController::GetDeviceText() const
 	return FormatString("Cycles on CPU, @ threads @", info.threads, _askedDevice == CYCLES_DEVICE_CPU ? "(Render Settings)"_s : "(no GPU found)"_s);
 }
 
+maxon::String IprController::GetOslNotice() const
+{
+	if (!_worker || _state == IPRSTATE::STOPPED || _state == IPRSTATE::FAILED)
+		return maxon::String();
+	const IprOslInfo info = _worker->GetOslInfo();
+	return info.on ? info.notice : maxon::String();
+}
+
 maxon::String IprController::GetWaitingText() const
 {
 	if (!_worker || _state == IPRSTATE::STOPPED || _state == IPRSTATE::FAILED)
@@ -1644,6 +1664,17 @@ maxon::Result<void> IprController::NoteLights(SceneExporter& exporter)
 		// (Its objects are compared for being there only; the links find them again.)
 		_writtenWorld = world;
 		_worldAlone = true;
+	}
+	maxon::BaseArray<WrittenEnvironment> environments = exporter.TakeWrittenEnvironments();
+	for (WrittenEnvironment& environment : environments)
+	{
+		FollowedEnvironment followed;
+		followed.link = cinema::BaseLink::Alloc();
+		if (!followed.link)
+			return maxon::OutOfMemoryError(MAXON_SOURCE_LOCATION);
+		followed.link->SetLink(const_cast<cinema::BaseObject*>(environment.object));
+		followed.written = std::move(environment);
+		_environments.Append(std::move(followed)) iferr_return;
 	}
 	// The objects nodes name follow the same way: each one's `empty` is written again by every step.
 	_empties.Reset();
@@ -2396,8 +2427,19 @@ maxon::Result<IprController::ALONE> IprController::SyncAlone(cinema::BaseDocumen
 			return Whole(WHOLE::LIGHT_GONE);
 		Waits(WHOLE::LIGHT_GONE);
 	}
-	// The world of Cycles Environments, written alone: their values, their places and a linked light's sun
-	// (SceneExporter::WriteWorldAlone).
+	// The environments linked to objects, and the world of Cycles Environments, written alone: their values, their places and a linked
+	// light's sun (SceneExporter::WriteEnvironmentAlone, WriteWorldAlone).
+	for (const FollowedEnvironment& followed : _environments)
+	{
+		const cinema::BaseObject* const object = static_cast<const cinema::BaseObject*>(followed.link->GetLink(doc, Obase));
+		const maxon::Bool written = SceneExporter::WriteEnvironmentAlone(*task->scene, doc, _exportSettings, object, followed.written) iferr_return;
+		if (!written)
+		{
+			if (!manual)
+				return Whole(WHOLE::ENVIRONMENT);
+			Waits(WHOLE::ENVIRONMENT);
+		}
+	}
 	if (_worldAlone)
 	{
 		const cinema::BaseObject* environments[3] = { nullptr, nullptr, nullptr };

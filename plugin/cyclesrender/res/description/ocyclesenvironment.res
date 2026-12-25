@@ -80,4 +80,41 @@ CONTAINER Ocyclesenvironment
 		REAL CYCLESENV_FOG_EMISSION_STRENGTH { MIN 0.0; STEP 0.1; }
 		COLOR CYCLESENV_FOG_EMISSION_COLOR { }
 	}
+
+	// As the Cycles Light's tab of this name: the environment lights only these, or all but these. The list is the last thing
+	// on the tab and grows downwards.
+	GROUP CYCLESENV_GROUP_LINKING
+	{
+		SCALE_V;
+
+		LONG CYCLESENV_LINKING_HDRI
+		{
+			ANIM OFF;
+			CYCLE
+			{
+				CYCLESENV_LINKING_HDRI_WHOLE;
+				CYCLESENV_LINKING_HDRI_PIECES;
+			}
+		}
+		LONG CYCLESENV_LINKING_PIECES { ANIM OFF; MIN 4; MAX 64; CUSTOMGUI LONGSLIDER; }
+		SEPARATOR { LINE; }
+		LONG CYCLESENV_LINKING_MODE
+		{
+			ANIM OFF;
+			CYCLE
+			{
+				CYCLESENV_LINKING_MODE_EXCLUDE;
+				CYCLESENV_LINKING_MODE_INCLUDE;
+			}
+		}
+		IN_EXCLUDE CYCLESENV_LINKING_LIST
+		{
+			SCALE_V;
+			SMALL_MODE_SIZE 80;
+			BIG_MODE_SIZE 160;
+			NUM_FLAGS 0;
+			INIT_STATE 0;
+			ACCEPT { Obase; };
+		}
+	}
 }

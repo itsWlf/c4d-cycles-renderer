@@ -6,7 +6,7 @@ import bpy
 from .materials import build_nodes
 
 # The world's ray visibility in Cycles that an item may switch off (protocol.md, `world`); the others stay on.
-_VISIBILITY = ("diffuse", "glossy", "transmission")
+_VISIBILITY = {"diffuse": "diffuse", "glossy": "glossy", "transmission": "transmission", "volume_scatter": "scatter"}
 
 
 def build_world(scene, item, blobs):
@@ -22,7 +22,7 @@ def build_world(scene, item, blobs):
     visibility = item.get("visibility") or {}
     settings = getattr(world, "cycles_visibility", None)
     if settings is not None:
-        for key in _VISIBILITY:
+        for key, name in _VISIBILITY.items():
             wanted = bool(visibility.get(key, True))
-            if getattr(settings, key) != wanted:
-                setattr(settings, key, wanted)
+            if getattr(settings, name) != wanted:
+                setattr(settings, name, wanted)

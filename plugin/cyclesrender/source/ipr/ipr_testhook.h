@@ -110,7 +110,8 @@ namespace cyclesrender
 /// What renders, and what is left to Cinema 4D: the status has device, device_engine,
 /// device_type, device_names, device_threads, display_gpu (Blender's reply to the last `settings`
 /// request, IprWorker::GetDeviceInfo), device_text (the status line's words for it) and
-/// window_device_text (what the window's line shows), threads_free (the preference) and
+/// window_device_text (what the window's line shows), osl_notice and window_osl_notice (why Open Shading Language is on,
+/// IprController::GetOslNotice, and as the window's line has it), threads_free (the preference) and
 /// logical_processors, c4d_priority, blender_priority (the classes FollowPriority saw and set, ranks of
 /// platform/process_stats.h), blender_priority_now (Blender's class read now), blender_pid, state_block (the name of
 /// the frame block's state block, for a test that reads the newest published frame itself) and shown_frame (the id of

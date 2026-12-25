@@ -18,7 +18,7 @@ and what Blender's instances become.
 import bpy
 import numpy as np
 
-from . import geometry, objects
+from . import geometry, objects, traces
 from .graphs import graph, material_id
 from .values import matrix, number
 
@@ -55,6 +55,10 @@ class Walker:
             self._write_object(obj, show)
         self._write_instances()
         self._write_world()
+        sets = traces.item(self.scene, self.object_id)
+        if sets is not None:
+            self.state.items.append(sets)
+            self.state.count("trace sets", len(sets["sets"]))
         self._notes(chosen)
 
     def _rendered_collections(self, layer, holdout, indirect):
@@ -85,7 +89,7 @@ class Walker:
             obj = instance.object
             original = obj.original
             seen.add(original.as_pointer())
-            if not self._renders(original)[0]:
+            if not self._renders(original)[0] or traces.is_further_lamp(original):
                 continue
             if self.selection_only and not original.select_get(view_layer=self.view_layer):
                 continue
@@ -307,11 +311,12 @@ class Walker:
             item["links"] = [["Background", "Background", "World Output", "Surface"]]
         seen = getattr(world, "cycles_visibility", None)
         if seen is not None:
-            off = {key: False for key in ("diffuse", "glossy", "transmission") if not getattr(seen, key)}
+            off = {key: False for key, name in (("diffuse", "diffuse"), ("glossy", "glossy"), ("transmission", "transmission"), ("volume_scatter", "scatter"))
+                   if not getattr(seen, name)}
             if off:
                 item["visibility"] = off
-            if not seen.camera or not seen.scatter:
-                self.state.report.add("A world hidden from the camera or from volume scattering is written as seen by them", world.name)
+            if not seen.camera:
+                self.state.report.add("A world hidden from the camera is written as seen by it", world.name)
         self.state.items.append(item)
         self.state.count("world")
 

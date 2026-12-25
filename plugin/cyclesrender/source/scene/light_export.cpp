@@ -926,7 +926,7 @@ static void WriteLinkList(JsonWriter& json, const maxon::Char* name, maxon::Bool
 	json.EndObject();
 }
 
-static void WriteLinking(JsonWriter& json, const LightLinking* linking)
+void WriteLinking(JsonWriter& json, const LightLinking* linking)
 {
 	if (!linking)
 		return;

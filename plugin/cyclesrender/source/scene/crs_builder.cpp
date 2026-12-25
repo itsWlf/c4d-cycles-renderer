@@ -1274,6 +1274,10 @@ maxon::Result<void> CrsBuilder::Build()
 		{
 			WorldItem(item) iferr_return;
 		}
+		else if (kind == "trace_sets"_s)
+		{
+			_traceSets = item;     // names items of the whole file: built after them
+		}
 		else if (!_unknownKinds.Contains(kind))
 		{
 			_unknownKinds.Append(kind) iferr_return;
@@ -1284,6 +1288,7 @@ maxon::Result<void> CrsBuilder::Build()
 	{
 		LightLinking(pending) iferr_return;
 	}
+	TraceSets() iferr_return;
 	if (_ownDocument)
 	{
 		Settings() iferr_return;

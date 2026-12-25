@@ -710,6 +710,8 @@ static void WriteDeviceStatus(JsonWriter& json, IprController& ipr, const Frame*
 	json.String("display_gpu", device.displayGpu);
 	json.String("device_text", ipr.GetDeviceText());
 	json.String("window_device_text", GetIprDialogDeviceText());
+	json.String("osl_notice", ipr.GetOslNotice());
+	json.String("window_osl_notice", GetIprDialogOslNotice());
 	json.Int("threads_free", GetIprThreadsFree());
 	json.Int("logical_processors", platform::GetLogicalProcessorCount());
 	json.Int("c4d_priority", ipr.GetOwnPriority());

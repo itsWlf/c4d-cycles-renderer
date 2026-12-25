@@ -5,6 +5,7 @@
 #include "c4d_resource.h"
 #include "c4d_symbols.h"
 #include "c4d_tagdata.h"
+#include "lib_iconcollection.h"
 
 #include "tcyclesobject.h"
 
@@ -59,6 +60,8 @@ public:
 		// The Particles tab (0.4.0) has no switch of its own: its values are what a tag without them means.
 		data.SetBool(CYCLESOBJECT_PARTICLES_SPHERES, true);
 		data.SetFloat(CYCLESOBJECT_PARTICLES_SIZE, 1.0);
+		data.SetBool(CYCLESOBJECT_TRACE_ENABLE, false);
+		data.SetInt32(CYCLESOBJECT_TRACE_MODE, CYCLESOBJECT_TRACE_MODE_EXCLUDE);
 		return true;
 	}
 
@@ -83,6 +86,8 @@ public:
 			enable = CYCLESOBJECT_INSTANCES_ENABLE;
 		else if (parameter > CYCLESOBJECT_LINEART_ENABLE && parameter < CYCLESOBJECT_PARTICLES_SPHERES)
 			enable = CYCLESOBJECT_LINEART_ENABLE;
+		else if (parameter > CYCLESOBJECT_TRACE_ENABLE && parameter <= CYCLESOBJECT_TRACE_OSL)
+			enable = CYCLESOBJECT_TRACE_ENABLE;
 		if (item && enable && !item->GetDataInstanceRef().GetBool(enable))
 			return false;
 		// The Particles tab: the multiplier counts while the particles render as spheres.
@@ -153,8 +158,25 @@ maxon::Float64 ParticleSizeMultiplier(const cinema::BaseTag* tag)
 	return tag ? maxon::Max(0.0, tag->GetDataInstanceRef().GetFloat(CYCLESOBJECT_PARTICLES_SIZE, 1.0)) : 1.0;
 }
 
+// The two pictures of the trace sets' switch "Environment Shadow", which its list asks for by number (tcyclesobject.res).
+static void RegisterTraceIcons()
+{
+	const struct
+	{
+		cinema::Int32 id;
+		maxon::String file;
+	} icons[] = { { ICON_TRACE_FAR_SHADOW_ON, "trace_far_shadow_on.png"_s }, { ICON_TRACE_FAR_SHADOW_OFF, "trace_far_shadow_off.png"_s } };
+	for (const auto& icon : icons)
+	{
+		// (A list without the picture still works: the switch is then blank.)
+		if (!cinema::RegisterIcon(icon.id, cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename(icon.file)))
+			ApplicationOutput("Cycles Render: the icon @ could not be loaded.", icon.file);
+	}
+}
+
 cinema::Bool RegisterObjectTag()
 {
+	RegisterTraceIcons();
 	// The tag shows the plugin's icon, as the IPR command does; it has none of its own.
 	cinema::BaseBitmap* icon = cinema::BaseBitmap::Alloc();
 	if (icon && icon->Init(cinema::GeGetPluginResourcePath() + cinema::Filename("icons"_s) + cinema::Filename("cyclesrender.png"_s)) != cinema::IMAGERESULT::OK)

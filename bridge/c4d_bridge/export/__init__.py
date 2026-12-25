@@ -29,7 +29,8 @@ import time
 import bpy
 
 from ..errors import RequestError
-from ..scene import lines as line_art
+from ..scene import environments, lines as line_art
+from ..scene import trace_sets
 from ..scene.common import MOTION_SHUTTER_FRAMES, matrix_from
 
 FINISH_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "finish.py")
@@ -88,6 +89,7 @@ def save(scene, header, window=None):
         "lines": [],
         "pack_images": [],
         "volumes": [],
+        "trace_sets": trace_sets.describe_for_file(scene),
         "bookkeeping": list(BOOKKEEPING_PROPERTIES),
         # The shutter the session's motion keys are made for (one frame either side of the current frame,
         # scene/common.py), which the final driver sets only when it renders (final/__init__.py): without it
@@ -199,6 +201,8 @@ def _plan_names(scene, names, plan):
         obj = scene.objects.get(item_id)
         if obj is not None and obj.name not in plan["remove_objects"]:
             holder = add("objects", obj.name, name)
+            for number, lamp in enumerate(trace_sets.further_lamps(scene, item_id)):
+                add("objects", lamp.name, follows=holder, suffix=f".trace{number + 1}")
             parts = scene.instancers.get(item_id)
             if parts is not None:
                 add("objects", parts["prototype"].name, follows=holder, suffix=".prototype")
@@ -207,9 +211,17 @@ def _plan_names(scene, names, plan):
                     add("objects", part.name, follows=holder, suffix=f".part{index}")
                 if parts["join_group"] is not None:
                     add("node_groups", parts["join_group"].name, follows=holder, suffix=".join")
+        environment = scene.environments.get(item_id)
+        if environment is not None and environment["group"] is not None:
+            holder = add("node_groups", environment["group"].name, name)
+            add("collections", environment["collection"].name, name)
+            for light in environments.lights_of(scene, item_id) + trace_sets.further_lamps(scene, item_id):
+                add("objects", light.name, follows=holder, suffix=".light")
         material = scene.materials.get(item_id)
         if material is not None:
-            add("materials", material.name, name)
+            holder = add("materials", material.name, name)
+            for number, copy in enumerate(trace_sets.copies_of_material(scene, item_id)):
+                add("materials", copy.name, follows=holder, suffix=f".trace{number + 1}")
 
 
 def _plan_lines(scene, view, picture_width, plan):

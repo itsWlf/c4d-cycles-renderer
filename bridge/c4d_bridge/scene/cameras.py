@@ -8,7 +8,7 @@ import bpy
 from mathutils import Matrix
 
 from .common import matrix_from, place
-from .osl import device_problem
+from .osl import casting_rays, device_problem
 
 # The custom property of a camera's data that says what its custom (OSL) lens was compiled from, so that a camera moved in the
 # viewport is not compiled again (compiling takes a few tenths of a second).
@@ -85,13 +85,14 @@ def _differs(current, value):
         return current != value
 
 
-def _custom_lens(scene, camera, item):
+def _custom_lens(scene, camera, item, rays):
     """Blender's custom camera (Blender 5.0 and later) of the OSL script of the item's `custom` (protocol.md, `camera`), compiled by
     Cycles' own add-on as Blender's Lens panel compiles it, and its parameters set. Returns True when the camera can be a custom
     one; False when another camera stands in for it (a perspective one, or the `fallback` of its `custom`), said in a warning: no
-    script, a script that does not compile, a file that is not there, or a device that cannot run it."""
+    script, a script that does not compile, a file that is not there, a device that cannot run it, or `rays`: what in the scene
+    casts rays by Open Shading Language, which ends Blender with such a camera (osl.casting_rays)."""
     custom = item.get("custom") or {}
-    label = f"camera {item['id']!r}"
+    label = f'Camera "{custom["camera"]}"' if custom.get("camera") else f"camera {item['id']!r}"
     # What the warnings call the lens, and what they say stands in for it: the sender's words where it gave some.
     lens = custom.get("name") or "custom (OSL) lens"
     instead = (custom.get("fallback") or {}).get("note") or "it renders as a perspective camera"
@@ -108,6 +109,10 @@ def _custom_lens(scene, camera, item):
     problem = device_problem(bpy.context.scene, f"a {lens}" if custom.get("name") else "a custom (OSL) camera")
     if problem:
         scene.warn(f"{label}: {problem}; {instead}. Choose the CPU, or OptiX in the Cycles Render preferences.")
+        return False
+    if rays:
+        scene.warn(f"{label}: its {lens} is switched off: the scene is shaded through Open Shading Language (OSL) and has {rays}, and Blender crashes when both "
+                   f"meet a camera of this kind; {instead}. It is on again without {rays}, or without OSL.")
         return False
     if from_file:
         key = "FILE:" + path + ":" + str(os.path.getmtime(path))
@@ -168,16 +173,21 @@ def _custom_lens(scene, camera, item):
     return True
 
 
-def _set_lens(scene, camera, item):
+def _lens_state(scene):
+    """What decides whether a custom lens is used, besides the lens: whether the device runs scripts, and what casts rays."""
+    return device_problem(bpy.context.scene) is None, casting_rays(scene)
+
+
+def _set_lens(scene, camera, item, state=None):
     """The camera's type with what belongs to it: its panorama settings and its shift, or its custom lens (a `CUSTOM` item) and,
     where that cannot be used, the camera that stands in for it: the `fallback` of its `custom` (a type, panorama settings, a
-    focal length and a shift of its own, each where given), else a perspective camera."""
+    focal length and a shift of its own, each where given), else a perspective camera. `state`: _lens_state, for a custom one."""
     kind = item.get("type", "PERSP")
     source = item
     if kind == "CUSTOM":
-        # Kept, with whether the device ran scripts, so that the choice is made again when that changes (after_settings).
-        scene.custom_lenses[item["id"]] = (item, device_problem(bpy.context.scene) is None)
-        if not _custom_lens(scene, camera, item):
+        # Kept, with what decided, so that the choice is made again when that changes (_choose_lenses).
+        scene.custom_lenses[item["id"]] = (item, state)
+        if not _custom_lens(scene, camera, item, state[1]):
             source = (item.get("custom") or {}).get("fallback") or {}
             kind = source.get("type", "PERSP")
             if kind not in ("PERSP", "PANO"):
@@ -201,27 +211,35 @@ def _set_lens(scene, camera, item):
     camera.shift_y = source.get("shift_y", item.get("shift_y", 0.0))
 
 
+def after_items(scene):
+    """After the items of a request are built, before the trace sets: the cameras with a custom lens that were sent, and those whose
+    lens the scene now allows or no longer does."""
+    _choose_lenses(scene)
+
+
 def after_settings(scene, header, warnings):
-    """After a `settings` request that chose a device or an engine: where the new one runs scripts and the last did not, or the
-    other way round, every camera with a custom lens becomes the custom camera or what stands in for it, said in `warnings`
-    where it is not the custom one. (Only on such a change: every render begins with a `settings` request, and a camera whose
-    stand-in was named when it was built would be named again, as it was before the scene of the new render arrived.)"""
-    if not scene.custom_lenses or not ("device" in header or "engine" in header):
-        return
-    runs = device_problem(bpy.context.scene) is None
+    """After a `settings` request, which may have chosen another device or engine, or switched Open Shading Language: every camera
+    with a custom lens becomes the custom camera or what stands in for it, said in `warnings` where it is not the custom one."""
     said, scene.warnings = scene.warnings, []
     try:
-        for item_id, (item, ran) in list(scene.custom_lenses.items()):
-            obj = scene.objects.get(item_id)
-            if obj is None or obj.type != 'CAMERA':
-                del scene.custom_lenses[item_id]
-                continue
-            if ran == runs:
-                continue
-            _set_lens(scene, obj.data, item)
+        _choose_lenses(scene)
         warnings.extend(scene.warnings)
     finally:
         scene.warnings = said
+
+
+def _choose_lenses(scene):
+    """The custom lens or what stands in for it, for every camera where what decides is another than it was. (Only there: every
+    render begins with a `settings` request, and what was said when a camera was built would be said again.)"""
+    if not scene.custom_lenses:
+        return
+    state = _lens_state(scene)
+    for item_id, (item, before) in list(scene.custom_lenses.items()):
+        obj = scene.objects.get(item_id)
+        if obj is None or obj.type != 'CAMERA':
+            del scene.custom_lenses[item_id]
+        elif before != state:
+            _set_lens(scene, obj.data, item, state)
 
 
 def build_camera(scene, item, blobs):
@@ -234,7 +252,11 @@ def build_camera(scene, item, blobs):
     camera.ortho_scale = item.get("ortho_scale", 6.0)
     camera.clip_start = item.get("clip_start", 0.1)
     camera.clip_end = item.get("clip_end", 1000.0)
-    _set_lens(scene, camera, item)
+    if item.get("type") == "CUSTOM":
+        # Chosen when the whole request is built: what decides may come later in it.
+        scene.custom_lenses[item["id"]] = (item, None)
+    else:
+        _set_lens(scene, camera, item)
 
     dof = item.get("dof")
     camera.dof.use_dof = dof is not None

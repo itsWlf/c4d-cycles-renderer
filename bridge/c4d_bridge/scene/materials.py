@@ -53,6 +53,7 @@ def build_material(scene, item, blobs):
     if material is None:
         material = bpy.data.materials.new(item["id"])
         scene.materials[item["id"]] = material
+    scene.material_items[item["id"]] = item
     give_name(material, item.get("name"))
     if material.node_tree is None:
         material.use_nodes = True

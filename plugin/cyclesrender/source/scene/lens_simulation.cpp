@@ -428,9 +428,11 @@ static void WriteWhole(JsonWriter& json, const maxon::Char* name, maxon::Int64 v
 	json.EndObject();
 }
 
-void WriteLensShader(JsonWriter& json, const LensSimulation& lens, const LensFrame& frame, const LensStandIn& standIn, maxon::Float64 perspectiveShiftY)
+void WriteLensShader(JsonWriter& json, const maxon::String& camera, const LensSimulation& lens, const LensFrame& frame, const LensStandIn& standIn,
+	maxon::Float64 perspectiveShiftY)
 {
 	json.BeginObject("custom");
+	json.String("camera", camera);
 	// As text: a file would have Blender write its compiled copy beside it, into the plugin's folder. The text is the same
 	// whatever the settings say, so the bridge compiles it once (it keeps a script by its text) and a changed value costs
 	// what Cycles needs to make the shader anew for it, a few hundredths of a second (docs/reference/blender.md).

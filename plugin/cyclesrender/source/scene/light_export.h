@@ -27,6 +27,9 @@ struct LightLinking
 	maxon::BaseArray<maxon::String> shadowItemIds;
 };
 
+/// Writes the fields `linking` and `shadow_linking` into the open item; nothing where @p linking is nullptr or limits nothing.
+void WriteLinking(JsonWriter& json, const LightLinking* linking);
+
 /// Blender's four light types.
 enum class BLENDERLIGHT
 {
